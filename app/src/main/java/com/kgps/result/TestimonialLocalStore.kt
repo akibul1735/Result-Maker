@@ -17,7 +17,7 @@ object TestimonialLocalStore {
     private const val CONFIG_KEY = "testimonial_config_v1"
     private const val OVERRIDES_KEY = "testimonial_overrides_v1"
 
-    private const val CURRENT_SCHEMA_VERSION = 5
+    private const val CURRENT_SCHEMA_VERSION = 6
 
     fun saveConfig(ctx: Context, cfg: TestimonialConfig) {
         val obj = JSONObject().apply {
@@ -49,6 +49,7 @@ object TestimonialLocalStore {
             put("showDpeLogo", cfg.showDpeLogo)
             put("showWatermark", cfg.showWatermark)
             put("showCounterfoil", cfg.showCounterfoil)
+            put("layoutTemplate", cfg.layoutTemplate.name)
             put("borderStyle", cfg.borderStyle.name)
             put("sideDesignMode", cfg.sideDesignMode.name)
             put("sideDesignSizePt", cfg.sideDesignSizePt.toDouble())
@@ -167,6 +168,8 @@ object TestimonialLocalStore {
                 showDpeLogo = o.optBoolean("showDpeLogo", fallback.showDpeLogo),
                 showWatermark = o.optBoolean("showWatermark", fallback.showWatermark),
                 showCounterfoil = o.optBoolean("showCounterfoil", fallback.showCounterfoil),
+                layoutTemplate = runCatching { TestimonialLayoutTemplate.valueOf(o.optString("layoutTemplate")) }
+                    .getOrDefault(fallback.layoutTemplate),
                 borderStyle = runCatching { TestimonialBorderStyle.valueOf(o.optString("borderStyle")) }
                     .getOrDefault(fallback.borderStyle),
                 sideDesignMode = runCatching { TestimonialSideDesignMode.valueOf(o.optString("sideDesignMode")) }

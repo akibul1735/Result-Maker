@@ -59,6 +59,28 @@ enum class TestimonialSideDesignMode(val labelBn: String) {
     FULL_FRAME("পুরো ফ্রেম/বর্ডার")
 }
 
+enum class TestimonialLayoutTemplate(
+    val labelBn: String,
+    val shortLabelBn: String,
+    val subtitleBn: String
+) {
+    CLASSIC_SCROLL(
+        labelBn = "ক্লাসিক (বর্তমান)",
+        shortLabelBn = "ক্লাসিক",
+        subtitleBn = "রিবন ব্যানার ও ক্লাসিক বর্ডার"
+    ),
+    MODERN_CORNER_COLOR(
+        labelBn = "আধুনিক কর্নার (রঙিন)",
+        shortLabelBn = "রঙিন কর্নার",
+        subtitleBn = "মেরুন ও সোনালি নকশা"
+    ),
+    MODERN_CORNER_BW(
+        labelBn = "আধুনিক কর্নার (সাদা-কালো)",
+        shortLabelBn = "সাদা-কালো",
+        subtitleBn = "কম কালিতে প্রিন্ট উপযোগী"
+    )
+}
+
 enum class TestimonialPageSize(
     val labelBn: String,
     val shortLabelBn: String,
@@ -151,6 +173,7 @@ data class TestimonialConfig(
     val showDpeLogo: Boolean = true,
     val showWatermark: Boolean = true,
     val showCounterfoil: Boolean = true,
+    val layoutTemplate: TestimonialLayoutTemplate = TestimonialLayoutTemplate.CLASSIC_SCROLL,
     val borderStyle: TestimonialBorderStyle = TestimonialBorderStyle.ORNAMENTAL_CLASSIC,
     val sideDesignMode: TestimonialSideDesignMode = TestimonialSideDesignMode.FOUR_CORNERS,
     val sideDesignSizePt: Float = 88f,
@@ -332,6 +355,46 @@ object TestimonialPlanner {
 
     fun resolvedClosingLine(cfg: TestimonialConfig): String =
         cfg.customClosingLine.trim().ifBlank { cfg.bodyPreset.defaultClosing }
+
+    fun resolvedCornerIntroLine(cfg: TestimonialConfig): String = when (cfg.bodyPreset) {
+        TestimonialBodyPreset.PASSED_CHARACTER -> "এই মর্মে প্রত্যয়ন ও প্রশংসা করা যাচ্ছে যে,"
+        TestimonialBodyPreset.STUDIED_CLASSIC,
+        TestimonialBodyPreset.CURRENTLY_STUDYING,
+        TestimonialBodyPreset.CUSTOM -> "এই মর্মে প্রত্যয়ন করা যাচ্ছে যে,"
+    }
+
+    fun resolvedCornerRemarkLine(
+        cfg: TestimonialConfig,
+        item: TestimonialItem,
+        settings: Settings
+    ): String {
+        return when (cfg.bodyPreset) {
+            TestimonialBodyPreset.PASSED_CHARACTER ->
+                "এই বিদ্যালয়ে অধ্যয়ন করে সাফল্যের সাথে উত্তীর্ণ হয়েছে। অধ্যয়নকালে তার স্বভাব-চরিত্র ভালো ছিল এবং সে বিদ্যালয়ের নিয়ম-শৃঙ্খলা মেনে চলেছে।"
+            TestimonialBodyPreset.STUDIED_CLASSIC ->
+                "এই বিদ্যালয়ে অধ্যয়ন করেছে। তার স্বভাব চরিত্র ভালো।"
+            TestimonialBodyPreset.CURRENTLY_STUDYING ->
+                "এই বিদ্যালয়ে নিয়মিত অধ্যয়নরত আছে। তার স্বভাব চরিত্র ভালো।"
+            TestimonialBodyPreset.CUSTOM -> {
+                val custom = cfg.customBodyTemplate.trim()
+                if (custom.isBlank() || custom == TestimonialBodyPreset.CUSTOM.bodyTemplate.trim()) {
+                    "এই বিদ্যালয়ে অধ্যয়ন করেছে। তার স্বভাব চরিত্র ভালো।"
+                } else {
+                    val classLabel = classShortBn(item.cls, settings).ifBlank { classNameBn(item.cls, settings) }
+                    val rollLabel = if (item.isBlank) "......" else formatRoll(item.roll, cfg)
+                    val yearLabel = if (item.isBlank) "......" else item.sessionYear
+                    custom
+                        .replace("{{NAME}}", item.studentName.ifBlank { "................" })
+                        .replace("{{FATHER}}", item.fatherName.ifBlank { "................" })
+                        .replace("{{MOTHER}}", item.motherName.ifBlank { "................" })
+                        .replace("{{DOB}}", item.dateOfBirth.ifBlank { "............" })
+                        .replace("{{ROLL}}", rollLabel)
+                        .replace("{{YEAR}}", yearLabel)
+                        .replace("{{CLASS}}", classLabel)
+                }
+            }
+        }
+    }
 
     fun findCustomFieldKey(
         settings: Settings,

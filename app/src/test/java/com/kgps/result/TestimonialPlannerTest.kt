@@ -336,4 +336,58 @@ class TestimonialPlannerTest {
         assertEquals(1, blankMinPages.size)
         assertTrue(blankMinPages.first().item.isBlank)
     }
+
+    @Test
+    fun cornerFormatDefaultsAndTextResolution() {
+        val defaultCfg = TestimonialConfig()
+        assertEquals(TestimonialLayoutTemplate.CLASSIC_SCROLL, defaultCfg.layoutTemplate)
+        assertEquals(
+            "এই মর্মে প্রত্যয়ন ও প্রশংসা করা যাচ্ছে যে,",
+            TestimonialPlanner.resolvedCornerIntroLine(defaultCfg)
+        )
+
+        val settings = sampleSettings()
+        val item = TestimonialItem(
+            studentId = "s1",
+            studentName = "ফারিহা তাবাসসুম",
+            fatherName = "মোঃ আসলাম হোসেন",
+            motherName = "শাহনাজ পারভীন",
+            dateOfBirth = "২৮/১২/২০১৪ খ্রি.",
+            cls = 5,
+            roll = 1,
+            serialText = "২০২৫৫০১",
+            sessionYear = "২০২৫"
+        )
+
+        val passedCfg = defaultCfg.copy(
+            layoutTemplate = TestimonialLayoutTemplate.MODERN_CORNER_COLOR,
+            bodyPreset = TestimonialBodyPreset.PASSED_CHARACTER
+        )
+        assertTrue(TestimonialPlanner.resolvedCornerRemarkLine(passedCfg, item, settings).contains("সাফল্যের সাথে উত্তীর্ণ"))
+
+        val studiedCfg = defaultCfg.copy(
+            layoutTemplate = TestimonialLayoutTemplate.MODERN_CORNER_BW,
+            bodyPreset = TestimonialBodyPreset.STUDIED_CLASSIC
+        )
+        assertEquals(
+            "এই মর্মে প্রত্যয়ন করা যাচ্ছে যে,",
+            TestimonialPlanner.resolvedCornerIntroLine(studiedCfg)
+        )
+        assertEquals(
+            "এই বিদ্যালয়ে অধ্যয়ন করেছে। তার স্বভাব চরিত্র ভালো।",
+            TestimonialPlanner.resolvedCornerRemarkLine(studiedCfg, item, settings)
+        )
+
+        val currentCfg = studiedCfg.copy(bodyPreset = TestimonialBodyPreset.CURRENTLY_STUDYING)
+        assertTrue(TestimonialPlanner.resolvedCornerRemarkLine(currentCfg, item, settings).contains("নিয়মিত অধ্যয়নরত"))
+
+        val customCfg = studiedCfg.copy(
+            bodyPreset = TestimonialBodyPreset.CUSTOM,
+            customBodyTemplate = "সে {{CLASS}} শ্রেণিতে রোল {{ROLL}} নিয়ে {{YEAR}} শিক্ষাবর্ষে পড়েছে।"
+        )
+        assertEquals(
+            "সে ৫ম শ্রেণিতে রোল ০১ নিয়ে ২০২৫ শিক্ষাবর্ষে পড়েছে।",
+            TestimonialPlanner.resolvedCornerRemarkLine(customCfg, item, settings)
+        )
+    }
 }

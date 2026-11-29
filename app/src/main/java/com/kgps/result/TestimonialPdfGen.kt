@@ -5,6 +5,9 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ColorFilter
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
 import android.graphics.DashPathEffect
 import android.graphics.LinearGradient
 import android.graphics.Paint
@@ -187,6 +190,23 @@ object TestimonialPdfGen {
 
         val bnFont = cfg.bnFontId.ifBlank { settings.pdfFont }
         val enFont = cfg.enFontId.ifBlank { settings.pdfEnglishFont }
+
+        if (cfg.layoutTemplate != TestimonialLayoutTemplate.CLASSIC_SCROLL) {
+            drawCornerFormatPage(
+                ctx = ctx,
+                c = c,
+                pageRect = pageRect,
+                page = page,
+                settings = settings,
+                students = students,
+                signatureBitmap = signatureBitmap,
+                customAssets = customAssets,
+                isColor = cfg.layoutTemplate == TestimonialLayoutTemplate.MODERN_CORNER_COLOR,
+                bnFont = bnFont,
+                enFont = enFont
+            )
+            return
+        }
 
         if (cfg.showCounterfoil) {
             val maxStubW = if (cfg.pageSize == TestimonialPageSize.US_LEGAL) 216f else 180f
@@ -834,7 +854,8 @@ object TestimonialPdfGen {
         cx: Float,
         cy: Float,
         boxW: Float,
-        boxH: Float
+        boxH: Float,
+        colorFilter: ColorFilter? = null
     ) {
         val aspect = bmp.width.toFloat() / bmp.height.toFloat().coerceAtLeast(1f)
         val drawW: Float
@@ -847,7 +868,890 @@ object TestimonialPdfGen {
             drawW = boxH * aspect
         }
         val dst = RectF(cx - drawW / 2f, cy - drawH / 2f, cx + drawW / 2f, cy + drawH / 2f)
-        c.drawBitmap(bmp, null, dst, Paint(Paint.FILTER_BITMAP_FLAG))
+        val paint = Paint(Paint.FILTER_BITMAP_FLAG).apply {
+            if (colorFilter != null) this.colorFilter = colorFilter
+        }
+        c.drawBitmap(bmp, null, dst, paint)
+    }
+
+    private data class CornerPalette(
+        val stubBg: Int,
+        val stubDivider: Int,
+        val stubSchoolText: Int,
+        val stubBadgeBg: Int,
+        val stubBadgeBorder: Int,
+        val stubBadgeText: Int,
+        val stubSigBoxBorder: Int,
+        val primaryAccent: Int,
+        val secondaryAccent: Int,
+        val cornerArcColor: Int,
+        val cornersFilled: Boolean,
+        val diamondsFilled: Boolean,
+        val cardBg: Int,
+        val cardOuterBorder: Int?,
+        val cardBottomBorder: Int,
+        val cardCornerRadius: Float,
+        val labelMuted: Int,
+        val inkDark: Int,
+        val introInk: Int,
+        val closingInk: Int,
+        val sigLineColor: Int,
+        val sealDashColor: Int
+    )
+
+    private fun cornerPaletteFor(isColor: Boolean): CornerPalette = if (isColor) {
+        CornerPalette(
+            stubBg = 0xFFFBF5EA.toInt(),
+            stubDivider = 0xFFA88B8F.toInt(),
+            stubSchoolText = 0xFF7A1F2B.toInt(),
+            stubBadgeBg = 0xFF7A1F2B.toInt(),
+            stubBadgeBorder = 0xFF7A1F2B.toInt(),
+            stubBadgeText = 0xFFFBF5EA.toInt(),
+            stubSigBoxBorder = 0xFFD8C3B4.toInt(),
+            primaryAccent = 0xFF7A1F2B.toInt(),
+            secondaryAccent = 0xFFB8913A.toInt(),
+            cornerArcColor = 0xFFB8913A.toInt(),
+            cornersFilled = true,
+            diamondsFilled = true,
+            cardBg = 0xFFFBF5EA.toInt(),
+            cardOuterBorder = null,
+            cardBottomBorder = 0xFFB8913A.toInt(),
+            cardCornerRadius = 0f,
+            labelMuted = 0xFF7D6A6D.toInt(),
+            inkDark = 0xFF2A1A1D.toInt(),
+            introInk = 0xFF4A3A3D.toInt(),
+            closingInk = 0xFF3A2A2D.toInt(),
+            sigLineColor = 0xFF2A1A1D.toInt(),
+            sealDashColor = 0xFFA88B8F.toInt()
+        )
+    } else {
+        CornerPalette(
+            stubBg = 0xFFF7F7F7.toInt(),
+            stubDivider = 0xFF8A8A8A.toInt(),
+            stubSchoolText = 0xFF222222.toInt(),
+            stubBadgeBg = Color.WHITE,
+            stubBadgeBorder = 0xFF333333.toInt(),
+            stubBadgeText = 0xFF333333.toInt(),
+            stubSigBoxBorder = 0xFFBDBDBD.toInt(),
+            primaryAccent = 0xFF222222.toInt(),
+            secondaryAccent = 0xFF8A8A8A.toInt(),
+            cornerArcColor = 0xFF555555.toInt(),
+            cornersFilled = false,
+            diamondsFilled = false,
+            cardBg = Color.WHITE,
+            cardOuterBorder = 0xFFCFCFCF.toInt(),
+            cardBottomBorder = 0xFF555555.toInt(),
+            cardCornerRadius = 4.5f,
+            labelMuted = 0xFF666666.toInt(),
+            inkDark = 0xFF111111.toInt(),
+            introInk = 0xFF333333.toInt(),
+            closingInk = 0xFF2A2A2A.toInt(),
+            sigLineColor = 0xFF111111.toInt(),
+            sealDashColor = 0xFF8A8A8A.toInt()
+        )
+    }
+
+    private fun drawCornerFormatPage(
+        ctx: Context?,
+        c: Canvas,
+        pageRect: RectF,
+        page: TestimonialPageSpec,
+        settings: Settings,
+        students: List<Student>,
+        signatureBitmap: Bitmap?,
+        customAssets: TestimonialCustomAssets,
+        isColor: Boolean,
+        bnFont: String,
+        enFont: String
+    ) {
+        val cfg = page.config
+        val palette = cornerPaletteFor(isColor)
+
+        if (cfg.showCounterfoil) {
+            val maxStubW = if (cfg.pageSize == TestimonialPageSize.US_LEGAL) 224f else 204f
+            val counterfoilW = min(maxStubW, pageRect.width() * 0.265f)
+            val counterfoilRect = RectF(
+                pageRect.left,
+                pageRect.top,
+                pageRect.left + counterfoilW,
+                pageRect.bottom
+            )
+            drawCornerCounterfoil(
+                ctx = ctx,
+                c = c,
+                rect = counterfoilRect,
+                page = page,
+                settings = settings,
+                palette = palette,
+                bnFont = bnFont,
+                enFont = enFont
+            )
+            val gapToFrame = if (cfg.pageSize == TestimonialPageSize.US_LEGAL) 14f else 12f
+            val mainRect = RectF(
+                counterfoilRect.right + gapToFrame,
+                pageRect.top,
+                pageRect.right,
+                pageRect.bottom
+            )
+            drawCornerMainCertificate(
+                ctx = ctx,
+                c = c,
+                rect = mainRect,
+                page = page,
+                settings = settings,
+                students = students,
+                signatureBitmap = signatureBitmap,
+                customAssets = customAssets,
+                palette = palette,
+                isColor = isColor,
+                bnFont = bnFont,
+                enFont = enFont
+            )
+        } else {
+            drawCornerMainCertificate(
+                ctx = ctx,
+                c = c,
+                rect = pageRect,
+                page = page,
+                settings = settings,
+                students = students,
+                signatureBitmap = signatureBitmap,
+                customAssets = customAssets,
+                palette = palette,
+                isColor = isColor,
+                bnFont = bnFont,
+                enFont = enFont
+            )
+        }
+    }
+
+    private fun drawCornerCounterfoil(
+        ctx: Context?,
+        c: Canvas,
+        rect: RectF,
+        page: TestimonialPageSpec,
+        settings: Settings,
+        palette: CornerPalette,
+        bnFont: String,
+        enFont: String
+    ) {
+        val cfg = page.config
+        val item = page.item
+
+        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = palette.stubBg
+            style = Paint.Style.FILL
+        }
+        c.drawRect(rect, bgPaint)
+
+        val dividerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = palette.stubDivider
+            style = Paint.Style.STROKE
+            strokeWidth = 1.15f
+            pathEffect = DashPathEffect(floatArrayOf(4.0f, 3.0f), 0f)
+        }
+        c.drawLine(rect.right, rect.top - 2f, rect.right, rect.bottom + 2f, dividerPaint)
+
+        val hScale = (rect.height() / 594f).coerceIn(0.62f, 1.0f)
+        val padX = 14f
+        val innerLeft = rect.left + padX
+        val innerRight = rect.right - padX
+        val innerW = (innerRight - innerLeft).coerceAtLeast(80f)
+        val cx = rect.centerX()
+        var y = rect.top + (24f * hScale).coerceAtLeast(14f)
+
+        val schoolPt = cfg.safeCounterfoilSchoolFontPt * (0.88f + 0.12f * hScale)
+        val badgePt = (cfg.safeCounterfoilBannerFontPt * 1.05f * (0.90f + 0.10f * hScale)).coerceIn(8f, 16f)
+        val bodyPt = cfg.safeCounterfoilBodyFontPt * (0.88f + 0.12f * hScale)
+
+        val schoolName = TestimonialPlanner.resolvedSchoolName(cfg, settings)
+        val schoolPaint = PdfGen.dualPaint(ctx, schoolPt, true, bnFont, enFont, palette.stubSchoolText)
+        wrapText(schoolName, schoolPaint, innerW).take(2).forEach { line ->
+            val lp = PdfGen.dualPaint(ctx, schoolPt, true, bnFont, enFont, palette.stubSchoolText)
+            PdfGen.shrinkMixedToFit(lp, line, innerW, minSize = min(6.8f, schoolPt * 0.78f))
+            PdfGen.drawMixedText(c, line, cx, y, lp, Paint.Align.CENTER)
+            y += schoolPt * 1.32f
+        }
+
+        // "অফিস কপি" pill badge
+        val badgeText = "অফিস কপি"
+        val badgePaint = PdfGen.dualPaint(ctx, badgePt, true, bnFont, enFont, palette.stubBadgeText)
+        PdfGen.shrinkMixedToFit(badgePaint, badgeText, innerW - 24f, minSize = 7.5f)
+        val badgeTextW = PdfGen.measureMixedText(badgeText, badgePaint)
+        val pillW = (badgeTextW + 34f).coerceAtMost(innerW - 4f)
+        val pillH = (badgePt * 1.85f).coerceIn(20f, 30f)
+        val pillTop = y + 3f
+        val pillRect = RectF(cx - pillW / 2f, pillTop, cx + pillW / 2f, pillTop + pillH)
+        val pillBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = palette.stubBadgeBg
+            style = Paint.Style.FILL
+        }
+        c.drawRoundRect(pillRect, 4.5f, 4.5f, pillBgPaint)
+        if (palette.stubBadgeBg != palette.stubBadgeBorder) {
+            val pillBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = palette.stubBadgeBorder
+                style = Paint.Style.STROKE
+                strokeWidth = 1.15f
+            }
+            c.drawRoundRect(pillRect, 4.5f, 4.5f, pillBorderPaint)
+        }
+        val badgeBaseline = pillRect.centerY() - (badgePaint.bn.ascent() + badgePaint.bn.descent()) / 2f
+        PdfGen.drawMixedText(c, badgeText, cx, badgeBaseline, badgePaint, Paint.Align.CENTER)
+        y = pillRect.bottom + (22f * hScale).coerceAtLeast(12f)
+
+        // Bottom signature boxes
+        val boxH = (44f * hScale).coerceIn(32f, 46f)
+        val boxGap = (9f * hScale).coerceIn(5f, 10f)
+        val bottomPad = (16f * hScale).coerceIn(10f, 18f)
+        val box2Bottom = rect.bottom - bottomPad
+        val box2Top = box2Bottom - boxH
+        val box1Bottom = box2Top - boxGap
+        val box1Top = box1Bottom - boxH
+
+        val lineStep = (bodyPt * 1.72f).coerceAtLeast(12.5f)
+        val blockGap = (7.5f * hScale).coerceAtLeast(4f)
+        val classLabel = classShortBn(item.cls, settings).ifBlank { classNameBn(item.cls, settings) }
+        val rollLabel = if (item.isBlank) "...." else TestimonialPlanner.formatRoll(item.roll, cfg)
+        val yearLabel = if (item.isBlank) "...." else item.sessionYear
+
+        y = drawCornerStubKeyValue(
+            ctx, c, innerLeft, y, innerW,
+            "সিরিয়াল:", if (item.serialText.isBlank()) "................" else item.serialText,
+            bodyPt, lineStep, palette, bnFont, enFont
+        )
+        y = drawCornerStubKeyValue(
+            ctx, c, innerLeft, y, innerW,
+            "তারিখ:", TestimonialPlanner.resolvedIssueDate(cfg),
+            bodyPt, lineStep, palette, bnFont, enFont
+        )
+        y += blockGap
+
+        y = drawCornerStubKeyValue(
+            ctx, c, innerLeft, y, innerW,
+            "নাম:", item.studentName,
+            bodyPt, lineStep, palette, bnFont, enFont
+        )
+        y = drawCornerStubKeyValue(
+            ctx, c, innerLeft, y, innerW,
+            "পিতা:", item.fatherName,
+            bodyPt, lineStep, palette, bnFont, enFont
+        )
+        y = drawCornerStubKeyValue(
+            ctx, c, innerLeft, y, innerW,
+            "মাতা:", item.motherName,
+            bodyPt, lineStep, palette, bnFont, enFont
+        )
+        y = drawCornerStubKeyValue(
+            ctx, c, innerLeft, y, innerW,
+            "জন্ম:", item.dateOfBirth,
+            bodyPt, lineStep, palette, bnFont, enFont
+        )
+        y += blockGap
+
+        // Class + Roll combined line ("শ্রেণি: ৫ম · রোল: ০১")
+        run {
+            val labelP = PdfGen.dualPaint(ctx, bodyPt, false, bnFont, enFont, palette.labelMuted)
+            val valP = PdfGen.dualPaint(ctx, bodyPt, false, bnFont, enFont, palette.inkDark)
+            val clsPrefix = "শ্রেণি: "
+            val midPrefix = " · রোল: "
+            val fullSample = "$clsPrefix$classLabel$midPrefix$rollLabel"
+            val testP = PdfGen.dualPaint(ctx, bodyPt, false, bnFont, enFont, palette.inkDark)
+            PdfGen.shrinkMixedToFit(testP, fullSample, innerW, minSize = 6.2f)
+            val scaleFactor = testP.bn.textSize / bodyPt.coerceAtLeast(1f)
+            labelP.bn.textSize = bodyPt * scaleFactor
+            labelP.en.textSize = bodyPt * scaleFactor
+            valP.bn.textSize = bodyPt * scaleFactor
+            valP.en.textSize = bodyPt * scaleFactor
+
+            var cxCursor = innerLeft
+            PdfGen.drawMixedText(c, clsPrefix, cxCursor, y, labelP, Paint.Align.LEFT)
+            cxCursor += PdfGen.measureMixedText(clsPrefix, labelP)
+            PdfGen.drawMixedText(c, classLabel, cxCursor, y, valP, Paint.Align.LEFT)
+            cxCursor += PdfGen.measureMixedText(classLabel, valP)
+            PdfGen.drawMixedText(c, midPrefix, cxCursor, y, labelP, Paint.Align.LEFT)
+            cxCursor += PdfGen.measureMixedText(midPrefix, labelP)
+            PdfGen.drawMixedText(c, rollLabel, cxCursor, y, valP, Paint.Align.LEFT)
+            y += lineStep
+        }
+
+        y = drawCornerStubKeyValue(
+            ctx, c, innerLeft, y, innerW,
+            "শিক্ষাবর্ষ:", yearLabel,
+            bodyPt, lineStep, palette, bnFont, enFont
+        )
+
+        val sigBoxPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = palette.stubSigBoxBorder
+            style = Paint.Style.STROKE
+            strokeWidth = 1.1f
+        }
+        val sigBoxTextPt = (bodyPt * 0.92f).coerceIn(6.5f, 11.5f)
+        if (box1Top >= y + 2f) {
+            val r1 = RectF(innerLeft, box1Top, innerRight, box1Bottom)
+            c.drawRoundRect(r1, 10.5f, 10.5f, sigBoxPaint)
+            val p1 = PdfGen.dualPaint(ctx, sigBoxTextPt, false, bnFont, enFont, palette.inkDark)
+            val l1 = "ছাত্র/ছাত্রীর স্বাক্ষর ও তারিখ"
+            PdfGen.shrinkMixedToFit(p1, l1, r1.width() - 18f, minSize = 6.0f)
+            PdfGen.drawMixedText(c, l1, r1.left + 10f, r1.top + 16f * hScale.coerceAtLeast(0.75f), p1, Paint.Align.LEFT)
+        }
+        if (box2Top >= y + 2f) {
+            val r2 = RectF(innerLeft, box2Top, innerRight, box2Bottom)
+            c.drawRoundRect(r2, 10.5f, 10.5f, sigBoxPaint)
+            val p2 = PdfGen.dualPaint(ctx, sigBoxTextPt, false, bnFont, enFont, palette.inkDark)
+            val l2 = "প্রদানকারী শিক্ষকের স্বাক্ষর ও তারিখ"
+            PdfGen.shrinkMixedToFit(p2, l2, r2.width() - 18f, minSize = 6.0f)
+            PdfGen.drawMixedText(c, l2, r2.left + 10f, r2.top + 16f * hScale.coerceAtLeast(0.75f), p2, Paint.Align.LEFT)
+        }
+    }
+
+    private fun drawCornerStubKeyValue(
+        ctx: Context?,
+        c: Canvas,
+        x: Float,
+        y: Float,
+        maxW: Float,
+        label: String,
+        value: String,
+        fontSize: Float,
+        lineStep: Float,
+        palette: CornerPalette,
+        bnFont: String,
+        enFont: String
+    ): Float {
+        val cleanVal = value.trim().ifBlank { "................" }
+        val valColor = if (value.isBlank()) palette.labelMuted else palette.inkDark
+        val labelPrefix = "$label "
+        val labelPaint = PdfGen.dualPaint(ctx, fontSize, false, bnFont, enFont, palette.labelMuted)
+        val valPaint = PdfGen.dualPaint(ctx, fontSize, false, bnFont, enFont, valColor)
+        val labelW = PdfGen.measureMixedText(labelPrefix, labelPaint)
+        val combinedW = labelW + PdfGen.measureMixedText(cleanVal, valPaint)
+        return if (combinedW <= maxW) {
+            PdfGen.drawMixedText(c, labelPrefix, x, y, labelPaint, Paint.Align.LEFT)
+            PdfGen.drawMixedText(c, cleanVal, x + labelW, y, valPaint, Paint.Align.LEFT)
+            y + lineStep
+        } else {
+            val remW = (maxW - labelW).coerceAtLeast(maxW * 0.45f)
+            val wrapped = wrapText(cleanVal, valPaint, remW).take(2)
+            PdfGen.drawMixedText(c, labelPrefix, x, y, labelPaint, Paint.Align.LEFT)
+            var curY = y
+            wrapped.forEachIndexed { idx, line ->
+                val lp = PdfGen.dualPaint(ctx, fontSize, false, bnFont, enFont, valColor)
+                val targetW = if (idx == 0) remW else maxW
+                val drawX = if (idx == 0) x + labelW else x + 6f
+                PdfGen.shrinkMixedToFit(lp, line, targetW, minSize = 6.0f)
+                PdfGen.drawMixedText(c, line, drawX, curY, lp, Paint.Align.LEFT)
+                curY += lineStep * 0.92f
+            }
+            curY + lineStep * 0.08f
+        }
+    }
+
+    private fun drawCornerMainCertificate(
+        ctx: Context?,
+        c: Canvas,
+        rect: RectF,
+        page: TestimonialPageSpec,
+        settings: Settings,
+        students: List<Student>,
+        signatureBitmap: Bitmap?,
+        customAssets: TestimonialCustomAssets,
+        palette: CornerPalette,
+        isColor: Boolean,
+        bnFont: String,
+        enFont: String
+    ) {
+        val cfg = page.config
+        val item = page.item
+        val bwFilter = if (!isColor) {
+            ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(0f) })
+        } else {
+            null
+        }
+
+        // Outer border + inner hairline + 4 quarter-circle corner arcs
+        val outerBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = palette.primaryAccent
+            style = Paint.Style.STROKE
+            strokeWidth = 1.9f
+        }
+        c.drawRect(rect, outerBorderPaint)
+
+        val innerInset = 5.25f
+        val innerFrame = RectF(
+            rect.left + innerInset,
+            rect.top + innerInset,
+            rect.right - innerInset,
+            rect.bottom - innerInset
+        )
+        val innerBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = palette.secondaryAccent
+            style = Paint.Style.STROKE
+            strokeWidth = 0.85f
+        }
+        c.drawRect(innerFrame, innerBorderPaint)
+
+        drawCornerQuarterCircles(c, rect, palette)
+
+        // Optional centered Watermark (respecting showWatermark & user watermark sliders)
+        val cx = rect.centerX()
+        if (cfg.showWatermark) {
+            val wmBmp = customAssets.watermarkLogo
+                ?: (if (cfg.watermarkUseRightLogo) customAssets.rightLogo else null)
+                ?: loadBundledAsset(ctx, "testimonial/dpe_logo_official.png")
+                ?: PdfGen.resolveLogoBitmap(ctx, if (isColor) "color" else "bw")
+                ?: PdfGen.resolveLogoBitmap(ctx, settings.dpeLogo)
+            if (wmBmp != null && wmBmp.width > 0 && wmBmp.height > 0) {
+                val baseWmSize = min(rect.width() * 0.44f, rect.height() * 0.52f) * cfg.safeWatermarkScale
+                val wmAspect = wmBmp.width.toFloat() / wmBmp.height.toFloat()
+                val naturalW = if (wmAspect >= 1f) baseWmSize else baseWmSize * wmAspect
+                val naturalH = if (wmAspect >= 1f) baseWmSize / wmAspect else baseWmSize
+                val wmW = naturalW * cfg.safeWatermarkStretchX
+                val wmH = naturalH * cfg.safeWatermarkStretchY
+                val wmCy = rect.top + rect.height() * 0.56f + cfg.safeWatermarkOffsetYPt
+                val wmRect = RectF(cx - wmW / 2f, wmCy - wmH / 2f, cx + wmW / 2f, wmCy + wmH / 2f)
+                val wmAlphaInt = (cfg.safeWatermarkAlpha * 0.75f * 255f).toInt().coerceIn(6, 70)
+                val wmPaint = Paint(Paint.FILTER_BITMAP_FLAG).apply {
+                    alpha = wmAlphaInt
+                    if (bwFilter != null) colorFilter = bwFilter
+                }
+                c.drawBitmap(wmBmp, null, wmRect, wmPaint)
+            }
+        }
+
+        val hScale = (rect.height() / 594f).coerceIn(0.65f, 1.0f)
+        val sidePad = (rect.width() * 0.056f).coerceIn(22f, 44f)
+        val topPad = (rect.height() * 0.043f).coerceIn(14f, 26f)
+        val bottomPad = (rect.height() * 0.036f).coerceIn(14f, 24f)
+
+        val contentLeft = rect.left + sidePad
+        val contentRight = rect.right - sidePad
+        val contentW = (contentRight - contentLeft).coerceAtLeast(220f)
+        val contentTop = rect.top + topPad
+        val contentBottom = rect.bottom - bottomPad
+
+        // Header Row: Left Seal + Center Titles + Right DPE Logo
+        val logoSize = (cfg.safeLogoSizePt * 0.94f).coerceIn(34f, 64f) * (0.85f + 0.15f * hScale)
+        val minCenterGap = if (cfg.pageSize == TestimonialPageSize.US_LEGAL) 260f else 220f
+        val maxPull = ((contentW - logoSize * 2f - minCenterGap) / 2f).coerceAtLeast(0f)
+        val pull = (cfg.safeLogoCenterPullPt * 0.45f).coerceAtMost(maxPull)
+        val leftSealCx = contentLeft + logoSize / 2f + pull
+        val rightLogoCx = contentRight - logoSize / 2f - pull
+        val logoCy = contentTop + logoSize / 2f + cfg.safeLogoOffsetYPt
+
+        if (cfg.showGovtSeal) {
+            val leftBmp = customAssets.leftLogo ?: loadBundledAsset(ctx, "testimonial/govt_seal.png")
+            if (leftBmp != null && leftBmp.width > 0 && leftBmp.height > 0) {
+                drawBitmapCenteredFit(c, leftBmp, leftSealCx, logoCy, logoSize, logoSize, colorFilter = bwFilter)
+            } else {
+                drawBangladeshGovtSeal(ctx, c, leftSealCx, logoCy, logoSize / 2f, bnFont, isBw = !isColor)
+            }
+        }
+        if (cfg.showDpeLogo) {
+            val rightBmp = customAssets.rightLogo
+                ?: loadBundledAsset(ctx, "testimonial/dpe_logo_official.png")
+                ?: PdfGen.resolveLogoBitmap(ctx, if (isColor) "color" else "bw")
+                ?: PdfGen.resolveLogoBitmap(ctx, settings.dpeLogo)
+            if (rightBmp != null && rightBmp.width > 0 && rightBmp.height > 0) {
+                drawBitmapCenteredFit(c, rightBmp, rightLogoCx, logoCy, logoSize, logoSize, colorFilter = bwFilter)
+            }
+        }
+
+        val leftReserve = if (cfg.showGovtSeal) logoSize + 10f + pull else 0f
+        val rightReserve = if (cfg.showDpeLogo) logoSize + 10f + pull else 0f
+        val centerMaxW = (contentW - leftReserve - rightReserve).coerceAtLeast(160f)
+
+        var y = contentTop + 11f * hScale
+        val govtPt = (cfg.safeGovtHeaderFontPt * 0.85f * (0.88f + 0.12f * hScale)).coerceIn(7.0f, 15f)
+        if (cfg.showGovtHeader) {
+            val govtJoined = listOf(cfg.govtLine1, cfg.govtLine2)
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .joinToString(" · ")
+            if (govtJoined.isNotEmpty()) {
+                val gp = PdfGen.dualPaint(ctx, govtPt, false, bnFont, enFont, palette.labelMuted)
+                PdfGen.shrinkMixedToFit(gp, govtJoined, centerMaxW, minSize = 6.5f)
+                PdfGen.drawMixedText(c, govtJoined, cx, y, gp, Paint.Align.CENTER)
+                y += govtPt * 1.45f
+            }
+        } else {
+            y += 6f
+        }
+
+        val schoolPt = cfg.safeSchoolFontPt * (0.86f + 0.14f * hScale)
+        val schoolName = TestimonialPlanner.resolvedSchoolName(cfg, settings)
+        val schoolPaint = PdfGen.dualPaint(ctx, schoolPt, true, bnFont, enFont, palette.primaryAccent)
+        PdfGen.shrinkMixedToFit(schoolPaint, schoolName, centerMaxW, step = 0.4f, minSize = 9.0f)
+        PdfGen.drawMixedText(c, schoolName, cx, y + 3f, schoolPaint, Paint.Align.CENTER)
+        y += (schoolPt * 1.15f).coerceAtLeast(16f)
+
+        val addrPt = (cfg.safeAddressFontPt * 0.85f * (0.88f + 0.12f * hScale)).coerceIn(7.0f, 15f)
+        val schoolAddress = TestimonialPlanner.resolvedSchoolAddress(cfg, settings, students)
+        val estd = cfg.establishedYear.trim()
+        val addrWithEstd = buildString {
+            if (schoolAddress.isNotBlank()) append(schoolAddress)
+            if (estd.isNotBlank()) {
+                if (isNotEmpty()) append(" · ")
+                append("স্থাপিত: ${TestimonialPlanner.formatDigits(estd, cfg.numeralMode)}")
+            }
+        }
+        if (addrWithEstd.isNotBlank()) {
+            val ap = PdfGen.dualPaint(ctx, addrPt, false, bnFont, enFont, palette.labelMuted)
+            PdfGen.shrinkMixedToFit(ap, addrWithEstd, centerMaxW, minSize = 6.5f)
+            PdfGen.drawMixedText(c, addrWithEstd, cx, y + 2f, ap, Paint.Align.CENTER)
+            y += addrPt * 1.35f
+        }
+
+        val headerBottomY = max(y, logoCy + logoSize / 2f + 2f)
+
+        // Title Divider Row: line — ◇ — Title — ◇ — line
+        val titlePt = (cfg.safeBannerFontPt * 1.26f * (0.86f + 0.14f * hScale)).coerceIn(15f, 32f)
+        val titleText = TestimonialPlanner.resolvedBannerTitle(cfg)
+        val titlePaint = PdfGen.dualPaint(ctx, titlePt, true, bnFont, enFont, palette.primaryAccent)
+        PdfGen.shrinkMixedToFit(titlePaint, titleText, contentW * 0.62f, minSize = 11f)
+        val titleW = PdfGen.measureMixedText(titleText, titlePaint)
+        val titleBaseline = headerBottomY + (14f * hScale) + titlePt * 0.78f
+        val titleCenterY = titleBaseline + (titlePaint.bn.ascent() + titlePaint.bn.descent()) / 2f
+
+        val dividerLinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = palette.secondaryAccent
+            style = Paint.Style.STROKE
+            strokeWidth = 1.15f
+        }
+        val diamondHalf = 4.6f
+        val diamondOffset = titleW / 2f + 13f
+        val leftDiamondX = cx - diamondOffset
+        val rightDiamondX = cx + diamondOffset
+
+        if (leftDiamondX - 9f > contentLeft) {
+            c.drawLine(contentLeft, titleCenterY, leftDiamondX - 9f, titleCenterY, dividerLinePaint)
+        }
+        if (rightDiamondX + 9f < contentRight) {
+            c.drawLine(rightDiamondX + 9f, titleCenterY, contentRight, titleCenterY, dividerLinePaint)
+        }
+        drawCornerDiamond(c, leftDiamondX, titleCenterY, diamondHalf, palette)
+        drawCornerDiamond(c, rightDiamondX, titleCenterY, diamondHalf, palette)
+        PdfGen.drawMixedText(c, titleText, cx, titleBaseline, titlePaint, Paint.Align.CENTER)
+
+        y = titleBaseline + 20f * hScale
+
+        // Meta Row: Serial (left) & Date (right)
+        val serialPt = (cfg.safeSerialFontPt * 0.88f * (0.88f + 0.12f * hScale)).coerceIn(7f, 16f)
+        val serialText = if (item.serialText.isBlank()) "................" else item.serialText
+        val serialPaint = PdfGen.dualPaint(ctx, serialPt, false, bnFont, enFont, palette.labelMuted)
+        PdfGen.drawMixedText(c, "সিরিয়াল নম্বর: $serialText", contentLeft, y, serialPaint, Paint.Align.LEFT)
+
+        val datePt = (cfg.safeDateFontPt * 0.88f * (0.88f + 0.12f * hScale)).coerceIn(7f, 16f)
+        val datePaint = PdfGen.dualPaint(ctx, datePt, false, bnFont, enFont, palette.labelMuted)
+        PdfGen.drawMixedText(c, "তারিখ: ${TestimonialPlanner.resolvedIssueDate(cfg)}", contentRight, y, datePaint, Paint.Align.RIGHT)
+
+        // Pre-compute Footer Height so middle body fits cleanly without collision
+        val sealRadius = (31f * hScale).coerceIn(22f, 34f)
+        val sigTextPt = (cfg.safeSignatureTextFontPt * 0.92f * (0.88f + 0.12f * hScale)).coerceIn(7.0f, 16f)
+        val signPlace = TestimonialPlanner.resolvedSignPlace(cfg, settings, students)
+        val sigTitle = cfg.headTeacherTitle.trim().ifBlank { "(প্রধান শিক্ষক)" }
+        val sigLines = buildList {
+            add(sigTitle)
+            if (signPlace.isNotBlank()) add(signPlace) else add(schoolName)
+        }
+        val maxSigW = min(210f, contentW * 0.42f)
+        val sigLineStep = sigTextPt * 1.32f
+        val sigCenterX = contentRight - max(88f, maxSigW * 0.46f)
+        val lastSigBaseline = contentBottom - 4f
+        val sigTextStartY = lastSigBaseline - (sigLines.size - 1) * sigLineStep
+        val topSigPaint = PdfGen.dualPaint(ctx, sigTextPt, true, bnFont, enFont, palette.inkDark)
+        PdfGen.shrinkMixedToFit(topSigPaint, sigLines.first(), maxSigW, minSize = 6.5f)
+        val sigTextTopY = sigTextStartY + topSigPaint.bn.fontMetrics.ascent
+
+        val sigAreaBottom = if (cfg.showSignatureLine) {
+            val sigLineY = sigTextTopY - cfg.safeSignatureLabelToLineGapPt
+            val lineHalfW = max(78f, min(92f, maxSigW * 0.45f))
+            val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = palette.sigLineColor
+                style = Paint.Style.STROKE
+                strokeWidth = 1.05f
+            }
+            c.drawLine(sigCenterX - lineHalfW, sigLineY, sigCenterX + lineHalfW, sigLineY, linePaint)
+            sigLineY - cfg.safeSignatureLineToImageGapPt
+        } else {
+            sigTextTopY - cfg.safeSignatureLineToImageGapPt
+        }
+
+        val hasSigImg = cfg.showSignatureImage && signatureBitmap != null && signatureBitmap.width > 0 && signatureBitmap.height > 0
+        var sigDrawW = 0f
+        var sigDrawH = 0f
+        if (hasSigImg && signatureBitmap != null) {
+            val maxW = 86f * cfg.safeSignatureScale
+            val maxH = 32f * cfg.safeSignatureScale
+            val scaleRatio = min(maxW / signatureBitmap.width, maxH / signatureBitmap.height)
+            sigDrawW = (signatureBitmap.width * scaleRatio).coerceAtLeast(14f)
+            sigDrawH = (signatureBitmap.height * scaleRatio).coerceAtLeast(8f)
+        }
+        val sigBlockTop = sigAreaBottom - sigDrawH
+        val sealTop = contentBottom - sealRadius * 2f
+        val footerTopLimit = min(sigBlockTop, sealTop) - 10f
+
+        // Compute middle content sizes (Intro + Student Name + 2x2 Cards + Closing Remarks)
+        val baseBodyPt = (cfg.safeBodyFontPt * 1.02f * (0.86f + 0.14f * hScale)).coerceIn(8.0f, 16.5f)
+        val heroNamePt = (cfg.safeBodyFontPt * 2.12f * (0.85f + 0.15f * hScale)).coerceIn(15f, 30f)
+        val cardLabelPt = (baseBodyPt * 0.74f).coerceIn(6.8f, 12f)
+        val cardValuePt = baseBodyPt
+        val cardH = (cardLabelPt * 1.35f + cardValuePt * 1.45f + 10f).coerceIn(30f, 44f)
+        val cardColGap = 12f
+        val cardRowGap = 7.5f * hScale
+        val cardGridH = cardH * 2f + cardRowGap
+
+        val remarkText = TestimonialPlanner.resolvedCornerRemarkLine(cfg, item, settings)
+        val closingText = TestimonialPlanner.resolvedClosingLine(cfg)
+        val closingPaint = PdfGen.dualPaint(ctx, baseBodyPt, false, bnFont, enFont, palette.closingInk)
+        val remarkLines = if (remarkText.isNotBlank()) wrapText(remarkText, closingPaint, contentW * 0.94f) else emptyList()
+        val closingLines = if (closingText.isNotBlank()) wrapText(closingText, closingPaint, contentW * 0.94f) else emptyList()
+        val allClosingLines = remarkLines + closingLines
+        val closingStep = (baseBodyPt * 1.62f).coerceIn(12f, 24f)
+        val totalClosingH = allClosingLines.size * closingStep
+
+        val introGap = 16f * hScale
+        val nameGap = (heroNamePt * 1.08f).coerceAtLeast(18f)
+        val cardsAfterNameGap = 13f * hScale
+        val closingTopGap = 16f * hScale
+        val neededMiddleH = introGap + nameGap + cardsAfterNameGap + cardGridH + closingTopGap + totalClosingH
+        val availableMiddleH = (footerTopLimit - y).coerceAtLeast(110f)
+        val extraSlack = (availableMiddleH - neededMiddleH).coerceAtLeast(0f)
+
+        // Intro Line
+        y += introGap + extraSlack * 0.12f
+        val introText = TestimonialPlanner.resolvedCornerIntroLine(cfg)
+        val introPaint = PdfGen.dualPaint(ctx, baseBodyPt, false, bnFont, enFont, palette.introInk)
+        PdfGen.shrinkMixedToFit(introPaint, introText, contentW * 0.94f, minSize = 7.5f)
+        PdfGen.drawMixedText(c, introText, cx, y, introPaint, Paint.Align.CENTER)
+
+        // Hero Student Name
+        y += nameGap + extraSlack * 0.08f
+        if (item.isBlank) {
+            val blankLinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = palette.labelMuted
+                style = Paint.Style.STROKE
+                strokeWidth = 0.9f
+                pathEffect = DashPathEffect(floatArrayOf(3f, 2.5f), 0f)
+            }
+            c.drawLine(cx - 105f, y + 2f, cx + 105f, y + 2f, blankLinePaint)
+        } else {
+            val namePaint = PdfGen.dualPaint(ctx, heroNamePt, true, bnFont, enFont, palette.inkDark)
+            PdfGen.shrinkMixedToFit(namePaint, item.studentName, contentW * 0.94f, minSize = 11f)
+            PdfGen.drawMixedText(c, item.studentName, cx, y, namePaint, Paint.Align.CENTER)
+        }
+
+        // 2x2 Info Card Grid
+        y += cardsAfterNameGap + extraSlack * 0.14f
+        val cardW = (contentW - cardColGap) / 2f
+        val classLabel = classShortBn(item.cls, settings).ifBlank { classNameBn(item.cls, settings) }
+        val rollLabel = if (item.isBlank) "......" else TestimonialPlanner.formatRoll(item.roll, cfg)
+        val yrLabel = if (item.isBlank) "......" else item.sessionYear
+
+        val cards = listOf(
+            "পিতার নাম" to item.fatherName,
+            "মাতার নাম" to item.motherName,
+            "জন্মতারিখ" to item.dateOfBirth,
+            "শ্রেণি · রোল · বর্ষ" to "$classLabel · $rollLabel · $yrLabel"
+        )
+        cards.forEachIndexed { idx, (label, value) ->
+            val col = idx % 2
+            val row = idx / 2
+            val cLeft = contentLeft + col * (cardW + cardColGap)
+            val cTop = y + row * (cardH + cardRowGap)
+            val cardRect = RectF(cLeft, cTop, cLeft + cardW, cTop + cardH)
+            drawCornerInfoCard(
+                ctx = ctx,
+                c = c,
+                cardRect = cardRect,
+                label = label,
+                value = value,
+                labelPt = cardLabelPt,
+                valuePt = cardValuePt,
+                palette = palette,
+                bnFont = bnFont,
+                enFont = enFont
+            )
+        }
+
+        // Closing Statement Lines
+        var closeY = y + cardGridH + closingTopGap + extraSlack * 0.16f
+        val maxCloseLines = ((footerTopLimit - closeY) / closingStep).toInt().coerceAtLeast(1)
+        allClosingLines.take(maxCloseLines).forEach { line ->
+            val lp = PdfGen.dualPaint(ctx, baseBodyPt, false, bnFont, enFont, palette.closingInk)
+            PdfGen.shrinkMixedToFit(lp, line, contentW * 0.96f, minSize = 7.5f)
+            PdfGen.drawMixedText(c, line, cx, closeY, lp, Paint.Align.CENTER)
+            closeY += closingStep
+        }
+
+        // Bottom-left Dashed Seal Circle
+        val sealCx = contentLeft + sealRadius
+        val sealCy = contentBottom - sealRadius
+        val sealCirclePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = palette.sealDashColor
+            style = Paint.Style.STROKE
+            strokeWidth = 1.05f
+            pathEffect = DashPathEffect(floatArrayOf(3.5f, 3.0f), 0f)
+        }
+        c.drawCircle(sealCx, sealCy, sealRadius, sealCirclePaint)
+        val sealTextPaint = PdfGen.dualPaint(ctx, (9.5f * hScale).coerceAtLeast(7f), false, bnFont, enFont, palette.labelMuted)
+        val sealBaseline = sealCy - (sealTextPaint.bn.ascent() + sealTextPaint.bn.descent()) / 2f
+        PdfGen.drawMixedText(c, "সিল", sealCx, sealBaseline, sealTextPaint, Paint.Align.CENTER)
+
+        // Bottom-right Signature Image & Labels
+        if (hasSigImg && signatureBitmap != null) {
+            val dst = RectF(
+                sigCenterX - sigDrawW / 2f,
+                sigAreaBottom - sigDrawH,
+                sigCenterX + sigDrawW / 2f,
+                sigAreaBottom
+            )
+            val sigPaint = Paint(Paint.FILTER_BITMAP_FLAG).apply {
+                if (bwFilter != null) colorFilter = bwFilter
+            }
+            c.drawBitmap(signatureBitmap, null, dst, sigPaint)
+        }
+
+        sigLines.forEachIndexed { idx, line ->
+            val isTitle = idx == 0
+            val p = PdfGen.dualPaint(
+                ctx = ctx,
+                size = sigTextPt,
+                bold = isTitle,
+                bnFontId = bnFont,
+                enFontId = enFont,
+                textColor = if (isTitle) palette.inkDark else palette.closingInk
+            )
+            PdfGen.shrinkMixedToFit(p, line, maxSigW, minSize = 6.5f)
+            PdfGen.drawMixedText(c, line, sigCenterX, sigTextStartY + idx * sigLineStep, p, Paint.Align.CENTER)
+        }
+    }
+
+    private fun drawCornerQuarterCircles(
+        c: Canvas,
+        rect: RectF,
+        palette: CornerPalette
+    ) {
+        val r = 28.5f
+        val off = 2.6f
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = palette.cornerArcColor
+            if (palette.cornersFilled) {
+                style = Paint.Style.FILL
+            } else {
+                style = Paint.Style.STROKE
+                strokeWidth = 1.4f
+                strokeJoin = Paint.Join.MITER
+            }
+        }
+        val corners = listOf(
+            Triple(rect.left + off, rect.top + off, 0f),
+            Triple(rect.right - off, rect.top + off, 90f),
+            Triple(rect.right - off, rect.bottom - off, 180f),
+            Triple(rect.left + off, rect.bottom - off, 270f)
+        )
+        corners.forEach { (ox, oy, startAngle) ->
+            val oval = RectF(ox - r, oy - r, ox + r, oy + r)
+            c.drawArc(oval, startAngle, 90f, true, paint)
+        }
+    }
+
+    private fun drawCornerDiamond(
+        c: Canvas,
+        cx: Float,
+        cy: Float,
+        halfDiag: Float,
+        palette: CornerPalette
+    ) {
+        val path = Path().apply {
+            moveTo(cx, cy - halfDiag)
+            lineTo(cx + halfDiag, cy)
+            lineTo(cx, cy + halfDiag)
+            lineTo(cx - halfDiag, cy)
+            close()
+        }
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = palette.primaryAccent
+            if (palette.diamondsFilled) {
+                style = Paint.Style.FILL
+            } else {
+                style = Paint.Style.STROKE
+                strokeWidth = 1.1f
+            }
+        }
+        c.drawPath(path, paint)
+    }
+
+    private fun drawCornerInfoCard(
+        ctx: Context?,
+        c: Canvas,
+        cardRect: RectF,
+        label: String,
+        value: String,
+        labelPt: Float,
+        valuePt: Float,
+        palette: CornerPalette,
+        bnFont: String,
+        enFont: String
+    ) {
+        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = palette.cardBg
+            style = Paint.Style.FILL
+        }
+        if (palette.cardCornerRadius > 0f) {
+            c.drawRoundRect(cardRect, palette.cardCornerRadius, palette.cardCornerRadius, bgPaint)
+        } else {
+            c.drawRect(cardRect, bgPaint)
+        }
+
+        if (palette.cardOuterBorder != null) {
+            val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = palette.cardOuterBorder
+                style = Paint.Style.STROKE
+                strokeWidth = 0.75f
+            }
+            if (palette.cardCornerRadius > 0f) {
+                c.drawRoundRect(cardRect, palette.cardCornerRadius, palette.cardCornerRadius, borderPaint)
+            } else {
+                c.drawRect(cardRect, borderPaint)
+            }
+        }
+
+        // Accent bottom line
+        val bottomStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = palette.cardBottomBorder
+            style = Paint.Style.STROKE
+            strokeWidth = 1.5f
+        }
+        val radInset = if (palette.cardCornerRadius > 0f) 2.2f else 0f
+        c.drawLine(
+            cardRect.left + radInset,
+            cardRect.bottom,
+            cardRect.right - radInset,
+            cardRect.bottom,
+            bottomStroke
+        )
+
+        val padH = 12f
+        val textMaxW = (cardRect.width() - padH * 2f).coerceAtLeast(40f)
+        val labelPaint = PdfGen.dualPaint(ctx, labelPt, false, bnFont, enFont, palette.labelMuted)
+        val labelY = cardRect.top + 5.5f + labelPt * 0.92f
+        PdfGen.drawMixedText(c, label, cardRect.left + padH, labelY, labelPaint, Paint.Align.LEFT)
+
+        val cleanVal = value.trim()
+        val valueY = cardRect.bottom - 7.5f
+        if (cleanVal.isBlank()) {
+            val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = palette.labelMuted
+                style = Paint.Style.STROKE
+                strokeWidth = 0.75f
+                pathEffect = DashPathEffect(floatArrayOf(2.2f, 2.0f), 0f)
+            }
+            c.drawLine(cardRect.left + padH, valueY - 1f, cardRect.right - padH, valueY - 1f, dotPaint)
+        } else {
+            val valPaint = PdfGen.dualPaint(ctx, valuePt, false, bnFont, enFont, palette.inkDark)
+            PdfGen.shrinkMixedToFit(valPaint, cleanVal, textMaxW, minSize = 7.0f)
+            PdfGen.drawMixedText(c, cleanVal, cardRect.left + padH, valueY, valPaint, Paint.Align.LEFT)
+        }
     }
 
     private sealed interface LayoutAtom {
@@ -1431,10 +2335,11 @@ object TestimonialPdfGen {
         cx: Float,
         cy: Float,
         radius: Float,
-        bnFont: String
+        bnFont: String,
+        isBw: Boolean = false
     ) {
         val outerGreen = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xFF006A4E.toInt()
+            color = if (isBw) 0xFF333333.toInt() else 0xFF006A4E.toInt()
             style = Paint.Style.FILL
         }
         val whiteRing = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -1442,16 +2347,16 @@ object TestimonialPdfGen {
             style = Paint.Style.FILL
         }
         val innerRed = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xFFF42A41.toInt()
+            color = if (isBw) 0xFF555555.toInt() else 0xFFF42A41.toInt()
             style = Paint.Style.FILL
         }
         val goldBorder = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xFFD97706.toInt()
+            color = if (isBw) 0xFFCCCCCC.toInt() else 0xFFD97706.toInt()
             style = Paint.Style.STROKE
             strokeWidth = 0.8f
         }
         val mapGold = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xFFFACC15.toInt()
+            color = if (isBw) 0xFFEEEEEE.toInt() else 0xFFFACC15.toInt()
             style = Paint.Style.FILL
         }
 
@@ -1479,7 +2384,7 @@ object TestimonialPdfGen {
         c.drawPath(mapPath, mapGold)
 
         val starPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xFFFACC15.toInt()
+            color = if (isBw) 0xFFEEEEEE.toInt() else 0xFFFACC15.toInt()
             style = Paint.Style.FILL
         }
         listOf(-18f, 18f, 162f, 198f).forEach { deg ->

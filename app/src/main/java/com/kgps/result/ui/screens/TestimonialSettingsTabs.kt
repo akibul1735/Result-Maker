@@ -87,6 +87,7 @@ import com.kgps.result.TestimonialBodyPreset
 import com.kgps.result.TestimonialBorderStyle
 import com.kgps.result.TestimonialConfig
 import com.kgps.result.TestimonialCustomAssets
+import com.kgps.result.TestimonialLayoutTemplate
 import com.kgps.result.TestimonialPageSize
 import com.kgps.result.TestimonialPlanner
 import com.kgps.result.TestimonialSelectionMode
@@ -968,24 +969,26 @@ internal fun TestimonialContentAndBodyTab(
             placeholder = config.bodyPreset.defaultClosing,
             testTag = "testimonial_closing_line_input"
         )
-        Surface(
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, SlateOutline.copy(alpha = 0.8f)),
-            shape = RoundedCornerShape(8.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
-                AdmitCompactSliderControl(
-                    label = "মূল বক্তব্য উপরে ↔ নিচে (গ্যাপ)",
-                    value = config.safeBodyTopGapPt,
-                    defaultValue = 52f,
-                    valueRange = 22f..130f,
-                    snapStep = 1f,
-                    resetThreshold = 0.5f,
-                    onValueChange = { onUpdateConfig(config.copy(bodyTopGapPt = it)) },
-                    sliderTestTag = "testimonial_body_top_gap_slider",
-                    resetTestTag = "testimonial_body_top_gap_reset"
-                )
+        if (config.layoutTemplate == TestimonialLayoutTemplate.CLASSIC_SCROLL) {
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, SlateOutline.copy(alpha = 0.8f)),
+                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
+                    AdmitCompactSliderControl(
+                        label = "মূল বক্তব্য উপরে ↔ নিচে (গ্যাপ)",
+                        value = config.safeBodyTopGapPt,
+                        defaultValue = 52f,
+                        valueRange = 22f..130f,
+                        snapStep = 1f,
+                        resetThreshold = 0.5f,
+                        onValueChange = { onUpdateConfig(config.copy(bodyTopGapPt = it)) },
+                        sliderTestTag = "testimonial_body_top_gap_slider",
+                        resetTestTag = "testimonial_body_top_gap_reset"
+                    )
+                }
             }
         }
     }
@@ -1405,8 +1408,89 @@ internal fun TestimonialDesignAndFontTab(
 ) {
     val bnFontName = BENGALI_PDF_FONT_LIST.find { it.id == config.bnFontId }?.labelBn ?: "নোতো সেরিফ বাংলা"
     val enFontName = ENGLISH_PDF_FONT_LIST.find { it.id == config.enFontId }?.labelBn ?: "টাইমস নিউ রোমান"
+    val isClassic = config.layoutTemplate == TestimonialLayoutTemplate.CLASSIC_SCROLL
 
-    AdmitSectionGroupCard(title = "কাগজ, মার্জিন ও বর্ডার কাঠামো") {
+    AdmitSectionGroupCard(title = "প্রশংসাপত্রের ফরমেট ও রঙ") {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            TestimonialLayoutTemplate.entries.forEach { tpl ->
+                val isSelected = config.layoutTemplate == tpl
+                val (swatchBorder, swatchAccent, swatchBg) = when (tpl) {
+                    TestimonialLayoutTemplate.CLASSIC_SCROLL -> Triple(Color(0xFF1E293B), Color(0xFF64748B), Color(0xFFF8FAFC))
+                    TestimonialLayoutTemplate.MODERN_CORNER_COLOR -> Triple(Color(0xFF7A1F2B), Color(0xFFB8913A), Color(0xFFFBF5EA))
+                    TestimonialLayoutTemplate.MODERN_CORNER_BW -> Triple(Color(0xFF222222), Color(0xFF8A8A8A), Color(0xFFF7F7F7))
+                }
+                Surface(
+                    onClick = { onUpdateConfig(config.copy(layoutTemplate = tpl)) },
+                    color = if (isSelected) TealSoft else MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(
+                        width = if (isSelected) 1.5.dp else 1.dp,
+                        color = if (isSelected) TealPrimary else SlateOutline
+                    ),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 50.dp)
+                        .testTag("testimonial_layout_tpl_${tpl.name.lowercase()}")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        // Miniature format preview badge
+                        Surface(
+                            color = swatchBg,
+                            border = BorderStroke(1.8.dp, swatchBorder),
+                            shape = RoundedCornerShape(5.dp),
+                            modifier = Modifier.size(width = 36.dp, height = 28.dp)
+                        ) {
+                            Box(modifier = Modifier.padding(3.dp)) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(8.dp)
+                                        .align(Alignment.TopStart)
+                                        .background(swatchAccent, RoundedCornerShape(bottomEnd = 6.dp))
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(0.62f)
+                                        .height(3.dp)
+                                        .align(Alignment.Center)
+                                        .background(swatchBorder, RoundedCornerShape(2.dp))
+                                )
+                            }
+                        }
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                            Text(
+                                text = tpl.labelBn,
+                                fontSize = 11.5.sp,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+                                color = if (isSelected) TealDark else SlateText
+                            )
+                            Text(
+                                text = tpl.subtitleBn,
+                                fontSize = 9.5.sp,
+                                color = SlateMuted
+                            )
+                        }
+                        if (isSelected) {
+                            Icon(
+                                Icons.Rounded.CheckCircle,
+                                contentDescription = "নির্বাচিত",
+                                tint = TealPrimary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    AdmitSectionGroupCard(title = "কাগজ, মার্জিন ও কাঠামো") {
         AdmitSegmentedOptionBar(
             items = TestimonialPageSize.entries.map { it to it.labelBn },
             selected = config.pageSize,
@@ -1437,15 +1521,17 @@ internal fun TestimonialDesignAndFontTab(
             },
             testTag = "testimonial_opt_bn_num"
         )
-        AdmitCompactPickerBox(
-            label = "বর্ডার স্টাইল",
-            valueText = config.borderStyle.labelBn,
-            options = TestimonialBorderStyle.entries,
-            selectedValue = config.borderStyle,
-            optionLabel = { it.labelBn },
-            onSelect = { onUpdateConfig(config.copy(borderStyle = it)) },
-            testTag = "testimonial_border_style_picker"
-        )
+        if (isClassic) {
+            AdmitCompactPickerBox(
+                label = "বর্ডার স্টাইল",
+                valueText = config.borderStyle.labelBn,
+                options = TestimonialBorderStyle.entries,
+                selectedValue = config.borderStyle,
+                optionLabel = { it.labelBn },
+                onSelect = { onUpdateConfig(config.copy(borderStyle = it)) },
+                testTag = "testimonial_border_style_picker"
+            )
+        }
         Surface(
             color = MaterialTheme.colorScheme.surface,
             border = BorderStroke(1.dp, SlateOutline.copy(alpha = 0.8f)),
@@ -1485,37 +1571,39 @@ internal fun TestimonialDesignAndFontTab(
         }
     }
 
-    AdmitSectionGroupCard(title = "পাশের / কর্নার ডিজাইন আপলোড") {
-        Text(
-            text = "নিজস্ব কোণার নকশা (কর্নার অর্নামেন্ট) বা সম্পূর্ণ বর্ডার ফ্রেম ছবি আপলোড করলে ৪ কোণায়/ফ্রেমে স্বয়ংক্রিয়ভাবে বসবে।",
-            fontSize = 10.sp,
-            color = SlateMuted
-        )
-        TestimonialCustomAssetSlotCard(
-            slot = TestimonialAssetSlot.SIDE_ORNAMENT,
-            subtitle = "PNG বা সাদা ব্যাকগ্রাউন্ডের নকশা (৪ কোণা বা পুরো ফ্রেম)",
-            bitmap = customAssets.sideOrnament,
-            onPickGallery = { onPickCustomAssetFromGallery(TestimonialAssetSlot.SIDE_ORNAMENT) },
-            onPickFile = { onPickCustomAssetFromFiles(TestimonialAssetSlot.SIDE_ORNAMENT) },
-            onClear = { onClearCustomAsset(TestimonialAssetSlot.SIDE_ORNAMENT) }
-        )
-        if (customAssets.sideOrnament != null) {
-            AdmitSegmentedOptionBar(
-                items = TestimonialSideDesignMode.entries.map { it to it.labelBn },
-                selected = config.sideDesignMode,
-                onSelect = { onUpdateConfig(config.copy(sideDesignMode = it)) },
-                tagPrefix = "testimonial_side_design_mode"
+    if (isClassic) {
+        AdmitSectionGroupCard(title = "পাশের / কর্নার ডিজাইন আপলোড") {
+            Text(
+                text = "নিজস্ব কোণার নকশা (কর্নার অর্নামেন্ট) বা সম্পূর্ণ বর্ডার ফ্রেম ছবি আপলোড করলে ৪ কোণায়/ফ্রেমে স্বয়ংক্রিয়ভাবে বসবে।",
+                fontSize = 10.sp,
+                color = SlateMuted
             )
-            if (config.sideDesignMode == TestimonialSideDesignMode.FOUR_CORNERS) {
-                AdmitCompactPickerBox(
-                    label = "কর্নার ডিজাইনের আকার",
-                    valueText = "${bn(config.safeSideDesignSizePt.toInt().toString())}pt",
-                    options = TESTIMONIAL_SIDE_SIZE_OPTIONS,
-                    selectedValue = TESTIMONIAL_SIDE_SIZE_OPTIONS.minByOrNull { kotlin.math.abs(it - config.safeSideDesignSizePt) } ?: 88f,
-                    optionLabel = { "${bn(it.toInt().toString())}pt" },
-                    onSelect = { onUpdateConfig(config.copy(sideDesignSizePt = it)) },
-                    testTag = "testimonial_side_size_picker"
+            TestimonialCustomAssetSlotCard(
+                slot = TestimonialAssetSlot.SIDE_ORNAMENT,
+                subtitle = "PNG বা সাদা ব্যাকগ্রাউন্ডের নকশা (৪ কোণা বা পুরো ফ্রেম)",
+                bitmap = customAssets.sideOrnament,
+                onPickGallery = { onPickCustomAssetFromGallery(TestimonialAssetSlot.SIDE_ORNAMENT) },
+                onPickFile = { onPickCustomAssetFromFiles(TestimonialAssetSlot.SIDE_ORNAMENT) },
+                onClear = { onClearCustomAsset(TestimonialAssetSlot.SIDE_ORNAMENT) }
+            )
+            if (customAssets.sideOrnament != null) {
+                AdmitSegmentedOptionBar(
+                    items = TestimonialSideDesignMode.entries.map { it to it.labelBn },
+                    selected = config.sideDesignMode,
+                    onSelect = { onUpdateConfig(config.copy(sideDesignMode = it)) },
+                    tagPrefix = "testimonial_side_design_mode"
                 )
+                if (config.sideDesignMode == TestimonialSideDesignMode.FOUR_CORNERS) {
+                    AdmitCompactPickerBox(
+                        label = "কর্নার ডিজাইনের আকার",
+                        valueText = "${bn(config.safeSideDesignSizePt.toInt().toString())}pt",
+                        options = TESTIMONIAL_SIDE_SIZE_OPTIONS,
+                        selectedValue = TESTIMONIAL_SIDE_SIZE_OPTIONS.minByOrNull { kotlin.math.abs(it - config.safeSideDesignSizePt) } ?: 88f,
+                        optionLabel = { "${bn(it.toInt().toString())}pt" },
+                        onSelect = { onUpdateConfig(config.copy(sideDesignSizePt = it)) },
+                        testTag = "testimonial_side_size_picker"
+                    )
+                }
             }
         }
     }
@@ -1670,7 +1758,7 @@ internal fun TestimonialDesignAndFontTab(
                 )
                 HorizontalDivider(color = SlateOutline.copy(alpha = 0.35f))
                 AdmitCompactSliderControl(
-                    label = "ব্যানার শিরোনাম (প্রশংসাপত্র)",
+                    label = if (isClassic) "ব্যানার শিরোনাম (প্রশংসাপত্র)" else "শিরোনাম (প্রশংসাপত্র/প্রত্যয়ন)",
                     value = config.safeBannerFontPt,
                     defaultValue = 20.5f,
                     valueRange = 12f..28f,
