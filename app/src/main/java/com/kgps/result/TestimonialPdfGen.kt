@@ -282,11 +282,9 @@ object TestimonialPdfGen {
         val cx = rect.centerX()
         var y = rect.top + (16f * hScale).coerceAtLeast(11f)
 
-        val schoolPt = (if (isLegal) 10.6f else 9.8f) * (0.84f + 0.16f * hScale)
-        val addrPt = (if (isLegal) 8.6f else 8.0f) * (0.86f + 0.14f * hScale)
-        val metaPt = (if (isLegal) 9.6f else 8.8f) * (0.84f + 0.16f * hScale)
-        val infoPt = (if (isLegal) 9.6f else 8.8f) * (0.84f + 0.16f * hScale)
-        val boxTextPt = (if (isLegal) 8.6f else 8.0f) * (0.86f + 0.14f * hScale)
+        val schoolPt = cfg.safeCounterfoilSchoolFontPt * (0.86f + 0.14f * hScale)
+        val stubBodyPt = cfg.safeCounterfoilBodyFontPt * (0.86f + 0.14f * hScale)
+        val bannerStubPt = cfg.safeCounterfoilBannerFontPt * (0.90f + 0.10f * hScale)
 
         val schoolName = TestimonialPlanner.resolvedSchoolName(cfg, settings)
         val schoolPaint = PdfGen.dualPaint(ctx, schoolPt, true, bnFont, enFont, INK_PRIMARY)
@@ -295,14 +293,14 @@ object TestimonialPdfGen {
             y += schoolPt * 1.24f
         } else {
             val singleLineTry = PdfGen.dualPaint(ctx, schoolPt, true, bnFont, enFont, INK_PRIMARY)
-            PdfGen.shrinkMixedToFit(singleLineTry, schoolName, innerW, minSize = 8.0f)
+            PdfGen.shrinkMixedToFit(singleLineTry, schoolName, innerW, minSize = min(7.0f, schoolPt * 0.78f))
             if (PdfGen.measureMixedText(schoolName, singleLineTry) <= innerW) {
                 PdfGen.drawMixedText(c, schoolName, cx, y, singleLineTry, Paint.Align.CENTER)
                 y += schoolPt * 1.24f
             } else {
                 wrapText(schoolName, schoolPaint, innerW).take(2).forEach { line ->
                     val lp = PdfGen.dualPaint(ctx, schoolPt * 0.94f, true, bnFont, enFont, INK_PRIMARY)
-                    PdfGen.shrinkMixedToFit(lp, line, innerW, minSize = 7.0f)
+                    PdfGen.shrinkMixedToFit(lp, line, innerW, minSize = min(6.5f, schoolPt * 0.74f))
                     PdfGen.drawMixedText(c, line, cx, y, lp, Paint.Align.CENTER)
                     y += schoolPt * 1.18f
                 }
@@ -311,21 +309,22 @@ object TestimonialPdfGen {
 
         val address = TestimonialPlanner.resolvedSchoolAddress(cfg, settings, students)
         if (address.isNotBlank()) {
-            val addrPaint = PdfGen.dualPaint(ctx, addrPt, false, bnFont, enFont, INK_SECONDARY)
+            val addrPaint = PdfGen.dualPaint(ctx, stubBodyPt, false, bnFont, enFont, INK_SECONDARY)
             wrapText(address, addrPaint, innerW).take(2).forEach { line ->
-                val lp = PdfGen.dualPaint(ctx, addrPt, false, bnFont, enFont, INK_SECONDARY)
-                PdfGen.shrinkMixedToFit(lp, line, innerW, minSize = 6.5f)
+                val lp = PdfGen.dualPaint(ctx, stubBodyPt, false, bnFont, enFont, INK_SECONDARY)
+                PdfGen.shrinkMixedToFit(lp, line, innerW, minSize = min(6.2f, stubBodyPt * 0.78f))
                 PdfGen.drawMixedText(c, line, cx, y, lp, Paint.Align.CENTER)
-                y += addrPt * 1.24f
+                y += stubBodyPt * 1.24f
             }
         }
 
         val estd = cfg.establishedYear.trim()
         if (estd.isNotBlank()) {
             val estdText = "স্থাপিত: ${TestimonialPlanner.formatDigits(estd, cfg.numeralMode)}"
-            val estdPaint = PdfGen.dualPaint(ctx, addrPt, false, bnFont, enFont, INK_SECONDARY)
+            val estdPaint = PdfGen.dualPaint(ctx, stubBodyPt, false, bnFont, enFont, INK_SECONDARY)
+            PdfGen.shrinkMixedToFit(estdPaint, estdText, innerW, minSize = min(6.2f, stubBodyPt * 0.78f))
             PdfGen.drawMixedText(c, estdText, cx, y, estdPaint, Paint.Align.CENTER)
-            y += addrPt * 1.24f
+            y += stubBodyPt * 1.24f
         } else {
             y += 2f
         }
@@ -341,7 +340,7 @@ object TestimonialPdfGen {
             w = bannerW,
             h = bannerH,
             title = TestimonialPlanner.resolvedBannerTitle(cfg),
-            fontSize = if (isLegal) 11.4f else 10.4f,
+            fontSize = bannerStubPt,
             bnFont = bnFont,
             enFont = enFont
         )
@@ -359,24 +358,26 @@ object TestimonialPdfGen {
         // Distribute the 3 info blocks cleanly down through the middle of the office copy
         val stubTextAreaTop = y
         val stubAvailableMid = (box1Top - stubTextAreaTop).coerceAtLeast(110f)
-        val topLeadGap = (stubAvailableMid * 0.085f).coerceIn(10f, 30f)
-        val groupGap1 = (stubAvailableMid * 0.068f).coerceIn(8f, 24f)
-        val groupGap2 = (stubAvailableMid * 0.065f).coerceIn(8f, 22f)
-        val lineExtra = (stubAvailableMid * 0.011f).coerceIn(1.8f, 3.6f)
+        val estTextLinesH = stubBodyPt * 1.38f * 10.5f
+        val remainingMid = (stubAvailableMid - estTextLinesH).coerceAtLeast(14f)
+        val topLeadGap = (remainingMid * 0.22f).coerceIn(6f, 28f)
+        val groupGap1 = (remainingMid * 0.18f).coerceIn(5f, 22f)
+        val groupGap2 = (remainingMid * 0.18f).coerceIn(5f, 22f)
+        val lineExtra = (remainingMid * 0.025f).coerceIn(1.0f, 3.6f)
 
         y = stubTextAreaTop + topLeadGap
 
-        val metaPaint = PdfGen.dualPaint(ctx, metaPt, false, bnFont, enFont, INK_PRIMARY)
+        val metaPaint = PdfGen.dualPaint(ctx, stubBodyPt, false, bnFont, enFont, INK_PRIMARY)
         val serialVal = if (item.serialText.isBlank()) "...................." else item.serialText
         val serialLine = "সিরিয়াল নম্বর: $serialVal"
-        val serialP = PdfGen.dualPaint(ctx, metaPt, false, bnFont, enFont, INK_PRIMARY)
-        PdfGen.shrinkMixedToFit(serialP, serialLine, innerW, minSize = 7.0f)
+        val serialP = PdfGen.dualPaint(ctx, stubBodyPt, false, bnFont, enFont, INK_PRIMARY)
+        PdfGen.shrinkMixedToFit(serialP, serialLine, innerW, minSize = min(6.2f, stubBodyPt * 0.78f))
         PdfGen.drawMixedText(c, serialLine, innerLeft, y, serialP, Paint.Align.LEFT)
-        y += metaPt * 1.65f
+        y += stubBodyPt * 1.55f
         val dateLine = "তারিখ: ${TestimonialPlanner.resolvedIssueDate(cfg)}"
-        PdfGen.shrinkMixedToFit(metaPaint, dateLine, innerW, minSize = 7.0f)
+        PdfGen.shrinkMixedToFit(metaPaint, dateLine, innerW, minSize = min(6.2f, stubBodyPt * 0.78f))
         PdfGen.drawMixedText(c, dateLine, innerLeft, y, metaPaint, Paint.Align.LEFT)
-        y += groupGap1 + metaPt * 1.15f
+        y += groupGap1 + stubBodyPt * 1.15f
 
         val infoPairs = listOf(
             "নাম:" to item.studentName,
@@ -393,7 +394,7 @@ object TestimonialPdfGen {
                 maxW = innerW,
                 label = label,
                 value = value,
-                fontSize = infoPt,
+                fontSize = stubBodyPt,
                 bnFont = bnFont,
                 enFont = enFont
             )
@@ -417,7 +418,7 @@ object TestimonialPdfGen {
                 maxW = innerW,
                 label = label,
                 value = value,
-                fontSize = infoPt,
+                fontSize = stubBodyPt,
                 bnFont = bnFont,
                 enFont = enFont
             )
@@ -435,14 +436,14 @@ object TestimonialPdfGen {
             strokeWidth = 0.7f
             pathEffect = DashPathEffect(floatArrayOf(1.8f, 1.8f), 0f)
         }
-        val boxTextPaint = PdfGen.dualPaint(ctx, boxTextPt, false, bnFont, enFont, INK_PRIMARY)
+        val boxTextPaint = PdfGen.dualPaint(ctx, stubBodyPt, false, bnFont, enFont, INK_PRIMARY)
 
         if (box1Top >= y + 2f) {
             val r1 = RectF(innerLeft + 1f, box1Top, innerRight - 1f, box1Bottom)
             c.drawRoundRect(r1, 9f, 9f, boxPaint)
             val l1 = "ছাত্র/ছাত্রীর স্বাক্ষর:"
-            val p1 = PdfGen.dualPaint(ctx, boxTextPt, false, bnFont, enFont, INK_PRIMARY)
-            PdfGen.shrinkMixedToFit(p1, l1, r1.width() - 32f, minSize = 6.5f)
+            val p1 = PdfGen.dualPaint(ctx, stubBodyPt, false, bnFont, enFont, INK_PRIMARY)
+            PdfGen.shrinkMixedToFit(p1, l1, r1.width() - 32f, minSize = min(6.2f, stubBodyPt * 0.78f))
             val row1Y = r1.top + boxH * 0.42f
             val row2Y = r1.top + boxH * 0.76f
             PdfGen.drawMixedText(c, l1, r1.left + 8f, row1Y, p1, Paint.Align.LEFT)
@@ -450,13 +451,28 @@ object TestimonialPdfGen {
             if (l1End < r1.right - 8f) {
                 c.drawLine(l1End, row1Y + 1f, r1.right - 8f, row1Y + 1f, dotPaint)
             }
-            PdfGen.drawMixedText(c, "তারিখ:", r1.left + 8f, row2Y, boxTextPaint, Paint.Align.LEFT)
+            val dateBoxP = PdfGen.dualPaint(ctx, stubBodyPt, false, bnFont, enFont, INK_PRIMARY)
+            PdfGen.shrinkMixedToFit(dateBoxP, "তারিখ:", r1.width() - 16f, minSize = min(6.2f, stubBodyPt * 0.78f))
+            PdfGen.drawMixedText(c, "তারিখ:", r1.left + 8f, row2Y, dateBoxP, Paint.Align.LEFT)
 
             val r2 = RectF(innerLeft + 1f, box2Top, innerRight - 1f, box2Bottom)
             c.drawRoundRect(r2, 9f, 9f, boxPaint)
             val l2 = "প্রদানকারী শিক্ষকের স্বাক্ষর:"
-            val p2 = PdfGen.dualPaint(ctx, boxTextPt, false, bnFont, enFont, INK_PRIMARY)
-            PdfGen.shrinkMixedToFit(p2, l2, r2.width() - 30f, minSize = 6.2f)
+            val p2 = PdfGen.dualPaint(ctx, stubBodyPt, false, bnFont, enFont, INK_PRIMARY)
+            PdfGen.shrinkMixedToFit(p2, l2, r2.width() - 30f, minSize = min(6.0f, stubBodyPt * 0.75f))
+            PdfGen.drawMixedText(c, l2, r2.left + 8f, r2.top + boxH * 0.42f, p2, Paint.Align.LEFT)
+            val l2End = r2.left + 8f + PdfGen.measureMixedText(l2, p2) + 4f
+            if (l2End < r2.right - 8f) {
+                c.drawLine(l2End, r2.top + boxH * 0.42f + 1f, r2.right - 8f, r2.top + boxH * 0.42f + 1f, dotPaint)
+            }
+            PdfGen.drawMixedText(c, "তারিখ:", r2.left + 8f, r2.top + boxH * 0.76f, dateBoxP, Paint.Align.LEFT)
+        } else if (box2Top >= y + 2f) {
+            // Fallback: draw at least issuer signature box if tall stub content encroaches slightly
+            val r2 = RectF(innerLeft + 1f, box2Top, innerRight - 1f, box2Bottom)
+            c.drawRoundRect(r2, 9f, 9f, boxPaint)
+            val l2 = "প্রদানকারী শিক্ষকের স্বাক্ষর:"
+            val p2 = PdfGen.dualPaint(ctx, stubBodyPt, false, bnFont, enFont, INK_PRIMARY)
+            PdfGen.shrinkMixedToFit(p2, l2, r2.width() - 30f, minSize = min(6.0f, stubBodyPt * 0.75f))
             PdfGen.drawMixedText(c, l2, r2.left + 8f, r2.top + boxH * 0.42f, p2, Paint.Align.LEFT)
             val l2End = r2.left + 8f + PdfGen.measureMixedText(l2, p2) + 4f
             if (l2End < r2.right - 8f) {
@@ -482,10 +498,10 @@ object TestimonialPdfGen {
         val p = PdfGen.dualPaint(ctx, fontSize, false, bnFont, enFont, INK_PRIMARY)
         val lines = wrapText(text, p, maxW).take(2)
         var curY = y
-        val step = fontSize * 1.40f
+        val step = fontSize * 1.38f
         lines.forEach { line ->
             val lp = PdfGen.dualPaint(ctx, fontSize, false, bnFont, enFont, INK_PRIMARY)
-            PdfGen.shrinkMixedToFit(lp, line, maxW, minSize = 6.8f)
+            PdfGen.shrinkMixedToFit(lp, line, maxW, minSize = min(6.2f, fontSize * 0.78f))
             PdfGen.drawMixedText(c, line, x, curY, lp, Paint.Align.LEFT)
             curY += step
         }
@@ -596,52 +612,61 @@ object TestimonialPdfGen {
         val centerMaxW = (contentW - leftReserve - rightReserve).coerceAtLeast(160f)
         var y = headerTop + 11f
 
+        val govtPt = cfg.safeGovtHeaderFontPt
         if (cfg.showGovtHeader) {
             val govtLines = listOf(cfg.govtLine1, cfg.govtLine2, cfg.govtLine3)
                 .map { it.trim() }
                 .filter { it.isNotEmpty() }
             govtLines.forEach { line ->
-                val gp = PdfGen.dualPaint(ctx, 10.0f, false, bnFont, enFont, INK_PRIMARY)
-                PdfGen.shrinkMixedToFit(gp, line, centerMaxW, minSize = 7f)
+                val gp = PdfGen.dualPaint(ctx, govtPt, false, bnFont, enFont, INK_PRIMARY)
+                PdfGen.shrinkMixedToFit(gp, line, centerMaxW, minSize = 6.5f)
                 PdfGen.drawMixedText(c, line, cx, y, gp, Paint.Align.CENTER)
-                y += 12.6f
+                y += govtPt * 1.24f
             }
             y += 4.0f
         } else {
             y += 8f
         }
 
+        val schoolPt = cfg.safeSchoolFontPt
         val schoolName = TestimonialPlanner.resolvedSchoolName(cfg, settings)
-        val schoolPaint = PdfGen.dualPaint(ctx, 18.8f, true, bnFont, enFont, INK_PRIMARY)
+        val schoolPaint = PdfGen.dualPaint(ctx, schoolPt, true, bnFont, enFont, INK_PRIMARY)
         val schoolMaxW = if (logoCy + logoSize / 2f < y - 4f) {
             (contentW - 24f).coerceAtLeast(centerMaxW)
         } else {
             (centerMaxW + 18f).coerceAtMost(contentW - 16f)
         }
-        PdfGen.shrinkMixedToFit(schoolPaint, schoolName, schoolMaxW, step = 0.4f, minSize = 11.0f)
+        PdfGen.shrinkMixedToFit(schoolPaint, schoolName, schoolMaxW, step = 0.4f, minSize = 9.0f)
         PdfGen.drawMixedText(c, schoolName, cx, y + 3f, schoolPaint, Paint.Align.CENTER)
-        y += 20.5f
+        y += (schoolPt * 1.12f).coerceAtLeast(16f)
 
+        val addrPt = cfg.safeAddressFontPt
         val schoolAddress = TestimonialPlanner.resolvedSchoolAddress(cfg, settings, students)
         if (schoolAddress.isNotBlank()) {
-            val addrPaint = PdfGen.dualPaint(ctx, 10.0f, false, bnFont, enFont, INK_PRIMARY)
-            PdfGen.shrinkMixedToFit(addrPaint, schoolAddress, centerMaxW, minSize = 7.5f)
+            val addrPaint = PdfGen.dualPaint(ctx, addrPt, false, bnFont, enFont, INK_PRIMARY)
+            PdfGen.shrinkMixedToFit(addrPaint, schoolAddress, centerMaxW, minSize = 6.5f)
             PdfGen.drawMixedText(c, schoolAddress, cx, y, addrPaint, Paint.Align.CENTER)
-            y += 12.5f
+            y += addrPt * 1.24f
         }
 
         val estd = cfg.establishedYear.trim()
         if (estd.isNotBlank()) {
             val estdText = "স্থাপিত: ${TestimonialPlanner.formatDigits(estd, cfg.numeralMode)}"
-            val estdPaint = PdfGen.dualPaint(ctx, 9.6f, false, bnFont, enFont, INK_PRIMARY)
+            val estdPaint = PdfGen.dualPaint(ctx, addrPt, false, bnFont, enFont, INK_PRIMARY)
+            PdfGen.shrinkMixedToFit(estdPaint, estdText, centerMaxW, minSize = 6.5f)
             PdfGen.drawMixedText(c, estdText, cx, y, estdPaint, Paint.Align.CENTER)
-            y += 11f
+            y += addrPt * 1.18f
         }
 
         // Centered Scroll Ribbon Banner using authentic bundled scroll asset
         val bannerW = (contentW * 0.37f).coerceIn(184f, 256f)
         val bannerH = bannerW / 2.737f
         val bannerTopY = y - 2f
+        val bannerTitlePt = if (cfg.pageSize == TestimonialPageSize.US_LEGAL) {
+            cfg.safeBannerFontPt
+        } else {
+            (cfg.safeBannerFontPt * 0.90f).coerceAtLeast(10f)
+        }
         drawScrollBanner(
             ctx = ctx,
             c = c,
@@ -650,18 +675,19 @@ object TestimonialPdfGen {
             w = bannerW,
             h = bannerH,
             title = TestimonialPlanner.resolvedBannerTitle(cfg),
-            fontSize = if (cfg.pageSize == TestimonialPageSize.US_LEGAL) 20.5f else 18.5f,
+            fontSize = bannerTitlePt,
             bnFont = bnFont,
             enFont = enFont
         )
         y = bannerTopY + bannerH + 6f
 
         // Serial Number (left) & Date (right)
-        val metaLabelPaint = PdfGen.dualPaint(ctx, 10.6f, true, bnFont, enFont, INK_PRIMARY)
-        val metaValPaint = PdfGen.dualPaint(ctx, 10.6f, false, bnFont, enFont, INK_PRIMARY)
+        val serialPt = cfg.safeSerialFontPt
+        val serialLabelPaint = PdfGen.dualPaint(ctx, serialPt, true, bnFont, enFont, INK_PRIMARY)
+        val serialValPaint = PdfGen.dualPaint(ctx, serialPt, false, bnFont, enFont, INK_PRIMARY)
         val serialPrefix = "সিরিয়াল নম্বর: "
-        PdfGen.drawMixedText(c, serialPrefix, contentLeft, y, metaLabelPaint, Paint.Align.LEFT)
-        val prefixW = PdfGen.measureMixedText(serialPrefix, metaLabelPaint)
+        PdfGen.drawMixedText(c, serialPrefix, contentLeft, y, serialLabelPaint, Paint.Align.LEFT)
+        val prefixW = PdfGen.measureMixedText(serialPrefix, serialLabelPaint)
         if (item.serialText.isBlank()) {
             val dotP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = INK_SECONDARY
@@ -671,14 +697,17 @@ object TestimonialPdfGen {
             }
             c.drawLine(contentLeft + prefixW + 2f, y + 2f, contentLeft + prefixW + 88f, y + 2f, dotP)
         } else {
-            PdfGen.drawMixedText(c, item.serialText, contentLeft + prefixW, y, metaValPaint, Paint.Align.LEFT)
+            PdfGen.drawMixedText(c, item.serialText, contentLeft + prefixW, y, serialValPaint, Paint.Align.LEFT)
         }
 
+        val datePt = cfg.safeDateFontPt
+        val dateLabelPaint = PdfGen.dualPaint(ctx, datePt, true, bnFont, enFont, INK_PRIMARY)
+        val dateValPaint = PdfGen.dualPaint(ctx, datePt, false, bnFont, enFont, INK_PRIMARY)
         val dateText = TestimonialPlanner.resolvedIssueDate(cfg)
         val datePrefix = "তারিখ: "
-        val dateValueW = PdfGen.measureMixedText(dateText, metaValPaint)
-        PdfGen.drawMixedText(c, dateText, contentRight, y, metaValPaint, Paint.Align.RIGHT)
-        PdfGen.drawMixedText(c, datePrefix, contentRight - dateValueW, y, metaLabelPaint, Paint.Align.RIGHT)
+        val dateValueW = PdfGen.measureMixedText(dateText, dateValPaint)
+        PdfGen.drawMixedText(c, dateText, contentRight, y, dateValPaint, Paint.Align.RIGHT)
+        PdfGen.drawMixedText(c, datePrefix, contentRight - dateValueW, y, dateLabelPaint, Paint.Align.RIGHT)
 
         val bodyTopGap = if (cfg.pageSize == TestimonialPageSize.US_LEGAL) {
             cfg.safeBodyTopGapPt
@@ -687,9 +716,18 @@ object TestimonialPdfGen {
         }
         y += bodyTopGap
 
-        // Pre-compute bottom-right signature geometry so body text & signature block share font size and never collide
-        val bodyFontPt = if (cfg.pageSize == TestimonialPageSize.US_LEGAL) 12.2f else 11.2f
-        val bodyLineH = if (cfg.pageSize == TestimonialPageSize.US_LEGAL) 26.5f else 24.5f
+        // Pre-compute bottom-right signature geometry & body font sizes
+        val bodyFontPt = if (cfg.pageSize == TestimonialPageSize.US_LEGAL) {
+            cfg.safeBodyFontPt
+        } else {
+            (cfg.safeBodyFontPt * 0.94f).coerceAtLeast(7.5f)
+        }
+        val bodyLineH = (bodyFontPt * 2.18f).coerceIn(18f, 36f)
+        val sigTextPt = if (cfg.pageSize == TestimonialPageSize.US_LEGAL) {
+            cfg.safeSignatureTextFontPt
+        } else {
+            (cfg.safeSignatureTextFontPt * 0.94f).coerceAtLeast(7.0f)
+        }
 
         val signPlace = TestimonialPlanner.resolvedSignPlace(cfg, settings, students)
         val sigTitle = cfg.headTeacherTitle.trim().ifBlank { "(প্রধান শিক্ষক)" }
@@ -699,13 +737,13 @@ object TestimonialPdfGen {
             if (signPlace.isNotBlank()) add(signPlace)
         }
         val maxSigW = min(240f, contentW * 0.45f)
-        val sigLineStep = bodyFontPt * 1.30f
+        val sigLineStep = sigTextPt * 1.30f
         val sigCenterX = (contentRight - max(108f, maxSigW * 0.50f)).coerceAtLeast(contentLeft + contentW * 0.62f)
         val lastSigBaseline = frameBottomClearY - 10f
         val sigTextStartY = lastSigBaseline - (sigLines.size - 1) * sigLineStep
 
-        val topSigPaint = PdfGen.dualPaint(ctx, bodyFontPt, false, bnFont, enFont, INK_PRIMARY)
-        PdfGen.shrinkMixedToFit(topSigPaint, sigLines.first(), maxSigW, minSize = 8.0f)
+        val topSigPaint = PdfGen.dualPaint(ctx, sigTextPt, false, bnFont, enFont, INK_PRIMARY)
+        PdfGen.shrinkMixedToFit(topSigPaint, sigLines.first(), maxSigW, minSize = 6.5f)
         val sigTextTopY = sigTextStartY + topSigPaint.bn.fontMetrics.ascent
 
         val sigAreaBottom = if (cfg.showSignatureLine) {
@@ -758,10 +796,11 @@ object TestimonialPdfGen {
             val closePaint = PdfGen.dualPaint(ctx, bodyFontPt, false, bnFont, enFont, INK_PRIMARY)
             val closeLines = wrapText(closingLine, closePaint, contentW - 48f)
             var closeY = afterBodyY + 10f
+            val closeStep = (bodyFontPt * 1.55f).coerceAtLeast(14f)
             closeLines.forEachIndexed { idx, line ->
                 val xOff = if (idx == 0) contentLeft + 46f else contentLeft + 2f
                 PdfGen.drawMixedText(c, line, xOff, closeY, closePaint, Paint.Align.LEFT)
-                closeY += 19f
+                closeY += closeStep
             }
         }
 
@@ -778,13 +817,13 @@ object TestimonialPdfGen {
         sigLines.forEachIndexed { idx, line ->
             val p = PdfGen.dualPaint(
                 ctx = ctx,
-                size = bodyFontPt,
+                size = sigTextPt,
                 bold = false,
                 bnFontId = bnFont,
                 enFontId = enFont,
                 textColor = INK_PRIMARY
             )
-            PdfGen.shrinkMixedToFit(p, line, maxSigW, minSize = 8.0f)
+            PdfGen.shrinkMixedToFit(p, line, maxSigW, minSize = 6.5f)
             PdfGen.drawMixedText(c, line, sigCenterX, sigTextStartY + idx * sigLineStep, p, Paint.Align.CENTER)
         }
     }

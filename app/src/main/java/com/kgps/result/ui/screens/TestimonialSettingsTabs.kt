@@ -21,12 +21,16 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.CalendarToday
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Draw
@@ -34,9 +38,14 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.PersonSearch
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.School
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.TextFields
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -45,9 +54,15 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -66,6 +81,7 @@ import com.kgps.result.ENGLISH_PDF_FONT_LIST
 import com.kgps.result.SeatPlanNumeralMode
 import com.kgps.result.SeatPlanRollOrder
 import com.kgps.result.Settings
+import com.kgps.result.Student
 import com.kgps.result.TestimonialAssetSlot
 import com.kgps.result.TestimonialBodyPreset
 import com.kgps.result.TestimonialBorderStyle
@@ -73,6 +89,7 @@ import com.kgps.result.TestimonialConfig
 import com.kgps.result.TestimonialCustomAssets
 import com.kgps.result.TestimonialPageSize
 import com.kgps.result.TestimonialPlanner
+import com.kgps.result.TestimonialSelectionMode
 import com.kgps.result.TestimonialSerialMode
 import com.kgps.result.TestimonialSideDesignMode
 import com.kgps.result.TestimonialType
@@ -104,11 +121,22 @@ private fun formatTestimonialInchesBn(inches: Float): String {
     return "${bn(raw)}\""
 }
 
+private fun formatTestimonialFontPtBn(pt: Float): String {
+    val rounded = (pt * 10f).roundToInt() / 10f
+    val raw = if (abs(rounded - rounded.roundToInt()) < 0.05f) {
+        rounded.roundToInt().toString()
+    } else {
+        String.format(Locale.US, "%.1f", rounded)
+    }
+    return "${bn(raw)}pt"
+}
+
 @Composable
 internal fun TestimonialClassAndRollTab(
     config: TestimonialConfig,
     settings: Settings,
     allowedClasses: List<Int>,
+    allAllowedStudents: List<Student>,
     countByClass: Map<Int, Int>,
     rollFromText: String,
     rollToText: String,
@@ -122,194 +150,647 @@ internal fun TestimonialClassAndRollTab(
 ) {
     val selectedSet = config.resolvedSelectedClasses.toSet()
     val allSelected = allowedClasses.isNotEmpty() && allowedClasses.all { it in selectedSet }
+    var showSinglePickerDialog by remember { mutableStateOf(false) }
 
-    AdmitSectionGroupCard(title = "শ্রেণি নির্বাচন (এক বা একাধিক)") {
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-            verticalArrangement = Arrangement.spacedBy(5.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            if (allowedClasses.size > 1) {
-                Surface(
-                    onClick = {
-                        val next = if (allSelected) {
-                            listOf(config.selectedClass.takeIf { it in allowedClasses } ?: allowedClasses.first())
-                        } else {
-                            allowedClasses
-                        }
-                        onSelectClasses(next, next.first())
-                    },
-                    color = if (allSelected) TealPrimary else MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, if (allSelected) TealPrimary else SlateOutline),
-                    shape = RoundedCornerShape(7.dp),
-                    modifier = Modifier.heightIn(min = 32.dp).testTag("testimonial_cls_all")
-                ) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                    ) {
-                        Text(
-                            text = if (allSelected) "সব ✓" else "সব শ্রেণি",
-                            fontSize = 10.5.sp,
-                            fontWeight = if (allSelected) FontWeight.Bold else FontWeight.Medium,
-                            color = if (allSelected) Color.White else SlateText
-                        )
-                    }
-                }
-            }
-            allowedClasses.forEach { c ->
-                val isSel = c in selectedSet
-                val count = countByClass[c] ?: 0
-                Surface(
-                    onClick = {
-                        val next = if (isSel) {
-                            if (selectedSet.size > 1) (selectedSet - c).toList() else selectedSet.toList()
-                        } else {
-                            (selectedSet + c).toList()
-                        }
-                        val ordered = allowedClasses.filter { it in next }.ifEmpty { next }
-                        val nextPrimary = if (config.selectedClass in ordered) config.selectedClass else ordered.first()
-                        onSelectClasses(ordered, nextPrimary)
-                    },
-                    color = if (isSel) TealPrimary else MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, if (isSel) TealPrimary else SlateOutline),
-                    shape = RoundedCornerShape(7.dp),
-                    modifier = Modifier.heightIn(min = 32.dp).testTag("testimonial_cls_$c")
-                ) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                    ) {
-                        Text(
-                            text = "${classShortBn(c, settings)} (${bn(count.toString())})",
-                            fontSize = 10.5.sp,
-                            fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
-                            color = if (isSel) Color.White else SlateText
-                        )
-                    }
-                }
-            }
-        }
-    }
-
-    AdmitSectionGroupCard(title = "রোল ক্রম ও পরিসর") {
+    AdmitSectionGroupCard(title = "তৈরির ধরন (একজন / তালিকা / ফাঁকা)") {
         AdmitSegmentedOptionBar(
-            items = listOf(
-                SeatPlanRollOrder.ASCENDING to "রোল ছোট → বড়",
-                SeatPlanRollOrder.DESCENDING to "রোল বড় → ছোট"
-            ),
-            selected = config.rollOrder,
-            onSelect = { onUpdateConfig(config.copy(rollOrder = it)) },
-            tagPrefix = "testimonial_order"
-        )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            AdmitCompactTextInput(
-                label = "শুরু রোল",
-                value = rollFromText,
-                onValueChange = onRollFromChange,
-                placeholder = "যেমন: ১",
-                keyboardType = KeyboardType.Number,
-                modifier = Modifier.weight(1f),
-                testTag = "testimonial_roll_from"
-            )
-            AdmitCompactTextInput(
-                label = "শেষ রোল",
-                value = rollToText,
-                onValueChange = onRollToChange,
-                placeholder = "সব",
-                keyboardType = KeyboardType.Number,
-                modifier = Modifier.weight(1f),
-                testTag = "testimonial_roll_to"
-            )
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text("অতিরিক্ত ফাঁকা ফর্ম", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = SlateText)
-                Text("হাতে লেখার জন্য খালি প্রশংসাপত্র যোগ", fontSize = 9.5.sp, color = SlateMuted)
-            }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Surface(
-                    color = SlateBg,
-                    border = BorderStroke(1.dp, SlateOutline),
-                    shape = RoundedCornerShape(7.dp)
-                ) {
-                    IconButton(
-                        onClick = { onUpdateConfig(config.copy(extraBlankCount = (config.extraBlankCount - 1).coerceAtLeast(0))) },
-                        enabled = config.extraBlankCount > 0,
-                        modifier = Modifier.size(34.dp).testTag("testimonial_blank_minus")
-                    ) {
-                        Icon(Icons.Rounded.Remove, contentDescription = "কমান", tint = SlateText, modifier = Modifier.size(16.dp))
+            items = TestimonialSelectionMode.entries.map { it to it.labelBn },
+            selected = config.selectionMode,
+            onSelect = { nextMode ->
+                when (nextMode) {
+                    TestimonialSelectionMode.ALL_IN_RANGE -> {
+                        onUpdateConfig(config.copy(selectionMode = nextMode))
+                    }
+                    TestimonialSelectionMode.SINGLE_STUDENT -> {
+                        val existing = allAllowedStudents.firstOrNull { it.id == config.singleStudentId }
+                        val fallback = existing
+                            ?: allAllowedStudents.firstOrNull { it.cls == config.selectedClass }
+                            ?: allAllowedStudents.firstOrNull()
+                        onUpdateConfig(
+                            config.copy(
+                                selectionMode = nextMode,
+                                singleStudentId = fallback?.id.orEmpty(),
+                                selectedClass = fallback?.cls ?: config.selectedClass
+                            )
+                        )
+                    }
+                    TestimonialSelectionMode.BLANK_ONLY -> {
+                        onUpdateConfig(
+                            config.copy(
+                                selectionMode = nextMode,
+                                extraBlankCount = config.extraBlankCount.coerceAtLeast(1)
+                            )
+                        )
                     }
                 }
-                Text(
-                    bn(config.extraBlankCount.toString()),
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 13.sp,
-                    color = TealDark
-                )
+            },
+            tagPrefix = "testimonial_sel_mode"
+        )
+    }
+
+    when (config.selectionMode) {
+        TestimonialSelectionMode.SINGLE_STUDENT -> {
+            val selectedStudent = allAllowedStudents.firstOrNull { it.id == config.singleStudentId }
+                ?: allAllowedStudents.firstOrNull { it.cls == config.selectedClass }
+                ?: allAllowedStudents.firstOrNull()
+
+            AdmitSectionGroupCard(title = "একজন শিক্ষার্থী নির্বাচন") {
                 Surface(
-                    color = SlateBg,
-                    border = BorderStroke(1.dp, SlateOutline),
-                    shape = RoundedCornerShape(7.dp)
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.4f)),
+                    shape = RoundedCornerShape(9.dp),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    IconButton(
-                        onClick = { onUpdateConfig(config.copy(extraBlankCount = (config.extraBlankCount + 1).coerceAtMost(100))) },
-                        modifier = Modifier.size(34.dp).testTag("testimonial_blank_plus")
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(Icons.Rounded.Add, contentDescription = "বাড়ান", tint = SlateText, modifier = Modifier.size(16.dp))
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            if (selectedStudent != null) {
+                                Text(
+                                    text = selectedStudent.name.ifBlank { "(নাম নেই)" },
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = TealDark,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${classShortBn(selectedStudent.cls, settings)} শ্রেণি · রোল ${bn(selectedStudent.roll.toString().padStart(2, '0'))}" +
+                                        if (selectedStudent.guardian.isNotBlank()) " · পিতা: ${selectedStudent.guardian}" else "",
+                                    fontSize = 10.sp,
+                                    color = SlateMuted,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            } else {
+                                Text(
+                                    text = "কোনো শিক্ষার্থী পাওয়া যায়নি",
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = SlateMuted
+                                )
+                            }
+                        }
+                        OutlinedButton(
+                            onClick = { showSinglePickerDialog = true },
+                            enabled = allAllowedStudents.isNotEmpty(),
+                            shape = RoundedCornerShape(8.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            modifier = Modifier.heightIn(min = 40.dp).testTag("testimonial_single_pick_btn")
+                        ) {
+                            Icon(Icons.Rounded.PersonSearch, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("বাছাই করুন", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("অতিরিক্ত ফাঁকা ফর্ম", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = SlateText)
+                        Text("চাইলে সাথে খালি প্রশংসাপত্রও যোগ করুন", fontSize = 9.5.sp, color = SlateMuted)
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Surface(
+                            color = SlateBg,
+                            border = BorderStroke(1.dp, SlateOutline),
+                            shape = RoundedCornerShape(7.dp)
+                        ) {
+                            IconButton(
+                                onClick = { onUpdateConfig(config.copy(extraBlankCount = (config.extraBlankCount - 1).coerceAtLeast(0))) },
+                                enabled = config.extraBlankCount > 0,
+                                modifier = Modifier.size(34.dp).testTag("testimonial_blank_minus")
+                            ) {
+                                Icon(Icons.Rounded.Remove, contentDescription = "কমান", tint = SlateText, modifier = Modifier.size(16.dp))
+                            }
+                        }
+                        Text(
+                            bn(config.extraBlankCount.toString()),
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp,
+                            color = TealDark
+                        )
+                        Surface(
+                            color = SlateBg,
+                            border = BorderStroke(1.dp, SlateOutline),
+                            shape = RoundedCornerShape(7.dp)
+                        ) {
+                            IconButton(
+                                onClick = { onUpdateConfig(config.copy(extraBlankCount = (config.extraBlankCount + 1).coerceAtMost(100))) },
+                                modifier = Modifier.size(34.dp).testTag("testimonial_blank_plus")
+                            ) {
+                                Icon(Icons.Rounded.Add, contentDescription = "বাড়ান", tint = SlateText, modifier = Modifier.size(16.dp))
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (selectedStudent != null) {
+                Surface(
+                    color = if (missingInfoCount > 0) AmberBg else TealSoft,
+                    border = BorderStroke(1.dp, if (missingInfoCount > 0) AmberBorder else TealPrimary.copy(alpha = 0.3f)),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = if (missingInfoCount > 0) {
+                                    "এই শিক্ষার্থীর পিতা/মাতা বা জন্মতারিখ বাকি আছে"
+                                } else {
+                                    "শিক্ষার্থীর তথ্য প্রস্তুত আছে"
+                                },
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (missingInfoCount > 0) AmberNotice else TealDark
+                            )
+                            Text(
+                                text = "সরাসরি পিতার নাম, মাতার নাম ও জন্মতারিখ পূরণ বা সংশোধন করুন",
+                                fontSize = 9.5.sp,
+                                color = SlateMuted
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = onOpenStudentInfoEditor,
+                            shape = RoundedCornerShape(8.dp),
+                            contentPadding = PaddingValues(horizontal = 9.dp, vertical = 4.dp),
+                            modifier = Modifier.heightIn(min = 38.dp).testTag("testimonial_edit_students_info_btn")
+                        ) {
+                            Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(14.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("তথ্য পূরণ", fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+            }
+        }
+
+        TestimonialSelectionMode.BLANK_ONLY -> {
+            AdmitSectionGroupCard(title = "ফাঁকা প্রশংসাপত্র সেটিংস") {
+                val blankCount = config.extraBlankCount.coerceIn(1, 100)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("ফাঁকা প্রশংসাপত্র সংখ্যা", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = SlateText)
+                        Text("নাম, রোল ও অন্যান্য ঘর হাতে লেখার জন্য খালি থাকবে", fontSize = 9.5.sp, color = SlateMuted)
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Surface(
+                            color = SlateBg,
+                            border = BorderStroke(1.dp, SlateOutline),
+                            shape = RoundedCornerShape(7.dp)
+                        ) {
+                            IconButton(
+                                onClick = { onUpdateConfig(config.copy(extraBlankCount = (blankCount - 1).coerceAtLeast(1))) },
+                                enabled = blankCount > 1,
+                                modifier = Modifier.size(36.dp).testTag("testimonial_blank_only_minus")
+                            ) {
+                                Icon(Icons.Rounded.Remove, contentDescription = "কমান", tint = SlateText, modifier = Modifier.size(16.dp))
+                            }
+                        }
+                        Text(
+                            bn(blankCount.toString()),
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp,
+                            color = TealDark
+                        )
+                        Surface(
+                            color = SlateBg,
+                            border = BorderStroke(1.dp, SlateOutline),
+                            shape = RoundedCornerShape(7.dp)
+                        ) {
+                            IconButton(
+                                onClick = { onUpdateConfig(config.copy(extraBlankCount = (blankCount + 1).coerceAtMost(100))) },
+                                modifier = Modifier.size(36.dp).testTag("testimonial_blank_only_plus")
+                            ) {
+                                Icon(Icons.Rounded.Add, contentDescription = "বাড়ান", tint = SlateText, modifier = Modifier.size(16.dp))
+                            }
+                        }
+                    }
+                }
+                if (allowedClasses.size > 1) {
+                    Text("প্রযোজ্য শ্রেণি (অফিস কপির জন্য)", fontSize = 10.sp, color = SlateMuted)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        allowedClasses.forEach { c ->
+                            val isSel = config.selectedClass == c
+                            Surface(
+                                onClick = { onSelectClasses(listOf(c), c) },
+                                color = if (isSel) TealPrimary else MaterialTheme.colorScheme.surface,
+                                border = BorderStroke(1.dp, if (isSel) TealPrimary else SlateOutline),
+                                shape = RoundedCornerShape(7.dp),
+                                modifier = Modifier.heightIn(min = 32.dp)
+                            ) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                ) {
+                                    Text(
+                                        text = classShortBn(c, settings),
+                                        fontSize = 10.5.sp,
+                                        fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (isSel) Color.White else SlateText
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        TestimonialSelectionMode.ALL_IN_RANGE -> {
+            AdmitSectionGroupCard(title = "শ্রেণি নির্বাচন (এক বা একাধিক)") {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    if (allowedClasses.size > 1) {
+                        Surface(
+                            onClick = {
+                                val next = if (allSelected) {
+                                    listOf(config.selectedClass.takeIf { it in allowedClasses } ?: allowedClasses.first())
+                                } else {
+                                    allowedClasses
+                                }
+                                onSelectClasses(next, next.first())
+                            },
+                            color = if (allSelected) TealPrimary else MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, if (allSelected) TealPrimary else SlateOutline),
+                            shape = RoundedCornerShape(7.dp),
+                            modifier = Modifier.heightIn(min = 32.dp).testTag("testimonial_cls_all")
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            ) {
+                                Text(
+                                    text = if (allSelected) "সব ✓" else "সব শ্রেণি",
+                                    fontSize = 10.5.sp,
+                                    fontWeight = if (allSelected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (allSelected) Color.White else SlateText
+                                )
+                            }
+                        }
+                    }
+                    allowedClasses.forEach { c ->
+                        val isSel = c in selectedSet
+                        val count = countByClass[c] ?: 0
+                        Surface(
+                            onClick = {
+                                val next = if (isSel) {
+                                    if (selectedSet.size > 1) (selectedSet - c).toList() else selectedSet.toList()
+                                } else {
+                                    (selectedSet + c).toList()
+                                }
+                                val ordered = allowedClasses.filter { it in next }.ifEmpty { next }
+                                val nextPrimary = if (config.selectedClass in ordered) config.selectedClass else ordered.first()
+                                onSelectClasses(ordered, nextPrimary)
+                            },
+                            color = if (isSel) TealPrimary else MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, if (isSel) TealPrimary else SlateOutline),
+                            shape = RoundedCornerShape(7.dp),
+                            modifier = Modifier.heightIn(min = 32.dp).testTag("testimonial_cls_$c")
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            ) {
+                                Text(
+                                    text = "${classShortBn(c, settings)} (${bn(count.toString())})",
+                                    fontSize = 10.5.sp,
+                                    fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (isSel) Color.White else SlateText
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            AdmitSectionGroupCard(title = "রোল ক্রম ও পরিসর") {
+                AdmitSegmentedOptionBar(
+                    items = listOf(
+                        SeatPlanRollOrder.ASCENDING to "রোল ছোট → বড়",
+                        SeatPlanRollOrder.DESCENDING to "রোল বড় → ছোট"
+                    ),
+                    selected = config.rollOrder,
+                    onSelect = { onUpdateConfig(config.copy(rollOrder = it)) },
+                    tagPrefix = "testimonial_order"
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    AdmitCompactTextInput(
+                        label = "শুরু রোল",
+                        value = rollFromText,
+                        onValueChange = onRollFromChange,
+                        placeholder = "যেমন: ১",
+                        keyboardType = KeyboardType.Number,
+                        modifier = Modifier.weight(1f),
+                        testTag = "testimonial_roll_from"
+                    )
+                    AdmitCompactTextInput(
+                        label = "শেষ রোল",
+                        value = rollToText,
+                        onValueChange = onRollToChange,
+                        placeholder = "সব",
+                        keyboardType = KeyboardType.Number,
+                        modifier = Modifier.weight(1f),
+                        testTag = "testimonial_roll_to"
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("অতিরিক্ত ফাঁকা ফর্ম", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = SlateText)
+                        Text("হাতে লেখার জন্য খালি প্রশংসাপত্র যোগ", fontSize = 9.5.sp, color = SlateMuted)
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Surface(
+                            color = SlateBg,
+                            border = BorderStroke(1.dp, SlateOutline),
+                            shape = RoundedCornerShape(7.dp)
+                        ) {
+                            IconButton(
+                                onClick = { onUpdateConfig(config.copy(extraBlankCount = (config.extraBlankCount - 1).coerceAtLeast(0))) },
+                                enabled = config.extraBlankCount > 0,
+                                modifier = Modifier.size(34.dp).testTag("testimonial_blank_minus")
+                            ) {
+                                Icon(Icons.Rounded.Remove, contentDescription = "কমান", tint = SlateText, modifier = Modifier.size(16.dp))
+                            }
+                        }
+                        Text(
+                            bn(config.extraBlankCount.toString()),
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp,
+                            color = TealDark
+                        )
+                        Surface(
+                            color = SlateBg,
+                            border = BorderStroke(1.dp, SlateOutline),
+                            shape = RoundedCornerShape(7.dp)
+                        ) {
+                            IconButton(
+                                onClick = { onUpdateConfig(config.copy(extraBlankCount = (config.extraBlankCount + 1).coerceAtMost(100))) },
+                                modifier = Modifier.size(34.dp).testTag("testimonial_blank_plus")
+                            ) {
+                                Icon(Icons.Rounded.Add, contentDescription = "বাড়ান", tint = SlateText, modifier = Modifier.size(16.dp))
+                            }
+                        }
+                    }
+                }
+            }
+
+            Surface(
+                color = if (missingInfoCount > 0) AmberBg else TealSoft,
+                border = BorderStroke(1.dp, if (missingInfoCount > 0) AmberBorder else TealPrimary.copy(alpha = 0.3f)),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = if (missingInfoCount > 0) {
+                                "${bn(missingInfoCount.toString())} জন শিক্ষার্থীর পিতা/মাতা বা জন্মতারিখ বাকি আছে"
+                            } else {
+                                "নির্বাচিত ${bn(selectedStudentsCount.toString())} জন শিক্ষার্থীর তথ্য প্রস্তুত"
+                            },
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (missingInfoCount > 0) AmberNotice else TealDark
+                        )
+                        Text(
+                            text = "সরাসরি এখান থেকেই শিক্ষার্থীর পিতার নাম, মাতার নাম ও জন্মতারিখ পূরণ বা সংশোধন করুন",
+                            fontSize = 9.5.sp,
+                            color = SlateMuted
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = onOpenStudentInfoEditor,
+                        shape = RoundedCornerShape(8.dp),
+                        contentPadding = PaddingValues(horizontal = 9.dp, vertical = 4.dp),
+                        modifier = Modifier.heightIn(min = 38.dp).testTag("testimonial_edit_students_info_btn")
+                    ) {
+                        Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("তথ্য পূরণ", fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
         }
     }
 
-    Surface(
-        color = if (missingInfoCount > 0) AmberBg else TealSoft,
-        border = BorderStroke(1.dp, if (missingInfoCount > 0) AmberBorder else TealPrimary.copy(alpha = 0.3f)),
-        shape = RoundedCornerShape(10.dp),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Row(
-            modifier = Modifier.padding(9.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = if (missingInfoCount > 0) {
-                        "${bn(missingInfoCount.toString())} জন শিক্ষার্থীর পিতা/মাতা বা জন্মতারিখ বাকি আছে"
-                    } else {
-                        "নির্বাচিত ${bn(selectedStudentsCount.toString())} জন শিক্ষার্থীর তথ্য প্রস্তুত"
-                    },
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = if (missingInfoCount > 0) AmberNotice else TealDark
+    if (showSinglePickerDialog) {
+        TestimonialSingleStudentPickerDialog(
+            students = allAllowedStudents,
+            settings = settings,
+            allowedClasses = allowedClasses,
+            selectedStudentId = config.singleStudentId,
+            onSelect = { st ->
+                onUpdateConfig(
+                    config.copy(
+                        selectionMode = TestimonialSelectionMode.SINGLE_STUDENT,
+                        singleStudentId = st.id,
+                        selectedClass = st.cls
+                    )
                 )
-                Text(
-                    text = "সরাসরি এখান থেকেই শিক্ষার্থীর পিতার নাম, মাতার নাম ও জন্মতারিখ পূরণ বা সংশোধন করুন",
-                    fontSize = 9.5.sp,
-                    color = SlateMuted
-                )
-            }
-            OutlinedButton(
-                onClick = onOpenStudentInfoEditor,
-                shape = RoundedCornerShape(8.dp),
-                contentPadding = PaddingValues(horizontal = 9.dp, vertical = 4.dp),
-                modifier = Modifier.heightIn(min = 38.dp).testTag("testimonial_edit_students_info_btn")
-            ) {
-                Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(14.dp))
-                Spacer(Modifier.width(4.dp))
-                Text("তথ্য পূরণ", fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
-            }
+                showSinglePickerDialog = false
+            },
+            onDismiss = { showSinglePickerDialog = false }
+        )
+    }
+}
+
+@Composable
+private fun TestimonialSingleStudentPickerDialog(
+    students: List<Student>,
+    settings: Settings,
+    allowedClasses: List<Int>,
+    selectedStudentId: String,
+    onSelect: (Student) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var searchQuery by remember { mutableStateOf("") }
+    var classFilter by remember { mutableStateOf<Int?>(null) }
+
+    val filtered = remember(students, searchQuery, classFilter, settings) {
+        val q = fromBn(searchQuery.trim().lowercase())
+        students.filter { st ->
+            val matchClass = classFilter == null || st.cls == classFilter
+            if (!matchClass) return@filter false
+            if (q.isBlank()) return@filter true
+            val rollStr = st.roll.toString()
+            val clsLabel = classShortBn(st.cls, settings).lowercase()
+            st.name.lowercase().contains(q) ||
+                st.guardian.lowercase().contains(q) ||
+                rollStr.contains(q) ||
+                clsLabel.contains(q)
         }
     }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("শিক্ষার্থী বাছাই করুন", fontSize = 15.sp, fontWeight = FontWeight.Bold) },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    singleLine = true,
+                    placeholder = { Text("নাম বা রোল দিয়ে খুঁজুন...", fontSize = 12.sp) },
+                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                    trailingIcon = {
+                        if (searchQuery.isNotEmpty()) {
+                            IconButton(onClick = { searchQuery = "" }) {
+                                Icon(Icons.Rounded.Close, contentDescription = "মুছুন", modifier = Modifier.size(16.dp))
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth().testTag("testimonial_single_search_input")
+                )
+                if (allowedClasses.size > 1) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Surface(
+                            onClick = { classFilter = null },
+                            color = if (classFilter == null) TealPrimary else MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, if (classFilter == null) TealPrimary else SlateOutline),
+                            shape = RoundedCornerShape(7.dp)
+                        ) {
+                            Text(
+                                "সব",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (classFilter == null) Color.White else SlateText,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                        allowedClasses.forEach { c ->
+                            val active = classFilter == c
+                            Surface(
+                                onClick = { classFilter = if (active) null else c },
+                                color = if (active) TealPrimary else MaterialTheme.colorScheme.surface,
+                                border = BorderStroke(1.dp, if (active) TealPrimary else SlateOutline),
+                                shape = RoundedCornerShape(7.dp)
+                            ) {
+                                Text(
+                                    classShortBn(c, settings),
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (active) Color.White else SlateText,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+                LazyColumn(
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp, max = 300.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    items(filtered, key = { it.id }) { st ->
+                        val isSel = st.id == selectedStudentId
+                        Surface(
+                            onClick = { onSelect(st) },
+                            color = if (isSel) TealSoft else MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, if (isSel) TealPrimary else SlateOutline),
+                            shape = RoundedCornerShape(9.dp),
+                            modifier = Modifier.fillMaxWidth().testTag("testimonial_single_item_${st.id}")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Surface(
+                                    color = if (isSel) TealPrimary else SlateBg,
+                                    shape = RoundedCornerShape(6.dp)
+                                ) {
+                                    Text(
+                                        text = bn(st.roll.toString().padStart(2, '0')),
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isSel) Color.White else SlateText,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                                    )
+                                }
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        text = st.name.ifBlank { "(নাম নেই)" },
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = SlateText,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "${classShortBn(st.cls, settings)} শ্রেণি" +
+                                            if (st.guardian.isNotBlank()) " · পিতা: ${st.guardian}" else "",
+                                        fontSize = 10.sp,
+                                        color = SlateMuted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                if (isSel) {
+                                    Icon(
+                                        Icons.Rounded.CheckCircle,
+                                        contentDescription = "নির্বাচিত",
+                                        tint = TealPrimary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    if (filtered.isEmpty()) {
+                        item {
+                            Text(
+                                "কোনো শিক্ষার্থী মেলেনি",
+                                fontSize = 12.sp,
+                                color = SlateMuted,
+                                modifier = Modifier.padding(vertical = 16.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("বন্ধ করুন") }
+        }
+    )
 }
 
 @Composable
@@ -1076,6 +1557,246 @@ internal fun TestimonialDesignAndFontTab(
                     }
                     Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = null, tint = SlateMuted, modifier = Modifier.size(14.dp))
                 }
+            }
+        }
+    }
+
+    val anyMainFontChanged = abs(config.safeGovtHeaderFontPt - 12f) >= 0.2f ||
+        abs(config.safeAddressFontPt - 12f) >= 0.2f ||
+        abs(config.safeSerialFontPt - 12f) >= 0.2f ||
+        abs(config.safeDateFontPt - 12f) >= 0.2f ||
+        abs(config.safeBodyFontPt - 12f) >= 0.2f ||
+        abs(config.safeSignatureTextFontPt - 12f) >= 0.2f ||
+        abs(config.safeSchoolFontPt - 18.8f) >= 0.2f ||
+        abs(config.safeBannerFontPt - 20.5f) >= 0.2f
+
+    AdmitCollapsibleGroupCard(
+        title = "মূল প্রশংসাপত্রের ফন্ট সাইজ",
+        summary = "বডি ${formatTestimonialFontPtBn(config.safeBodyFontPt)} · বিদ্যালয় ${formatTestimonialFontPtBn(config.safeSchoolFontPt)}",
+        icon = Icons.Rounded.TextFields,
+        initiallyExpanded = true,
+        testTag = "testimonial_grp_main_font_sizes"
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = "বিদ্যালয় ও ব্যানার ছাড়া বাকি সব অংশের ডিফল্ট সাইজ ১২pt",
+                fontSize = 9.5.sp,
+                color = SlateMuted,
+                modifier = Modifier.weight(1f)
+            )
+            if (anyMainFontChanged) {
+                Surface(
+                    onClick = {
+                        onUpdateConfig(
+                            config.copy(
+                                govtHeaderFontPt = 12.0f,
+                                schoolFontPt = 18.8f,
+                                addressFontPt = 12.0f,
+                                bannerFontPt = 20.5f,
+                                serialFontPt = 12.0f,
+                                dateFontPt = 12.0f,
+                                bodyFontPt = 12.0f,
+                                signatureTextFontPt = 12.0f
+                            )
+                        )
+                    },
+                    color = TealSoft,
+                    border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.4f)),
+                    shape = RoundedCornerShape(7.dp),
+                    modifier = Modifier.testTag("testimonial_reset_all_main_fonts")
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                    ) {
+                        Icon(Icons.Rounded.RestartAlt, contentDescription = null, tint = TealDark, modifier = Modifier.size(12.dp))
+                        Text("সব ডিফল্ট", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = TealDark)
+                    }
+                }
+            }
+        }
+        Surface(
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, SlateOutline.copy(alpha = 0.8f)),
+            shape = RoundedCornerShape(8.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                AdmitCompactSliderControl(
+                    label = "উপরের সরকারি লেখা",
+                    value = config.safeGovtHeaderFontPt,
+                    defaultValue = 12.0f,
+                    valueRange = 7f..18f,
+                    snapStep = 0.5f,
+                    resetThreshold = 0.3f,
+                    valueFormatter = ::formatTestimonialFontPtBn,
+                    onValueChange = { onUpdateConfig(config.copy(govtHeaderFontPt = it)) },
+                    sliderTestTag = "testimonial_font_govt_slider",
+                    resetTestTag = "testimonial_font_govt_reset"
+                )
+                HorizontalDivider(color = SlateOutline.copy(alpha = 0.35f))
+                AdmitCompactSliderControl(
+                    label = "বিদ্যালয়ের নাম",
+                    value = config.safeSchoolFontPt,
+                    defaultValue = 18.8f,
+                    valueRange = 11f..28f,
+                    snapStep = 0.2f,
+                    resetThreshold = 0.15f,
+                    valueFormatter = ::formatTestimonialFontPtBn,
+                    onValueChange = { onUpdateConfig(config.copy(schoolFontPt = it)) },
+                    sliderTestTag = "testimonial_font_school_slider",
+                    resetTestTag = "testimonial_font_school_reset"
+                )
+                HorizontalDivider(color = SlateOutline.copy(alpha = 0.35f))
+                AdmitCompactSliderControl(
+                    label = "ঠিকানা ও স্থাপিত",
+                    value = config.safeAddressFontPt,
+                    defaultValue = 12.0f,
+                    valueRange = 7f..18f,
+                    snapStep = 0.5f,
+                    resetThreshold = 0.3f,
+                    valueFormatter = ::formatTestimonialFontPtBn,
+                    onValueChange = { onUpdateConfig(config.copy(addressFontPt = it)) },
+                    sliderTestTag = "testimonial_font_address_slider",
+                    resetTestTag = "testimonial_font_address_reset"
+                )
+                HorizontalDivider(color = SlateOutline.copy(alpha = 0.35f))
+                AdmitCompactSliderControl(
+                    label = "ব্যানার শিরোনাম (প্রশংসাপত্র)",
+                    value = config.safeBannerFontPt,
+                    defaultValue = 20.5f,
+                    valueRange = 12f..28f,
+                    snapStep = 0.5f,
+                    resetThreshold = 0.3f,
+                    valueFormatter = ::formatTestimonialFontPtBn,
+                    onValueChange = { onUpdateConfig(config.copy(bannerFontPt = it)) },
+                    sliderTestTag = "testimonial_font_banner_slider",
+                    resetTestTag = "testimonial_font_banner_reset"
+                )
+                HorizontalDivider(color = SlateOutline.copy(alpha = 0.35f))
+                AdmitCompactSliderControl(
+                    label = "সিরিয়াল নম্বর",
+                    value = config.safeSerialFontPt,
+                    defaultValue = 12.0f,
+                    valueRange = 7f..18f,
+                    snapStep = 0.5f,
+                    resetThreshold = 0.3f,
+                    valueFormatter = ::formatTestimonialFontPtBn,
+                    onValueChange = { onUpdateConfig(config.copy(serialFontPt = it)) },
+                    sliderTestTag = "testimonial_font_serial_slider",
+                    resetTestTag = "testimonial_font_serial_reset"
+                )
+                HorizontalDivider(color = SlateOutline.copy(alpha = 0.35f))
+                AdmitCompactSliderControl(
+                    label = "তারিখ",
+                    value = config.safeDateFontPt,
+                    defaultValue = 12.0f,
+                    valueRange = 7f..18f,
+                    snapStep = 0.5f,
+                    resetThreshold = 0.3f,
+                    valueFormatter = ::formatTestimonialFontPtBn,
+                    onValueChange = { onUpdateConfig(config.copy(dateFontPt = it)) },
+                    sliderTestTag = "testimonial_font_date_slider",
+                    resetTestTag = "testimonial_font_date_reset"
+                )
+                HorizontalDivider(color = SlateOutline.copy(alpha = 0.35f))
+                AdmitCompactSliderControl(
+                    label = "মূল লেখা ও সমাপনী",
+                    value = config.safeBodyFontPt,
+                    defaultValue = 12.0f,
+                    valueRange = 8f..18f,
+                    snapStep = 0.5f,
+                    resetThreshold = 0.3f,
+                    valueFormatter = ::formatTestimonialFontPtBn,
+                    onValueChange = { onUpdateConfig(config.copy(bodyFontPt = it)) },
+                    sliderTestTag = "testimonial_font_body_slider",
+                    resetTestTag = "testimonial_font_body_reset"
+                )
+                HorizontalDivider(color = SlateOutline.copy(alpha = 0.35f))
+                AdmitCompactSliderControl(
+                    label = "নিচে স্বাক্ষরের সাথে লেখা",
+                    value = config.safeSignatureTextFontPt,
+                    defaultValue = 12.0f,
+                    valueRange = 7f..18f,
+                    snapStep = 0.5f,
+                    resetThreshold = 0.3f,
+                    valueFormatter = ::formatTestimonialFontPtBn,
+                    onValueChange = { onUpdateConfig(config.copy(signatureTextFontPt = it)) },
+                    sliderTestTag = "testimonial_font_sig_text_slider",
+                    resetTestTag = "testimonial_font_sig_text_reset"
+                )
+            }
+        }
+    }
+
+    AdmitCollapsibleGroupCard(
+        title = "অফিস কপির ফন্ট সাইজ",
+        summary = "বাকি সব লেখা ${formatTestimonialFontPtBn(config.safeCounterfoilBodyFontPt)}",
+        icon = Icons.Rounded.Badge,
+        initiallyExpanded = false,
+        testTag = "testimonial_grp_stub_font_sizes"
+    ) {
+        Text(
+            text = "বিদ্যালয়ের নাম ও শিরোনাম বাদে অফিস কপির বাকি সব লেখা একসাথে একই ফন্ট সাইজে ছোট-বড় হবে।",
+            fontSize = 9.5.sp,
+            color = SlateMuted
+        )
+        Surface(
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, SlateOutline.copy(alpha = 0.8f)),
+            shape = RoundedCornerShape(8.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                AdmitCompactSliderControl(
+                    label = "বিদ্যালয়ের নাম (অফিস কপি)",
+                    value = config.safeCounterfoilSchoolFontPt,
+                    defaultValue = 10.5f,
+                    valueRange = 7f..16f,
+                    snapStep = 0.5f,
+                    resetThreshold = 0.3f,
+                    valueFormatter = ::formatTestimonialFontPtBn,
+                    onValueChange = { onUpdateConfig(config.copy(counterfoilSchoolFontPt = it)) },
+                    sliderTestTag = "testimonial_stub_font_school_slider",
+                    resetTestTag = "testimonial_stub_font_school_reset"
+                )
+                HorizontalDivider(color = SlateOutline.copy(alpha = 0.35f))
+                AdmitCompactSliderControl(
+                    label = "শিরোনাম (অফিস কপি)",
+                    value = config.safeCounterfoilBannerFontPt,
+                    defaultValue = 11.2f,
+                    valueRange = 7f..16f,
+                    snapStep = 0.2f,
+                    resetThreshold = 0.15f,
+                    valueFormatter = ::formatTestimonialFontPtBn,
+                    onValueChange = { onUpdateConfig(config.copy(counterfoilBannerFontPt = it)) },
+                    sliderTestTag = "testimonial_stub_font_banner_slider",
+                    resetTestTag = "testimonial_stub_font_banner_reset"
+                )
+                HorizontalDivider(color = SlateOutline.copy(alpha = 0.35f))
+                AdmitCompactSliderControl(
+                    label = "অফিস কপির বাকি সব লেখা (সমন্বিত)",
+                    value = config.safeCounterfoilBodyFontPt,
+                    defaultValue = 9.0f,
+                    valueRange = 6.5f..13.5f,
+                    snapStep = 0.5f,
+                    resetThreshold = 0.3f,
+                    valueFormatter = ::formatTestimonialFontPtBn,
+                    onValueChange = { onUpdateConfig(config.copy(counterfoilBodyFontPt = it)) },
+                    sliderTestTag = "testimonial_stub_font_body_slider",
+                    resetTestTag = "testimonial_stub_font_body_reset"
+                )
             }
         }
     }

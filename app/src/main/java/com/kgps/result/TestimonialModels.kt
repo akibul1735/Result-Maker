@@ -111,6 +111,12 @@ enum class TestimonialSerialMode(val labelBn: String) {
     BLANK("ফাঁকা রাখুন")
 }
 
+enum class TestimonialSelectionMode(val labelBn: String) {
+    ALL_IN_RANGE("তালিকা অনুযায়ী"),
+    SINGLE_STUDENT("একজন শিক্ষার্থী"),
+    BLANK_ONLY("শুধুমাত্র ফাঁকা")
+}
+
 data class TestimonialStudentOverride(
     val fatherName: String = "",
     val motherName: String = "",
@@ -120,6 +126,8 @@ data class TestimonialStudentOverride(
 data class TestimonialConfig(
     val selectedClass: Int = 5,
     val selectedClasses: List<Int> = emptyList(),
+    val selectionMode: TestimonialSelectionMode = TestimonialSelectionMode.ALL_IN_RANGE,
+    val singleStudentId: String = "",
     val rollOrder: SeatPlanRollOrder = SeatPlanRollOrder.DESCENDING,
     val rollFrom: Int? = null,
     val rollTo: Int? = null,
@@ -156,6 +164,17 @@ data class TestimonialConfig(
     val watermarkStretchY: Float = 1.0f,
     val watermarkUseRightLogo: Boolean = true,
     val bodyTopGapPt: Float = 52f,
+    val schoolFontPt: Float = 18.8f,
+    val bannerFontPt: Float = 20.5f,
+    val govtHeaderFontPt: Float = 12.0f,
+    val addressFontPt: Float = 12.0f,
+    val serialFontPt: Float = 12.0f,
+    val dateFontPt: Float = 12.0f,
+    val bodyFontPt: Float = 12.0f,
+    val signatureTextFontPt: Float = 12.0f,
+    val counterfoilSchoolFontPt: Float = 10.5f,
+    val counterfoilBannerFontPt: Float = 11.2f,
+    val counterfoilBodyFontPt: Float = 9.0f,
     val serialMode: TestimonialSerialMode = TestimonialSerialMode.SESSION_CLASS_ROLL,
     val serialStartOrPrefix: String = "২০২৬৫",
     val padRollTwoDigits: Boolean = true,
@@ -194,6 +213,17 @@ data class TestimonialConfig(
     val safeWatermarkStretchX: Float get() = watermarkStretchX.coerceIn(0.50f, 1.80f)
     val safeWatermarkStretchY: Float get() = watermarkStretchY.coerceIn(0.50f, 1.80f)
     val safeBodyTopGapPt: Float get() = bodyTopGapPt.coerceIn(22f, 130f)
+    val safeSchoolFontPt: Float get() = schoolFontPt.coerceIn(11f, 28f)
+    val safeBannerFontPt: Float get() = bannerFontPt.coerceIn(12f, 28f)
+    val safeGovtHeaderFontPt: Float get() = govtHeaderFontPt.coerceIn(7f, 18f)
+    val safeAddressFontPt: Float get() = addressFontPt.coerceIn(7f, 18f)
+    val safeSerialFontPt: Float get() = serialFontPt.coerceIn(7f, 18f)
+    val safeDateFontPt: Float get() = dateFontPt.coerceIn(7f, 18f)
+    val safeBodyFontPt: Float get() = bodyFontPt.coerceIn(8f, 18f)
+    val safeSignatureTextFontPt: Float get() = signatureTextFontPt.coerceIn(7f, 18f)
+    val safeCounterfoilSchoolFontPt: Float get() = counterfoilSchoolFontPt.coerceIn(7f, 16f)
+    val safeCounterfoilBannerFontPt: Float get() = counterfoilBannerFontPt.coerceIn(7f, 16f)
+    val safeCounterfoilBodyFontPt: Float get() = counterfoilBodyFontPt.coerceIn(6.5f, 13.5f)
 }
 
 data class TestimonialItem(
@@ -482,55 +512,119 @@ object TestimonialPlanner {
             ?: allowedClassIds.firstOrNull()
             ?: return emptyList()
 
-        val minRoll = config.rollFrom?.coerceAtLeast(1)
-        val maxRoll = config.rollTo?.coerceAtLeast(1)
-        val filtered = students.filter { st ->
-            st.cls == cls &&
-                (minRoll == null || st.roll >= minRoll) &&
-                (maxRoll == null || st.roll <= maxRoll)
-        }
-        val ordered = when (config.rollOrder) {
-            SeatPlanRollOrder.DESCENDING -> filtered.sortedWith(compareByDescending<Student> { it.roll }.thenBy { it.name })
-            SeatPlanRollOrder.ASCENDING -> filtered.sortedWith(compareBy<Student> { it.roll }.thenBy { it.name })
-        }
-
         val sessionYear = resolvedSessionYear(config, settings)
         val items = mutableListOf<TestimonialItem>()
 
-        ordered.forEachIndexed { idx, st ->
-            val ov = overrides[st.id]
-            items.add(
-                TestimonialItem(
-                    studentId = st.id,
-                    studentName = st.name.ifBlank { "(নাম নেই)" },
-                    fatherName = resolveFatherName(st, settings, ov),
-                    motherName = resolveMotherName(st, settings, config.motherFieldKeyHint, ov),
-                    dateOfBirth = resolveDob(st, settings, config.dobFieldKeyHint, config.numeralMode, ov),
-                    cls = st.cls,
-                    roll = st.roll,
-                    serialText = resolveSerial(serialOffset + idx, st.roll, config, cls = st.cls, sessionYear = sessionYear),
-                    sessionYear = sessionYear,
-                    isBlank = false
-                )
-            )
-        }
+        when (config.selectionMode) {
+            TestimonialSelectionMode.BLANK_ONLY -> {
+                val blankCount = config.extraBlankCount.coerceIn(1, 100)
+                repeat(blankCount) { bIdx ->
+                    items.add(
+                        TestimonialItem(
+                            studentId = "blank_only_${cls}_$bIdx",
+                            studentName = "",
+                            fatherName = "",
+                            motherName = "",
+                            dateOfBirth = "",
+                            cls = cls,
+                            roll = null,
+                            serialText = resolveSerial(serialOffset + bIdx, null, config, cls = cls, sessionYear = sessionYear),
+                            sessionYear = sessionYear,
+                            isBlank = true
+                        )
+                    )
+                }
+            }
+            TestimonialSelectionMode.SINGLE_STUDENT -> {
+                val allowedPool = students.filter { it.cls in allowedClassIds }
+                val targetStudent = allowedPool.firstOrNull { it.id == config.singleStudentId }
+                    ?: allowedPool.filter { it.cls == cls }.minWithOrNull(compareBy<Student> { it.roll }.thenBy { it.name })
+                    ?: allowedPool.minWithOrNull(compareBy<Student> { it.cls }.thenBy { it.roll }.thenBy { it.name })
+                if (targetStudent != null) {
+                    val ov = overrides[targetStudent.id]
+                    items.add(
+                        TestimonialItem(
+                            studentId = targetStudent.id,
+                            studentName = targetStudent.name.ifBlank { "(নাম নেই)" },
+                            fatherName = resolveFatherName(targetStudent, settings, ov),
+                            motherName = resolveMotherName(targetStudent, settings, config.motherFieldKeyHint, ov),
+                            dateOfBirth = resolveDob(targetStudent, settings, config.dobFieldKeyHint, config.numeralMode, ov),
+                            cls = targetStudent.cls,
+                            roll = targetStudent.roll,
+                            serialText = resolveSerial(serialOffset, targetStudent.roll, config, cls = targetStudent.cls, sessionYear = sessionYear),
+                            sessionYear = sessionYear,
+                            isBlank = false
+                        )
+                    )
+                }
+                val extraBlanks = config.extraBlankCount.coerceIn(0, 100)
+                repeat(extraBlanks) { bIdx ->
+                    val bCls = targetStudent?.cls ?: cls
+                    items.add(
+                        TestimonialItem(
+                            studentId = "blank_single_${bCls}_$bIdx",
+                            studentName = "",
+                            fatherName = "",
+                            motherName = "",
+                            dateOfBirth = "",
+                            cls = bCls,
+                            roll = null,
+                            serialText = resolveSerial(serialOffset + items.size, null, config, cls = bCls, sessionYear = sessionYear),
+                            sessionYear = sessionYear,
+                            isBlank = true
+                        )
+                    )
+                }
+            }
+            TestimonialSelectionMode.ALL_IN_RANGE -> {
+                val minRoll = config.rollFrom?.coerceAtLeast(1)
+                val maxRoll = config.rollTo?.coerceAtLeast(1)
+                val filtered = students.filter { st ->
+                    st.cls == cls &&
+                        (minRoll == null || st.roll >= minRoll) &&
+                        (maxRoll == null || st.roll <= maxRoll)
+                }
+                val ordered = when (config.rollOrder) {
+                    SeatPlanRollOrder.DESCENDING -> filtered.sortedWith(compareByDescending<Student> { it.roll }.thenBy { it.name })
+                    SeatPlanRollOrder.ASCENDING -> filtered.sortedWith(compareBy<Student> { it.roll }.thenBy { it.name })
+                }
 
-        val blankCount = config.extraBlankCount.coerceIn(0, 100)
-        repeat(blankCount) { bIdx ->
-            items.add(
-                TestimonialItem(
-                    studentId = "blank_${cls}_$bIdx",
-                    studentName = "",
-                    fatherName = "",
-                    motherName = "",
-                    dateOfBirth = "",
-                    cls = cls,
-                    roll = null,
-                    serialText = resolveSerial(serialOffset + ordered.size + bIdx, null, config, cls = cls, sessionYear = sessionYear),
-                    sessionYear = sessionYear,
-                    isBlank = true
-                )
-            )
+                ordered.forEachIndexed { idx, st ->
+                    val ov = overrides[st.id]
+                    items.add(
+                        TestimonialItem(
+                            studentId = st.id,
+                            studentName = st.name.ifBlank { "(নাম নেই)" },
+                            fatherName = resolveFatherName(st, settings, ov),
+                            motherName = resolveMotherName(st, settings, config.motherFieldKeyHint, ov),
+                            dateOfBirth = resolveDob(st, settings, config.dobFieldKeyHint, config.numeralMode, ov),
+                            cls = st.cls,
+                            roll = st.roll,
+                            serialText = resolveSerial(serialOffset + idx, st.roll, config, cls = st.cls, sessionYear = sessionYear),
+                            sessionYear = sessionYear,
+                            isBlank = false
+                        )
+                    )
+                }
+
+                val blankCount = config.extraBlankCount.coerceIn(0, 100)
+                repeat(blankCount) { bIdx ->
+                    items.add(
+                        TestimonialItem(
+                            studentId = "blank_${cls}_$bIdx",
+                            studentName = "",
+                            fatherName = "",
+                            motherName = "",
+                            dateOfBirth = "",
+                            cls = cls,
+                            roll = null,
+                            serialText = resolveSerial(serialOffset + ordered.size + bIdx, null, config, cls = cls, sessionYear = sessionYear),
+                            sessionYear = sessionYear,
+                            isBlank = true
+                        )
+                    )
+                }
+            }
         }
 
         if (items.isEmpty()) return emptyList()
@@ -553,6 +647,17 @@ object TestimonialPlanner {
         overrides: Map<String, TestimonialStudentOverride> = emptyMap(),
         allowedClassIds: List<Int> = activeClassIds(settings)
     ): List<TestimonialPageSpec> {
+        if (baseConfig.selectionMode != TestimonialSelectionMode.ALL_IN_RANGE) {
+            return buildPages(
+                students = students,
+                settings = settings,
+                config = baseConfig,
+                overrides = overrides,
+                allowedClassIds = allowedClassIds,
+                serialOffset = 0
+            )
+        }
+
         val orderedClasses = allowedClassIds.filter { it in selectedClasses }.ifEmpty {
             selectedClasses.filter { it in allowedClassIds }.distinct()
         }

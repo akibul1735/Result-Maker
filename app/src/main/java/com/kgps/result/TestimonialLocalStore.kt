@@ -17,13 +17,15 @@ object TestimonialLocalStore {
     private const val CONFIG_KEY = "testimonial_config_v1"
     private const val OVERRIDES_KEY = "testimonial_overrides_v1"
 
-    private const val CURRENT_SCHEMA_VERSION = 4
+    private const val CURRENT_SCHEMA_VERSION = 5
 
     fun saveConfig(ctx: Context, cfg: TestimonialConfig) {
         val obj = JSONObject().apply {
             put("schemaVersion", CURRENT_SCHEMA_VERSION)
             put("selectedClass", cfg.selectedClass)
             put("selectedClasses", JSONArray(cfg.resolvedSelectedClasses))
+            put("selectionMode", cfg.selectionMode.name)
+            put("singleStudentId", cfg.singleStudentId)
             put("rollOrder", cfg.rollOrder.name)
             put("rollFrom", cfg.rollFrom ?: JSONObject.NULL)
             put("rollTo", cfg.rollTo ?: JSONObject.NULL)
@@ -60,6 +62,17 @@ object TestimonialLocalStore {
             put("watermarkStretchY", cfg.watermarkStretchY.toDouble())
             put("watermarkUseRightLogo", cfg.watermarkUseRightLogo)
             put("bodyTopGapPt", cfg.bodyTopGapPt.toDouble())
+            put("schoolFontPt", cfg.schoolFontPt.toDouble())
+            put("bannerFontPt", cfg.bannerFontPt.toDouble())
+            put("govtHeaderFontPt", cfg.govtHeaderFontPt.toDouble())
+            put("addressFontPt", cfg.addressFontPt.toDouble())
+            put("serialFontPt", cfg.serialFontPt.toDouble())
+            put("dateFontPt", cfg.dateFontPt.toDouble())
+            put("bodyFontPt", cfg.bodyFontPt.toDouble())
+            put("signatureTextFontPt", cfg.signatureTextFontPt.toDouble())
+            put("counterfoilSchoolFontPt", cfg.counterfoilSchoolFontPt.toDouble())
+            put("counterfoilBannerFontPt", cfg.counterfoilBannerFontPt.toDouble())
+            put("counterfoilBodyFontPt", cfg.counterfoilBodyFontPt.toDouble())
             put("serialMode", cfg.serialMode.name)
             put("serialStartOrPrefix", cfg.serialStartOrPrefix)
             put("padRollTwoDigits", cfg.padRollTwoDigits)
@@ -125,6 +138,9 @@ object TestimonialLocalStore {
             TestimonialConfig(
                 selectedClass = selCls,
                 selectedClasses = parsedClasses.ifEmpty { listOf(selCls) },
+                selectionMode = runCatching { TestimonialSelectionMode.valueOf(o.optString("selectionMode")) }
+                    .getOrDefault(fallback.selectionMode),
+                singleStudentId = o.optString("singleStudentId", fallback.singleStudentId),
                 rollOrder = runCatching { SeatPlanRollOrder.valueOf(o.optString("rollOrder")) }
                     .getOrDefault(fallback.rollOrder),
                 rollFrom = if (o.isNull("rollFrom")) null else o.optInt("rollFrom", -1).takeIf { it >= 1 },
@@ -166,6 +182,17 @@ object TestimonialLocalStore {
                 watermarkStretchY = o.optDouble("watermarkStretchY", fallback.watermarkStretchY.toDouble()).toFloat().coerceIn(0.50f, 1.80f),
                 watermarkUseRightLogo = o.optBoolean("watermarkUseRightLogo", fallback.watermarkUseRightLogo),
                 bodyTopGapPt = o.optDouble("bodyTopGapPt", fallback.bodyTopGapPt.toDouble()).toFloat().coerceIn(22f, 130f),
+                schoolFontPt = o.optDouble("schoolFontPt", fallback.schoolFontPt.toDouble()).toFloat().coerceIn(11f, 28f),
+                bannerFontPt = o.optDouble("bannerFontPt", fallback.bannerFontPt.toDouble()).toFloat().coerceIn(12f, 28f),
+                govtHeaderFontPt = o.optDouble("govtHeaderFontPt", fallback.govtHeaderFontPt.toDouble()).toFloat().coerceIn(7f, 18f),
+                addressFontPt = o.optDouble("addressFontPt", fallback.addressFontPt.toDouble()).toFloat().coerceIn(7f, 18f),
+                serialFontPt = o.optDouble("serialFontPt", fallback.serialFontPt.toDouble()).toFloat().coerceIn(7f, 18f),
+                dateFontPt = o.optDouble("dateFontPt", fallback.dateFontPt.toDouble()).toFloat().coerceIn(7f, 18f),
+                bodyFontPt = o.optDouble("bodyFontPt", fallback.bodyFontPt.toDouble()).toFloat().coerceIn(8f, 18f),
+                signatureTextFontPt = o.optDouble("signatureTextFontPt", fallback.signatureTextFontPt.toDouble()).toFloat().coerceIn(7f, 18f),
+                counterfoilSchoolFontPt = o.optDouble("counterfoilSchoolFontPt", fallback.counterfoilSchoolFontPt.toDouble()).toFloat().coerceIn(7f, 16f),
+                counterfoilBannerFontPt = o.optDouble("counterfoilBannerFontPt", fallback.counterfoilBannerFontPt.toDouble()).toFloat().coerceIn(7f, 16f),
+                counterfoilBodyFontPt = o.optDouble("counterfoilBodyFontPt", fallback.counterfoilBodyFontPt.toDouble()).toFloat().coerceIn(6.5f, 13.5f),
                 serialMode = resolvedSerialMode,
                 serialStartOrPrefix = loadedSerialPrefix,
                 padRollTwoDigits = o.optBoolean("padRollTwoDigits", fallback.padRollTwoDigits),

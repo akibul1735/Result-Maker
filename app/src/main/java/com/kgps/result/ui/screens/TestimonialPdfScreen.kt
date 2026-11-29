@@ -108,6 +108,7 @@ import com.kgps.result.TestimonialCustomAssets
 import com.kgps.result.TestimonialLocalStore
 import com.kgps.result.TestimonialPageSpec
 import com.kgps.result.TestimonialPlanner
+import com.kgps.result.TestimonialSelectionMode
 import com.kgps.result.TestimonialStudentOverride
 import com.kgps.result.activeClassIds
 import com.kgps.result.bn
@@ -197,6 +198,8 @@ fun TestimonialPdfScreen(
 
     var activeTab by remember { mutableIntStateOf(0) }
     var panelOpen by remember { mutableStateOf(false) }
+    var panelHeightFraction by remember { mutableFloatStateOf(0.52f) }
+    var isCustomPanelHeight by remember { mutableStateOf(false) }
     var previewFullscreen by remember { mutableStateOf(false) }
     var showStudentInfoDialog by remember { mutableStateOf(false) }
     var showBnFontPicker by remember { mutableStateOf(false) }
@@ -296,6 +299,11 @@ fun TestimonialPdfScreen(
         allowedClasses.associateWith { c -> students.count { it.cls == c } }
     }
 
+    val allAllowedStudents = remember(students, allowedClasses) {
+        students.filter { it.cls in allowedClasses }
+            .sortedWith(compareBy({ it.cls }, { it.roll }, { it.name }))
+    }
+
     val previewPages = remember(students, settings, config, overrides, allowedClasses) {
         TestimonialPlanner.buildMultiClassPages(
             students = students,
@@ -307,15 +315,26 @@ fun TestimonialPdfScreen(
         )
     }
 
-    val selectedStudentsForEditor = remember(students, config, allowedClasses) {
-        val selectedSet = config.resolvedSelectedClasses.filter { it in allowedClasses }.toSet()
-        val minRoll = config.rollFrom?.coerceAtLeast(1)
-        val maxRoll = config.rollTo?.coerceAtLeast(1)
-        students.filter { st ->
-            st.cls in selectedSet &&
-                (minRoll == null || st.roll >= minRoll) &&
-                (maxRoll == null || st.roll <= maxRoll)
-        }.sortedWith(compareBy({ it.cls }, { it.roll }))
+    val selectedStudentsForEditor = remember(students, config, allowedClasses, allAllowedStudents) {
+        when (config.selectionMode) {
+            TestimonialSelectionMode.BLANK_ONLY -> emptyList()
+            TestimonialSelectionMode.SINGLE_STUDENT -> {
+                val target = allAllowedStudents.firstOrNull { it.id == config.singleStudentId }
+                    ?: allAllowedStudents.firstOrNull { it.cls == config.selectedClass }
+                    ?: allAllowedStudents.firstOrNull()
+                listOfNotNull(target)
+            }
+            TestimonialSelectionMode.ALL_IN_RANGE -> {
+                val selectedSet = config.resolvedSelectedClasses.filter { it in allowedClasses }.toSet()
+                val minRoll = config.rollFrom?.coerceAtLeast(1)
+                val maxRoll = config.rollTo?.coerceAtLeast(1)
+                students.filter { st ->
+                    st.cls in selectedSet &&
+                        (minRoll == null || st.roll >= minRoll) &&
+                        (maxRoll == null || st.roll <= maxRoll)
+                }.sortedWith(compareBy({ it.cls }, { it.roll }))
+            }
+        }
     }
 
     val missingInfoCount = remember(selectedStudentsForEditor, settings, config, overrides) {
@@ -581,7 +600,7 @@ fun TestimonialPdfScreen(
                                             }
                                         }
                                     },
-                                contentAlignment = Alignment.Center
+                                contentAlignment = Alignment.TopCenter
                             ) {
                                 TestimonialRenderedPage(
                                     ctx = ctx,
@@ -591,6 +610,7 @@ fun TestimonialPdfScreen(
                                     signatureBitmap = signatureBitmap,
                                     customAssets = customAssets,
                                     renderScale = 2.2f,
+                                    pageAlignment = Alignment.TopCenter,
                                     modifier = Modifier.graphicsLayer(
                                         scaleX = previewZoomScale,
                                         scaleY = previewZoomScale,
@@ -687,8 +707,10 @@ fun TestimonialPdfScreen(
                     }
                 }
 
-                val maxOverlayHeightDp = if (viewportHeightPx > 0) {
-                    with(density) { (viewportHeightPx * 0.68f).toDp() }.coerceIn(220.dp, 460.dp)
+                val overlayTargetHeight = if (viewportHeightPx > 0) {
+                    val maxHeightDp = ((viewportHeightPx / density.density) * 0.94f).dp.coerceAtLeast(160.dp)
+                    with(density) { (viewportHeightPx * panelHeightFraction).toDp() }
+                        .coerceIn(150.dp, maxHeightDp)
                 } else {
                     340.dp
                 }
@@ -708,24 +730,47 @@ fun TestimonialPdfScreen(
                         border = BorderStroke(1.dp, SlateOutline.copy(alpha = 0.8f)),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(max = maxOverlayHeightDp)
+                            .let { baseMod ->
+                                if (isCustomPanelHeight) {
+                                    baseMod.height(overlayTargetHeight)
+                                } else {
+                                    baseMod.heightIn(max = overlayTargetHeight)
+                                }
+                            }
+                            .testTag("testimonial_slide_panel")
                     ) {
                         Column(modifier = Modifier.fillMaxWidth()) {
-                            var dragDeltaY = 0f
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .pointerInput(Unit) {
+                                    .pointerInput(viewportHeightPx) {
                                         detectVerticalDragGestures(
-                                            onVerticalDrag = { _, dragAmount ->
-                                                dragDeltaY += dragAmount
-                                                if (dragDeltaY > 65f) {
+                                            onDragStart = { isCustomPanelHeight = true },
+                                            onVerticalDrag = { change, dragAmount ->
+                                                change.consume()
+                                                val denom = if (viewportHeightPx > 0) {
+                                                    viewportHeightPx.toFloat()
+                                                } else {
+                                                    540f
+                                                }
+                                                panelHeightFraction = (panelHeightFraction - dragAmount / denom)
+                                                    .coerceIn(0.18f, 0.94f)
+                                            },
+                                            onDragEnd = {
+                                                if (panelHeightFraction < 0.24f) {
                                                     panelOpen = false
+                                                    panelHeightFraction = 0.52f
+                                                    isCustomPanelHeight = false
                                                 }
                                             },
-                                            onDragEnd = { dragDeltaY = 0f },
-                                            onDragCancel = { dragDeltaY = 0f }
+                                            onDragCancel = {
+                                                if (panelHeightFraction < 0.24f) {
+                                                    panelOpen = false
+                                                    panelHeightFraction = 0.52f
+                                                    isCustomPanelHeight = false
+                                                }
+                                            }
                                         )
                                     }
                                     .padding(top = 6.dp, start = 12.dp, end = 8.dp, bottom = 4.dp)
@@ -741,15 +786,22 @@ fun TestimonialPdfScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
-                                    Text(
-                                        text = TESTIMONIAL_BOTTOM_TABS[activeTab].panelTitle,
-                                        fontSize = 12.5.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = TealDark
-                                    )
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            text = TESTIMONIAL_BOTTOM_TABS[activeTab].panelTitle,
+                                            fontSize = 12.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = TealDark
+                                        )
+                                        Text(
+                                            text = "উপরে টেনে বড় করুন · নিচে নামিয়ে ছোট করুন",
+                                            fontSize = 8.5.sp,
+                                            color = SlateMuted
+                                        )
+                                    }
                                     IconButton(
                                         onClick = { panelOpen = false },
-                                        modifier = Modifier.size(32.dp).testTag("testimonial_panel_close_btn")
+                                        modifier = Modifier.size(34.dp).testTag("testimonial_panel_close_btn")
                                     ) {
                                         Icon(
                                             Icons.Rounded.KeyboardArrowDown,
@@ -761,72 +813,75 @@ fun TestimonialPdfScreen(
                             }
                             HorizontalDivider(color = SlateOutline.copy(alpha = 0.55f))
 
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .verticalScroll(rememberScrollState())
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                when (activeTab) {
-                                    0 -> TestimonialClassAndRollTab(
-                                        config = config,
-                                        settings = settings,
-                                        allowedClasses = allowedClasses,
-                                        countByClass = countByClass,
-                                        rollFromText = rollFromText,
-                                        rollToText = rollToText,
-                                        missingInfoCount = missingInfoCount,
-                                        selectedStudentsCount = selectedStudentsForEditor.size,
-                                        onSelectClasses = { selectedList, primary ->
-                                            config = config.copy(
-                                                selectedClasses = selectedList,
-                                                selectedClass = primary
-                                            )
-                                        },
-                                        onUpdateConfig = { config = it },
-                                        onRollFromChange = { txt ->
-                                            rollFromText = txt
-                                            config = config.copy(rollFrom = txt.trim().toIntOrNull())
-                                        },
-                                        onRollToChange = { txt ->
-                                            rollToText = txt
-                                            config = config.copy(rollTo = txt.trim().toIntOrNull())
-                                        },
-                                        onOpenStudentInfoEditor = { showStudentInfoDialog = true }
-                                    )
-                                    1 -> TestimonialContentAndBodyTab(
-                                        config = config,
-                                        settings = settings,
-                                        onUpdateConfig = { config = it }
-                                    )
-                                    2 -> TestimonialSchoolAndSignTab(
-                                        config = config,
-                                        settings = settings,
-                                        signatureBitmap = signatureBitmap,
-                                        customAssets = customAssets,
-                                        onUpdateConfig = { config = it },
-                                        onPickSignatureFromGallery = { launchImageGalleryFor(null) },
-                                        onPickSignatureFromFiles = { launchImageFilesFor(null) },
-                                        onClearSignature = {
-                                            AdmitCardLocalStore.clearSignature(ctx)
-                                            signatureBitmap = null
-                                            Toast.makeText(ctx, "স্বাক্ষরের ছবি মুছে ফেলা হয়েছে", Toast.LENGTH_SHORT).show()
-                                        },
-                                        onPickCustomAssetFromGallery = { slot -> launchImageGalleryFor(slot) },
-                                        onPickCustomAssetFromFiles = { slot -> launchImageFilesFor(slot) },
-                                        onClearCustomAsset = clearCustomAssetSlot
-                                    )
-                                    3 -> TestimonialDesignAndFontTab(
-                                        config = config,
-                                        customAssets = customAssets,
-                                        onUpdateConfig = { config = it },
-                                        onPickCustomAssetFromGallery = { slot -> launchImageGalleryFor(slot) },
-                                        onPickCustomAssetFromFiles = { slot -> launchImageFilesFor(slot) },
-                                        onClearCustomAsset = clearCustomAssetSlot,
-                                        onOpenBnFontPicker = { showBnFontPicker = true },
-                                        onOpenEnFontPicker = { showEnFontPicker = true }
-                                    )
+                            androidx.compose.runtime.key(activeTab) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .verticalScroll(rememberScrollState())
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    when (activeTab) {
+                                        0 -> TestimonialClassAndRollTab(
+                                            config = config,
+                                            settings = settings,
+                                            allowedClasses = allowedClasses,
+                                            allAllowedStudents = allAllowedStudents,
+                                            countByClass = countByClass,
+                                            rollFromText = rollFromText,
+                                            rollToText = rollToText,
+                                            missingInfoCount = missingInfoCount,
+                                            selectedStudentsCount = selectedStudentsForEditor.size,
+                                            onSelectClasses = { selectedList, primary ->
+                                                config = config.copy(
+                                                    selectedClasses = selectedList,
+                                                    selectedClass = primary
+                                                )
+                                            },
+                                            onUpdateConfig = { config = it },
+                                            onRollFromChange = { txt ->
+                                                rollFromText = txt
+                                                config = config.copy(rollFrom = txt.trim().toIntOrNull())
+                                            },
+                                            onRollToChange = { txt ->
+                                                rollToText = txt
+                                                config = config.copy(rollTo = txt.trim().toIntOrNull())
+                                            },
+                                            onOpenStudentInfoEditor = { showStudentInfoDialog = true }
+                                        )
+                                        1 -> TestimonialContentAndBodyTab(
+                                            config = config,
+                                            settings = settings,
+                                            onUpdateConfig = { config = it }
+                                        )
+                                        2 -> TestimonialSchoolAndSignTab(
+                                            config = config,
+                                            settings = settings,
+                                            signatureBitmap = signatureBitmap,
+                                            customAssets = customAssets,
+                                            onUpdateConfig = { config = it },
+                                            onPickSignatureFromGallery = { launchImageGalleryFor(null) },
+                                            onPickSignatureFromFiles = { launchImageFilesFor(null) },
+                                            onClearSignature = {
+                                                AdmitCardLocalStore.clearSignature(ctx)
+                                                signatureBitmap = null
+                                                Toast.makeText(ctx, "স্বাক্ষরের ছবি মুছে ফেলা হয়েছে", Toast.LENGTH_SHORT).show()
+                                            },
+                                            onPickCustomAssetFromGallery = { slot -> launchImageGalleryFor(slot) },
+                                            onPickCustomAssetFromFiles = { slot -> launchImageFilesFor(slot) },
+                                            onClearCustomAsset = clearCustomAssetSlot
+                                        )
+                                        3 -> TestimonialDesignAndFontTab(
+                                            config = config,
+                                            customAssets = customAssets,
+                                            onUpdateConfig = { config = it },
+                                            onPickCustomAssetFromGallery = { slot -> launchImageGalleryFor(slot) },
+                                            onPickCustomAssetFromFiles = { slot -> launchImageFilesFor(slot) },
+                                            onClearCustomAsset = clearCustomAssetSlot,
+                                            onOpenBnFontPicker = { showBnFontPicker = true },
+                                            onOpenEnFontPicker = { showEnFontPicker = true }
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -988,12 +1043,31 @@ fun TestimonialPdfScreen(
     pendingExportAction?.let { action ->
         val actionTitle = if (action == TestimonialExportAction.PDF) "PDF সংরক্ষণ" else "প্রিন্ট করুন"
         val classSummary = config.resolvedSelectedClasses.joinToString(", ") { classShortBn(it, settings) }
+        val scopeSummary = when (config.selectionMode) {
+            TestimonialSelectionMode.SINGLE_STUDENT -> {
+                val st = selectedStudentsForEditor.firstOrNull()
+                if (st != null) {
+                    "শিক্ষার্থী: ${st.name} (${classShortBn(st.cls, settings)}, রোল ${bn(st.roll.toString().padStart(2, '0'))})"
+                } else {
+                    "ধরন: একজন শিক্ষার্থী"
+                }
+            }
+            TestimonialSelectionMode.BLANK_ONLY -> "ধরন: শুধুমাত্র ফাঁকা ফর্ম"
+            TestimonialSelectionMode.ALL_IN_RANGE -> "শ্রেণি: $classSummary"
+        }
+        val fileSlug = when (config.selectionMode) {
+            TestimonialSelectionMode.SINGLE_STUDENT -> {
+                selectedStudentsForEditor.firstOrNull()?.name?.trim()?.ifBlank { "single" } ?: "single"
+            }
+            TestimonialSelectionMode.BLANK_ONLY -> "blank"
+            TestimonialSelectionMode.ALL_IN_RANGE -> classSummary.replace(", ", "_")
+        }
         AlertDialog(
             onDismissRequest = { pendingExportAction = null },
             title = { Text("$actionTitle — ${TestimonialPlanner.resolvedBannerTitle(config)}", fontSize = 15.sp, fontWeight = FontWeight.Bold) },
             text = {
                 Text(
-                    "শ্রেণি: $classSummary\nমোট পৃষ্ঠা: ${bn(previewPages.size.toString())}টি (প্রতি পাতায় ১টি করে প্রশংসাপত্র ও মুড়ি অংশ)",
+                    "$scopeSummary\nমোট পৃষ্ঠা: ${bn(previewPages.size.toString())}টি (প্রতি পাতায় ১টি করে প্রশংসাপত্র ও মুড়ি অংশ)",
                     fontSize = 12.5.sp,
                     color = SlateText
                 )
@@ -1003,7 +1077,7 @@ fun TestimonialPdfScreen(
                     onClick = {
                         pendingExportAction = null
                         val titleSlug = TestimonialPlanner.resolvedBannerTitle(config)
-                        val fileName = "${titleSlug}_${classSummary.replace(", ", "_")}.pdf"
+                        val fileName = "${titleSlug}_${fileSlug}.pdf"
                         if (action == TestimonialExportAction.PDF) {
                             onExportPdf(previewPages, signatureBitmap, customAssets, fileName)
                         } else {

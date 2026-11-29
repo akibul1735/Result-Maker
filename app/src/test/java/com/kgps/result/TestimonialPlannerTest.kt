@@ -271,5 +271,69 @@ class TestimonialPlannerTest {
         assertEquals(TestimonialSerialMode.SESSION_CLASS_ROLL, defaultCfg.serialMode)
         assertEquals(TestimonialPlanner.todayBanglaDateString(SeatPlanNumeralMode.BENGALI), TestimonialPlanner.resolvedIssueDate(defaultCfg))
         assertEquals("১২/১২/২০২৬ খ্রি.", TestimonialPlanner.resolvedIssueDate(defaultCfg.copy(issueDate = "১২/১২/২০২৬ খ্রি.")))
+
+        assertEquals(18.8f, defaultCfg.safeSchoolFontPt, 0.01f)
+        assertEquals(20.5f, defaultCfg.safeBannerFontPt, 0.01f)
+        assertEquals(12.0f, defaultCfg.safeGovtHeaderFontPt, 0.01f)
+        assertEquals(12.0f, defaultCfg.safeAddressFontPt, 0.01f)
+        assertEquals(12.0f, defaultCfg.safeSerialFontPt, 0.01f)
+        assertEquals(12.0f, defaultCfg.safeDateFontPt, 0.01f)
+        assertEquals(12.0f, defaultCfg.safeBodyFontPt, 0.01f)
+        assertEquals(12.0f, defaultCfg.safeSignatureTextFontPt, 0.01f)
+        assertEquals(10.5f, defaultCfg.safeCounterfoilSchoolFontPt, 0.01f)
+        assertEquals(11.2f, defaultCfg.safeCounterfoilBannerFontPt, 0.01f)
+        assertEquals(9.0f, defaultCfg.safeCounterfoilBodyFontPt, 0.01f)
+    }
+
+    @Test
+    fun singleStudentAndBlankOnlyModesBuildExpectedPages() {
+        val settings = sampleSettings()
+        val students = listOf(
+            Student(id = "c4_1", name = "নাদিম", cls = 4, roll = 1),
+            Student(id = "c5_1", name = "রনি", cls = 5, roll = 1),
+            Student(id = "c5_2", name = "জনি", cls = 5, roll = 2)
+        )
+
+        val singleCfg = TestimonialConfig(
+            selectedClass = 5,
+            selectionMode = TestimonialSelectionMode.SINGLE_STUDENT,
+            singleStudentId = "c5_2",
+            extraBlankCount = 0
+        )
+        val singlePages = TestimonialPlanner.buildMultiClassPages(
+            students = students,
+            settings = settings,
+            baseConfig = singleCfg,
+            selectedClasses = listOf(4, 5),
+            allowedClassIds = listOf(4, 5)
+        )
+        assertEquals(1, singlePages.size)
+        assertEquals("জনি", singlePages.first().item.studentName)
+        assertEquals(false, singlePages.first().item.isBlank)
+
+        val blankCfg = TestimonialConfig(
+            selectedClass = 5,
+            selectionMode = TestimonialSelectionMode.BLANK_ONLY,
+            extraBlankCount = 3
+        )
+        val blankPages = TestimonialPlanner.buildMultiClassPages(
+            students = students,
+            settings = settings,
+            baseConfig = blankCfg,
+            selectedClasses = listOf(4, 5),
+            allowedClassIds = listOf(4, 5)
+        )
+        assertEquals(3, blankPages.size)
+        assertTrue(blankPages.all { it.item.isBlank && it.item.studentName.isEmpty() })
+
+        val blankMinZeroCfg = blankCfg.copy(extraBlankCount = 0)
+        val blankMinPages = TestimonialPlanner.buildPages(
+            students = students,
+            settings = settings,
+            config = blankMinZeroCfg,
+            allowedClassIds = listOf(4, 5)
+        )
+        assertEquals(1, blankMinPages.size)
+        assertTrue(blankMinPages.first().item.isBlank)
     }
 }
