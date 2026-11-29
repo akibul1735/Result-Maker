@@ -218,12 +218,30 @@ class TestimonialPlannerTest {
         val high = TestimonialConfig(
             sideDesignSizePt = 300f,
             logoSizePt = 140f,
+            logoCenterPullPt = 200f,
+            logoOffsetYPt = 80f,
             watermarkAlpha = 0.9f,
+            watermarkOffsetYPt = 200f,
+            watermarkScale = 5f,
+            watermarkStretchX = 4f,
+            watermarkStretchY = 4f,
+            bodyTopGapPt = 300f,
+            marginInches = 3.5f,
+            leftBindingMarginInches = 3.5f,
             sideDesignMode = TestimonialSideDesignMode.FULL_FRAME
         )
         assertEquals(160f, high.safeSideDesignSizePt, 0.01f)
-        assertEquals(76f, high.safeLogoSizePt, 0.01f)
-        assertEquals(0.28f, high.safeWatermarkAlpha, 0.001f)
+        assertEquals(80f, high.safeLogoSizePt, 0.01f)
+        assertEquals(110f, high.safeLogoCenterPullPt, 0.01f)
+        assertEquals(40f, high.safeLogoOffsetYPt, 0.01f)
+        assertEquals(0.30f, high.safeWatermarkAlpha, 0.001f)
+        assertEquals(90f, high.safeWatermarkOffsetYPt, 0.01f)
+        assertEquals(1.80f, high.safeWatermarkScale, 0.01f)
+        assertEquals(1.80f, high.safeWatermarkStretchX, 0.01f)
+        assertEquals(1.80f, high.safeWatermarkStretchY, 0.01f)
+        assertEquals(130f, high.safeBodyTopGapPt, 0.01f)
+        assertEquals(2.00f, high.safeMarginInches, 0.001f)
+        assertEquals(2.00f, high.safeLeftBindingMarginInches, 0.001f)
         assertEquals(TestimonialSideDesignMode.FULL_FRAME, high.sideDesignMode)
 
         val emptyAssets = TestimonialCustomAssets()
@@ -238,11 +256,18 @@ class TestimonialPlannerTest {
         assertEquals(612, TestimonialPageSize.US_LEGAL.heightPt)
         assertEquals(842, TestimonialPageSize.A4.widthPt)
         assertEquals(595, TestimonialPageSize.A4.heightPt)
-        assertEquals(0.10f, defaultCfg.marginInches, 0.001f)
-        assertEquals(0.10f, defaultCfg.safeMarginInches, 0.001f)
-        assertEquals(0.06f, TestimonialConfig(marginInches = 0.01f).safeMarginInches, 0.001f)
+        assertEquals(0.125f, defaultCfg.marginInches, 0.001f)
+        assertEquals(0.125f, defaultCfg.safeMarginInches, 0.001f)
+        assertEquals(0.125f, TestimonialConfig(marginInches = 0.01f).safeMarginInches, 0.001f)
         assertEquals(1.00f, defaultCfg.leftBindingMarginInches, 0.001f)
+        assertEquals(0.50f, TestimonialConfig(leftBindingMarginInches = 0.10f).safeLeftBindingMarginInches, 0.001f)
         assertEquals(72f, defaultCfg.safeLeftBindingMarginPt, 0.01f)
+        assertTrue(defaultCfg.showSignatureLine)
+        assertEquals(4.2f, defaultCfg.safeSignatureLabelToLineGapPt, 0.01f)
+        assertEquals(4.8f, defaultCfg.safeSignatureLineToImageGapPt, 0.01f)
+        assertEquals(52f, defaultCfg.safeBodyTopGapPt, 0.01f)
+        assertEquals(26f, defaultCfg.safeLogoCenterPullPt, 0.01f)
+        assertEquals(-18f, defaultCfg.safeWatermarkOffsetYPt, 0.01f)
         assertEquals(TestimonialSerialMode.SESSION_CLASS_ROLL, defaultCfg.serialMode)
         assertEquals(TestimonialPlanner.todayBanglaDateString(SeatPlanNumeralMode.BENGALI), TestimonialPlanner.resolvedIssueDate(defaultCfg))
         assertEquals("১২/১২/২০২৬ খ্রি.", TestimonialPlanner.resolvedIssueDate(defaultCfg.copy(issueDate = "১২/১২/২০২৬ খ্রি.")))

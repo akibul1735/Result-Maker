@@ -17,7 +17,7 @@ object TestimonialLocalStore {
     private const val CONFIG_KEY = "testimonial_config_v1"
     private const val OVERRIDES_KEY = "testimonial_overrides_v1"
 
-    private const val CURRENT_SCHEMA_VERSION = 3
+    private const val CURRENT_SCHEMA_VERSION = 4
 
     fun saveConfig(ctx: Context, cfg: TestimonialConfig) {
         val obj = JSONObject().apply {
@@ -51,8 +51,15 @@ object TestimonialLocalStore {
             put("sideDesignMode", cfg.sideDesignMode.name)
             put("sideDesignSizePt", cfg.sideDesignSizePt.toDouble())
             put("logoSizePt", cfg.logoSizePt.toDouble())
+            put("logoCenterPullPt", cfg.logoCenterPullPt.toDouble())
+            put("logoOffsetYPt", cfg.logoOffsetYPt.toDouble())
             put("watermarkAlpha", cfg.watermarkAlpha.toDouble())
+            put("watermarkOffsetYPt", cfg.watermarkOffsetYPt.toDouble())
+            put("watermarkScale", cfg.watermarkScale.toDouble())
+            put("watermarkStretchX", cfg.watermarkStretchX.toDouble())
+            put("watermarkStretchY", cfg.watermarkStretchY.toDouble())
             put("watermarkUseRightLogo", cfg.watermarkUseRightLogo)
+            put("bodyTopGapPt", cfg.bodyTopGapPt.toDouble())
             put("serialMode", cfg.serialMode.name)
             put("serialStartOrPrefix", cfg.serialStartOrPrefix)
             put("padRollTwoDigits", cfg.padRollTwoDigits)
@@ -63,8 +70,11 @@ object TestimonialLocalStore {
             put("marginInches", cfg.marginInches.toDouble())
             put("leftBindingMarginInches", cfg.leftBindingMarginInches.toDouble())
             put("headTeacherTitle", cfg.headTeacherTitle)
+            put("showSignatureLine", cfg.showSignatureLine)
             put("showSignatureImage", cfg.showSignatureImage)
             put("signatureScale", cfg.signatureScale.toDouble())
+            put("signatureLabelToLineGapPt", cfg.signatureLabelToLineGapPt.toDouble())
+            put("signatureLineToImageGapPt", cfg.signatureLineToImageGapPt.toDouble())
             put("motherFieldKeyHint", cfg.motherFieldKeyHint)
             put("dobFieldKeyHint", cfg.dobFieldKeyHint)
         }
@@ -94,16 +104,16 @@ object TestimonialLocalStore {
             val selCls = o.optInt("selectedClass", fallback.selectedClass).coerceAtLeast(1)
             val savedSchema = o.optInt("schemaVersion", 1)
             val rawMargin = o.optDouble("marginInches", fallback.marginInches.toDouble()).toFloat()
-            val resolvedMargin = if (savedSchema < 2 && kotlin.math.abs(rawMargin - 0.28f) < 0.01f) {
-                fallback.marginInches
-            } else {
-                rawMargin
-            }.coerceIn(0.06f, 0.75f)
+            val resolvedMargin = when {
+                savedSchema < 2 && kotlin.math.abs(rawMargin - 0.28f) < 0.01f -> fallback.marginInches
+                savedSchema < 4 && kotlin.math.abs(rawMargin - 0.10f) < 0.01f -> fallback.marginInches
+                else -> rawMargin
+            }.coerceIn(0.125f, 2.00f)
 
             val loadedSerialMode = runCatching { TestimonialSerialMode.valueOf(o.optString("serialMode")) }
                 .getOrDefault(fallback.serialMode)
             val loadedSerialPrefix = o.optString("serialStartOrPrefix", fallback.serialStartOrPrefix)
-            val resolvedSerialMode = if (savedSchema < CURRENT_SCHEMA_VERSION &&
+            val resolvedSerialMode = if (savedSchema < 3 &&
                 loadedSerialMode == TestimonialSerialMode.BASE_PLUS_ROLL &&
                 loadedSerialPrefix == "২০২৬৫"
             ) {
@@ -146,9 +156,16 @@ object TestimonialLocalStore {
                 sideDesignMode = runCatching { TestimonialSideDesignMode.valueOf(o.optString("sideDesignMode")) }
                     .getOrDefault(fallback.sideDesignMode),
                 sideDesignSizePt = o.optDouble("sideDesignSizePt", fallback.sideDesignSizePt.toDouble()).toFloat().coerceIn(48f, 160f),
-                logoSizePt = o.optDouble("logoSizePt", fallback.logoSizePt.toDouble()).toFloat().coerceIn(34f, 76f),
-                watermarkAlpha = o.optDouble("watermarkAlpha", fallback.watermarkAlpha.toDouble()).toFloat().coerceIn(0.04f, 0.28f),
+                logoSizePt = o.optDouble("logoSizePt", fallback.logoSizePt.toDouble()).toFloat().coerceIn(34f, 80f),
+                logoCenterPullPt = o.optDouble("logoCenterPullPt", fallback.logoCenterPullPt.toDouble()).toFloat().coerceIn(0f, 110f),
+                logoOffsetYPt = o.optDouble("logoOffsetYPt", fallback.logoOffsetYPt.toDouble()).toFloat().coerceIn(-16f, 40f),
+                watermarkAlpha = o.optDouble("watermarkAlpha", fallback.watermarkAlpha.toDouble()).toFloat().coerceIn(0.04f, 0.30f),
+                watermarkOffsetYPt = o.optDouble("watermarkOffsetYPt", fallback.watermarkOffsetYPt.toDouble()).toFloat().coerceIn(-110f, 90f),
+                watermarkScale = o.optDouble("watermarkScale", fallback.watermarkScale.toDouble()).toFloat().coerceIn(0.45f, 1.80f),
+                watermarkStretchX = o.optDouble("watermarkStretchX", fallback.watermarkStretchX.toDouble()).toFloat().coerceIn(0.50f, 1.80f),
+                watermarkStretchY = o.optDouble("watermarkStretchY", fallback.watermarkStretchY.toDouble()).toFloat().coerceIn(0.50f, 1.80f),
                 watermarkUseRightLogo = o.optBoolean("watermarkUseRightLogo", fallback.watermarkUseRightLogo),
+                bodyTopGapPt = o.optDouble("bodyTopGapPt", fallback.bodyTopGapPt.toDouble()).toFloat().coerceIn(22f, 130f),
                 serialMode = resolvedSerialMode,
                 serialStartOrPrefix = loadedSerialPrefix,
                 padRollTwoDigits = o.optBoolean("padRollTwoDigits", fallback.padRollTwoDigits),
@@ -161,10 +178,17 @@ object TestimonialLocalStore {
                 marginInches = resolvedMargin,
                 leftBindingMarginInches = o.optDouble("leftBindingMarginInches", fallback.leftBindingMarginInches.toDouble())
                     .toFloat()
-                    .coerceIn(0.08f, 1.50f),
+                    .coerceIn(0.50f, 2.00f),
                 headTeacherTitle = o.optString("headTeacherTitle", fallback.headTeacherTitle),
+                showSignatureLine = o.optBoolean("showSignatureLine", fallback.showSignatureLine),
                 showSignatureImage = o.optBoolean("showSignatureImage", fallback.showSignatureImage),
                 signatureScale = o.optDouble("signatureScale", fallback.signatureScale.toDouble()).toFloat().coerceIn(0.35f, 2.5f),
+                signatureLabelToLineGapPt = o.optDouble("signatureLabelToLineGapPt", fallback.signatureLabelToLineGapPt.toDouble())
+                    .toFloat()
+                    .coerceIn(0f, 24f),
+                signatureLineToImageGapPt = o.optDouble("signatureLineToImageGapPt", fallback.signatureLineToImageGapPt.toDouble())
+                    .toFloat()
+                    .coerceIn(0f, 24f),
                 motherFieldKeyHint = o.optString("motherFieldKeyHint", fallback.motherFieldKeyHint),
                 dobFieldKeyHint = o.optString("dobFieldKeyHint", fallback.dobFieldKeyHint)
             )

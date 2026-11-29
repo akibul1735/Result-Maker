@@ -147,8 +147,15 @@ data class TestimonialConfig(
     val sideDesignMode: TestimonialSideDesignMode = TestimonialSideDesignMode.FOUR_CORNERS,
     val sideDesignSizePt: Float = 88f,
     val logoSizePt: Float = 52f,
+    val logoCenterPullPt: Float = 26f,
+    val logoOffsetYPt: Float = 2f,
     val watermarkAlpha: Float = 0.11f,
+    val watermarkOffsetYPt: Float = -18f,
+    val watermarkScale: Float = 1.0f,
+    val watermarkStretchX: Float = 1.0f,
+    val watermarkStretchY: Float = 1.0f,
     val watermarkUseRightLogo: Boolean = true,
+    val bodyTopGapPt: Float = 52f,
     val serialMode: TestimonialSerialMode = TestimonialSerialMode.SESSION_CLASS_ROLL,
     val serialStartOrPrefix: String = "২০২৬৫",
     val padRollTwoDigits: Boolean = true,
@@ -156,25 +163,37 @@ data class TestimonialConfig(
     val bnFontId: String = "noto_serif",
     val enFontId: String = "times_new_roman",
     val pageSize: TestimonialPageSize = TestimonialPageSize.US_LEGAL,
-    val marginInches: Float = 0.10f,
+    val marginInches: Float = 0.125f,
     val leftBindingMarginInches: Float = 1.00f,
     val headTeacherTitle: String = "(প্রধান শিক্ষক)",
+    val showSignatureLine: Boolean = true,
     val showSignatureImage: Boolean = true,
     val signatureScale: Float = 1.0f,
+    val signatureLabelToLineGapPt: Float = 4.2f,
+    val signatureLineToImageGapPt: Float = 4.8f,
     val motherFieldKeyHint: String = "",
     val dobFieldKeyHint: String = ""
 ) {
     val resolvedSelectedClasses: List<Int>
         get() = if (selectedClasses.isNotEmpty()) selectedClasses.distinct() else listOf(selectedClass)
 
-    val safeMarginInches: Float get() = marginInches.coerceIn(0.06f, 0.75f)
+    val safeMarginInches: Float get() = marginInches.coerceIn(0.125f, 2.00f)
     val safeMarginPt: Float get() = safeMarginInches * 72f
-    val safeLeftBindingMarginInches: Float get() = leftBindingMarginInches.coerceIn(0.08f, 1.50f)
+    val safeLeftBindingMarginInches: Float get() = leftBindingMarginInches.coerceIn(0.50f, 2.00f)
     val safeLeftBindingMarginPt: Float get() = safeLeftBindingMarginInches * 72f
     val safeSignatureScale: Float get() = signatureScale.coerceIn(0.35f, 2.5f)
+    val safeSignatureLabelToLineGapPt: Float get() = signatureLabelToLineGapPt.coerceIn(0f, 24f)
+    val safeSignatureLineToImageGapPt: Float get() = signatureLineToImageGapPt.coerceIn(0f, 24f)
     val safeSideDesignSizePt: Float get() = sideDesignSizePt.coerceIn(48f, 160f)
-    val safeLogoSizePt: Float get() = logoSizePt.coerceIn(34f, 76f)
-    val safeWatermarkAlpha: Float get() = watermarkAlpha.coerceIn(0.04f, 0.28f)
+    val safeLogoSizePt: Float get() = logoSizePt.coerceIn(34f, 80f)
+    val safeLogoCenterPullPt: Float get() = logoCenterPullPt.coerceIn(0f, 110f)
+    val safeLogoOffsetYPt: Float get() = logoOffsetYPt.coerceIn(-16f, 40f)
+    val safeWatermarkAlpha: Float get() = watermarkAlpha.coerceIn(0.04f, 0.30f)
+    val safeWatermarkOffsetYPt: Float get() = watermarkOffsetYPt.coerceIn(-110f, 90f)
+    val safeWatermarkScale: Float get() = watermarkScale.coerceIn(0.45f, 1.80f)
+    val safeWatermarkStretchX: Float get() = watermarkStretchX.coerceIn(0.50f, 1.80f)
+    val safeWatermarkStretchY: Float get() = watermarkStretchY.coerceIn(0.50f, 1.80f)
+    val safeBodyTopGapPt: Float get() = bodyTopGapPt.coerceIn(22f, 130f)
 }
 
 data class TestimonialItem(

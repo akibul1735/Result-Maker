@@ -40,6 +40,7 @@ import androidx.compose.material.icons.rounded.School
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -89,6 +90,19 @@ import com.kgps.result.ui.theme.SlateText
 import com.kgps.result.ui.theme.TealDark
 import com.kgps.result.ui.theme.TealPrimary
 import com.kgps.result.ui.theme.TealSoft
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+private fun formatTestimonialInchesBn(inches: Float): String {
+    val scaled100 = inches * 100f
+    val raw = if (abs(scaled100 - scaled100.roundToInt()) > 0.08f) {
+        String.format(Locale.US, "%.3f", inches)
+    } else {
+        String.format(Locale.US, "%.2f", inches)
+    }
+    return "${bn(raw)}\""
+}
 
 @Composable
 internal fun TestimonialClassAndRollTab(
@@ -417,7 +431,7 @@ internal fun TestimonialContentAndBodyTab(
         title = "মূল বক্তব্য ও সমাপনী লাইন",
         summary = config.bodyPreset.labelBn,
         icon = Icons.Rounded.Description,
-        initiallyExpanded = false,
+        initiallyExpanded = true,
         testTag = "testimonial_grp_body"
     ) {
         AdmitCompactPickerBox(
@@ -473,11 +487,29 @@ internal fun TestimonialContentAndBodyTab(
             placeholder = config.bodyPreset.defaultClosing,
             testTag = "testimonial_closing_line_input"
         )
+        Surface(
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, SlateOutline.copy(alpha = 0.8f)),
+            shape = RoundedCornerShape(8.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
+                AdmitCompactSliderControl(
+                    label = "মূল বক্তব্য উপরে ↔ নিচে (গ্যাপ)",
+                    value = config.safeBodyTopGapPt,
+                    defaultValue = 52f,
+                    valueRange = 22f..130f,
+                    snapStep = 1f,
+                    resetThreshold = 0.5f,
+                    onValueChange = { onUpdateConfig(config.copy(bodyTopGapPt = it)) },
+                    sliderTestTag = "testimonial_body_top_gap_slider",
+                    resetTestTag = "testimonial_body_top_gap_reset"
+                )
+            }
+        }
     }
 }
 
-private val TESTIMONIAL_LOGO_SIZE_OPTIONS = listOf(38f, 44f, 52f, 60f, 68f)
-private val TESTIMONIAL_WATERMARK_ALPHA_OPTIONS = listOf(0.07f, 0.11f, 0.16f, 0.22f)
 private val TESTIMONIAL_SIDE_SIZE_OPTIONS = listOf(64f, 76f, 88f, 104f, 120f, 140f)
 
 @Composable
@@ -613,33 +645,129 @@ internal fun TestimonialSchoolAndSignTab(
                 testTag = "testimonial_wm_use_right_logo"
             )
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-            AdmitCompactPickerBox(
-                label = "লোগোর আকার",
-                valueText = "${bn(config.safeLogoSizePt.toInt().toString())}pt",
-                options = TESTIMONIAL_LOGO_SIZE_OPTIONS,
-                selectedValue = TESTIMONIAL_LOGO_SIZE_OPTIONS.minByOrNull { kotlin.math.abs(it - config.safeLogoSizePt) } ?: 52f,
-                optionLabel = { "${bn(it.toInt().toString())}pt" },
-                onSelect = { onUpdateConfig(config.copy(logoSizePt = it)) },
-                modifier = Modifier.weight(1f),
-                testTag = "testimonial_logo_size_picker"
-            )
-            AdmitCompactPickerBox(
-                label = "জলছাপ গাঢ়ত্ব",
-                valueText = "${bn((config.safeWatermarkAlpha * 100).toInt().toString())}%",
-                options = TESTIMONIAL_WATERMARK_ALPHA_OPTIONS,
-                selectedValue = TESTIMONIAL_WATERMARK_ALPHA_OPTIONS.minByOrNull { kotlin.math.abs(it - config.safeWatermarkAlpha) } ?: 0.11f,
-                optionLabel = { "${bn((it * 100).toInt().toString())}%" },
-                onSelect = { onUpdateConfig(config.copy(watermarkAlpha = it)) },
-                modifier = Modifier.weight(1f),
-                testTag = "testimonial_wm_alpha_picker"
-            )
+        Surface(
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, SlateOutline.copy(alpha = 0.8f)),
+            shape = RoundedCornerShape(8.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text("লোগো ও জলছাপ সমন্বয়", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = TealDark)
+                AdmitCompactSliderControl(
+                    label = "লোগোর আকার (সমন্বিত)",
+                    value = config.safeLogoSizePt,
+                    defaultValue = 52f,
+                    valueRange = 34f..80f,
+                    snapStep = 1f,
+                    resetThreshold = 0.5f,
+                    onValueChange = { onUpdateConfig(config.copy(logoSizePt = it)) },
+                    sliderTestTag = "testimonial_logo_size_slider",
+                    resetTestTag = "testimonial_logo_size_reset"
+                )
+                HorizontalDivider(color = SlateOutline.copy(alpha = 0.35f))
+                AdmitCompactSliderControl(
+                    label = "লোগো মাঝের দিকে (সমন্বিত)",
+                    value = config.safeLogoCenterPullPt,
+                    defaultValue = 26f,
+                    valueRange = 0f..110f,
+                    snapStep = 1f,
+                    resetThreshold = 0.5f,
+                    onValueChange = { onUpdateConfig(config.copy(logoCenterPullPt = it)) },
+                    sliderTestTag = "testimonial_logo_pull_slider",
+                    resetTestTag = "testimonial_logo_pull_reset"
+                )
+                HorizontalDivider(color = SlateOutline.copy(alpha = 0.35f))
+                AdmitCompactSliderControl(
+                    label = "লোগো উপরে ↔ নিচে (সমন্বিত)",
+                    value = config.safeLogoOffsetYPt,
+                    defaultValue = 2f,
+                    valueRange = -16f..40f,
+                    snapStep = 1f,
+                    resetThreshold = 0.5f,
+                    onValueChange = { onUpdateConfig(config.copy(logoOffsetYPt = it)) },
+                    sliderTestTag = "testimonial_logo_offset_y_slider",
+                    resetTestTag = "testimonial_logo_offset_y_reset"
+                )
+                if (config.showWatermark) {
+                    HorizontalDivider(color = SlateOutline.copy(alpha = 0.55f))
+                    AdmitCompactSliderControl(
+                        label = "জলছাপ গাঢ়ত্ব",
+                        value = config.safeWatermarkAlpha,
+                        defaultValue = 0.11f,
+                        valueRange = 0.04f..0.30f,
+                        snapStep = 0.01f,
+                        resetThreshold = 0.008f,
+                        valueFormatter = { "${bn((it * 100f).roundToInt().toString())}%" },
+                        onValueChange = { onUpdateConfig(config.copy(watermarkAlpha = it)) },
+                        sliderTestTag = "testimonial_wm_alpha_slider",
+                        resetTestTag = "testimonial_wm_alpha_reset"
+                    )
+                    HorizontalDivider(color = SlateOutline.copy(alpha = 0.35f))
+                    AdmitCompactSliderControl(
+                        label = "জলছাপ উপরে ↔ নিচে",
+                        value = config.safeWatermarkOffsetYPt,
+                        defaultValue = -18f,
+                        valueRange = -110f..90f,
+                        snapStep = 1f,
+                        resetThreshold = 0.5f,
+                        onValueChange = { onUpdateConfig(config.copy(watermarkOffsetYPt = it)) },
+                        sliderTestTag = "testimonial_wm_offset_y_slider",
+                        resetTestTag = "testimonial_wm_offset_y_reset"
+                    )
+                    HorizontalDivider(color = SlateOutline.copy(alpha = 0.35f))
+                    AdmitCompactSliderControl(
+                        label = "জলছাপ আকার (ছোট ↔ বড়)",
+                        value = config.safeWatermarkScale,
+                        defaultValue = 1.0f,
+                        valueRange = 0.45f..1.80f,
+                        snapStep = 0.05f,
+                        resetThreshold = 0.03f,
+                        valueFormatter = { "${bn((it * 100f).roundToInt().toString())}%" },
+                        onValueChange = { onUpdateConfig(config.copy(watermarkScale = it)) },
+                        sliderTestTag = "testimonial_wm_scale_slider",
+                        resetTestTag = "testimonial_wm_scale_reset"
+                    )
+                    HorizontalDivider(color = SlateOutline.copy(alpha = 0.35f))
+                    AdmitCompactSliderControl(
+                        label = "জলছাপ চওড়া (স্ট্রেচ X)",
+                        value = config.safeWatermarkStretchX,
+                        defaultValue = 1.0f,
+                        valueRange = 0.50f..1.80f,
+                        snapStep = 0.05f,
+                        resetThreshold = 0.03f,
+                        valueFormatter = { "${bn((it * 100f).roundToInt().toString())}%" },
+                        onValueChange = { onUpdateConfig(config.copy(watermarkStretchX = it)) },
+                        sliderTestTag = "testimonial_wm_stretch_x_slider",
+                        resetTestTag = "testimonial_wm_stretch_x_reset"
+                    )
+                    HorizontalDivider(color = SlateOutline.copy(alpha = 0.35f))
+                    AdmitCompactSliderControl(
+                        label = "জলছাপ লম্বা (স্ট্রেচ Y)",
+                        value = config.safeWatermarkStretchY,
+                        defaultValue = 1.0f,
+                        valueRange = 0.50f..1.80f,
+                        snapStep = 0.05f,
+                        resetThreshold = 0.03f,
+                        valueFormatter = { "${bn((it * 100f).roundToInt().toString())}%" },
+                        onValueChange = { onUpdateConfig(config.copy(watermarkStretchY = it)) },
+                        sliderTestTag = "testimonial_wm_stretch_y_slider",
+                        resetTestTag = "testimonial_wm_stretch_y_reset"
+                    )
+                }
+            }
         }
     }
 
     AdmitCollapsibleGroupCard(
         title = "প্রধান শিক্ষকের স্বাক্ষর",
-        summary = if (signatureBitmap != null) "স্বাক্ষর যুক্ত" else "ফাঁকা স্বাক্ষর",
+        summary = buildString {
+            append(if (signatureBitmap != null) "স্বাক্ষর যুক্ত" else "ফাঁকা স্বাক্ষর")
+            append(" · ")
+            append(if (config.showSignatureLine) "লাইন চালু" else "লাইন বন্ধ")
+        },
         icon = Icons.Rounded.Draw,
         initiallyExpanded = false,
         testTag = "testimonial_grp_signature"
@@ -709,22 +837,76 @@ internal fun TestimonialSchoolAndSignTab(
                 }
             }
         }
-        if (signatureBitmap != null) {
-            AdmitCompactSwitchRow(
-                label = "ডিজিটাল স্বাক্ষর ছবি দেখান",
-                checked = config.showSignatureImage,
-                onCheckedChange = { onUpdateConfig(config.copy(showSignatureImage = it)) },
-                testTag = "testimonial_show_sig_img_switch"
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            AdmitCompactTogglePill(
+                label = "স্বাক্ষরের উপরে লাইন",
+                checked = config.showSignatureLine,
+                onCheckedChange = { onUpdateConfig(config.copy(showSignatureLine = it)) },
+                modifier = Modifier.weight(1f),
+                testTag = "testimonial_sig_line_toggle"
             )
-            AdmitCompactPickerBox(
-                label = "স্বাক্ষরের আকার",
-                valueText = "${bn(String.format(java.util.Locale.US, "%.0f", config.safeSignatureScale * 100))}%",
-                options = ADMIT_SIG_SCALE_OPTIONS,
-                selectedValue = ADMIT_SIG_SCALE_OPTIONS.minByOrNull { kotlin.math.abs(it - config.safeSignatureScale) } ?: 1.0f,
-                optionLabel = { "${bn(String.format(java.util.Locale.US, "%.0f", it * 100))}%" },
-                onSelect = { onUpdateConfig(config.copy(signatureScale = it)) },
-                testTag = "testimonial_sig_scale_picker"
-            )
+            if (signatureBitmap != null) {
+                AdmitCompactTogglePill(
+                    label = "ছবি দেখাও",
+                    checked = config.showSignatureImage,
+                    onCheckedChange = { onUpdateConfig(config.copy(showSignatureImage = it)) },
+                    modifier = Modifier.weight(0.85f),
+                    testTag = "testimonial_show_sig_img_switch"
+                )
+                AdmitCompactPickerBox(
+                    label = "ছবির সাইজ",
+                    valueText = "${bn(String.format(Locale.US, "%.2g", config.safeSignatureScale))}×",
+                    options = ADMIT_SIG_SCALE_OPTIONS,
+                    selectedValue = config.safeSignatureScale,
+                    optionLabel = { "${bn(String.format(Locale.US, "%.2g", it))}×" },
+                    onSelect = { onUpdateConfig(config.copy(signatureScale = it)) },
+                    modifier = Modifier.weight(0.85f),
+                    testTag = "testimonial_sig_scale_picker"
+                )
+            }
+        }
+        if (config.showSignatureLine || signatureBitmap != null) {
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, SlateOutline.copy(alpha = 0.8f)),
+                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    if (config.showSignatureLine) {
+                        AdmitCompactSliderControl(
+                            label = "লেখা → লাইন গ্যাপ",
+                            value = config.safeSignatureLabelToLineGapPt,
+                            defaultValue = 4.2f,
+                            valueRange = 0f..24f,
+                            onValueChange = { onUpdateConfig(config.copy(signatureLabelToLineGapPt = it)) },
+                            sliderTestTag = "testimonial_sig_label_line_gap_slider",
+                            resetTestTag = "testimonial_sig_label_line_gap_reset"
+                        )
+                    }
+                    if (config.showSignatureLine && signatureBitmap != null) {
+                        HorizontalDivider(color = SlateOutline.copy(alpha = 0.35f))
+                    }
+                    if (signatureBitmap != null || config.showSignatureLine) {
+                        AdmitCompactSliderControl(
+                            label = if (config.showSignatureLine) "লাইন → স্বাক্ষর গ্যাপ" else "লেখা → স্বাক্ষর গ্যাপ",
+                            value = config.safeSignatureLineToImageGapPt,
+                            defaultValue = 4.8f,
+                            valueRange = 0f..24f,
+                            onValueChange = { onUpdateConfig(config.copy(signatureLineToImageGapPt = it)) },
+                            sliderTestTag = "testimonial_sig_line_img_gap_slider",
+                            resetTestTag = "testimonial_sig_line_img_gap_reset"
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -783,29 +965,42 @@ internal fun TestimonialDesignAndFontTab(
             onSelect = { onUpdateConfig(config.copy(borderStyle = it)) },
             testTag = "testimonial_border_style_picker"
         )
-        val marginOptions = listOf(0.08f, 0.10f, 0.14f, 0.20f, 0.28f, 0.38f, 0.50f)
-        val leftBindingOptions = listOf(0.10f, 0.25f, 0.50f, 0.75f, 1.00f, 1.25f)
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-            AdmitCompactPickerBox(
-                label = "বাম বাইন্ডিং মার্জিন",
-                valueText = formatAdmitInchesBn(config.safeLeftBindingMarginInches),
-                options = leftBindingOptions,
-                selectedValue = leftBindingOptions.minByOrNull { kotlin.math.abs(it - config.safeLeftBindingMarginInches) } ?: 1.00f,
-                optionLabel = { formatAdmitInchesBn(it) },
-                onSelect = { onUpdateConfig(config.copy(leftBindingMarginInches = it)) },
-                modifier = Modifier.weight(1f),
-                testTag = "testimonial_left_margin_picker"
-            )
-            AdmitCompactPickerBox(
-                label = "পেজ মার্জিন",
-                valueText = formatAdmitInchesBn(config.safeMarginInches),
-                options = marginOptions,
-                selectedValue = marginOptions.minByOrNull { kotlin.math.abs(it - config.safeMarginInches) } ?: 0.10f,
-                optionLabel = { formatAdmitInchesBn(it) },
-                onSelect = { onUpdateConfig(config.copy(marginInches = it)) },
-                modifier = Modifier.weight(1f),
-                testTag = "testimonial_margin_picker"
-            )
+        Surface(
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, SlateOutline.copy(alpha = 0.8f)),
+            shape = RoundedCornerShape(8.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                AdmitCompactSliderControl(
+                    label = "বাম বাইন্ডিং মার্জিন",
+                    value = config.safeLeftBindingMarginInches,
+                    defaultValue = 1.00f,
+                    valueRange = 0.50f..2.00f,
+                    snapStep = 0.05f,
+                    resetThreshold = 0.02f,
+                    valueFormatter = { formatTestimonialInchesBn(it) },
+                    onValueChange = { onUpdateConfig(config.copy(leftBindingMarginInches = it)) },
+                    sliderTestTag = "testimonial_left_margin_slider",
+                    resetTestTag = "testimonial_left_margin_reset"
+                )
+                HorizontalDivider(color = SlateOutline.copy(alpha = 0.35f))
+                AdmitCompactSliderControl(
+                    label = "পেজ মার্জিন (চারপাশে)",
+                    value = config.safeMarginInches,
+                    defaultValue = 0.125f,
+                    valueRange = 0.125f..2.00f,
+                    snapStep = 0.025f,
+                    resetThreshold = 0.015f,
+                    valueFormatter = { formatTestimonialInchesBn(it) },
+                    onValueChange = { onUpdateConfig(config.copy(marginInches = it)) },
+                    sliderTestTag = "testimonial_margin_slider",
+                    resetTestTag = "testimonial_margin_reset"
+                )
+            }
         }
     }
 
