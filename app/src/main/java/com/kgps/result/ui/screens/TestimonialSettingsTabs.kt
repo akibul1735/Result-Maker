@@ -77,6 +77,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kgps.result.BENGALI_PDF_FONT_LIST
+import com.kgps.result.CornerAcademicDisplayStyle
 import com.kgps.result.ENGLISH_PDF_FONT_LIST
 import com.kgps.result.SeatPlanNumeralMode
 import com.kgps.result.SeatPlanRollOrder
@@ -1257,6 +1258,13 @@ internal fun TestimonialSchoolAndSignTab(
         testTag = "testimonial_grp_signature"
     ) {
         AdmitCompactTextInput(
+            label = "প্রধান শিক্ষকের নাম (ঐচ্ছিক)",
+            value = config.headTeacherName,
+            onValueChange = { onUpdateConfig(config.copy(headTeacherName = it)) },
+            placeholder = "যেমন: মোঃ আব্দুর রহমান",
+            testTag = "testimonial_head_teacher_name_input"
+        )
+        AdmitCompactTextInput(
             label = "পদবি টেক্সট",
             value = config.headTeacherTitle,
             onValueChange = { onUpdateConfig(config.copy(headTeacherTitle = it)) },
@@ -1400,6 +1408,7 @@ internal fun TestimonialDesignAndFontTab(
     config: TestimonialConfig,
     customAssets: TestimonialCustomAssets,
     onUpdateConfig: (TestimonialConfig) -> Unit,
+    onSelectLayoutTemplate: (TestimonialLayoutTemplate) -> Unit,
     onPickCustomAssetFromGallery: (TestimonialAssetSlot) -> Unit,
     onPickCustomAssetFromFiles: (TestimonialAssetSlot) -> Unit,
     onClearCustomAsset: (TestimonialAssetSlot) -> Unit,
@@ -1428,7 +1437,7 @@ internal fun TestimonialDesignAndFontTab(
                 swatchBorder = Color(0xFF1E293B),
                 swatchAccent = Color(0xFF006A4E),
                 swatchBg = Color(0xFFF8FAFC),
-                onClick = { onUpdateConfig(config.copy(layoutTemplate = TestimonialLayoutTemplate.CLASSIC_SCROLL)) },
+                onClick = { onSelectLayoutTemplate(TestimonialLayoutTemplate.CLASSIC_SCROLL) },
                 modifier = Modifier.weight(1f),
                 testTag = "testimonial_layout_tpl_classic_scroll"
             )
@@ -1439,7 +1448,7 @@ internal fun TestimonialDesignAndFontTab(
                 swatchBorder = Color(0xFF111111),
                 swatchAccent = Color(0xFF666666),
                 swatchBg = Color(0xFFF3F4F6),
-                onClick = { onUpdateConfig(config.copy(layoutTemplate = TestimonialLayoutTemplate.CLASSIC_SCROLL_BW)) },
+                onClick = { onSelectLayoutTemplate(TestimonialLayoutTemplate.CLASSIC_SCROLL_BW) },
                 modifier = Modifier.weight(1f),
                 testTag = "testimonial_layout_tpl_classic_scroll_bw"
             )
@@ -1464,7 +1473,7 @@ internal fun TestimonialDesignAndFontTab(
                 swatchBorder = Color(0xFF7A1F2B),
                 swatchAccent = Color(0xFFB8913A),
                 swatchBg = Color(0xFFFBF5EA),
-                onClick = { onUpdateConfig(config.copy(layoutTemplate = TestimonialLayoutTemplate.MODERN_CORNER_COLOR)) },
+                onClick = { onSelectLayoutTemplate(TestimonialLayoutTemplate.MODERN_CORNER_COLOR) },
                 modifier = Modifier.weight(1f),
                 testTag = "testimonial_layout_tpl_modern_corner_color"
             )
@@ -1475,9 +1484,31 @@ internal fun TestimonialDesignAndFontTab(
                 swatchBorder = Color(0xFF222222),
                 swatchAccent = Color(0xFF8A8A8A),
                 swatchBg = Color(0xFFF7F7F7),
-                onClick = { onUpdateConfig(config.copy(layoutTemplate = TestimonialLayoutTemplate.MODERN_CORNER_BW)) },
+                onClick = { onSelectLayoutTemplate(TestimonialLayoutTemplate.MODERN_CORNER_BW) },
                 modifier = Modifier.weight(1f),
                 testTag = "testimonial_layout_tpl_modern_corner_bw"
+            )
+        }
+        Text(
+            text = "নোট: ক্লাসিক ও আধুনিক কর্নার টেমপ্লেটের সেটিংস আলাদাভাবে সংরক্ষিত হয়।",
+            fontSize = 9.5.sp,
+            color = TealDark
+        )
+        if (!isClassic) {
+            HorizontalDivider(color = SlateOutline.copy(alpha = 0.4f))
+            AdmitCompactPickerBox(
+                label = "শ্রেণি, রোল ও শিক্ষাবর্ষের বিন্যাস",
+                valueText = config.cornerAcademicStyle.labelBn,
+                options = CornerAcademicDisplayStyle.entries,
+                selectedValue = config.cornerAcademicStyle,
+                optionLabel = { it.labelBn },
+                onSelect = { onUpdateConfig(config.copy(cornerAcademicStyle = it)) },
+                testTag = "testimonial_corner_academic_style_picker"
+            )
+            Text(
+                text = config.cornerAcademicStyle.subtitleBn,
+                fontSize = 9.5.sp,
+                color = SlateMuted
             )
         }
     }

@@ -92,6 +92,32 @@ enum class TestimonialLayoutTemplate(
         get() = this == CLASSIC_SCROLL_BW || this == MODERN_CORNER_BW
 }
 
+enum class CornerAcademicDisplayStyle(
+    val labelBn: String,
+    val subtitleBn: String
+) {
+    COMBINED_DOTS(
+        labelBn = "১টি কার্ডে সংক্ষিপ্ত (৫ম · ০১ · ২০২৬)",
+        subtitleBn = "শ্রেণি, রোল ও শিক্ষাবর্ষ এক কার্ডে"
+    ),
+    COMBINED_LABELED(
+        labelBn = "১টি কার্ডে লেবেলসহ",
+        subtitleBn = "শ্রেণি: ৫ম | রোল: ০১ | বর্ষ: ২০২৬"
+    ),
+    SPLIT_SECOND_ROW(
+        labelBn = "২য় সারিতে আলাদা ৪টি কার্ড",
+        subtitleBn = "জন্মতারিখ, শ্রেণি, রোল ও শিক্ষাবর্ষ আলাদা বক্সে"
+    ),
+    BADGE_BELOW_NAME(
+        labelBn = "নামের নিচে ব্যাজ + ৩ কার্ড",
+        subtitleBn = "নামের নিচে শ্রেণি/রোল/বর্ষ ব্যাজ ও পিতা/মাতা/জন্ম"
+    ),
+    SIX_CARDS_GRID(
+        labelBn = "৬টি আলাদা কার্ড (২×৩)",
+        subtitleBn = "পিতা, মাতা, জন্ম, শ্রেণি, রোল ও বর্ষ আলাদা বক্সে"
+    )
+}
+
 enum class TestimonialPageSize(
     val labelBn: String,
     val shortLabelBn: String,
@@ -185,6 +211,7 @@ data class TestimonialConfig(
     val showWatermark: Boolean = true,
     val showCounterfoil: Boolean = true,
     val layoutTemplate: TestimonialLayoutTemplate = TestimonialLayoutTemplate.CLASSIC_SCROLL,
+    val cornerAcademicStyle: CornerAcademicDisplayStyle = CornerAcademicDisplayStyle.COMBINED_DOTS,
     val borderStyle: TestimonialBorderStyle = TestimonialBorderStyle.ORNAMENTAL_CLASSIC,
     val sideDesignMode: TestimonialSideDesignMode = TestimonialSideDesignMode.FOUR_CORNERS,
     val sideDesignSizePt: Float = 88f,
@@ -218,6 +245,7 @@ data class TestimonialConfig(
     val pageSize: TestimonialPageSize = TestimonialPageSize.US_LEGAL,
     val marginInches: Float = 0.125f,
     val leftBindingMarginInches: Float = 1.00f,
+    val headTeacherName: String = "",
     val headTeacherTitle: String = "(প্রধান শিক্ষক)",
     val showSignatureLine: Boolean = true,
     val showSignatureImage: Boolean = true,

@@ -397,5 +397,15 @@ class TestimonialPlannerTest {
             "সে ৫ম শ্রেণিতে রোল ০১ নিয়ে ২০২৫ শিক্ষাবর্ষে পড়েছে।",
             TestimonialPlanner.resolvedCornerRemarkLine(customCfg, item, settings)
         )
+
+        assertEquals(CornerAcademicDisplayStyle.COMBINED_DOTS, defaultCfg.cornerAcademicStyle)
+        assertEquals("", defaultCfg.headTeacherName)
+        assertEquals(5, CornerAcademicDisplayStyle.entries.size)
+        val styledCfg = passedCfg.copy(
+            cornerAcademicStyle = CornerAcademicDisplayStyle.SPLIT_SECOND_ROW,
+            headTeacherName = "মোঃ আব্দুর রহমান"
+        )
+        assertEquals(CornerAcademicDisplayStyle.SPLIT_SECOND_ROW, styledCfg.cornerAcademicStyle)
+        assertEquals("মোঃ আব্দুর রহমান", styledCfg.headTeacherName)
     }
 }

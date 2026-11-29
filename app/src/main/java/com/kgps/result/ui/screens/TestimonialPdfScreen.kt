@@ -180,7 +180,7 @@ fun TestimonialPdfScreen(
     }
 
     var config by remember(defaultConfig) {
-        val loaded = TestimonialLocalStore.loadConfig(ctx, defaultConfig)
+        val loaded = TestimonialLocalStore.loadActiveConfig(ctx, defaultConfig)
         mutableStateOf(
             loaded.copy(
                 selectedClass = loaded.selectedClass.takeIf { it in allowedClasses } ?: defaultConfig.selectedClass,
@@ -875,6 +875,26 @@ fun TestimonialPdfScreen(
                                             config = config,
                                             customAssets = customAssets,
                                             onUpdateConfig = { config = it },
+                                            onSelectLayoutTemplate = { nextTpl ->
+                                                val switched = TestimonialLocalStore.switchTemplate(
+                                                    ctx = ctx,
+                                                    currentCfg = config,
+                                                    nextTemplate = nextTpl,
+                                                    fallback = defaultConfig
+                                                )
+                                                val validClasses = switched.resolvedSelectedClasses
+                                                    .filter { it in allowedClasses }
+                                                    .ifEmpty { defaultConfig.selectedClasses }
+                                                val validPrimary = switched.selectedClass.takeIf { it in validClasses }
+                                                    ?: validClasses.first()
+                                                val normalized = switched.copy(
+                                                    selectedClass = validPrimary,
+                                                    selectedClasses = validClasses
+                                                )
+                                                config = normalized
+                                                rollFromText = normalized.rollFrom?.toString().orEmpty()
+                                                rollToText = normalized.rollTo?.toString().orEmpty()
+                                            },
                                             onPickCustomAssetFromGallery = { slot -> launchImageGalleryFor(slot) },
                                             onPickCustomAssetFromFiles = { slot -> launchImageFilesFor(slot) },
                                             onClearCustomAsset = clearCustomAssetSlot,
@@ -1017,15 +1037,16 @@ fun TestimonialPdfScreen(
     }
 
     if (showResetConfirm) {
+        val activeFamilyLabel = if (config.layoutTemplate.isClassic) "ক্লাসিক টেমপ্লেট" else "আধুনিক কর্নার টেমপ্লেট"
         AlertDialog(
             onDismissRequest = { showResetConfirm = false },
             title = { Text("সেটিংস রিসেট করবেন?", fontSize = 15.sp, fontWeight = FontWeight.Bold) },
-            text = { Text("প্রশংসাপত্র মেকারের সকল কাস্টম সেটিংস ডিফল্ট অবস্থায় ফিরে যাবে।", fontSize = 12.5.sp) },
+            text = { Text("$activeFamilyLabel-এর কাস্টম সেটিংস ডিফল্ট অবস্থায় ফিরে যাবে।", fontSize = 12.5.sp) },
             confirmButton = {
                 Button(
                     onClick = {
-                        TestimonialLocalStore.clearConfig(ctx)
-                        config = defaultConfig
+                        TestimonialLocalStore.clearConfig(ctx, config.layoutTemplate)
+                        config = defaultConfig.copy(layoutTemplate = config.layoutTemplate)
                         rollFromText = ""
                         rollToText = ""
                         showResetConfirm = false

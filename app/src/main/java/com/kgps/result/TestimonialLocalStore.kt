@@ -15,93 +15,92 @@ import kotlin.math.min
 object TestimonialLocalStore {
     private const val PREFS_NAME = "testimonial_maker_prefs"
     private const val CONFIG_KEY = "testimonial_config_v1"
+    private const val CLASSIC_CONFIG_KEY = "testimonial_config_classic_v1"
+    private const val CORNER_CONFIG_KEY = "testimonial_config_corner_v1"
+    private const val LAST_TEMPLATE_KEY = "testimonial_last_template_v1"
     private const val OVERRIDES_KEY = "testimonial_overrides_v1"
 
-    private const val CURRENT_SCHEMA_VERSION = 6
+    private const val CURRENT_SCHEMA_VERSION = 7
 
-    fun saveConfig(ctx: Context, cfg: TestimonialConfig) {
-        val obj = JSONObject().apply {
-            put("schemaVersion", CURRENT_SCHEMA_VERSION)
-            put("selectedClass", cfg.selectedClass)
-            put("selectedClasses", JSONArray(cfg.resolvedSelectedClasses))
-            put("selectionMode", cfg.selectionMode.name)
-            put("singleStudentId", cfg.singleStudentId)
-            put("rollOrder", cfg.rollOrder.name)
-            put("rollFrom", cfg.rollFrom ?: JSONObject.NULL)
-            put("rollTo", cfg.rollTo ?: JSONObject.NULL)
-            put("extraBlankCount", cfg.extraBlankCount)
-            put("testimonialType", cfg.testimonialType.name)
-            put("customBannerTitle", cfg.customBannerTitle)
-            put("bodyPreset", cfg.bodyPreset.name)
-            put("customBodyTemplate", cfg.customBodyTemplate)
-            put("customClosingLine", cfg.customClosingLine)
-            put("issueDate", cfg.issueDate)
-            put("sessionYear", cfg.sessionYear)
-            put("establishedYear", cfg.establishedYear)
-            put("customSchoolName", cfg.customSchoolName)
-            put("customSchoolAddress", cfg.customSchoolAddress)
-            put("customSignPlace", cfg.customSignPlace)
-            put("showGovtHeader", cfg.showGovtHeader)
-            put("govtLine1", cfg.govtLine1)
-            put("govtLine2", cfg.govtLine2)
-            put("govtLine3", cfg.govtLine3)
-            put("showGovtSeal", cfg.showGovtSeal)
-            put("showDpeLogo", cfg.showDpeLogo)
-            put("showWatermark", cfg.showWatermark)
-            put("showCounterfoil", cfg.showCounterfoil)
-            put("layoutTemplate", cfg.layoutTemplate.name)
-            put("borderStyle", cfg.borderStyle.name)
-            put("sideDesignMode", cfg.sideDesignMode.name)
-            put("sideDesignSizePt", cfg.sideDesignSizePt.toDouble())
-            put("logoSizePt", cfg.logoSizePt.toDouble())
-            put("logoCenterPullPt", cfg.logoCenterPullPt.toDouble())
-            put("logoOffsetYPt", cfg.logoOffsetYPt.toDouble())
-            put("watermarkAlpha", cfg.watermarkAlpha.toDouble())
-            put("watermarkOffsetYPt", cfg.watermarkOffsetYPt.toDouble())
-            put("watermarkScale", cfg.watermarkScale.toDouble())
-            put("watermarkStretchX", cfg.watermarkStretchX.toDouble())
-            put("watermarkStretchY", cfg.watermarkStretchY.toDouble())
-            put("watermarkUseRightLogo", cfg.watermarkUseRightLogo)
-            put("bodyTopGapPt", cfg.bodyTopGapPt.toDouble())
-            put("schoolFontPt", cfg.schoolFontPt.toDouble())
-            put("bannerFontPt", cfg.bannerFontPt.toDouble())
-            put("govtHeaderFontPt", cfg.govtHeaderFontPt.toDouble())
-            put("addressFontPt", cfg.addressFontPt.toDouble())
-            put("serialFontPt", cfg.serialFontPt.toDouble())
-            put("dateFontPt", cfg.dateFontPt.toDouble())
-            put("bodyFontPt", cfg.bodyFontPt.toDouble())
-            put("signatureTextFontPt", cfg.signatureTextFontPt.toDouble())
-            put("counterfoilSchoolFontPt", cfg.counterfoilSchoolFontPt.toDouble())
-            put("counterfoilBannerFontPt", cfg.counterfoilBannerFontPt.toDouble())
-            put("counterfoilBodyFontPt", cfg.counterfoilBodyFontPt.toDouble())
-            put("serialMode", cfg.serialMode.name)
-            put("serialStartOrPrefix", cfg.serialStartOrPrefix)
-            put("padRollTwoDigits", cfg.padRollTwoDigits)
-            put("numeralMode", cfg.numeralMode.name)
-            put("bnFontId", cfg.bnFontId)
-            put("enFontId", cfg.enFontId)
-            put("pageSize", cfg.pageSize.name)
-            put("marginInches", cfg.marginInches.toDouble())
-            put("leftBindingMarginInches", cfg.leftBindingMarginInches.toDouble())
-            put("headTeacherTitle", cfg.headTeacherTitle)
-            put("showSignatureLine", cfg.showSignatureLine)
-            put("showSignatureImage", cfg.showSignatureImage)
-            put("signatureScale", cfg.signatureScale.toDouble())
-            put("signatureLabelToLineGapPt", cfg.signatureLabelToLineGapPt.toDouble())
-            put("signatureLineToImageGapPt", cfg.signatureLineToImageGapPt.toDouble())
-            put("motherFieldKeyHint", cfg.motherFieldKeyHint)
-            put("dobFieldKeyHint", cfg.dobFieldKeyHint)
-        }
-        ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .putString(CONFIG_KEY, obj.toString())
-            .apply()
+    private fun bucketKeyFor(template: TestimonialLayoutTemplate): String =
+        if (template.isClassic) CLASSIC_CONFIG_KEY else CORNER_CONFIG_KEY
+
+    private fun encodeConfigJson(cfg: TestimonialConfig): JSONObject = JSONObject().apply {
+        put("schemaVersion", CURRENT_SCHEMA_VERSION)
+        put("selectedClass", cfg.selectedClass)
+        put("selectedClasses", JSONArray(cfg.resolvedSelectedClasses))
+        put("selectionMode", cfg.selectionMode.name)
+        put("singleStudentId", cfg.singleStudentId)
+        put("rollOrder", cfg.rollOrder.name)
+        put("rollFrom", cfg.rollFrom ?: JSONObject.NULL)
+        put("rollTo", cfg.rollTo ?: JSONObject.NULL)
+        put("extraBlankCount", cfg.extraBlankCount)
+        put("testimonialType", cfg.testimonialType.name)
+        put("customBannerTitle", cfg.customBannerTitle)
+        put("bodyPreset", cfg.bodyPreset.name)
+        put("customBodyTemplate", cfg.customBodyTemplate)
+        put("customClosingLine", cfg.customClosingLine)
+        put("issueDate", cfg.issueDate)
+        put("sessionYear", cfg.sessionYear)
+        put("establishedYear", cfg.establishedYear)
+        put("customSchoolName", cfg.customSchoolName)
+        put("customSchoolAddress", cfg.customSchoolAddress)
+        put("customSignPlace", cfg.customSignPlace)
+        put("showGovtHeader", cfg.showGovtHeader)
+        put("govtLine1", cfg.govtLine1)
+        put("govtLine2", cfg.govtLine2)
+        put("govtLine3", cfg.govtLine3)
+        put("showGovtSeal", cfg.showGovtSeal)
+        put("showDpeLogo", cfg.showDpeLogo)
+        put("showWatermark", cfg.showWatermark)
+        put("showCounterfoil", cfg.showCounterfoil)
+        put("layoutTemplate", cfg.layoutTemplate.name)
+        put("cornerAcademicStyle", cfg.cornerAcademicStyle.name)
+        put("borderStyle", cfg.borderStyle.name)
+        put("sideDesignMode", cfg.sideDesignMode.name)
+        put("sideDesignSizePt", cfg.sideDesignSizePt.toDouble())
+        put("logoSizePt", cfg.logoSizePt.toDouble())
+        put("logoCenterPullPt", cfg.logoCenterPullPt.toDouble())
+        put("logoOffsetYPt", cfg.logoOffsetYPt.toDouble())
+        put("watermarkAlpha", cfg.watermarkAlpha.toDouble())
+        put("watermarkOffsetYPt", cfg.watermarkOffsetYPt.toDouble())
+        put("watermarkScale", cfg.watermarkScale.toDouble())
+        put("watermarkStretchX", cfg.watermarkStretchX.toDouble())
+        put("watermarkStretchY", cfg.watermarkStretchY.toDouble())
+        put("watermarkUseRightLogo", cfg.watermarkUseRightLogo)
+        put("bodyTopGapPt", cfg.bodyTopGapPt.toDouble())
+        put("schoolFontPt", cfg.schoolFontPt.toDouble())
+        put("bannerFontPt", cfg.bannerFontPt.toDouble())
+        put("govtHeaderFontPt", cfg.govtHeaderFontPt.toDouble())
+        put("addressFontPt", cfg.addressFontPt.toDouble())
+        put("serialFontPt", cfg.serialFontPt.toDouble())
+        put("dateFontPt", cfg.dateFontPt.toDouble())
+        put("bodyFontPt", cfg.bodyFontPt.toDouble())
+        put("signatureTextFontPt", cfg.signatureTextFontPt.toDouble())
+        put("counterfoilSchoolFontPt", cfg.counterfoilSchoolFontPt.toDouble())
+        put("counterfoilBannerFontPt", cfg.counterfoilBannerFontPt.toDouble())
+        put("counterfoilBodyFontPt", cfg.counterfoilBodyFontPt.toDouble())
+        put("serialMode", cfg.serialMode.name)
+        put("serialStartOrPrefix", cfg.serialStartOrPrefix)
+        put("padRollTwoDigits", cfg.padRollTwoDigits)
+        put("numeralMode", cfg.numeralMode.name)
+        put("bnFontId", cfg.bnFontId)
+        put("enFontId", cfg.enFontId)
+        put("pageSize", cfg.pageSize.name)
+        put("marginInches", cfg.marginInches.toDouble())
+        put("leftBindingMarginInches", cfg.leftBindingMarginInches.toDouble())
+        put("headTeacherName", cfg.headTeacherName)
+        put("headTeacherTitle", cfg.headTeacherTitle)
+        put("showSignatureLine", cfg.showSignatureLine)
+        put("showSignatureImage", cfg.showSignatureImage)
+        put("signatureScale", cfg.signatureScale.toDouble())
+        put("signatureLabelToLineGapPt", cfg.signatureLabelToLineGapPt.toDouble())
+        put("signatureLineToImageGapPt", cfg.signatureLineToImageGapPt.toDouble())
+        put("motherFieldKeyHint", cfg.motherFieldKeyHint)
+        put("dobFieldKeyHint", cfg.dobFieldKeyHint)
     }
 
-    fun loadConfig(ctx: Context, fallback: TestimonialConfig): TestimonialConfig {
-        val raw = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getString(CONFIG_KEY, null)
-            ?: return fallback
+    private fun parseConfigJson(raw: String, fallback: TestimonialConfig): TestimonialConfig {
         return try {
             val o = JSONObject(raw)
             val clsArr = o.optJSONArray("selectedClasses")
@@ -170,6 +169,8 @@ object TestimonialLocalStore {
                 showCounterfoil = o.optBoolean("showCounterfoil", fallback.showCounterfoil),
                 layoutTemplate = runCatching { TestimonialLayoutTemplate.valueOf(o.optString("layoutTemplate")) }
                     .getOrDefault(fallback.layoutTemplate),
+                cornerAcademicStyle = runCatching { CornerAcademicDisplayStyle.valueOf(o.optString("cornerAcademicStyle")) }
+                    .getOrDefault(fallback.cornerAcademicStyle),
                 borderStyle = runCatching { TestimonialBorderStyle.valueOf(o.optString("borderStyle")) }
                     .getOrDefault(fallback.borderStyle),
                 sideDesignMode = runCatching { TestimonialSideDesignMode.valueOf(o.optString("sideDesignMode")) }
@@ -209,6 +210,7 @@ object TestimonialLocalStore {
                 leftBindingMarginInches = o.optDouble("leftBindingMarginInches", fallback.leftBindingMarginInches.toDouble())
                     .toFloat()
                     .coerceIn(0.50f, 2.00f),
+                headTeacherName = o.optString("headTeacherName", fallback.headTeacherName),
                 headTeacherTitle = o.optString("headTeacherTitle", fallback.headTeacherTitle),
                 showSignatureLine = o.optBoolean("showSignatureLine", fallback.showSignatureLine),
                 showSignatureImage = o.optBoolean("showSignatureImage", fallback.showSignatureImage),
@@ -225,6 +227,99 @@ object TestimonialLocalStore {
         } catch (_: Exception) {
             fallback
         }
+    }
+
+    private fun readBucketRaw(prefs: android.content.SharedPreferences, template: TestimonialLayoutTemplate): String? {
+        val primary = prefs.getString(bucketKeyFor(template), null)
+        if (!primary.isNullOrBlank()) return primary
+        // Migrate legacy v1 config if its template family matches
+        val legacyRaw = prefs.getString(CONFIG_KEY, null) ?: return null
+        val legacyTpl = runCatching {
+            TestimonialLayoutTemplate.valueOf(JSONObject(legacyRaw).optString("layoutTemplate"))
+        }.getOrDefault(TestimonialLayoutTemplate.CLASSIC_SCROLL)
+        return if (legacyTpl.isClassic == template.isClassic) legacyRaw else null
+    }
+
+    fun saveConfig(ctx: Context, cfg: TestimonialConfig) {
+        val json = encodeConfigJson(cfg).toString()
+        ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(LAST_TEMPLATE_KEY, cfg.layoutTemplate.name)
+            .putString(bucketKeyFor(cfg.layoutTemplate), json)
+            .apply()
+    }
+
+    fun loadActiveConfig(ctx: Context, fallback: TestimonialConfig): TestimonialConfig {
+        val prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val lastRaw = prefs.getString(LAST_TEMPLATE_KEY, null)
+        val activeTemplate = if (!lastRaw.isNullOrBlank()) {
+            runCatching { TestimonialLayoutTemplate.valueOf(lastRaw) }.getOrDefault(fallback.layoutTemplate)
+        } else {
+            val legacyRaw = prefs.getString(CONFIG_KEY, null)
+            if (!legacyRaw.isNullOrBlank()) {
+                runCatching {
+                    TestimonialLayoutTemplate.valueOf(JSONObject(legacyRaw).optString("layoutTemplate"))
+                }.getOrDefault(fallback.layoutTemplate)
+            } else {
+                fallback.layoutTemplate
+            }
+        }
+        val bucketRaw = readBucketRaw(prefs, activeTemplate)
+        return if (bucketRaw != null) {
+            parseConfigJson(bucketRaw, fallback).copy(layoutTemplate = activeTemplate)
+        } else {
+            fallback.copy(layoutTemplate = activeTemplate)
+        }
+    }
+
+    fun loadConfig(ctx: Context, fallback: TestimonialConfig): TestimonialConfig =
+        loadActiveConfig(ctx, fallback)
+
+    fun switchTemplate(
+        ctx: Context,
+        currentCfg: TestimonialConfig,
+        nextTemplate: TestimonialLayoutTemplate,
+        fallback: TestimonialConfig
+    ): TestimonialConfig {
+        // Persist current template family's edits before switching
+        saveConfig(ctx, currentCfg)
+
+        if (currentCfg.layoutTemplate.isClassic == nextTemplate.isClassic) {
+            val sameFamily = currentCfg.copy(layoutTemplate = nextTemplate)
+            saveConfig(ctx, sameFamily)
+            return sameFamily
+        }
+
+        val prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val targetRaw = readBucketRaw(prefs, nextTemplate)
+        val resolved = if (targetRaw != null) {
+            parseConfigJson(targetRaw, fallback).copy(layoutTemplate = nextTemplate)
+        } else {
+            // First time opening this template family: seed student scope & school details, keep fresh style/font defaults
+            fallback.copy(
+                selectedClass = currentCfg.selectedClass,
+                selectedClasses = currentCfg.resolvedSelectedClasses,
+                selectionMode = currentCfg.selectionMode,
+                singleStudentId = currentCfg.singleStudentId,
+                rollOrder = currentCfg.rollOrder,
+                rollFrom = currentCfg.rollFrom,
+                rollTo = currentCfg.rollTo,
+                extraBlankCount = currentCfg.extraBlankCount,
+                sessionYear = currentCfg.sessionYear,
+                establishedYear = currentCfg.establishedYear,
+                customSchoolName = currentCfg.customSchoolName,
+                customSchoolAddress = currentCfg.customSchoolAddress,
+                customSignPlace = currentCfg.customSignPlace,
+                headTeacherName = currentCfg.headTeacherName,
+                headTeacherTitle = currentCfg.headTeacherTitle,
+                bnFontId = currentCfg.bnFontId,
+                enFontId = currentCfg.enFontId,
+                pageSize = currentCfg.pageSize,
+                layoutTemplate = nextTemplate
+            )
+        }
+        saveConfig(ctx, resolved)
+        return resolved
     }
 
     fun saveOverrides(ctx: Context, overrides: Map<String, TestimonialStudentOverride>) {
@@ -273,10 +368,24 @@ object TestimonialLocalStore {
         }
     }
 
+    fun clearConfig(ctx: Context, activeTemplate: TestimonialLayoutTemplate) {
+        val editor = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .remove(bucketKeyFor(activeTemplate))
+            .putString(LAST_TEMPLATE_KEY, activeTemplate.name)
+        if (activeTemplate.isClassic) {
+            editor.remove(CONFIG_KEY)
+        }
+        editor.apply()
+    }
+
     fun clearConfig(ctx: Context) {
         ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .remove(CONFIG_KEY)
+            .remove(CLASSIC_CONFIG_KEY)
+            .remove(CORNER_CONFIG_KEY)
+            .remove(LAST_TEMPLATE_KEY)
             .apply()
     }
 

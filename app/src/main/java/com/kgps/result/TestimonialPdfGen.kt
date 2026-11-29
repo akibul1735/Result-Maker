@@ -774,8 +774,10 @@ object TestimonialPdfGen {
         }
 
         val signPlace = TestimonialPlanner.resolvedSignPlace(cfg, settings, students)
+        val htName = cfg.headTeacherName.trim()
         val sigTitle = cfg.headTeacherTitle.trim().ifBlank { "(প্রধান শিক্ষক)" }
         val sigLines = buildList {
+            if (htName.isNotEmpty()) add(htName)
             add(sigTitle)
             add(schoolName)
             if (signPlace.isNotBlank()) add(signPlace)
@@ -997,6 +999,8 @@ object TestimonialPdfGen {
         if (cfg.showCounterfoil) {
             val maxStubW = if (cfg.pageSize == TestimonialPageSize.US_LEGAL) 224f else 204f
             val counterfoilW = min(maxStubW, pageRect.width() * 0.265f)
+            val gapBeforeCut = if (cfg.pageSize == TestimonialPageSize.US_LEGAL) 7.5f else 6.5f
+            val gapAfterCut = gapBeforeCut
             val counterfoilRect = RectF(
                 pageRect.left,
                 pageRect.top,
@@ -1013,9 +1017,17 @@ object TestimonialPdfGen {
                 bnFont = bnFont,
                 enFont = enFont
             )
-            val gapToFrame = if (cfg.pageSize == TestimonialPageSize.US_LEGAL) 14f else 12f
+            val cutX = counterfoilRect.right + gapBeforeCut
+            val cutPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = palette.stubDivider
+                style = Paint.Style.STROKE
+                strokeWidth = 1.0f
+                pathEffect = DashPathEffect(floatArrayOf(4.0f, 3.0f), 0f)
+            }
+            c.drawLine(cutX, pageRect.top - 3f, cutX, pageRect.bottom + 3f, cutPaint)
+
             val mainRect = RectF(
-                counterfoilRect.right + gapToFrame,
+                counterfoilRect.right + gapBeforeCut + gapAfterCut,
                 pageRect.top,
                 pageRect.right,
                 pageRect.bottom
@@ -1071,13 +1083,29 @@ object TestimonialPdfGen {
         }
         c.drawRect(rect, bgPaint)
 
-        val dividerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = palette.stubDivider
+        // Matching outer border, inner hairline & scaled 4 corner ornaments (like main certificate)
+        val outerBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = palette.primaryAccent
             style = Paint.Style.STROKE
-            strokeWidth = 1.15f
-            pathEffect = DashPathEffect(floatArrayOf(4.0f, 3.0f), 0f)
+            strokeWidth = 1.9f
         }
-        c.drawLine(rect.right, rect.top - 2f, rect.right, rect.bottom + 2f, dividerPaint)
+        c.drawRect(rect, outerBorderPaint)
+
+        val innerInset = 4.8f
+        val innerFrame = RectF(
+            rect.left + innerInset,
+            rect.top + innerInset,
+            rect.right - innerInset,
+            rect.bottom - innerInset
+        )
+        val innerBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = palette.secondaryAccent
+            style = Paint.Style.STROKE
+            strokeWidth = 0.85f
+        }
+        c.drawRect(innerFrame, innerBorderPaint)
+
+        drawCornerQuarterCircles(c, rect, palette, r = 15.5f, off = 2.0f)
 
         val hScale = (rect.height() / 594f).coerceIn(0.62f, 1.0f)
         val padX = 14f
@@ -1085,7 +1113,7 @@ object TestimonialPdfGen {
         val innerRight = rect.right - padX
         val innerW = (innerRight - innerLeft).coerceAtLeast(80f)
         val cx = rect.centerX()
-        var y = rect.top + (24f * hScale).coerceAtLeast(14f)
+        var y = rect.top + (27f * hScale).coerceAtLeast(17f)
 
         val schoolPt = cfg.safeCounterfoilSchoolFontPt * (0.88f + 0.12f * hScale)
         val badgePt = (cfg.safeCounterfoilBannerFontPt * 1.05f * (0.90f + 0.10f * hScale)).coerceIn(8f, 16f)
@@ -1124,19 +1152,24 @@ object TestimonialPdfGen {
         }
         val badgeBaseline = pillRect.centerY() - (badgePaint.bn.ascent() + badgePaint.bn.descent()) / 2f
         PdfGen.drawMixedText(c, badgeText, cx, badgeBaseline, badgePaint, Paint.Align.CENTER)
-        y = pillRect.bottom + (22f * hScale).coerceAtLeast(12f)
 
-        // Bottom signature boxes
+        // Bottom signature boxes (inset to clear bottom corner ornaments)
         val boxH = (44f * hScale).coerceIn(32f, 46f)
         val boxGap = (9f * hScale).coerceIn(5f, 10f)
-        val bottomPad = (16f * hScale).coerceIn(10f, 18f)
+        val bottomPad = (19f * hScale).coerceIn(13f, 21f)
         val box2Bottom = rect.bottom - bottomPad
         val box2Top = box2Bottom - boxH
         val box1Bottom = box2Top - boxGap
         val box1Top = box1Bottom - boxH
 
-        val lineStep = (bodyPt * 1.72f).coerceAtLeast(12.5f)
-        val blockGap = (7.5f * hScale).coerceAtLeast(4f)
+        val lineStep = (bodyPt * 1.72f).coerceAtLeast(12.2f)
+        val blockGap = (8.0f * hScale).coerceAtLeast(4f)
+        // Push info block slightly lower below the "অফিস কপি" pill, balanced above the signature boxes
+        val estInfoHeight = lineStep * 8.4f + blockGap * 2f
+        val remainingMid = (box1Top - pillRect.bottom - estInfoHeight).coerceAtLeast(12f)
+        val topLeadOffset = (remainingMid * 0.42f).coerceIn(24f, 56f)
+        y = pillRect.bottom + topLeadOffset
+
         val classLabel = classShortBn(item.cls, settings).ifBlank { classNameBn(item.cls, settings) }
         val rollLabel = if (item.isBlank) "...." else TestimonialPlanner.formatRoll(item.roll, cfg)
         val yearLabel = if (item.isBlank) "...." else item.sessionYear
@@ -1471,18 +1504,20 @@ object TestimonialPdfGen {
         val datePaint = PdfGen.dualPaint(ctx, datePt, false, bnFont, enFont, palette.labelMuted)
         PdfGen.drawMixedText(c, "তারিখ: ${TestimonialPlanner.resolvedIssueDate(cfg)}", contentRight, y, datePaint, Paint.Align.RIGHT)
 
-        // Pre-compute Footer Height so middle body fits cleanly without collision
-        val sealRadius = (31f * hScale).coerceIn(22f, 34f)
-        val sigTextPt = (cfg.safeSignatureTextFontPt * 0.92f * (0.88f + 0.12f * hScale)).coerceIn(7.0f, 16f)
+        // Pre-compute Footer Height so middle body fits cleanly without collision (no seal circle)
+        val sigTextPt = (cfg.safeSignatureTextFontPt * 0.90f * (0.88f + 0.12f * hScale)).coerceIn(6.8f, 15.5f)
         val signPlace = TestimonialPlanner.resolvedSignPlace(cfg, settings, students)
+        val htName = cfg.headTeacherName.trim()
         val sigTitle = cfg.headTeacherTitle.trim().ifBlank { "(প্রধান শিক্ষক)" }
         val sigLines = buildList {
+            if (htName.isNotEmpty()) add(htName)
             add(sigTitle)
-            if (signPlace.isNotBlank()) add(signPlace) else add(schoolName)
+            add(schoolName)
+            if (signPlace.isNotBlank()) add(signPlace)
         }
-        val maxSigW = min(210f, contentW * 0.42f)
-        val sigLineStep = sigTextPt * 1.32f
-        val sigCenterX = contentRight - max(88f, maxSigW * 0.46f)
+        val maxSigW = min(230f, contentW * 0.48f)
+        val sigLineStep = sigTextPt * 1.28f
+        val sigCenterX = contentRight - max(96f, maxSigW * 0.46f)
         val lastSigBaseline = contentBottom - 4f
         val sigTextStartY = lastSigBaseline - (sigLines.size - 1) * sigLineStep
         val topSigPaint = PdfGen.dualPaint(ctx, sigTextPt, true, bnFont, enFont, palette.inkDark)
@@ -1491,7 +1526,7 @@ object TestimonialPdfGen {
 
         val sigAreaBottom = if (cfg.showSignatureLine) {
             val sigLineY = sigTextTopY - cfg.safeSignatureLabelToLineGapPt
-            val lineHalfW = max(78f, min(92f, maxSigW * 0.45f))
+            val lineHalfW = max(78f, min(96f, maxSigW * 0.45f))
             val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = palette.sigLineColor
                 style = Paint.Style.STROKE
@@ -1508,24 +1543,41 @@ object TestimonialPdfGen {
         var sigDrawH = 0f
         if (hasSigImg && signatureBitmap != null) {
             val maxW = 86f * cfg.safeSignatureScale
-            val maxH = 32f * cfg.safeSignatureScale
+            val maxH = 30f * cfg.safeSignatureScale
             val scaleRatio = min(maxW / signatureBitmap.width, maxH / signatureBitmap.height)
             sigDrawW = (signatureBitmap.width * scaleRatio).coerceAtLeast(14f)
             sigDrawH = (signatureBitmap.height * scaleRatio).coerceAtLeast(8f)
         }
         val sigBlockTop = sigAreaBottom - sigDrawH
-        val sealTop = contentBottom - sealRadius * 2f
-        val footerTopLimit = min(sigBlockTop, sealTop) - 10f
+        val footerTopLimit = sigBlockTop - 10f
 
-        // Compute middle content sizes (Intro + Student Name + 2x2 Cards + Closing Remarks)
-        val baseBodyPt = (cfg.safeBodyFontPt * 1.02f * (0.86f + 0.14f * hScale)).coerceIn(8.0f, 16.5f)
-        val heroNamePt = (cfg.safeBodyFontPt * 2.12f * (0.85f + 0.15f * hScale)).coerceIn(15f, 30f)
-        val cardLabelPt = (baseBodyPt * 0.74f).coerceIn(6.8f, 12f)
+        // Compute middle content sizes based on selected CornerAcademicDisplayStyle
+        val baseBodyPt = (cfg.safeBodyFontPt * 1.00f * (0.86f + 0.14f * hScale)).coerceIn(7.8f, 16.0f)
+        val heroNamePt = (cfg.safeBodyFontPt * 2.08f * (0.85f + 0.15f * hScale)).coerceIn(14.5f, 29f)
+        val cardLabelPt = (baseBodyPt * 0.74f).coerceIn(6.6f, 11.8f)
         val cardValuePt = baseBodyPt
-        val cardH = (cardLabelPt * 1.35f + cardValuePt * 1.45f + 10f).coerceIn(30f, 44f)
-        val cardColGap = 12f
-        val cardRowGap = 7.5f * hScale
-        val cardGridH = cardH * 2f + cardRowGap
+        val academicStyle = cfg.cornerAcademicStyle
+        val cardH = when (academicStyle) {
+            CornerAcademicDisplayStyle.SIX_CARDS_GRID ->
+                (cardLabelPt * 1.25f + cardValuePt * 1.35f + 8f).coerceIn(26f, 36f)
+            else ->
+                (cardLabelPt * 1.35f + cardValuePt * 1.45f + 10f).coerceIn(29f, 42f)
+        }
+        val cardRowGap = when (academicStyle) {
+            CornerAcademicDisplayStyle.SIX_CARDS_GRID -> 5.5f * hScale
+            else -> 7.5f * hScale
+        }
+        val badgeBelowH = if (academicStyle == CornerAcademicDisplayStyle.BADGE_BELOW_NAME) {
+            (baseBodyPt * 1.68f).coerceIn(20f, 27f)
+        } else {
+            0f
+        }
+        val badgeGapBelowName = if (academicStyle == CornerAcademicDisplayStyle.BADGE_BELOW_NAME) 9f * hScale else 0f
+        val totalCardsHeight = when (academicStyle) {
+            CornerAcademicDisplayStyle.BADGE_BELOW_NAME -> badgeGapBelowName + badgeBelowH + cardH
+            CornerAcademicDisplayStyle.SIX_CARDS_GRID -> cardH * 3f + cardRowGap * 2f
+            else -> cardH * 2f + cardRowGap
+        }
 
         val remarkText = TestimonialPlanner.resolvedCornerRemarkLine(cfg, item, settings)
         val closingText = TestimonialPlanner.resolvedClosingLine(cfg)
@@ -1533,14 +1585,22 @@ object TestimonialPdfGen {
         val remarkLines = if (remarkText.isNotBlank()) wrapText(remarkText, closingPaint, contentW * 0.94f) else emptyList()
         val closingLines = if (closingText.isNotBlank()) wrapText(closingText, closingPaint, contentW * 0.94f) else emptyList()
         val allClosingLines = remarkLines + closingLines
-        val closingStep = (baseBodyPt * 1.62f).coerceIn(12f, 24f)
+        val closingStep = (baseBodyPt * 1.58f).coerceIn(11.5f, 23f)
         val totalClosingH = allClosingLines.size * closingStep
 
-        val introGap = 16f * hScale
-        val nameGap = (heroNamePt * 1.08f).coerceAtLeast(18f)
-        val cardsAfterNameGap = 13f * hScale
-        val closingTopGap = 16f * hScale
-        val neededMiddleH = introGap + nameGap + cardsAfterNameGap + cardGridH + closingTopGap + totalClosingH
+        val introGap = 14f * hScale
+        val nameGap = (heroNamePt * 1.05f).coerceAtLeast(17f)
+        val cardsAfterNameGap = if (academicStyle == CornerAcademicDisplayStyle.BADGE_BELOW_NAME) {
+            10f * hScale
+        } else {
+            12f * hScale
+        }
+        val closingTopGap = if (academicStyle == CornerAcademicDisplayStyle.SIX_CARDS_GRID) {
+            11f * hScale
+        } else {
+            14f * hScale
+        }
+        val neededMiddleH = introGap + nameGap + cardsAfterNameGap + totalCardsHeight + closingTopGap + totalClosingH
         val availableMiddleH = (footerTopLimit - y).coerceAtLeast(110f)
         val extraSlack = (availableMiddleH - neededMiddleH).coerceAtLeast(0f)
 
@@ -1567,41 +1627,162 @@ object TestimonialPdfGen {
             PdfGen.drawMixedText(c, item.studentName, cx, y, namePaint, Paint.Align.CENTER)
         }
 
-        // 2x2 Info Card Grid
-        y += cardsAfterNameGap + extraSlack * 0.14f
-        val cardW = (contentW - cardColGap) / 2f
         val classLabel = classShortBn(item.cls, settings).ifBlank { classNameBn(item.cls, settings) }
         val rollLabel = if (item.isBlank) "......" else TestimonialPlanner.formatRoll(item.roll, cfg)
         val yrLabel = if (item.isBlank) "......" else item.sessionYear
 
-        val cards = listOf(
-            "পিতার নাম" to item.fatherName,
-            "মাতার নাম" to item.motherName,
-            "জন্মতারিখ" to item.dateOfBirth,
-            "শ্রেণি · রোল · বর্ষ" to "$classLabel · $rollLabel · $yrLabel"
-        )
-        cards.forEachIndexed { idx, (label, value) ->
-            val col = idx % 2
-            val row = idx / 2
-            val cLeft = contentLeft + col * (cardW + cardColGap)
-            val cTop = y + row * (cardH + cardRowGap)
-            val cardRect = RectF(cLeft, cTop, cLeft + cardW, cTop + cardH)
-            drawCornerInfoCard(
-                ctx = ctx,
-                c = c,
-                cardRect = cardRect,
-                label = label,
-                value = value,
-                labelPt = cardLabelPt,
-                valuePt = cardValuePt,
-                palette = palette,
-                bnFont = bnFont,
-                enFont = enFont
-            )
+        val cardsStartY: Float
+        if (academicStyle == CornerAcademicDisplayStyle.BADGE_BELOW_NAME) {
+            val badgeTop = y + badgeGapBelowName + extraSlack * 0.05f
+            val badgeText = "শ্রেণি: $classLabel   ·   রোল নম্বর: $rollLabel   ·   শিক্ষাবর্ষ: $yrLabel"
+            val badgePt = (baseBodyPt * 0.94f).coerceIn(7.5f, 14f)
+            val badgePaint = PdfGen.dualPaint(ctx, badgePt, true, bnFont, enFont, palette.primaryAccent)
+            PdfGen.shrinkMixedToFit(badgePaint, badgeText, contentW * 0.88f, minSize = 7.0f)
+            val badgeTextW = PdfGen.measureMixedText(badgeText, badgePaint)
+            val badgeW = (badgeTextW + 38f).coerceIn(min(contentW * 0.56f, 220f), contentW * 0.92f)
+            val badgeRect = RectF(cx - badgeW / 2f, badgeTop, cx + badgeW / 2f, badgeTop + badgeBelowH)
+            val badgeBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = palette.cardBg
+                style = Paint.Style.FILL
+            }
+            val badgeRad = if (palette.cardCornerRadius > 0f) palette.cardCornerRadius else 4f
+            c.drawRoundRect(badgeRect, badgeRad, badgeRad, badgeBgPaint)
+            val badgeStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = palette.secondaryAccent
+                style = Paint.Style.STROKE
+                strokeWidth = 1.0f
+            }
+            c.drawRoundRect(badgeRect, badgeRad, badgeRad, badgeStrokePaint)
+            val badgeBaseline = badgeRect.centerY() - (badgePaint.bn.ascent() + badgePaint.bn.descent()) / 2f
+            PdfGen.drawMixedText(c, badgeText, cx, badgeBaseline, badgePaint, Paint.Align.CENTER)
+            cardsStartY = badgeRect.bottom + cardsAfterNameGap + extraSlack * 0.09f
+        } else {
+            cardsStartY = y + cardsAfterNameGap + extraSlack * 0.14f
+        }
+
+        val afterCardsY: Float
+        when (academicStyle) {
+            CornerAcademicDisplayStyle.COMBINED_DOTS -> {
+                val cardColGap = 12f
+                val cardW = (contentW - cardColGap) / 2f
+                val cards = listOf(
+                    "পিতার নাম" to item.fatherName,
+                    "মাতার নাম" to item.motherName,
+                    "জন্মতারিখ" to item.dateOfBirth,
+                    "শ্রেণি · রোল · বর্ষ" to "$classLabel · $rollLabel · $yrLabel"
+                )
+                cards.forEachIndexed { idx, (label, value) ->
+                    val col = idx % 2
+                    val row = idx / 2
+                    val cLeft = contentLeft + col * (cardW + cardColGap)
+                    val cTop = cardsStartY + row * (cardH + cardRowGap)
+                    drawCornerInfoCard(
+                        ctx, c, RectF(cLeft, cTop, cLeft + cardW, cTop + cardH),
+                        label, value, cardLabelPt, cardValuePt, palette, bnFont, enFont
+                    )
+                }
+                afterCardsY = cardsStartY + cardH * 2f + cardRowGap
+            }
+            CornerAcademicDisplayStyle.COMBINED_LABELED -> {
+                val cardColGap = 12f
+                val cardW = (contentW - cardColGap) / 2f
+                val cards = listOf(
+                    "পিতার নাম" to item.fatherName,
+                    "মাতার নাম" to item.motherName,
+                    "জন্মতারিখ" to item.dateOfBirth,
+                    "অধ্যয়ন তথ্য" to "শ্রেণি: $classLabel  |  রোল: $rollLabel  |  বর্ষ: $yrLabel"
+                )
+                cards.forEachIndexed { idx, (label, value) ->
+                    val col = idx % 2
+                    val row = idx / 2
+                    val cLeft = contentLeft + col * (cardW + cardColGap)
+                    val cTop = cardsStartY + row * (cardH + cardRowGap)
+                    drawCornerInfoCard(
+                        ctx, c, RectF(cLeft, cTop, cLeft + cardW, cTop + cardH),
+                        label, value, cardLabelPt, cardValuePt, palette, bnFont, enFont
+                    )
+                }
+                afterCardsY = cardsStartY + cardH * 2f + cardRowGap
+            }
+            CornerAcademicDisplayStyle.SPLIT_SECOND_ROW -> {
+                val row1Gap = 12f
+                val row1W = (contentW - row1Gap) / 2f
+                val row1Cards = listOf(
+                    "পিতার নাম" to item.fatherName,
+                    "মাতার নাম" to item.motherName
+                )
+                row1Cards.forEachIndexed { col, (label, value) ->
+                    val cLeft = contentLeft + col * (row1W + row1Gap)
+                    drawCornerInfoCard(
+                        ctx, c, RectF(cLeft, cardsStartY, cLeft + row1W, cardsStartY + cardH),
+                        label, value, cardLabelPt, cardValuePt, palette, bnFont, enFont
+                    )
+                }
+                val row2Gap = 8f
+                val row2AvailW = contentW - row2Gap * 3f
+                val row2Specs = listOf(
+                    Triple("জন্মতারিখ", item.dateOfBirth, 1.48f),
+                    Triple("শ্রেণি", classLabel, 0.84f),
+                    Triple("রোল নম্বর", rollLabel, 0.76f),
+                    Triple("শিক্ষাবর্ষ", yrLabel, 0.92f)
+                )
+                val totalWeight = row2Specs.sumOf { it.third.toDouble() }.toFloat()
+                val row2Top = cardsStartY + cardH + cardRowGap
+                var curLeft = contentLeft
+                row2Specs.forEach { (label, value, weight) ->
+                    val cw = row2AvailW * (weight / totalWeight)
+                    drawCornerInfoCard(
+                        ctx, c, RectF(curLeft, row2Top, curLeft + cw, row2Top + cardH),
+                        label, value, cardLabelPt, cardValuePt, palette, bnFont, enFont
+                    )
+                    curLeft += cw + row2Gap
+                }
+                afterCardsY = row2Top + cardH
+            }
+            CornerAcademicDisplayStyle.BADGE_BELOW_NAME -> {
+                val colGap = 10f
+                val cardW = (contentW - colGap * 2f) / 3f
+                val cards = listOf(
+                    "পিতার নাম" to item.fatherName,
+                    "মাতার নাম" to item.motherName,
+                    "জন্মতারিখ" to item.dateOfBirth
+                )
+                cards.forEachIndexed { col, (label, value) ->
+                    val cLeft = contentLeft + col * (cardW + colGap)
+                    drawCornerInfoCard(
+                        ctx, c, RectF(cLeft, cardsStartY, cLeft + cardW, cardsStartY + cardH),
+                        label, value, cardLabelPt, cardValuePt, palette, bnFont, enFont
+                    )
+                }
+                afterCardsY = cardsStartY + cardH
+            }
+            CornerAcademicDisplayStyle.SIX_CARDS_GRID -> {
+                val cardColGap = 12f
+                val cardW = (contentW - cardColGap) / 2f
+                val cards = listOf(
+                    "পিতার নাম" to item.fatherName,
+                    "মাতার নাম" to item.motherName,
+                    "জন্মতারিখ" to item.dateOfBirth,
+                    "শ্রেণি" to classLabel,
+                    "রোল নম্বর" to rollLabel,
+                    "শিক্ষাবর্ষ" to yrLabel
+                )
+                cards.forEachIndexed { idx, (label, value) ->
+                    val col = idx % 2
+                    val row = idx / 2
+                    val cLeft = contentLeft + col * (cardW + cardColGap)
+                    val cTop = cardsStartY + row * (cardH + cardRowGap)
+                    drawCornerInfoCard(
+                        ctx, c, RectF(cLeft, cTop, cLeft + cardW, cTop + cardH),
+                        label, value, cardLabelPt, cardValuePt, palette, bnFont, enFont
+                    )
+                }
+                afterCardsY = cardsStartY + cardH * 3f + cardRowGap * 2f
+            }
         }
 
         // Closing Statement Lines
-        var closeY = y + cardGridH + closingTopGap + extraSlack * 0.16f
+        var closeY = afterCardsY + closingTopGap + extraSlack * 0.16f
         val maxCloseLines = ((footerTopLimit - closeY) / closingStep).toInt().coerceAtLeast(1)
         allClosingLines.take(maxCloseLines).forEach { line ->
             val lp = PdfGen.dualPaint(ctx, baseBodyPt, false, bnFont, enFont, palette.closingInk)
@@ -1610,21 +1791,7 @@ object TestimonialPdfGen {
             closeY += closingStep
         }
 
-        // Bottom-left Dashed Seal Circle
-        val sealCx = contentLeft + sealRadius
-        val sealCy = contentBottom - sealRadius
-        val sealCirclePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = palette.sealDashColor
-            style = Paint.Style.STROKE
-            strokeWidth = 1.05f
-            pathEffect = DashPathEffect(floatArrayOf(3.5f, 3.0f), 0f)
-        }
-        c.drawCircle(sealCx, sealCy, sealRadius, sealCirclePaint)
-        val sealTextPaint = PdfGen.dualPaint(ctx, (9.5f * hScale).coerceAtLeast(7f), false, bnFont, enFont, palette.labelMuted)
-        val sealBaseline = sealCy - (sealTextPaint.bn.ascent() + sealTextPaint.bn.descent()) / 2f
-        PdfGen.drawMixedText(c, "সিল", sealCx, sealBaseline, sealTextPaint, Paint.Align.CENTER)
-
-        // Bottom-right Signature Image & Labels
+        // Bottom-right Signature Image & Labels (Head Teacher Name + Title + School Name + Place)
         if (hasSigImg && signatureBitmap != null) {
             val dst = RectF(
                 sigCenterX - sigDrawW / 2f,
@@ -1638,17 +1805,18 @@ object TestimonialPdfGen {
             c.drawBitmap(signatureBitmap, null, dst, sigPaint)
         }
 
+        val boldLineCount = if (htName.isNotEmpty()) 2 else 1
         sigLines.forEachIndexed { idx, line ->
-            val isTitle = idx == 0
+            val isAccentLine = idx < boldLineCount
             val p = PdfGen.dualPaint(
                 ctx = ctx,
                 size = sigTextPt,
-                bold = isTitle,
+                bold = isAccentLine,
                 bnFontId = bnFont,
                 enFontId = enFont,
-                textColor = if (isTitle) palette.inkDark else palette.closingInk
+                textColor = if (isAccentLine) palette.inkDark else palette.closingInk
             )
-            PdfGen.shrinkMixedToFit(p, line, maxSigW, minSize = 6.5f)
+            PdfGen.shrinkMixedToFit(p, line, maxSigW, minSize = 6.2f)
             PdfGen.drawMixedText(c, line, sigCenterX, sigTextStartY + idx * sigLineStep, p, Paint.Align.CENTER)
         }
     }
@@ -1656,10 +1824,10 @@ object TestimonialPdfGen {
     private fun drawCornerQuarterCircles(
         c: Canvas,
         rect: RectF,
-        palette: CornerPalette
+        palette: CornerPalette,
+        r: Float = 28.5f,
+        off: Float = 2.6f
     ) {
-        val r = 28.5f
-        val off = 2.6f
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = palette.cornerArcColor
             if (palette.cornersFilled) {
@@ -1758,9 +1926,10 @@ object TestimonialPdfGen {
             bottomStroke
         )
 
-        val padH = 12f
-        val textMaxW = (cardRect.width() - padH * 2f).coerceAtLeast(40f)
+        val padH = if (cardRect.width() < 130f) 8.5f else 12f
+        val textMaxW = (cardRect.width() - padH * 2f).coerceAtLeast(36f)
         val labelPaint = PdfGen.dualPaint(ctx, labelPt, false, bnFont, enFont, palette.labelMuted)
+        PdfGen.shrinkMixedToFit(labelPaint, label, textMaxW, minSize = 5.8f)
         val labelY = cardRect.top + 5.5f + labelPt * 0.92f
         PdfGen.drawMixedText(c, label, cardRect.left + padH, labelY, labelPaint, Paint.Align.LEFT)
 
