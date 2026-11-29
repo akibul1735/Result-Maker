@@ -58,6 +58,26 @@ class TestimonialPlannerTest {
 
     @Test
     fun serialModesGenerateExpectedStrings() {
+        val sessionClassRollCfg = TestimonialConfig(
+            serialMode = TestimonialSerialMode.SESSION_CLASS_ROLL,
+            sessionYear = "২০২৬",
+            padRollTwoDigits = true,
+            numeralMode = SeatPlanNumeralMode.BENGALI
+        )
+        assertEquals("২০২৬৫০১", TestimonialPlanner.resolveSerial(0, 1, sessionClassRollCfg, cls = 5, sessionYear = "২০২৬"))
+        assertEquals("২০২৬১৩২", TestimonialPlanner.resolveSerial(1, 32, sessionClassRollCfg, cls = 1, sessionYear = "২০২৬"))
+        assertEquals(
+            "2026501",
+            TestimonialPlanner.resolveSerial(
+                0,
+                1,
+                sessionClassRollCfg.copy(numeralMode = SeatPlanNumeralMode.ENGLISH),
+                cls = 5,
+                sessionYear = "২০২৬"
+            )
+        )
+        assertEquals("", TestimonialPlanner.resolveSerial(0, null, sessionClassRollCfg, cls = 5, sessionYear = "২০২৬"))
+
         val prefixCfg = TestimonialConfig(
             serialMode = TestimonialSerialMode.BASE_PLUS_ROLL,
             serialStartOrPrefix = "২০২৬৫",
@@ -213,8 +233,18 @@ class TestimonialPlannerTest {
         }
 
         val defaultCfg = TestimonialConfig()
+        assertEquals(TestimonialPageSize.US_LEGAL, defaultCfg.pageSize)
+        assertEquals(1008, TestimonialPageSize.US_LEGAL.widthPt)
+        assertEquals(612, TestimonialPageSize.US_LEGAL.heightPt)
+        assertEquals(842, TestimonialPageSize.A4.widthPt)
+        assertEquals(595, TestimonialPageSize.A4.heightPt)
         assertEquals(0.10f, defaultCfg.marginInches, 0.001f)
         assertEquals(0.10f, defaultCfg.safeMarginInches, 0.001f)
         assertEquals(0.06f, TestimonialConfig(marginInches = 0.01f).safeMarginInches, 0.001f)
+        assertEquals(1.00f, defaultCfg.leftBindingMarginInches, 0.001f)
+        assertEquals(72f, defaultCfg.safeLeftBindingMarginPt, 0.01f)
+        assertEquals(TestimonialSerialMode.SESSION_CLASS_ROLL, defaultCfg.serialMode)
+        assertEquals(TestimonialPlanner.todayBanglaDateString(SeatPlanNumeralMode.BENGALI), TestimonialPlanner.resolvedIssueDate(defaultCfg))
+        assertEquals("১২/১২/২০২৬ খ্রি.", TestimonialPlanner.resolvedIssueDate(defaultCfg.copy(issueDate = "১২/১২/২০২৬ খ্রি.")))
     }
 }

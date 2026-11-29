@@ -17,7 +17,7 @@ object TestimonialLocalStore {
     private const val CONFIG_KEY = "testimonial_config_v1"
     private const val OVERRIDES_KEY = "testimonial_overrides_v1"
 
-    private const val CURRENT_SCHEMA_VERSION = 2
+    private const val CURRENT_SCHEMA_VERSION = 3
 
     fun saveConfig(ctx: Context, cfg: TestimonialConfig) {
         val obj = JSONObject().apply {
@@ -59,7 +59,9 @@ object TestimonialLocalStore {
             put("numeralMode", cfg.numeralMode.name)
             put("bnFontId", cfg.bnFontId)
             put("enFontId", cfg.enFontId)
+            put("pageSize", cfg.pageSize.name)
             put("marginInches", cfg.marginInches.toDouble())
+            put("leftBindingMarginInches", cfg.leftBindingMarginInches.toDouble())
             put("headTeacherTitle", cfg.headTeacherTitle)
             put("showSignatureImage", cfg.showSignatureImage)
             put("signatureScale", cfg.signatureScale.toDouble())
@@ -92,11 +94,23 @@ object TestimonialLocalStore {
             val selCls = o.optInt("selectedClass", fallback.selectedClass).coerceAtLeast(1)
             val savedSchema = o.optInt("schemaVersion", 1)
             val rawMargin = o.optDouble("marginInches", fallback.marginInches.toDouble()).toFloat()
-            val resolvedMargin = if (savedSchema < CURRENT_SCHEMA_VERSION && kotlin.math.abs(rawMargin - 0.28f) < 0.01f) {
+            val resolvedMargin = if (savedSchema < 2 && kotlin.math.abs(rawMargin - 0.28f) < 0.01f) {
                 fallback.marginInches
             } else {
                 rawMargin
             }.coerceIn(0.06f, 0.75f)
+
+            val loadedSerialMode = runCatching { TestimonialSerialMode.valueOf(o.optString("serialMode")) }
+                .getOrDefault(fallback.serialMode)
+            val loadedSerialPrefix = o.optString("serialStartOrPrefix", fallback.serialStartOrPrefix)
+            val resolvedSerialMode = if (savedSchema < CURRENT_SCHEMA_VERSION &&
+                loadedSerialMode == TestimonialSerialMode.BASE_PLUS_ROLL &&
+                loadedSerialPrefix == "২০২৬৫"
+            ) {
+                TestimonialSerialMode.SESSION_CLASS_ROLL
+            } else {
+                loadedSerialMode
+            }
 
             TestimonialConfig(
                 selectedClass = selCls,
@@ -135,15 +149,19 @@ object TestimonialLocalStore {
                 logoSizePt = o.optDouble("logoSizePt", fallback.logoSizePt.toDouble()).toFloat().coerceIn(34f, 76f),
                 watermarkAlpha = o.optDouble("watermarkAlpha", fallback.watermarkAlpha.toDouble()).toFloat().coerceIn(0.04f, 0.28f),
                 watermarkUseRightLogo = o.optBoolean("watermarkUseRightLogo", fallback.watermarkUseRightLogo),
-                serialMode = runCatching { TestimonialSerialMode.valueOf(o.optString("serialMode")) }
-                    .getOrDefault(fallback.serialMode),
-                serialStartOrPrefix = o.optString("serialStartOrPrefix", fallback.serialStartOrPrefix),
+                serialMode = resolvedSerialMode,
+                serialStartOrPrefix = loadedSerialPrefix,
                 padRollTwoDigits = o.optBoolean("padRollTwoDigits", fallback.padRollTwoDigits),
                 numeralMode = runCatching { SeatPlanNumeralMode.valueOf(o.optString("numeralMode")) }
                     .getOrDefault(fallback.numeralMode),
                 bnFontId = o.optString("bnFontId", fallback.bnFontId).ifBlank { fallback.bnFontId },
                 enFontId = o.optString("enFontId", fallback.enFontId).ifBlank { fallback.enFontId },
+                pageSize = runCatching { TestimonialPageSize.valueOf(o.optString("pageSize")) }
+                    .getOrDefault(fallback.pageSize),
                 marginInches = resolvedMargin,
+                leftBindingMarginInches = o.optDouble("leftBindingMarginInches", fallback.leftBindingMarginInches.toDouble())
+                    .toFloat()
+                    .coerceIn(0.08f, 1.50f),
                 headTeacherTitle = o.optString("headTeacherTitle", fallback.headTeacherTitle),
                 showSignatureImage = o.optBoolean("showSignatureImage", fallback.showSignatureImage),
                 signatureScale = o.optDouble("signatureScale", fallback.signatureScale.toDouble()).toFloat().coerceIn(0.35f, 2.5f),

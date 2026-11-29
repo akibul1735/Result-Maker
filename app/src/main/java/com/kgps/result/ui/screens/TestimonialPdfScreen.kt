@@ -17,6 +17,10 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -69,6 +73,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -76,7 +81,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -85,6 +93,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kgps.result.AdmitCardLocalStore
@@ -113,6 +122,8 @@ import com.kgps.result.ui.theme.TealSoft
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.Locale
+import kotlin.math.abs
 
 private data class TestimonialBottomTabItem(
     val index: Int,
@@ -163,8 +174,7 @@ fun TestimonialPdfScreen(
             rollOrder = SeatPlanRollOrder.DESCENDING,
             bnFontId = settings.pdfFont.ifBlank { "noto_serif" },
             enFontId = settings.pdfEnglishFont.ifBlank { "times_new_roman" },
-            sessionYear = settings.year.ifBlank { "২০২৬" },
-            issueDate = TestimonialPlanner.todayBanglaDateString()
+            sessionYear = settings.year.ifBlank { "২০২৬" }
         )
     }
 
@@ -496,12 +506,83 @@ fun TestimonialPdfScreen(
                             }
                         }
                     } else {
-                        Box(modifier = Modifier.fillMaxSize()) {
-                            HorizontalPager(
-                                state = pagerState,
-                                userScrollEnabled = true,
-                                modifier = Modifier.fillMaxSize().testTag("testimonial_preview_pager")
-                            ) { pageIdx ->
+                        var previewZoomScale by remember { mutableFloatStateOf(1f) }
+                        var previewPanOffset by remember { mutableStateOf(Offset.Zero) }
+                        var previewPageBoxSize by remember { mutableStateOf(IntSize.Zero) }
+                        LaunchedEffect(pagerState.currentPage) {
+                            previewZoomScale = 1f
+                            previewPanOffset = Offset.Zero
+                        }
+
+                        HorizontalPager(
+                            state = pagerState,
+                            userScrollEnabled = previewZoomScale <= 1.02f,
+                            pageSpacing = 12.dp,
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                                .testTag("testimonial_preview_pager")
+                        ) { pageIdx ->
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .clipToBounds()
+                                    .onSizeChanged { previewPageBoxSize = it }
+                                    .padding(horizontal = 4.dp)
+                                    .pointerInput(pageIdx) {
+                                        val touchSlop = viewConfiguration.touchSlop
+                                        awaitEachGesture {
+                                            val firstDown = awaitFirstDown(requireUnconsumed = false)
+                                            var wasMultiTouch = false
+                                            var movedBeyondSlop = false
+                                            var upTimeMillis = firstDown.uptimeMillis
+                                            var lastPointerWasUp = false
+                                            do {
+                                                val event = awaitPointerEvent()
+                                                val pointerCount = event.changes.count { it.pressed }
+                                                if (pointerCount >= 2) wasMultiTouch = true
+                                                event.changes.firstOrNull { it.id == firstDown.id }?.let { ch ->
+                                                    if ((ch.position - firstDown.position).getDistance() > touchSlop) {
+                                                        movedBeyondSlop = true
+                                                    }
+                                                    if (!ch.pressed) {
+                                                        upTimeMillis = ch.uptimeMillis
+                                                        lastPointerWasUp = true
+                                                    }
+                                                }
+                                                val zoomChange = event.calculateZoom()
+                                                val panChange = event.calculatePan()
+                                                if (pointerCount >= 2 || previewZoomScale > 1.02f) {
+                                                    val nextScale = (previewZoomScale * zoomChange).coerceIn(1f, 4.5f)
+                                                    if (nextScale <= 1.02f) {
+                                                        previewZoomScale = 1f
+                                                        previewPanOffset = Offset.Zero
+                                                    } else {
+                                                        previewZoomScale = nextScale
+                                                        val w = previewPageBoxSize.width.toFloat().coerceAtLeast(1f)
+                                                        val h = previewPageBoxSize.height.toFloat().coerceAtLeast(1f)
+                                                        val maxX = (w * (nextScale - 1f)) / 2f + w * 0.25f
+                                                        val maxY = (h * (nextScale - 1f)) / 2f + h * 0.35f
+                                                        val nextOff = previewPanOffset + panChange
+                                                        previewPanOffset = Offset(
+                                                            x = nextOff.x.coerceIn(-maxX, maxX),
+                                                            y = nextOff.y.coerceIn(-maxY, maxY)
+                                                        )
+                                                    }
+                                                    if (pointerCount >= 2 || abs(zoomChange - 1f) > 0.01f || movedBeyondSlop) {
+                                                        event.changes.forEach { it.consume() }
+                                                    }
+                                                }
+                                            } while (event.changes.any { it.pressed })
+
+                                            val tapDuration = upTimeMillis - firstDown.uptimeMillis
+                                            if (!wasMultiTouch && !movedBeyondSlop && lastPointerWasUp && tapDuration < 450L) {
+                                                previewFullscreen = true
+                                            }
+                                        }
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
                                 TestimonialRenderedPage(
                                     ctx = ctx,
                                     page = previewPages[pageIdx],
@@ -509,27 +590,98 @@ fun TestimonialPdfScreen(
                                     students = students,
                                     signatureBitmap = signatureBitmap,
                                     customAssets = customAssets,
-                                    renderScale = 1.9f,
-                                    modifier = Modifier.fillMaxSize().padding(vertical = 4.dp)
+                                    renderScale = 2.2f,
+                                    modifier = Modifier.graphicsLayer(
+                                        scaleX = previewZoomScale,
+                                        scaleY = previewZoomScale,
+                                        translationX = previewPanOffset.x,
+                                        translationY = previewPanOffset.y
+                                    )
                                 )
+                                if (previewZoomScale > 1.02f) {
+                                    Surface(
+                                        onClick = {
+                                            previewZoomScale = 1f
+                                            previewPanOffset = Offset.Zero
+                                        },
+                                        color = Color(0xCC0F172A),
+                                        shape = RoundedCornerShape(999.dp),
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .padding(8.dp)
+                                            .testTag("testimonial_zoom_reset_pill")
+                                    ) {
+                                        Text(
+                                            text = "${bn(String.format(Locale.US, "%.1f", previewZoomScale))}× · রিসেট",
+                                            color = Color.White,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                }
                             }
+                        }
 
-                            Surface(
-                                color = Color(0xFF0F172A).copy(alpha = 0.72f),
-                                shape = RoundedCornerShape(9.dp),
-                                modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp)
-                            ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            if (previewPages.size > 1) {
                                 IconButton(
-                                    onClick = { previewFullscreen = true },
-                                    modifier = Modifier.size(40.dp).testTag("testimonial_fullscreen_btn")
+                                    onClick = {
+                                        scope.launch {
+                                            pagerState.animateScrollToPage((pagerState.currentPage - 1).coerceAtLeast(0))
+                                        }
+                                    },
+                                    enabled = pagerState.currentPage > 0,
+                                    modifier = Modifier.size(38.dp).testTag("testimonial_prev_page_btn")
                                 ) {
                                     Icon(
-                                        Icons.Rounded.Fullscreen,
-                                        contentDescription = "ফুলস্ক্রিন প্রিভিউ",
-                                        tint = Color.White,
+                                        Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
+                                        contentDescription = "আগের পাতা",
                                         modifier = Modifier.size(20.dp)
                                     )
                                 }
+                            }
+                            Text(
+                                text = "ট্যাপে ফুল স্ক্রিন · ২ আঙুলে জুম · সোয়াইপে পৃষ্ঠা",
+                                fontSize = 10.sp,
+                                color = SlateMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 6.dp)
+                            )
+                            if (previewPages.size > 1) {
+                                IconButton(
+                                    onClick = {
+                                        scope.launch {
+                                            pagerState.animateScrollToPage((pagerState.currentPage + 1).coerceAtMost(previewPages.lastIndex))
+                                        }
+                                    },
+                                    enabled = pagerState.currentPage < previewPages.lastIndex,
+                                    modifier = Modifier.size(38.dp).testTag("testimonial_next_page_btn")
+                                ) {
+                                    Icon(
+                                        Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                        contentDescription = "পরের পাতা",
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+                            IconButton(
+                                onClick = { previewFullscreen = true },
+                                modifier = Modifier.size(38.dp).testTag("testimonial_fullscreen_btn")
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Fullscreen,
+                                    contentDescription = "ফুলস্ক্রিন প্রিভিউ",
+                                    tint = TealPrimary,
+                                    modifier = Modifier.size(19.dp)
+                                )
                             }
                         }
                     }

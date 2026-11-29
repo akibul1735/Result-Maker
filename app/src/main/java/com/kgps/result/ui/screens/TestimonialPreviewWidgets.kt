@@ -111,11 +111,12 @@ internal fun TestimonialRenderedPage(
         modifier = modifier.fillMaxSize(),
         contentAlignment = pageAlignment
     ) {
-        val availableRatio = if (maxHeight.value > 0f) maxWidth.value / maxHeight.value else A4_LANDSCAPE_ASPECT_RATIO
-        val paperModifier = if (availableRatio > A4_LANDSCAPE_ASPECT_RATIO) {
-            Modifier.fillMaxHeight().aspectRatio(A4_LANDSCAPE_ASPECT_RATIO)
+        val pageAspectRatio = page.config.pageSize.aspectRatio
+        val availableRatio = if (maxHeight.value > 0f) maxWidth.value / maxHeight.value else pageAspectRatio
+        val paperModifier = if (availableRatio > pageAspectRatio) {
+            Modifier.fillMaxHeight().aspectRatio(pageAspectRatio)
         } else {
-            Modifier.fillMaxWidth().aspectRatio(A4_LANDSCAPE_ASPECT_RATIO)
+            Modifier.fillMaxWidth().aspectRatio(pageAspectRatio)
         }
 
         Surface(

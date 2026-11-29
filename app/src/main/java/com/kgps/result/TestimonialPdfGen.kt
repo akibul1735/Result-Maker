@@ -63,9 +63,11 @@ object TestimonialPdfGen {
         customAssets: TestimonialCustomAssets = TestimonialCustomAssets(),
         scale: Float = 2.0f
     ): Bitmap {
+        val pageW = page.config.pageSize.widthPt
+        val pageH = page.config.pageSize.heightPt
         val bmp = Bitmap.createBitmap(
-            (A4_LANDSCAPE_W * scale).toInt(),
-            (A4_LANDSCAPE_H * scale).toInt(),
+            (pageW * scale).toInt(),
+            (pageH * scale).toInt(),
             Bitmap.Config.ARGB_8888
         )
         val c = Canvas(bmp)
@@ -88,8 +90,10 @@ object TestimonialPdfGen {
         val doc = PdfDocument()
         try {
             pages.forEachIndexed { idx, page ->
+                val pageW = page.config.pageSize.widthPt
+                val pageH = page.config.pageSize.heightPt
                 val pdfPage = doc.startPage(
-                    PdfDocument.PageInfo.Builder(A4_LANDSCAPE_W, A4_LANDSCAPE_H, idx + 1).create()
+                    PdfDocument.PageInfo.Builder(pageW, pageH, idx + 1).create()
                 )
                 pdfPage.canvas.drawColor(Color.WHITE)
                 drawPage(ctx, pdfPage.canvas, page, settings, students, signatureBitmap, customAssets)
@@ -147,11 +151,15 @@ object TestimonialPdfGen {
                 }
             }
         }
+        val mediaSize = when (pages.first().config.pageSize) {
+            TestimonialPageSize.US_LEGAL -> PrintAttributes.MediaSize.NA_LEGAL.asLandscape()
+            TestimonialPageSize.A4 -> PrintAttributes.MediaSize.ISO_A4.asLandscape()
+        }
         printManager.print(
             jobName,
             adapter,
             PrintAttributes.Builder()
-                .setMediaSize(PrintAttributes.MediaSize.ISO_A4.asLandscape())
+                .setMediaSize(mediaSize)
                 .build()
         )
     }
@@ -166,20 +174,24 @@ object TestimonialPdfGen {
         customAssets: TestimonialCustomAssets = TestimonialCustomAssets()
     ) {
         val cfg = page.config
+        val pageW = cfg.pageSize.widthPt.toFloat()
+        val pageH = cfg.pageSize.heightPt.toFloat()
         val margin = cfg.safeMarginPt
+        val leftMargin = max(margin, cfg.safeLeftBindingMarginPt)
         val pageRect = RectF(
+            leftMargin,
             margin,
-            margin,
-            (A4_LANDSCAPE_W - margin).coerceAtLeast(margin + 360f),
-            (A4_LANDSCAPE_H - margin).coerceAtLeast(margin + 240f)
+            (pageW - margin).coerceAtLeast(leftMargin + 360f),
+            (pageH - margin).coerceAtLeast(margin + 240f)
         )
 
         val bnFont = cfg.bnFontId.ifBlank { settings.pdfFont }
         val enFont = cfg.enFontId.ifBlank { settings.pdfEnglishFont }
 
         if (cfg.showCounterfoil) {
-            val counterfoilW = min(176f, pageRect.width() * 0.228f)
-            val gapW = 12f
+            val maxStubW = if (cfg.pageSize == TestimonialPageSize.US_LEGAL) 206f else 176f
+            val counterfoilW = min(maxStubW, pageRect.width() * 0.228f)
+            val gapW = if (cfg.pageSize == TestimonialPageSize.US_LEGAL) 14f else 12f
             val counterfoilRect = RectF(
                 pageRect.left,
                 pageRect.top,
@@ -589,7 +601,7 @@ object TestimonialPdfGen {
         }
 
         // Centered Scroll Ribbon Banner using authentic bundled scroll asset
-        val bannerW = (contentW * 0.375f).coerceIn(188f, 224f)
+        val bannerW = (contentW * 0.37f).coerceIn(190f, 256f)
         val bannerH = bannerW / 2.737f
         val bannerTopY = y - 2f
         drawScrollBanner(
@@ -600,15 +612,15 @@ object TestimonialPdfGen {
             w = bannerW,
             h = bannerH,
             title = TestimonialPlanner.resolvedBannerTitle(cfg),
-            fontSize = 18.5f,
+            fontSize = if (cfg.pageSize == TestimonialPageSize.US_LEGAL) 20.5f else 18.5f,
             bnFont = bnFont,
             enFont = enFont
         )
-        y = bannerTopY + bannerH + 5f
+        y = bannerTopY + bannerH + 6f
 
         // Serial Number (left) & Date (right)
-        val metaLabelPaint = PdfGen.dualPaint(ctx, 10.2f, true, bnFont, enFont, INK_PRIMARY)
-        val metaValPaint = PdfGen.dualPaint(ctx, 10.2f, false, bnFont, enFont, INK_PRIMARY)
+        val metaLabelPaint = PdfGen.dualPaint(ctx, 10.6f, true, bnFont, enFont, INK_PRIMARY)
+        val metaValPaint = PdfGen.dualPaint(ctx, 10.6f, false, bnFont, enFont, INK_PRIMARY)
         val serialPrefix = "সিরিয়াল নম্বর: "
         PdfGen.drawMixedText(c, serialPrefix, contentLeft, y, metaLabelPaint, Paint.Align.LEFT)
         val prefixW = PdfGen.measureMixedText(serialPrefix, metaLabelPaint)
@@ -630,11 +642,13 @@ object TestimonialPdfGen {
         PdfGen.drawMixedText(c, dateText, contentRight, y, metaValPaint, Paint.Align.RIGHT)
         PdfGen.drawMixedText(c, datePrefix, contentRight - dateValueW, y, metaLabelPaint, Paint.Align.RIGHT)
 
-        y += 30f
+        y += if (cfg.pageSize == TestimonialPageSize.US_LEGAL) 34f else 30f
 
         // Certificate Body with Exact Reference Inline Dashed Underlines & Stretch Justification
         val tokens = TestimonialPlanner.parseBodyTokens(item, cfg, settings)
         val bodyBottomLimit = frameBottomClearY - 94f
+        val bodyFontPt = if (cfg.pageSize == TestimonialPageSize.US_LEGAL) 12.2f else 11.2f
+        val bodyLineH = if (cfg.pageSize == TestimonialPageSize.US_LEGAL) 26.5f else 24.5f
         val afterBodyY = drawInlineTokenParagraph(
             ctx = ctx,
             c = c,
@@ -643,22 +657,22 @@ object TestimonialPdfGen {
             right = contentRight - 2f,
             startY = y,
             maxBottomY = bodyBottomLimit,
-            firstLineIndent = 44f,
-            baseFontSize = 11.2f,
-            lineHeight = 24.5f,
+            firstLineIndent = 46f,
+            baseFontSize = bodyFontPt,
+            lineHeight = bodyLineH,
             bnFont = bnFont,
             enFont = enFont
         )
 
         val closingLine = TestimonialPlanner.resolvedClosingLine(cfg)
         if (closingLine.isNotBlank() && afterBodyY + 10f < frameBottomClearY - 62f) {
-            val closePaint = PdfGen.dualPaint(ctx, 11.2f, false, bnFont, enFont, INK_PRIMARY)
+            val closePaint = PdfGen.dualPaint(ctx, bodyFontPt, false, bnFont, enFont, INK_PRIMARY)
             val closeLines = wrapText(closingLine, closePaint, contentW - 48f)
-            var closeY = afterBodyY + 9f
+            var closeY = afterBodyY + 10f
             closeLines.forEachIndexed { idx, line ->
-                val xOff = if (idx == 0) contentLeft + 44f else contentLeft + 2f
+                val xOff = if (idx == 0) contentLeft + 46f else contentLeft + 2f
                 PdfGen.drawMixedText(c, line, xOff, closeY, closePaint, Paint.Align.LEFT)
-                closeY += 18f
+                closeY += 19f
             }
         }
 

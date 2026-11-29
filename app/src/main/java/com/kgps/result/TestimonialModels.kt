@@ -59,6 +59,18 @@ enum class TestimonialSideDesignMode(val labelBn: String) {
     FULL_FRAME("পুরো ফ্রেম/বর্ডার")
 }
 
+enum class TestimonialPageSize(
+    val labelBn: String,
+    val shortLabelBn: String,
+    val widthPt: Int,
+    val heightPt: Int
+) {
+    US_LEGAL("US Legal (১৪×৮.৫ ইঞ্চি)", "US Legal", 1008, 612),
+    A4("A4 (১১.৭×৮.৩ ইঞ্চি)", "A4", 842, 595);
+
+    val aspectRatio: Float get() = widthPt.toFloat() / heightPt.toFloat()
+}
+
 enum class TestimonialAssetSlot(
     val fileName: String,
     val labelBn: String,
@@ -93,6 +105,7 @@ data class TestimonialCustomAssets(
 }
 
 enum class TestimonialSerialMode(val labelBn: String) {
+    SESSION_CLASS_ROLL("সেশন + শ্রেণি + রোল"),
     AUTO_INCREMENT("ক্রমিক নম্বর"),
     BASE_PLUS_ROLL("Prefix + রোল"),
     BLANK("ফাঁকা রাখুন")
@@ -136,13 +149,15 @@ data class TestimonialConfig(
     val logoSizePt: Float = 52f,
     val watermarkAlpha: Float = 0.11f,
     val watermarkUseRightLogo: Boolean = true,
-    val serialMode: TestimonialSerialMode = TestimonialSerialMode.BASE_PLUS_ROLL,
+    val serialMode: TestimonialSerialMode = TestimonialSerialMode.SESSION_CLASS_ROLL,
     val serialStartOrPrefix: String = "২০২৬৫",
     val padRollTwoDigits: Boolean = true,
     val numeralMode: SeatPlanNumeralMode = SeatPlanNumeralMode.BENGALI,
     val bnFontId: String = "noto_serif",
     val enFontId: String = "times_new_roman",
+    val pageSize: TestimonialPageSize = TestimonialPageSize.US_LEGAL,
     val marginInches: Float = 0.10f,
+    val leftBindingMarginInches: Float = 1.00f,
     val headTeacherTitle: String = "(প্রধান শিক্ষক)",
     val showSignatureImage: Boolean = true,
     val signatureScale: Float = 1.0f,
@@ -154,6 +169,8 @@ data class TestimonialConfig(
 
     val safeMarginInches: Float get() = marginInches.coerceIn(0.06f, 0.75f)
     val safeMarginPt: Float get() = safeMarginInches * 72f
+    val safeLeftBindingMarginInches: Float get() = leftBindingMarginInches.coerceIn(0.08f, 1.50f)
+    val safeLeftBindingMarginPt: Float get() = safeLeftBindingMarginInches * 72f
     val safeSignatureScale: Float get() = signatureScale.coerceIn(0.35f, 2.5f)
     val safeSideDesignSizePt: Float get() = sideDesignSizePt.coerceIn(48f, 160f)
     val safeLogoSizePt: Float get() = logoSizePt.coerceIn(34f, 76f)
@@ -355,11 +372,23 @@ object TestimonialPlanner {
     fun resolveSerial(
         indexZeroBased: Int,
         roll: Int?,
-        cfg: TestimonialConfig
+        cfg: TestimonialConfig,
+        cls: Int = cfg.selectedClass,
+        sessionYear: String = cfg.sessionYear
     ): String {
         val rawBase = fromBn(cfg.serialStartOrPrefix.trim()).filter { it.isDigit() }
         val result = when (cfg.serialMode) {
             TestimonialSerialMode.BLANK -> ""
+            TestimonialSerialMode.SESSION_CLASS_ROLL -> {
+                if (roll == null) {
+                    ""
+                } else {
+                    val yrDigits = fromBn(sessionYear.trim()).filter { it.isDigit() }.ifBlank { "2026" }
+                    val clsDigits = cls.coerceAtLeast(1).toString()
+                    val rStr = if (cfg.padRollTwoDigits) roll.toString().padStart(2, '0') else roll.toString()
+                    "$yrDigits$clsDigits$rStr"
+                }
+            }
             TestimonialSerialMode.AUTO_INCREMENT -> {
                 val startNum = rawBase.toLongOrNull() ?: 2026001L
                 val valNum = startNum + indexZeroBased
@@ -460,7 +489,7 @@ object TestimonialPlanner {
                     dateOfBirth = resolveDob(st, settings, config.dobFieldKeyHint, config.numeralMode, ov),
                     cls = st.cls,
                     roll = st.roll,
-                    serialText = resolveSerial(serialOffset + idx, st.roll, config),
+                    serialText = resolveSerial(serialOffset + idx, st.roll, config, cls = st.cls, sessionYear = sessionYear),
                     sessionYear = sessionYear,
                     isBlank = false
                 )
@@ -478,7 +507,7 @@ object TestimonialPlanner {
                     dateOfBirth = "",
                     cls = cls,
                     roll = null,
-                    serialText = resolveSerial(serialOffset + ordered.size + bIdx, null, config),
+                    serialText = resolveSerial(serialOffset + ordered.size + bIdx, null, config, cls = cls, sessionYear = sessionYear),
                     sessionYear = sessionYear,
                     isBlank = true
                 )

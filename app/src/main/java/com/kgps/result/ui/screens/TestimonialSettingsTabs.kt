@@ -70,6 +70,7 @@ import com.kgps.result.TestimonialBodyPreset
 import com.kgps.result.TestimonialBorderStyle
 import com.kgps.result.TestimonialConfig
 import com.kgps.result.TestimonialCustomAssets
+import com.kgps.result.TestimonialPageSize
 import com.kgps.result.TestimonialPlanner
 import com.kgps.result.TestimonialSerialMode
 import com.kgps.result.TestimonialSideDesignMode
@@ -342,14 +343,31 @@ internal fun TestimonialContentAndBodyTab(
         }
     }
 
-    AdmitSectionGroupCard(title = "সিরিয়াল নম্বর ও তারিখ") {
-        AdmitSegmentedOptionBar(
-            items = TestimonialSerialMode.entries.map { it to it.labelBn },
-            selected = config.serialMode,
+    AdmitSectionGroupCard(title = "সিরিয়াল নম্বর ও ইস্যু তারিখ") {
+        AdmitCompactPickerBox(
+            label = "সিরিয়াল নম্বর ধরন",
+            valueText = config.serialMode.labelBn,
+            options = TestimonialSerialMode.entries,
+            selectedValue = config.serialMode,
+            optionLabel = { it.labelBn },
             onSelect = { onUpdateConfig(config.copy(serialMode = it)) },
-            tagPrefix = "testimonial_serial_mode"
+            testTag = "testimonial_serial_mode_picker"
         )
-        if (config.serialMode != TestimonialSerialMode.BLANK) {
+        if (config.serialMode == TestimonialSerialMode.SESSION_CLASS_ROLL) {
+            val previewSession = TestimonialPlanner.resolvedSessionYear(config, settings)
+            val previewSerial = TestimonialPlanner.resolveSerial(
+                indexZeroBased = 0,
+                roll = 1,
+                cfg = config,
+                cls = config.selectedClass,
+                sessionYear = previewSession
+            )
+            Text(
+                text = "স্বয়ংক্রিয় ফরম্যাট: সেশন + শ্রেণি + রোল (যেমন: ${previewSession} সেশন, ${classShortBn(config.selectedClass, settings)} শ্রেণি, রোল ০১ = ${previewSerial})",
+                fontSize = 10.sp,
+                color = TealDark
+            )
+        } else if (config.serialMode != TestimonialSerialMode.BLANK) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -371,7 +389,7 @@ internal fun TestimonialContentAndBodyTab(
             verticalAlignment = Alignment.CenterVertically
         ) {
             AdmitCompactTextInput(
-                label = "প্রদানের তারিখ",
+                label = "ইস্যু ডেট / তারিখ (ফাঁকা থাকলে আজকের তারিখ)",
                 value = config.issueDate,
                 onValueChange = { onUpdateConfig(config.copy(issueDate = it)) },
                 placeholder = TestimonialPlanner.todayBanglaDateString(config.numeralMode),
@@ -725,7 +743,13 @@ internal fun TestimonialDesignAndFontTab(
     val bnFontName = BENGALI_PDF_FONT_LIST.find { it.id == config.bnFontId }?.labelBn ?: "নোতো সেরিফ বাংলা"
     val enFontName = ENGLISH_PDF_FONT_LIST.find { it.id == config.enFontId }?.labelBn ?: "টাইমস নিউ রোমান"
 
-    AdmitSectionGroupCard(title = "কাগজ ও বর্ডার কাঠামো") {
+    AdmitSectionGroupCard(title = "কাগজ, মার্জিন ও বর্ডার কাঠামো") {
+        AdmitSegmentedOptionBar(
+            items = TestimonialPageSize.entries.map { it to it.labelBn },
+            selected = config.pageSize,
+            onSelect = { onUpdateConfig(config.copy(pageSize = it)) },
+            tagPrefix = "testimonial_page_size"
+        )
         AdmitCompactSwitchRow(
             label = "বাম পাশের মুড়ি অংশ (অফিস কপি) দেখান",
             checked = config.showCounterfoil,
@@ -760,15 +784,29 @@ internal fun TestimonialDesignAndFontTab(
             testTag = "testimonial_border_style_picker"
         )
         val marginOptions = listOf(0.08f, 0.10f, 0.14f, 0.20f, 0.28f, 0.38f, 0.50f)
-        AdmitCompactPickerBox(
-            label = "পেজ মার্জিন",
-            valueText = formatAdmitInchesBn(config.safeMarginInches),
-            options = marginOptions,
-            selectedValue = marginOptions.minByOrNull { kotlin.math.abs(it - config.safeMarginInches) } ?: 0.10f,
-            optionLabel = { formatAdmitInchesBn(it) },
-            onSelect = { onUpdateConfig(config.copy(marginInches = it)) },
-            testTag = "testimonial_margin_picker"
-        )
+        val leftBindingOptions = listOf(0.10f, 0.25f, 0.50f, 0.75f, 1.00f, 1.25f)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+            AdmitCompactPickerBox(
+                label = "বাম বাইন্ডিং মার্জিন",
+                valueText = formatAdmitInchesBn(config.safeLeftBindingMarginInches),
+                options = leftBindingOptions,
+                selectedValue = leftBindingOptions.minByOrNull { kotlin.math.abs(it - config.safeLeftBindingMarginInches) } ?: 1.00f,
+                optionLabel = { formatAdmitInchesBn(it) },
+                onSelect = { onUpdateConfig(config.copy(leftBindingMarginInches = it)) },
+                modifier = Modifier.weight(1f),
+                testTag = "testimonial_left_margin_picker"
+            )
+            AdmitCompactPickerBox(
+                label = "পেজ মার্জিন",
+                valueText = formatAdmitInchesBn(config.safeMarginInches),
+                options = marginOptions,
+                selectedValue = marginOptions.minByOrNull { kotlin.math.abs(it - config.safeMarginInches) } ?: 0.10f,
+                optionLabel = { formatAdmitInchesBn(it) },
+                onSelect = { onUpdateConfig(config.copy(marginInches = it)) },
+                modifier = Modifier.weight(1f),
+                testTag = "testimonial_margin_picker"
+            )
+        }
     }
 
     AdmitSectionGroupCard(title = "পাশের / কর্নার ডিজাইন আপলোড") {
