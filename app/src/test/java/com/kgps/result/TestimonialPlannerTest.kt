@@ -211,5 +211,10 @@ class TestimonialPlannerTest {
             assertEquals(null, emptyAssets.bitmapFor(slot))
             assertEquals(emptyAssets, emptyAssets.withUpdated(slot, null))
         }
+
+        val defaultCfg = TestimonialConfig()
+        assertEquals(0.10f, defaultCfg.marginInches, 0.001f)
+        assertEquals(0.10f, defaultCfg.safeMarginInches, 0.001f)
+        assertEquals(0.06f, TestimonialConfig(marginInches = 0.01f).safeMarginInches, 0.001f)
     }
 }

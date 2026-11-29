@@ -759,12 +759,12 @@ internal fun TestimonialDesignAndFontTab(
             onSelect = { onUpdateConfig(config.copy(borderStyle = it)) },
             testTag = "testimonial_border_style_picker"
         )
-        val marginOptions = ADMIT_MARGIN_INCH_OPTIONS.filter { it in 0.14f..0.75f }
+        val marginOptions = listOf(0.08f, 0.10f, 0.14f, 0.20f, 0.28f, 0.38f, 0.50f)
         AdmitCompactPickerBox(
             label = "পেজ মার্জিন",
             valueText = formatAdmitInchesBn(config.safeMarginInches),
             options = marginOptions,
-            selectedValue = marginOptions.minByOrNull { kotlin.math.abs(it - config.safeMarginInches) } ?: 0.28f,
+            selectedValue = marginOptions.minByOrNull { kotlin.math.abs(it - config.safeMarginInches) } ?: 0.10f,
             optionLabel = { formatAdmitInchesBn(it) },
             onSelect = { onUpdateConfig(config.copy(marginInches = it)) },
             testTag = "testimonial_margin_picker"

@@ -17,8 +17,11 @@ object TestimonialLocalStore {
     private const val CONFIG_KEY = "testimonial_config_v1"
     private const val OVERRIDES_KEY = "testimonial_overrides_v1"
 
+    private const val CURRENT_SCHEMA_VERSION = 2
+
     fun saveConfig(ctx: Context, cfg: TestimonialConfig) {
         val obj = JSONObject().apply {
+            put("schemaVersion", CURRENT_SCHEMA_VERSION)
             put("selectedClass", cfg.selectedClass)
             put("selectedClasses", JSONArray(cfg.resolvedSelectedClasses))
             put("rollOrder", cfg.rollOrder.name)
@@ -87,6 +90,14 @@ object TestimonialLocalStore {
                 emptyList()
             }
             val selCls = o.optInt("selectedClass", fallback.selectedClass).coerceAtLeast(1)
+            val savedSchema = o.optInt("schemaVersion", 1)
+            val rawMargin = o.optDouble("marginInches", fallback.marginInches.toDouble()).toFloat()
+            val resolvedMargin = if (savedSchema < CURRENT_SCHEMA_VERSION && kotlin.math.abs(rawMargin - 0.28f) < 0.01f) {
+                fallback.marginInches
+            } else {
+                rawMargin
+            }.coerceIn(0.06f, 0.75f)
+
             TestimonialConfig(
                 selectedClass = selCls,
                 selectedClasses = parsedClasses.ifEmpty { listOf(selCls) },
@@ -132,7 +143,7 @@ object TestimonialLocalStore {
                     .getOrDefault(fallback.numeralMode),
                 bnFontId = o.optString("bnFontId", fallback.bnFontId).ifBlank { fallback.bnFontId },
                 enFontId = o.optString("enFontId", fallback.enFontId).ifBlank { fallback.enFontId },
-                marginInches = o.optDouble("marginInches", fallback.marginInches.toDouble()).toFloat().coerceIn(0.14f, 0.75f),
+                marginInches = resolvedMargin,
                 headTeacherTitle = o.optString("headTeacherTitle", fallback.headTeacherTitle),
                 showSignatureImage = o.optBoolean("showSignatureImage", fallback.showSignatureImage),
                 signatureScale = o.optDouble("signatureScale", fallback.signatureScale.toDouble()).toFloat().coerceIn(0.35f, 2.5f),

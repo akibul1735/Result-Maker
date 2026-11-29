@@ -142,7 +142,7 @@ data class TestimonialConfig(
     val numeralMode: SeatPlanNumeralMode = SeatPlanNumeralMode.BENGALI,
     val bnFontId: String = "noto_serif",
     val enFontId: String = "times_new_roman",
-    val marginInches: Float = 0.28f,
+    val marginInches: Float = 0.10f,
     val headTeacherTitle: String = "(প্রধান শিক্ষক)",
     val showSignatureImage: Boolean = true,
     val signatureScale: Float = 1.0f,
@@ -152,7 +152,7 @@ data class TestimonialConfig(
     val resolvedSelectedClasses: List<Int>
         get() = if (selectedClasses.isNotEmpty()) selectedClasses.distinct() else listOf(selectedClass)
 
-    val safeMarginInches: Float get() = marginInches.coerceIn(0.14f, 0.75f)
+    val safeMarginInches: Float get() = marginInches.coerceIn(0.06f, 0.75f)
     val safeMarginPt: Float get() = safeMarginInches * 72f
     val safeSignatureScale: Float get() = signatureScale.coerceIn(0.35f, 2.5f)
     val safeSideDesignSizePt: Float get() = sideDesignSizePt.coerceIn(48f, 160f)
