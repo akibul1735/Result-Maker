@@ -65,9 +65,14 @@ enum class TestimonialLayoutTemplate(
     val subtitleBn: String
 ) {
     CLASSIC_SCROLL(
-        labelBn = "ক্লাসিক (বর্তমান)",
-        shortLabelBn = "ক্লাসিক",
-        subtitleBn = "রিবন ব্যানার ও ক্লাসিক বর্ডার"
+        labelBn = "ক্লাসিক (রঙিন / বর্তমান)",
+        shortLabelBn = "রঙিন (বর্তমান)",
+        subtitleBn = "রিবন ব্যানার ও রঙিন লোগো"
+    ),
+    CLASSIC_SCROLL_BW(
+        labelBn = "ক্লাসিক (সাদা-কালো)",
+        shortLabelBn = "সাদা-কালো",
+        subtitleBn = "সাদা-কালো লোগো ও প্রিন্ট উপযোগী"
     ),
     MODERN_CORNER_COLOR(
         labelBn = "আধুনিক কর্নার (রঙিন)",
@@ -78,7 +83,13 @@ enum class TestimonialLayoutTemplate(
         labelBn = "আধুনিক কর্নার (সাদা-কালো)",
         shortLabelBn = "সাদা-কালো",
         subtitleBn = "কম কালিতে প্রিন্ট উপযোগী"
-    )
+    );
+
+    val isClassic: Boolean
+        get() = this == CLASSIC_SCROLL || this == CLASSIC_SCROLL_BW
+
+    val isBw: Boolean
+        get() = this == CLASSIC_SCROLL_BW || this == MODERN_CORNER_BW
 }
 
 enum class TestimonialPageSize(

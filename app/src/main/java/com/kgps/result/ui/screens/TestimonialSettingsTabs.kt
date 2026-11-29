@@ -969,7 +969,7 @@ internal fun TestimonialContentAndBodyTab(
             placeholder = config.bodyPreset.defaultClosing,
             testTag = "testimonial_closing_line_input"
         )
-        if (config.layoutTemplate == TestimonialLayoutTemplate.CLASSIC_SCROLL) {
+        if (config.layoutTemplate.isClassic) {
             Surface(
                 color = MaterialTheme.colorScheme.surface,
                 border = BorderStroke(1.dp, SlateOutline.copy(alpha = 0.8f)),
@@ -1408,85 +1408,77 @@ internal fun TestimonialDesignAndFontTab(
 ) {
     val bnFontName = BENGALI_PDF_FONT_LIST.find { it.id == config.bnFontId }?.labelBn ?: "নোতো সেরিফ বাংলা"
     val enFontName = ENGLISH_PDF_FONT_LIST.find { it.id == config.enFontId }?.labelBn ?: "টাইমস নিউ রোমান"
-    val isClassic = config.layoutTemplate == TestimonialLayoutTemplate.CLASSIC_SCROLL
+    val isClassic = config.layoutTemplate.isClassic
 
-    AdmitSectionGroupCard(title = "প্রশংসাপত্রের ফরমেট ও রঙ") {
-        Column(
+    AdmitSectionGroupCard(title = "প্রশংসাপত্রের টেমপ্লেট ও রঙ") {
+        Text(
+            text = "টেমপ্লেট ১: ক্লাসিক (রিবন ব্যানার ও বর্ডার)",
+            fontSize = 10.5.sp,
+            fontWeight = FontWeight.Bold,
+            color = SlateText
+        )
+        Row(
             modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            TestimonialLayoutTemplate.entries.forEach { tpl ->
-                val isSelected = config.layoutTemplate == tpl
-                val (swatchBorder, swatchAccent, swatchBg) = when (tpl) {
-                    TestimonialLayoutTemplate.CLASSIC_SCROLL -> Triple(Color(0xFF1E293B), Color(0xFF64748B), Color(0xFFF8FAFC))
-                    TestimonialLayoutTemplate.MODERN_CORNER_COLOR -> Triple(Color(0xFF7A1F2B), Color(0xFFB8913A), Color(0xFFFBF5EA))
-                    TestimonialLayoutTemplate.MODERN_CORNER_BW -> Triple(Color(0xFF222222), Color(0xFF8A8A8A), Color(0xFFF7F7F7))
-                }
-                Surface(
-                    onClick = { onUpdateConfig(config.copy(layoutTemplate = tpl)) },
-                    color = if (isSelected) TealSoft else MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(
-                        width = if (isSelected) 1.5.dp else 1.dp,
-                        color = if (isSelected) TealPrimary else SlateOutline
-                    ),
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 50.dp)
-                        .testTag("testimonial_layout_tpl_${tpl.name.lowercase()}")
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        // Miniature format preview badge
-                        Surface(
-                            color = swatchBg,
-                            border = BorderStroke(1.8.dp, swatchBorder),
-                            shape = RoundedCornerShape(5.dp),
-                            modifier = Modifier.size(width = 36.dp, height = 28.dp)
-                        ) {
-                            Box(modifier = Modifier.padding(3.dp)) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(8.dp)
-                                        .align(Alignment.TopStart)
-                                        .background(swatchAccent, RoundedCornerShape(bottomEnd = 6.dp))
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth(0.62f)
-                                        .height(3.dp)
-                                        .align(Alignment.Center)
-                                        .background(swatchBorder, RoundedCornerShape(2.dp))
-                                )
-                            }
-                        }
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                            Text(
-                                text = tpl.labelBn,
-                                fontSize = 11.5.sp,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
-                                color = if (isSelected) TealDark else SlateText
-                            )
-                            Text(
-                                text = tpl.subtitleBn,
-                                fontSize = 9.5.sp,
-                                color = SlateMuted
-                            )
-                        }
-                        if (isSelected) {
-                            Icon(
-                                Icons.Rounded.CheckCircle,
-                                contentDescription = "নির্বাচিত",
-                                tint = TealPrimary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
-                }
-            }
+            TestimonialTemplateVariantCard(
+                title = "রঙিন (বর্তমান)",
+                subtitle = "রঙিন সিল ও লোগো",
+                selected = config.layoutTemplate == TestimonialLayoutTemplate.CLASSIC_SCROLL,
+                swatchBorder = Color(0xFF1E293B),
+                swatchAccent = Color(0xFF006A4E),
+                swatchBg = Color(0xFFF8FAFC),
+                onClick = { onUpdateConfig(config.copy(layoutTemplate = TestimonialLayoutTemplate.CLASSIC_SCROLL)) },
+                modifier = Modifier.weight(1f),
+                testTag = "testimonial_layout_tpl_classic_scroll"
+            )
+            TestimonialTemplateVariantCard(
+                title = "সাদা-কালো",
+                subtitle = "কম কালিতে প্রিন্ট",
+                selected = config.layoutTemplate == TestimonialLayoutTemplate.CLASSIC_SCROLL_BW,
+                swatchBorder = Color(0xFF111111),
+                swatchAccent = Color(0xFF666666),
+                swatchBg = Color(0xFFF3F4F6),
+                onClick = { onUpdateConfig(config.copy(layoutTemplate = TestimonialLayoutTemplate.CLASSIC_SCROLL_BW)) },
+                modifier = Modifier.weight(1f),
+                testTag = "testimonial_layout_tpl_classic_scroll_bw"
+            )
+        }
+
+        HorizontalDivider(color = SlateOutline.copy(alpha = 0.4f))
+
+        Text(
+            text = "টেমপ্লেট ২: আধুনিক কর্নার (কোণা ও কার্ড)",
+            fontSize = 10.5.sp,
+            fontWeight = FontWeight.Bold,
+            color = SlateText
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            TestimonialTemplateVariantCard(
+                title = "রঙিন (মেরুন)",
+                subtitle = "মেরুন ও সোনালি নকশা",
+                selected = config.layoutTemplate == TestimonialLayoutTemplate.MODERN_CORNER_COLOR,
+                swatchBorder = Color(0xFF7A1F2B),
+                swatchAccent = Color(0xFFB8913A),
+                swatchBg = Color(0xFFFBF5EA),
+                onClick = { onUpdateConfig(config.copy(layoutTemplate = TestimonialLayoutTemplate.MODERN_CORNER_COLOR)) },
+                modifier = Modifier.weight(1f),
+                testTag = "testimonial_layout_tpl_modern_corner_color"
+            )
+            TestimonialTemplateVariantCard(
+                title = "সাদা-কালো",
+                subtitle = "আউটলাইন ও সাদা-কালো",
+                selected = config.layoutTemplate == TestimonialLayoutTemplate.MODERN_CORNER_BW,
+                swatchBorder = Color(0xFF222222),
+                swatchAccent = Color(0xFF8A8A8A),
+                swatchBg = Color(0xFFF7F7F7),
+                onClick = { onUpdateConfig(config.copy(layoutTemplate = TestimonialLayoutTemplate.MODERN_CORNER_BW)) },
+                modifier = Modifier.weight(1f),
+                testTag = "testimonial_layout_tpl_modern_corner_bw"
+            )
         }
     }
 
@@ -1884,6 +1876,86 @@ internal fun TestimonialDesignAndFontTab(
                     onValueChange = { onUpdateConfig(config.copy(counterfoilBodyFontPt = it)) },
                     sliderTestTag = "testimonial_stub_font_body_slider",
                     resetTestTag = "testimonial_stub_font_body_reset"
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TestimonialTemplateVariantCard(
+    title: String,
+    subtitle: String,
+    selected: Boolean,
+    swatchBorder: Color,
+    swatchAccent: Color,
+    swatchBg: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    testTag: String
+) {
+    Surface(
+        onClick = onClick,
+        color = if (selected) TealSoft else MaterialTheme.colorScheme.surface,
+        border = BorderStroke(
+            width = if (selected) 1.5.dp else 1.dp,
+            color = if (selected) TealPrimary else SlateOutline
+        ),
+        shape = RoundedCornerShape(9.dp),
+        modifier = modifier
+            .heightIn(min = 50.dp)
+            .testTag(testTag)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(7.dp)
+        ) {
+            Surface(
+                color = swatchBg,
+                border = BorderStroke(1.6.dp, swatchBorder),
+                shape = RoundedCornerShape(4.dp),
+                modifier = Modifier.size(width = 28.dp, height = 22.dp)
+            ) {
+                Box(modifier = Modifier.padding(2.5.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .size(6.dp)
+                            .align(Alignment.TopStart)
+                            .background(swatchAccent, RoundedCornerShape(bottomEnd = 4.dp))
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(0.65f)
+                            .height(2.5.dp)
+                            .align(Alignment.Center)
+                            .background(swatchBorder, RoundedCornerShape(1.dp))
+                    )
+                }
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Text(
+                    text = title,
+                    fontSize = 10.8.sp,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                    color = if (selected) TealDark else SlateText,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = subtitle,
+                    fontSize = 8.8.sp,
+                    color = SlateMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (selected) {
+                Icon(
+                    Icons.Rounded.CheckCircle,
+                    contentDescription = "নির্বাচিত",
+                    tint = TealPrimary,
+                    modifier = Modifier.size(15.dp)
                 )
             }
         }

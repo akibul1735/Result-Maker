@@ -191,7 +191,7 @@ object TestimonialPdfGen {
         val bnFont = cfg.bnFontId.ifBlank { settings.pdfFont }
         val enFont = cfg.enFontId.ifBlank { settings.pdfEnglishFont }
 
-        if (cfg.layoutTemplate != TestimonialLayoutTemplate.CLASSIC_SCROLL) {
+        if (!cfg.layoutTemplate.isClassic) {
             drawCornerFormatPage(
                 ctx = ctx,
                 c = c,
@@ -201,13 +201,14 @@ object TestimonialPdfGen {
                 students = students,
                 signatureBitmap = signatureBitmap,
                 customAssets = customAssets,
-                isColor = cfg.layoutTemplate == TestimonialLayoutTemplate.MODERN_CORNER_COLOR,
+                isColor = !cfg.layoutTemplate.isBw,
                 bnFont = bnFont,
                 enFont = enFont
             )
             return
         }
 
+        val isBw = cfg.layoutTemplate.isBw
         if (cfg.showCounterfoil) {
             val maxStubW = if (cfg.pageSize == TestimonialPageSize.US_LEGAL) 216f else 180f
             val counterfoilW = min(maxStubW, pageRect.width() * 0.24f)
@@ -222,7 +223,7 @@ object TestimonialPdfGen {
             )
             val cutX = counterfoilRect.right + gapBeforeCut
             val cutPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = FRAME_MUTED
+                color = if (isBw) 0xFF555555.toInt() else FRAME_MUTED
                 style = Paint.Style.STROKE
                 strokeWidth = 0.85f
                 pathEffect = DashPathEffect(floatArrayOf(3.0f, 2.8f), 0f)
@@ -237,7 +238,8 @@ object TestimonialPdfGen {
                 settings = settings,
                 students = students,
                 bnFont = bnFont,
-                enFont = enFont
+                enFont = enFont,
+                isBw = isBw
             )
 
             val mainRect = RectF(
@@ -256,7 +258,8 @@ object TestimonialPdfGen {
                 signatureBitmap = signatureBitmap,
                 customAssets = customAssets,
                 bnFont = bnFont,
-                enFont = enFont
+                enFont = enFont,
+                isBw = isBw
             )
         } else {
             drawMainCertificate(
@@ -269,7 +272,8 @@ object TestimonialPdfGen {
                 signatureBitmap = signatureBitmap,
                 customAssets = customAssets,
                 bnFont = bnFont,
-                enFont = enFont
+                enFont = enFont,
+                isBw = isBw
             )
         }
     }
@@ -282,12 +286,18 @@ object TestimonialPdfGen {
         settings: Settings,
         students: List<Student>,
         bnFont: String,
-        enFont: String
+        enFont: String,
+        isBw: Boolean = false
     ) {
         val cfg = page.config
         val item = page.item
+        val bwFilter = if (isBw) {
+            ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(0f) })
+        } else {
+            null
+        }
         val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = FRAME_DARK
+            color = if (isBw) 0xFF111111.toInt() else FRAME_DARK
             style = Paint.Style.STROKE
             strokeWidth = 0.9f
         }
@@ -362,7 +372,8 @@ object TestimonialPdfGen {
             title = TestimonialPlanner.resolvedBannerTitle(cfg),
             fontSize = bannerStubPt,
             bnFont = bnFont,
-            enFont = enFont
+            enFont = enFont,
+            colorFilter = bwFilter
         )
         y += bannerH
 
@@ -538,10 +549,17 @@ object TestimonialPdfGen {
         signatureBitmap: Bitmap?,
         customAssets: TestimonialCustomAssets,
         bnFont: String,
-        enFont: String
+        enFont: String,
+        isBw: Boolean = false
     ) {
         val cfg = page.config
         val item = page.item
+        val bwFilter = if (isBw) {
+            ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(0f) })
+        } else {
+            null
+        }
+        val mainInkPrimary = if (isBw) 0xFF111111.toInt() else INK_PRIMARY
 
         drawCertificateBorder(
             ctx = ctx,
@@ -550,7 +568,9 @@ object TestimonialPdfGen {
             style = cfg.borderStyle,
             customSideOrnament = customAssets.sideOrnament,
             sideDesignMode = cfg.sideDesignMode,
-            sideDesignSizePt = cfg.safeSideDesignSizePt
+            sideDesignSizePt = cfg.safeSideDesignSizePt,
+            colorFilter = bwFilter,
+            isBw = isBw
         )
 
         val isBundledOrnateFrame = cfg.borderStyle == TestimonialBorderStyle.ORNAMENTAL_CLASSIC && customAssets.sideOrnament == null
@@ -581,7 +601,7 @@ object TestimonialPdfGen {
             val wmBmp = customAssets.watermarkLogo
                 ?: (if (cfg.watermarkUseRightLogo) customAssets.rightLogo else null)
                 ?: loadBundledAsset(ctx, "testimonial/dpe_logo_official.png")
-                ?: PdfGen.resolveLogoBitmap(ctx, "color")
+                ?: PdfGen.resolveLogoBitmap(ctx, if (isBw) "bw" else "color")
                 ?: PdfGen.resolveLogoBitmap(ctx, settings.dpeLogo)
             if (wmBmp != null && wmBmp.width > 0 && wmBmp.height > 0) {
                 val baseWmSize = min(rect.width() * 0.52f, rect.height() * 0.60f) * cfg.safeWatermarkScale
@@ -594,7 +614,10 @@ object TestimonialPdfGen {
                 val wmCy = rect.top + rect.height() * 0.54f + cfg.safeWatermarkOffsetYPt
                 val wmRect = RectF(wmCx - wmW / 2f, wmCy - wmH / 2f, wmCx + wmW / 2f, wmCy + wmH / 2f)
                 val wmAlphaInt = (cfg.safeWatermarkAlpha * 255f).toInt().coerceIn(8, 95)
-                val wmPaint = Paint(Paint.FILTER_BITMAP_FLAG).apply { alpha = wmAlphaInt }
+                val wmPaint = Paint(Paint.FILTER_BITMAP_FLAG).apply {
+                    alpha = wmAlphaInt
+                    if (bwFilter != null) colorFilter = bwFilter
+                }
                 c.drawBitmap(wmBmp, null, wmRect, wmPaint)
             }
         }
@@ -612,18 +635,18 @@ object TestimonialPdfGen {
         if (cfg.showGovtSeal) {
             val leftBmp = customAssets.leftLogo ?: loadBundledAsset(ctx, "testimonial/govt_seal.png")
             if (leftBmp != null && leftBmp.width > 0 && leftBmp.height > 0) {
-                drawBitmapCenteredFit(c, leftBmp, leftSealCx, logoCy, logoSize, logoSize)
+                drawBitmapCenteredFit(c, leftBmp, leftSealCx, logoCy, logoSize, logoSize, colorFilter = bwFilter)
             } else {
-                drawBangladeshGovtSeal(ctx, c, leftSealCx, logoCy, logoSize / 2f, bnFont)
+                drawBangladeshGovtSeal(ctx, c, leftSealCx, logoCy, logoSize / 2f, bnFont, isBw = isBw)
             }
         }
         if (cfg.showDpeLogo) {
             val rightBmp = customAssets.rightLogo
                 ?: loadBundledAsset(ctx, "testimonial/dpe_logo_official.png")
-                ?: PdfGen.resolveLogoBitmap(ctx, "color")
+                ?: PdfGen.resolveLogoBitmap(ctx, if (isBw) "bw" else "color")
                 ?: PdfGen.resolveLogoBitmap(ctx, settings.dpeLogo)
             if (rightBmp != null && rightBmp.width > 0 && rightBmp.height > 0) {
-                drawBitmapCenteredFit(c, rightBmp, rightLogoCx, logoCy, logoSize, logoSize)
+                drawBitmapCenteredFit(c, rightBmp, rightLogoCx, logoCy, logoSize, logoSize, colorFilter = bwFilter)
             }
         }
 
@@ -697,7 +720,8 @@ object TestimonialPdfGen {
             title = TestimonialPlanner.resolvedBannerTitle(cfg),
             fontSize = bannerTitlePt,
             bnFont = bnFont,
-            enFont = enFont
+            enFont = enFont,
+            colorFilter = bwFilter
         )
         y = bannerTopY + bannerH + 6f
 
@@ -831,7 +855,10 @@ object TestimonialPdfGen {
                 sigCenterX + sigDrawW / 2f,
                 sigAreaBottom
             )
-            c.drawBitmap(signatureBitmap, null, dst, Paint(Paint.FILTER_BITMAP_FLAG))
+            val sigPaint = Paint(Paint.FILTER_BITMAP_FLAG).apply {
+                if (bwFilter != null) colorFilter = bwFilter
+            }
+            c.drawBitmap(signatureBitmap, null, dst, sigPaint)
         }
 
         sigLines.forEachIndexed { idx, line ->
@@ -841,7 +868,7 @@ object TestimonialPdfGen {
                 bold = false,
                 bnFontId = bnFont,
                 enFontId = enFont,
-                textColor = INK_PRIMARY
+                textColor = mainInkPrimary
             )
             PdfGen.shrinkMixedToFit(p, line, maxSigW, minSize = 6.5f)
             PdfGen.drawMixedText(c, line, sigCenterX, sigTextStartY + idx * sigLineStep, p, Paint.Align.CENTER)
@@ -2012,7 +2039,8 @@ object TestimonialPdfGen {
         title: String,
         fontSize: Float,
         bnFont: String,
-        enFont: String
+        enFont: String,
+        colorFilter: ColorFilter? = null
     ) {
         val left = cx - w / 2f
         val right = cx + w / 2f
@@ -2021,7 +2049,10 @@ object TestimonialPdfGen {
 
         if (scrollBmp != null && scrollBmp.width > 0 && scrollBmp.height > 0) {
             val dst = RectF(left, topY, right, bottom)
-            c.drawBitmap(scrollBmp, null, dst, Paint(Paint.FILTER_BITMAP_FLAG))
+            val bmpPaint = Paint(Paint.FILTER_BITMAP_FLAG).apply {
+                if (colorFilter != null) this.colorFilter = colorFilter
+            }
+            c.drawBitmap(scrollBmp, null, dst, bmpPaint)
 
             val tp = PdfGen.dualPaint(ctx, fontSize, true, bnFont, enFont, INK_PRIMARY)
             PdfGen.shrinkMixedToFit(tp, title, w * 0.74f, minSize = 7.0f)
@@ -2102,18 +2133,25 @@ object TestimonialPdfGen {
         style: TestimonialBorderStyle,
         customSideOrnament: Bitmap? = null,
         sideDesignMode: TestimonialSideDesignMode = TestimonialSideDesignMode.FOUR_CORNERS,
-        sideDesignSizePt: Float = 88f
+        sideDesignSizePt: Float = 88f,
+        colorFilter: ColorFilter? = null,
+        isBw: Boolean = false
     ) {
+        val frameDarkColor = if (isBw) 0xFF111111.toInt() else FRAME_DARK
+        val frameMutedColor = if (isBw) 0xFF555555.toInt() else FRAME_MUTED
         if (customSideOrnament != null && customSideOrnament.width > 0 && customSideOrnament.height > 0 &&
             sideDesignMode == TestimonialSideDesignMode.FULL_FRAME
         ) {
-            c.drawBitmap(customSideOrnament, null, rect, Paint(Paint.FILTER_BITMAP_FLAG))
+            val bmpPaint = Paint(Paint.FILTER_BITMAP_FLAG).apply {
+                if (colorFilter != null) this.colorFilter = colorFilter
+            }
+            c.drawBitmap(customSideOrnament, null, rect, bmpPaint)
             return
         }
 
         if (style == TestimonialBorderStyle.NONE) {
             if (customSideOrnament != null && customSideOrnament.width > 0 && customSideOrnament.height > 0) {
-                drawCustomCornerOrnaments(c, rect, customSideOrnament, sideDesignSizePt)
+                drawCustomCornerOrnaments(c, rect, customSideOrnament, sideDesignSizePt, colorFilter)
             }
             return
         }
@@ -2132,18 +2170,21 @@ object TestimonialPdfGen {
                 val dstLeft = rect.left - outerLeftFrac * fullW
                 val dstTop = rect.top - outerTopFrac * fullH
                 val dstRect = RectF(dstLeft, dstTop, dstLeft + fullW, dstTop + fullH)
-                c.drawBitmap(ornateBmp, null, dstRect, Paint(Paint.FILTER_BITMAP_FLAG))
+                val bmpPaint = Paint(Paint.FILTER_BITMAP_FLAG).apply {
+                    if (colorFilter != null) this.colorFilter = colorFilter
+                }
+                c.drawBitmap(ornateBmp, null, dstRect, bmpPaint)
                 return
             }
         }
 
         val outerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = FRAME_DARK
+            color = frameDarkColor
             this.style = Paint.Style.STROKE
             strokeWidth = if (style == TestimonialBorderStyle.SIMPLE_CLEAN) 1.35f else 2.2f
         }
         val innerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = FRAME_DARK
+            color = frameDarkColor
             this.style = Paint.Style.STROKE
             strokeWidth = 0.85f
         }
@@ -2154,13 +2195,13 @@ object TestimonialPdfGen {
 
         if (style == TestimonialBorderStyle.SIMPLE_CLEAN) {
             val hairline = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = FRAME_MUTED
+                color = frameMutedColor
                 this.style = Paint.Style.STROKE
                 strokeWidth = 0.45f
             }
             c.drawRect(innerRect, hairline)
             if (customSideOrnament != null && customSideOrnament.width > 0 && customSideOrnament.height > 0) {
-                drawCustomCornerOrnaments(c, innerRect, customSideOrnament, sideDesignSizePt)
+                drawCustomCornerOrnaments(c, innerRect, customSideOrnament, sideDesignSizePt, colorFilter)
             }
             return
         }
@@ -2169,7 +2210,7 @@ object TestimonialPdfGen {
         if (style == TestimonialBorderStyle.DOUBLE_CLASSIC) {
             c.drawRect(innerRect, innerPaint)
             if (customSideOrnament != null && customSideOrnament.width > 0 && customSideOrnament.height > 0) {
-                drawCustomCornerOrnaments(c, innerRect, customSideOrnament, sideDesignSizePt)
+                drawCustomCornerOrnaments(c, innerRect, customSideOrnament, sideDesignSizePt, colorFilter)
             }
             return
         }
@@ -2191,27 +2232,27 @@ object TestimonialPdfGen {
         c.drawPath(notchedFrame, innerPaint)
 
         if (customSideOrnament != null && customSideOrnament.width > 0 && customSideOrnament.height > 0) {
-            drawCustomCornerOrnaments(c, innerRect, customSideOrnament, sideDesignSizePt)
+            drawCustomCornerOrnaments(c, innerRect, customSideOrnament, sideDesignSizePt, colorFilter)
             return
         }
 
         // Rich symmetrical baroque acanthus & scroll corner flourishes matching the reference PDF
         val boldStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = FRAME_DARK
+            color = frameDarkColor
             this.style = Paint.Style.STROKE
             strokeWidth = 1.6f
             strokeCap = Paint.Cap.ROUND
             strokeJoin = Paint.Join.ROUND
         }
         val midStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xFF334155.toInt()
+            color = if (isBw) 0xFF333333.toInt() else 0xFF334155.toInt()
             this.style = Paint.Style.STROKE
             strokeWidth = 0.95f
             strokeCap = Paint.Cap.ROUND
             strokeJoin = Paint.Join.ROUND
         }
         val fillDark = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = FRAME_DARK
+            color = frameDarkColor
             this.style = Paint.Style.FILL
         }
 
@@ -2305,14 +2346,17 @@ object TestimonialPdfGen {
         c: Canvas,
         frameRect: RectF,
         ornamentBmp: Bitmap,
-        sizePt: Float
+        sizePt: Float,
+        colorFilter: ColorFilter? = null
     ) {
         val aspect = ornamentBmp.width.toFloat() / ornamentBmp.height.toFloat().coerceAtLeast(1f)
         val drawW = if (aspect >= 1f) sizePt else sizePt * aspect
         val drawH = if (aspect >= 1f) sizePt / aspect else sizePt
         val pad = 4f
         val dst = RectF(pad, pad, pad + drawW, pad + drawH)
-        val paint = Paint(Paint.FILTER_BITMAP_FLAG)
+        val paint = Paint(Paint.FILTER_BITMAP_FLAG).apply {
+            if (colorFilter != null) this.colorFilter = colorFilter
+        }
 
         val corners = listOf(
             Triple(frameRect.left, frameRect.top, 1f to 1f),

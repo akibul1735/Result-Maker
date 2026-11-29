@@ -341,6 +341,14 @@ class TestimonialPlannerTest {
     fun cornerFormatDefaultsAndTextResolution() {
         val defaultCfg = TestimonialConfig()
         assertEquals(TestimonialLayoutTemplate.CLASSIC_SCROLL, defaultCfg.layoutTemplate)
+        assertTrue(TestimonialLayoutTemplate.CLASSIC_SCROLL.isClassic)
+        assertTrue(!TestimonialLayoutTemplate.CLASSIC_SCROLL.isBw)
+        assertTrue(TestimonialLayoutTemplate.CLASSIC_SCROLL_BW.isClassic)
+        assertTrue(TestimonialLayoutTemplate.CLASSIC_SCROLL_BW.isBw)
+        assertTrue(!TestimonialLayoutTemplate.MODERN_CORNER_COLOR.isClassic)
+        assertTrue(!TestimonialLayoutTemplate.MODERN_CORNER_COLOR.isBw)
+        assertTrue(!TestimonialLayoutTemplate.MODERN_CORNER_BW.isClassic)
+        assertTrue(TestimonialLayoutTemplate.MODERN_CORNER_BW.isBw)
         assertEquals(
             "এই মর্মে প্রত্যয়ন ও প্রশংসা করা যাচ্ছে যে,",
             TestimonialPlanner.resolvedCornerIntroLine(defaultCfg)
