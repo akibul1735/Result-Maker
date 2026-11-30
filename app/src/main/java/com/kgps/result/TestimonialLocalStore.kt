@@ -20,7 +20,7 @@ object TestimonialLocalStore {
     private const val LAST_TEMPLATE_KEY = "testimonial_last_template_v1"
     private const val OVERRIDES_KEY = "testimonial_overrides_v1"
 
-    private const val CURRENT_SCHEMA_VERSION = 7
+    private const val CURRENT_SCHEMA_VERSION = 8
 
     private fun bucketKeyFor(template: TestimonialLayoutTemplate): String =
         if (template.isClassic) CLASSIC_CONFIG_KEY else CORNER_CONFIG_KEY
@@ -91,6 +91,7 @@ object TestimonialLocalStore {
         put("leftBindingMarginInches", cfg.leftBindingMarginInches.toDouble())
         put("headTeacherName", cfg.headTeacherName)
         put("headTeacherTitle", cfg.headTeacherTitle)
+        put("boldSignatureText", cfg.boldSignatureText)
         put("showSignatureLine", cfg.showSignatureLine)
         put("showSignatureImage", cfg.showSignatureImage)
         put("signatureScale", cfg.signatureScale.toDouble())
@@ -135,6 +136,20 @@ object TestimonialLocalStore {
                 loadedSerialMode
             }
 
+            val loadedType = runCatching { TestimonialType.valueOf(o.optString("testimonialType")) }
+                .getOrDefault(fallback.testimonialType)
+            val loadedPreset = runCatching { TestimonialBodyPreset.valueOf(o.optString("bodyPreset")) }
+                .getOrDefault(fallback.bodyPreset)
+            val loadedCustomBanner = o.optString("customBannerTitle", fallback.customBannerTitle)
+            val loadedCustomBody = o.optString("customBodyTemplate", fallback.customBodyTemplate)
+            val loadedCustomClosing = o.optString("customClosingLine", fallback.customClosingLine)
+            val migrateToReferenceText = savedSchema < 8 &&
+                loadedType == TestimonialType.PROSHONGSHAPATRA &&
+                loadedPreset == TestimonialBodyPreset.PASSED_CHARACTER &&
+                loadedCustomBanner.isBlank() &&
+                loadedCustomBody.isBlank() &&
+                loadedCustomClosing.isBlank()
+
             TestimonialConfig(
                 selectedClass = selCls,
                 selectedClasses = parsedClasses.ifEmpty { listOf(selCls) },
@@ -146,13 +161,11 @@ object TestimonialLocalStore {
                 rollFrom = if (o.isNull("rollFrom")) null else o.optInt("rollFrom", -1).takeIf { it >= 1 },
                 rollTo = if (o.isNull("rollTo")) null else o.optInt("rollTo", -1).takeIf { it >= 1 },
                 extraBlankCount = o.optInt("extraBlankCount", fallback.extraBlankCount).coerceIn(0, 100),
-                testimonialType = runCatching { TestimonialType.valueOf(o.optString("testimonialType")) }
-                    .getOrDefault(fallback.testimonialType),
-                customBannerTitle = o.optString("customBannerTitle", fallback.customBannerTitle),
-                bodyPreset = runCatching { TestimonialBodyPreset.valueOf(o.optString("bodyPreset")) }
-                    .getOrDefault(fallback.bodyPreset),
-                customBodyTemplate = o.optString("customBodyTemplate", fallback.customBodyTemplate),
-                customClosingLine = o.optString("customClosingLine", fallback.customClosingLine),
+                testimonialType = if (migrateToReferenceText) TestimonialType.PROTTAYONPATRA else loadedType,
+                customBannerTitle = loadedCustomBanner,
+                bodyPreset = if (migrateToReferenceText) TestimonialBodyPreset.STUDIED_CLASSIC else loadedPreset,
+                customBodyTemplate = loadedCustomBody,
+                customClosingLine = loadedCustomClosing,
                 issueDate = o.optString("issueDate", fallback.issueDate),
                 sessionYear = o.optString("sessionYear", fallback.sessionYear),
                 establishedYear = o.optString("establishedYear", fallback.establishedYear),
@@ -212,6 +225,7 @@ object TestimonialLocalStore {
                     .coerceIn(0.50f, 2.00f),
                 headTeacherName = o.optString("headTeacherName", fallback.headTeacherName),
                 headTeacherTitle = o.optString("headTeacherTitle", fallback.headTeacherTitle),
+                boldSignatureText = o.optBoolean("boldSignatureText", fallback.boldSignatureText),
                 showSignatureLine = o.optBoolean("showSignatureLine", fallback.showSignatureLine),
                 showSignatureImage = o.optBoolean("showSignatureImage", fallback.showSignatureImage),
                 signatureScale = o.optDouble("signatureScale", fallback.signatureScale.toDouble()).toFloat().coerceIn(0.35f, 2.5f),

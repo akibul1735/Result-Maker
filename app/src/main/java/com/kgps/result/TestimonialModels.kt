@@ -8,15 +8,15 @@ enum class TestimonialType(
     val defaultBannerTitle: String,
     val defaultPreset: TestimonialBodyPreset
 ) {
-    PROSHONGSHAPATRA(
-        labelBn = "প্রশংসাপত্র",
-        defaultBannerTitle = "প্রশংসাপত্র",
-        defaultPreset = TestimonialBodyPreset.PASSED_CHARACTER
-    ),
     PROTTAYONPATRA(
         labelBn = "প্রত্যয়নপত্র",
         defaultBannerTitle = "প্রত্যয়নপত্র",
         defaultPreset = TestimonialBodyPreset.STUDIED_CLASSIC
+    ),
+    PROSHONGSHAPATRA(
+        labelBn = "প্রশংসাপত্র",
+        defaultBannerTitle = "প্রশংসাপত্র",
+        defaultPreset = TestimonialBodyPreset.PASSED_CHARACTER
     )
 }
 
@@ -25,15 +25,15 @@ enum class TestimonialBodyPreset(
     val bodyTemplate: String,
     val defaultClosing: String
 ) {
-    PASSED_CHARACTER(
-        labelBn = "প্রশংসাপত্র (উত্তীর্ণ ও চরিত্র)",
-        bodyTemplate = "এই মর্মে প্রত্যয়ন ও প্রশংসা করা যাচ্ছে যে, {{NAME}}, পিতা: {{FATHER}}, মাতা: {{MOTHER}}, জন্মতারিখ: {{DOB}}, রোল নম্বর: {{ROLL}} এই বিদ্যালয়ে {{YEAR}} শিক্ষাবর্ষে {{CLASS}} শ্রেণিতে অধ্যয়ন করে সাফল্যের সাথে উত্তীর্ণ হয়েছে। অধ্যয়নকালে তার স্বভাব-চরিত্র ভালো ছিল এবং সে বিদ্যালয়ের নিয়ম-শৃঙ্খলা মেনে চলেছে।",
-        defaultClosing = "আমি তার সর্বাঙ্গীণ সাফল্য ও উজ্জ্বল ভবিষ্যৎ কামনা করি।"
-    ),
     STUDIED_CLASSIC(
         labelBn = "প্রত্যয়নপত্র (অধ্যয়ন করেছে)",
         bodyTemplate = "এই মর্মে প্রত্যয়ন করা যাচ্ছে যে, {{NAME}}, পিতা: {{FATHER}}, মাতা: {{MOTHER}}, জন্মতারিখ: {{DOB}}, রোল নম্বর: {{ROLL}} এই বিদ্যালয়ে {{YEAR}} শিক্ষাবর্ষে {{CLASS}} শ্রেণিতে অধ্যয়ন করেছে। তার স্বভাব চরিত্র ভালো।",
         defaultClosing = "আমি তার সর্বাঙ্গীণ সাফল্য কামনা করি।"
+    ),
+    PASSED_CHARACTER(
+        labelBn = "প্রশংসাপত্র (উত্তীর্ণ ও চরিত্র)",
+        bodyTemplate = "এই মর্মে প্রত্যয়ন ও প্রশংসা করা যাচ্ছে যে, {{NAME}}, পিতা: {{FATHER}}, মাতা: {{MOTHER}}, জন্মতারিখ: {{DOB}}, রোল নম্বর: {{ROLL}} এই বিদ্যালয়ে {{YEAR}} শিক্ষাবর্ষে {{CLASS}} শ্রেণিতে অধ্যয়ন করে সাফল্যের সাথে উত্তীর্ণ হয়েছে। অধ্যয়নকালে তার স্বভাব-চরিত্র ভালো ছিল এবং সে বিদ্যালয়ের নিয়ম-শৃঙ্খলা মেনে চলেছে।",
+        defaultClosing = "আমি তার সর্বাঙ্গীণ সাফল্য ও উজ্জ্বল ভবিষ্যৎ কামনা করি।"
     ),
     CURRENTLY_STUDYING(
         labelBn = "অধ্যয়নরত প্রত্যয়ন",
@@ -115,6 +115,22 @@ enum class CornerAcademicDisplayStyle(
     SIX_CARDS_GRID(
         labelBn = "৬টি আলাদা কার্ড (২×৩)",
         subtitleBn = "পিতা, মাতা, জন্ম, শ্রেণি, রোল ও বর্ষ আলাদা বক্সে"
+    ),
+    SIX_CARDS_THREE_COLS(
+        labelBn = "৬টি আলাদা কার্ড (৩+৩ সারি)",
+        subtitleBn = "উপরে পিতা/মাতা/জন্ম, নিচে শ্রেণি/রোল/বর্ষ"
+    ),
+    THREE_CARDS_PLUS_STRIP(
+        labelBn = "৩টি কার্ড + নিচে একাডেমিক স্ট্রিপ",
+        subtitleBn = "পিতা/মাতা/জন্মের নিচে চওড়া শ্রেণি-রোল-বর্ষ কার্ড"
+    ),
+    SEVEN_CARDS_WITH_SERIAL(
+        labelBn = "৭টি কার্ড (সিরিয়াল নম্বরসহ)",
+        subtitleBn = "পিতা, মাতা, জন্ম, শ্রেণি, রোল, বর্ষ ও সিরিয়াল"
+    ),
+    EIGHT_CARDS_FULL(
+        labelBn = "৮টি কার্ড (ঠিকানা ও চরিত্রসহ)",
+        subtitleBn = "সকল তথ্যের সাথে ঠিকানা ও স্বভাব-চরিত্র কার্ড"
     )
 }
 
@@ -191,9 +207,9 @@ data class TestimonialConfig(
     val rollFrom: Int? = null,
     val rollTo: Int? = null,
     val extraBlankCount: Int = 0,
-    val testimonialType: TestimonialType = TestimonialType.PROSHONGSHAPATRA,
+    val testimonialType: TestimonialType = TestimonialType.PROTTAYONPATRA,
     val customBannerTitle: String = "",
-    val bodyPreset: TestimonialBodyPreset = TestimonialBodyPreset.PASSED_CHARACTER,
+    val bodyPreset: TestimonialBodyPreset = TestimonialBodyPreset.STUDIED_CLASSIC,
     val customBodyTemplate: String = "",
     val customClosingLine: String = "",
     val issueDate: String = "",
@@ -247,6 +263,7 @@ data class TestimonialConfig(
     val leftBindingMarginInches: Float = 1.00f,
     val headTeacherName: String = "",
     val headTeacherTitle: String = "(প্রধান শিক্ষক)",
+    val boldSignatureText: Boolean = false,
     val showSignatureLine: Boolean = true,
     val showSignatureImage: Boolean = true,
     val signatureScale: Float = 1.0f,
@@ -298,7 +315,8 @@ data class TestimonialItem(
     val roll: Int?,
     val serialText: String,
     val sessionYear: String,
-    val isBlank: Boolean = false
+    val isBlank: Boolean = false,
+    val studentAddress: String = ""
 )
 
 data class TestimonialPageSpec(
@@ -520,6 +538,16 @@ object TestimonialPlanner {
         return formatDigits(withSuffix, mode)
     }
 
+    fun resolveStudentAddress(student: Student): String {
+        val parts = buildList {
+            student.village.trim().takeIf { it.isNotEmpty() }?.let { add(it) }
+            student.post.trim().takeIf { it.isNotEmpty() && it !in this }?.let { add(it) }
+            student.upazila.trim().takeIf { it.isNotEmpty() && it !in this }?.let { add(it) }
+            student.district.trim().takeIf { it.isNotEmpty() && it !in this }?.let { add(it) }
+        }
+        return parts.joinToString(", ")
+    }
+
     fun resolveSerial(
         indexZeroBased: Int,
         roll: Int?,
@@ -574,13 +602,13 @@ object TestimonialPlanner {
         val yearLabel = if (item.isBlank) "" else item.sessionYear
 
         val replacements = mapOf(
-            "{{NAME}}" to (item.studentName to 175f),
-            "{{FATHER}}" to (item.fatherName to 145f),
-            "{{MOTHER}}" to (item.motherName to 145f),
-            "{{DOB}}" to (item.dateOfBirth to 92f),
-            "{{ROLL}}" to (formattedRoll to 46f),
-            "{{YEAR}}" to (yearLabel to 56f),
-            "{{CLASS}}" to (classLabel to 54f)
+            "{{NAME}}" to (item.studentName to 190f),
+            "{{FATHER}}" to (item.fatherName to 200f),
+            "{{MOTHER}}" to (item.motherName to 200f),
+            "{{DOB}}" to (item.dateOfBirth to 118f),
+            "{{ROLL}}" to (formattedRoll to 58f),
+            "{{YEAR}}" to (yearLabel to 72f),
+            "{{CLASS}}" to (classLabel to 66f)
         )
 
         val pattern = Regex("\\{\\{(NAME|FATHER|MOTHER|DOB|ROLL|YEAR|CLASS)\\}\\}")
@@ -655,7 +683,8 @@ object TestimonialPlanner {
                             roll = targetStudent.roll,
                             serialText = resolveSerial(serialOffset, targetStudent.roll, config, cls = targetStudent.cls, sessionYear = sessionYear),
                             sessionYear = sessionYear,
-                            isBlank = false
+                            isBlank = false,
+                            studentAddress = resolveStudentAddress(targetStudent)
                         )
                     )
                 }
@@ -704,7 +733,8 @@ object TestimonialPlanner {
                             roll = st.roll,
                             serialText = resolveSerial(serialOffset + idx, st.roll, config, cls = st.cls, sessionYear = sessionYear),
                             sessionYear = sessionYear,
-                            isBlank = false
+                            isBlank = false,
+                            studentAddress = resolveStudentAddress(st)
                         )
                     )
                 }

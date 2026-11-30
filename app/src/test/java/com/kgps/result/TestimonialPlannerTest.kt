@@ -349,8 +349,10 @@ class TestimonialPlannerTest {
         assertTrue(!TestimonialLayoutTemplate.MODERN_CORNER_COLOR.isBw)
         assertTrue(!TestimonialLayoutTemplate.MODERN_CORNER_BW.isClassic)
         assertTrue(TestimonialLayoutTemplate.MODERN_CORNER_BW.isBw)
+        assertEquals(TestimonialType.PROTTAYONPATRA, defaultCfg.testimonialType)
+        assertEquals(TestimonialBodyPreset.STUDIED_CLASSIC, defaultCfg.bodyPreset)
         assertEquals(
-            "এই মর্মে প্রত্যয়ন ও প্রশংসা করা যাচ্ছে যে,",
+            "এই মর্মে প্রত্যয়ন করা যাচ্ছে যে,",
             TestimonialPlanner.resolvedCornerIntroLine(defaultCfg)
         )
 
@@ -370,6 +372,10 @@ class TestimonialPlannerTest {
         val passedCfg = defaultCfg.copy(
             layoutTemplate = TestimonialLayoutTemplate.MODERN_CORNER_COLOR,
             bodyPreset = TestimonialBodyPreset.PASSED_CHARACTER
+        )
+        assertEquals(
+            "এই মর্মে প্রত্যয়ন ও প্রশংসা করা যাচ্ছে যে,",
+            TestimonialPlanner.resolvedCornerIntroLine(passedCfg)
         )
         assertTrue(TestimonialPlanner.resolvedCornerRemarkLine(passedCfg, item, settings).contains("সাফল্যের সাথে উত্তীর্ণ"))
 
@@ -400,12 +406,26 @@ class TestimonialPlannerTest {
 
         assertEquals(CornerAcademicDisplayStyle.COMBINED_DOTS, defaultCfg.cornerAcademicStyle)
         assertEquals("", defaultCfg.headTeacherName)
-        assertEquals(5, CornerAcademicDisplayStyle.entries.size)
+        assertEquals(false, defaultCfg.boldSignatureText)
+        assertEquals(9, CornerAcademicDisplayStyle.entries.size)
         val styledCfg = passedCfg.copy(
-            cornerAcademicStyle = CornerAcademicDisplayStyle.SPLIT_SECOND_ROW,
-            headTeacherName = "মোঃ আব্দুর রহমান"
+            cornerAcademicStyle = CornerAcademicDisplayStyle.EIGHT_CARDS_FULL,
+            headTeacherName = "মোঃ আব্দুর রহমান",
+            boldSignatureText = true
         )
-        assertEquals(CornerAcademicDisplayStyle.SPLIT_SECOND_ROW, styledCfg.cornerAcademicStyle)
+        assertEquals(CornerAcademicDisplayStyle.EIGHT_CARDS_FULL, styledCfg.cornerAcademicStyle)
         assertEquals("মোঃ আব্দুর রহমান", styledCfg.headTeacherName)
+        assertTrue(styledCfg.boldSignatureText)
+
+        val stWithAddr = Student(
+            id = "s9",
+            cls = 5,
+            roll = 3,
+            name = "রাফি",
+            village = "কটুরাকান্দি",
+            upazila = "আলফাডাঙ্গা",
+            district = "ফরিদপুর"
+        )
+        assertEquals("কটুরাকান্দি, আলফাডাঙ্গা, ফরিদপুর", TestimonialPlanner.resolveStudentAddress(stWithAddr))
     }
 }

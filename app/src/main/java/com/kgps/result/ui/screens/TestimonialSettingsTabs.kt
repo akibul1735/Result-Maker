@@ -1271,6 +1271,12 @@ internal fun TestimonialSchoolAndSignTab(
             placeholder = "(প্রধান শিক্ষক)",
             testTag = "testimonial_sig_title_input"
         )
+        AdmitCompactSwitchRow(
+            label = "প্রধান শিক্ষকের নাম ও পদবি বোল্ড করুন",
+            checked = config.boldSignatureText,
+            onCheckedChange = { onUpdateConfig(config.copy(boldSignatureText = it)) },
+            testTag = "testimonial_sig_bold_toggle"
+        )
         if (signatureBitmap != null) {
             Surface(
                 color = MaterialTheme.colorScheme.surface,
@@ -1497,7 +1503,7 @@ internal fun TestimonialDesignAndFontTab(
         if (!isClassic) {
             HorizontalDivider(color = SlateOutline.copy(alpha = 0.4f))
             AdmitCompactPickerBox(
-                label = "শ্রেণি, রোল ও শিক্ষাবর্ষের বিন্যাস",
+                label = "তথ্য কার্ড ও শ্রেণি-রোল বিন্যাস",
                 valueText = config.cornerAcademicStyle.labelBn,
                 options = CornerAcademicDisplayStyle.entries,
                 selectedValue = config.cornerAcademicStyle,
