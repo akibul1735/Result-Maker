@@ -525,5 +525,49 @@ class TestimonialPlannerTest {
         )
         assertTrue(nextSettings.customFields.any { it.key == "CF_GUARDIAN_NAME" && it.label == "অভিভাবকের নাম" })
         assertEquals("মোঃ শফিকুল", updatedStudents.first().x["CF_GUARDIAN_NAME"])
+        assertEquals(false, completionCfg.useBindingMargin)
+        assertEquals("শিশুর নাম", TestimonialPlanner.resolvedCornerIntroLine(completionCfg))
+    }
+
+    @Test
+    fun bindingMarginSignatureInsetAndBoldnessControlsClampAndResolveCorrectly() {
+        val defaultCfg = TestimonialConfig()
+        assertEquals(true, defaultCfg.useBindingMargin)
+        assertEquals(defaultCfg.safeLeftBindingMarginPt, defaultCfg.effectiveLeftMarginPt, 0.01f)
+        assertEquals(48f, defaultCfg.safeSignatureHorizontalInsetPt, 0.01f)
+        assertEquals(0f, defaultCfg.safeTextBoldnessLevel, 0.001f)
+        assertEquals(false, defaultCfg.boldGovtAndAddress)
+        assertEquals(false, defaultCfg.boldBodyText)
+        assertEquals(false, defaultCfg.boldFieldValues)
+        assertEquals(false, defaultCfg.boldCounterfoilText)
+
+        val noBindingCfg = defaultCfg.copy(
+            useBindingMargin = false,
+            marginInches = 0.25f,
+            leftBindingMarginInches = 1.50f
+        )
+        assertEquals(noBindingCfg.safeMarginPt, noBindingCfg.effectiveLeftMarginPt, 0.01f)
+
+        val low = TestimonialConfig(
+            signatureHorizontalInsetPt = -20f,
+            textBoldnessLevel = -0.5f
+        )
+        assertEquals(0f, low.safeSignatureHorizontalInsetPt, 0.01f)
+        assertEquals(0f, low.safeTextBoldnessLevel, 0.001f)
+
+        val high = TestimonialConfig(
+            signatureHorizontalInsetPt = 250f,
+            textBoldnessLevel = 2.0f,
+            boldGovtAndAddress = true,
+            boldBodyText = true,
+            boldFieldValues = true,
+            boldCounterfoilText = true
+        )
+        assertEquals(140f, high.safeSignatureHorizontalInsetPt, 0.01f)
+        assertEquals(1f, high.safeTextBoldnessLevel, 0.001f)
+        assertTrue(high.boldGovtAndAddress)
+        assertTrue(high.boldBodyText)
+        assertTrue(high.boldFieldValues)
+        assertTrue(high.boldCounterfoilText)
     }
 }

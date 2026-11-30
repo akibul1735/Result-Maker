@@ -271,6 +271,7 @@ data class TestimonialConfig(
     val enFontId: String = "times_new_roman",
     val pageSize: TestimonialPageSize = TestimonialPageSize.US_LEGAL,
     val marginInches: Float = 0.125f,
+    val useBindingMargin: Boolean = true,
     val leftBindingMarginInches: Float = 1.00f,
     val headTeacherName: String = "",
     val headTeacherTitle: String = "(প্রধান শিক্ষক)",
@@ -278,8 +279,14 @@ data class TestimonialConfig(
     val showSignatureLine: Boolean = true,
     val showSignatureImage: Boolean = true,
     val signatureScale: Float = 1.0f,
+    val signatureHorizontalInsetPt: Float = 48f,
     val signatureLabelToLineGapPt: Float = 4.2f,
     val signatureLineToImageGapPt: Float = 4.8f,
+    val textBoldnessLevel: Float = 0.0f,
+    val boldGovtAndAddress: Boolean = false,
+    val boldBodyText: Boolean = false,
+    val boldFieldValues: Boolean = false,
+    val boldCounterfoilText: Boolean = false,
     val showTopMetaRow: Boolean = true,
     val showClassTeacherSignature: Boolean = false,
     val classTeacherName: String = "",
@@ -300,9 +307,13 @@ data class TestimonialConfig(
     val safeMarginPt: Float get() = safeMarginInches * 72f
     val safeLeftBindingMarginInches: Float get() = leftBindingMarginInches.coerceIn(0.50f, 2.00f)
     val safeLeftBindingMarginPt: Float get() = safeLeftBindingMarginInches * 72f
+    val effectiveLeftMarginPt: Float
+        get() = if (useBindingMargin) kotlin.math.max(safeMarginPt, safeLeftBindingMarginPt) else safeMarginPt
     val safeSignatureScale: Float get() = signatureScale.coerceIn(0.35f, 2.5f)
+    val safeSignatureHorizontalInsetPt: Float get() = signatureHorizontalInsetPt.coerceIn(0f, 140f)
     val safeSignatureLabelToLineGapPt: Float get() = signatureLabelToLineGapPt.coerceIn(0f, 24f)
     val safeSignatureLineToImageGapPt: Float get() = signatureLineToImageGapPt.coerceIn(0f, 24f)
+    val safeTextBoldnessLevel: Float get() = textBoldnessLevel.coerceIn(0f, 1.0f)
     val safeSideDesignSizePt: Float get() = sideDesignSizePt.coerceIn(48f, 160f)
     val safeLogoSizePt: Float get() = logoSizePt.coerceIn(34f, 80f)
     val safeLogoCenterPullPt: Float get() = logoCenterPullPt.coerceIn(0f, 110f)
@@ -400,6 +411,7 @@ object TestimonialPlanner {
             showSchoolInSignature = false,
             bodyTopGapPt = 36f,
             marginInches = 0.25f,
+            useBindingMargin = false,
             leftBindingMarginInches = 0.50f
         )
     }
@@ -480,12 +492,13 @@ object TestimonialPlanner {
     fun resolvedClosingLine(cfg: TestimonialConfig): String =
         cfg.customClosingLine.trim().ifBlank { cfg.bodyPreset.defaultClosing }
 
-    fun resolvedCornerIntroLine(cfg: TestimonialConfig): String = when (cfg.bodyPreset) {
-        TestimonialBodyPreset.PASSED_CHARACTER -> "এই মর্মে প্রত্যয়ন ও প্রশংসা করা যাচ্ছে যে,"
-        TestimonialBodyPreset.PRE_PRIMARY_COMPLETION -> "এই মর্মে প্রাক-প্রাথমিক (৫+ বয়সী) সমাপ্তি প্রত্যয়ন করা যাচ্ছে যে,"
-        TestimonialBodyPreset.STUDIED_CLASSIC,
-        TestimonialBodyPreset.CURRENTLY_STUDYING,
-        TestimonialBodyPreset.CUSTOM -> "এই মর্মে প্রত্যয়ন করা যাচ্ছে যে,"
+    fun resolvedCornerIntroLine(cfg: TestimonialConfig): String = when {
+        cfg.isCompletionMode || cfg.bodyPreset == TestimonialBodyPreset.PRE_PRIMARY_COMPLETION ->
+            "শিশুর নাম"
+        cfg.bodyPreset == TestimonialBodyPreset.PASSED_CHARACTER ->
+            "এই মর্মে প্রত্যয়ন ও প্রশংসা করা যাচ্ছে যে,"
+        else ->
+            "এই মর্মে প্রত্যয়ন করা যাচ্ছে যে,"
     }
 
     fun resolvedCornerRemarkLine(

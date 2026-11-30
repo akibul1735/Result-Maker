@@ -97,6 +97,7 @@ object TestimonialLocalStore {
         put("enFontId", cfg.enFontId)
         put("pageSize", cfg.pageSize.name)
         put("marginInches", cfg.marginInches.toDouble())
+        put("useBindingMargin", cfg.useBindingMargin)
         put("leftBindingMarginInches", cfg.leftBindingMarginInches.toDouble())
         put("headTeacherName", cfg.headTeacherName)
         put("headTeacherTitle", cfg.headTeacherTitle)
@@ -104,8 +105,14 @@ object TestimonialLocalStore {
         put("showSignatureLine", cfg.showSignatureLine)
         put("showSignatureImage", cfg.showSignatureImage)
         put("signatureScale", cfg.signatureScale.toDouble())
+        put("signatureHorizontalInsetPt", cfg.signatureHorizontalInsetPt.toDouble())
         put("signatureLabelToLineGapPt", cfg.signatureLabelToLineGapPt.toDouble())
         put("signatureLineToImageGapPt", cfg.signatureLineToImageGapPt.toDouble())
+        put("textBoldnessLevel", cfg.textBoldnessLevel.toDouble())
+        put("boldGovtAndAddress", cfg.boldGovtAndAddress)
+        put("boldBodyText", cfg.boldBodyText)
+        put("boldFieldValues", cfg.boldFieldValues)
+        put("boldCounterfoilText", cfg.boldCounterfoilText)
         put("showTopMetaRow", cfg.showTopMetaRow)
         put("showClassTeacherSignature", cfg.showClassTeacherSignature)
         put("classTeacherName", cfg.classTeacherName)
@@ -236,6 +243,7 @@ object TestimonialLocalStore {
                 pageSize = runCatching { TestimonialPageSize.valueOf(o.optString("pageSize")) }
                     .getOrDefault(fallback.pageSize),
                 marginInches = resolvedMargin,
+                useBindingMargin = o.optBoolean("useBindingMargin", fallback.useBindingMargin),
                 leftBindingMarginInches = o.optDouble("leftBindingMarginInches", fallback.leftBindingMarginInches.toDouble())
                     .toFloat()
                     .coerceIn(0.50f, 2.00f),
@@ -245,12 +253,22 @@ object TestimonialLocalStore {
                 showSignatureLine = o.optBoolean("showSignatureLine", fallback.showSignatureLine),
                 showSignatureImage = o.optBoolean("showSignatureImage", fallback.showSignatureImage),
                 signatureScale = o.optDouble("signatureScale", fallback.signatureScale.toDouble()).toFloat().coerceIn(0.35f, 2.5f),
+                signatureHorizontalInsetPt = o.optDouble("signatureHorizontalInsetPt", fallback.signatureHorizontalInsetPt.toDouble())
+                    .toFloat()
+                    .coerceIn(0f, 140f),
                 signatureLabelToLineGapPt = o.optDouble("signatureLabelToLineGapPt", fallback.signatureLabelToLineGapPt.toDouble())
                     .toFloat()
                     .coerceIn(0f, 24f),
                 signatureLineToImageGapPt = o.optDouble("signatureLineToImageGapPt", fallback.signatureLineToImageGapPt.toDouble())
                     .toFloat()
                     .coerceIn(0f, 24f),
+                textBoldnessLevel = o.optDouble("textBoldnessLevel", fallback.textBoldnessLevel.toDouble())
+                    .toFloat()
+                    .coerceIn(0f, 1.0f),
+                boldGovtAndAddress = o.optBoolean("boldGovtAndAddress", fallback.boldGovtAndAddress),
+                boldBodyText = o.optBoolean("boldBodyText", fallback.boldBodyText),
+                boldFieldValues = o.optBoolean("boldFieldValues", fallback.boldFieldValues),
+                boldCounterfoilText = o.optBoolean("boldCounterfoilText", fallback.boldCounterfoilText),
                 showTopMetaRow = o.optBoolean("showTopMetaRow", fallback.showTopMetaRow),
                 showClassTeacherSignature = o.optBoolean("showClassTeacherSignature", fallback.showClassTeacherSignature),
                 classTeacherName = o.optString("classTeacherName", fallback.classTeacherName),
@@ -370,7 +388,18 @@ object TestimonialLocalStore {
                 showSchoolInSignature = false,
                 bodyTopGapPt = 36f,
                 marginInches = 0.25f,
+                useBindingMargin = false,
                 leftBindingMarginInches = 0.50f,
+                showSignatureImage = currentCfg.showSignatureImage,
+                signatureScale = currentCfg.signatureScale,
+                showSignatureLine = currentCfg.showSignatureLine,
+                signatureHorizontalInsetPt = currentCfg.signatureHorizontalInsetPt,
+                textBoldnessLevel = currentCfg.textBoldnessLevel,
+                boldGovtAndAddress = currentCfg.boldGovtAndAddress,
+                boldBodyText = currentCfg.boldBodyText,
+                boldFieldValues = currentCfg.boldFieldValues,
+                boldCounterfoilText = currentCfg.boldCounterfoilText,
+                boldSignatureText = currentCfg.boldSignatureText,
                 layoutTemplate = nextTemplate
             )
         } else {
@@ -398,6 +427,16 @@ object TestimonialLocalStore {
                 customSignPlace = currentCfg.customSignPlace,
                 headTeacherName = currentCfg.headTeacherName,
                 headTeacherTitle = if (isCompletion) currentCfg.headTeacherTitle else effectiveFallback.headTeacherTitle,
+                showSignatureImage = currentCfg.showSignatureImage,
+                signatureScale = currentCfg.signatureScale,
+                showSignatureLine = currentCfg.showSignatureLine,
+                signatureHorizontalInsetPt = currentCfg.signatureHorizontalInsetPt,
+                textBoldnessLevel = currentCfg.textBoldnessLevel,
+                boldGovtAndAddress = currentCfg.boldGovtAndAddress,
+                boldBodyText = currentCfg.boldBodyText,
+                boldFieldValues = currentCfg.boldFieldValues,
+                boldCounterfoilText = currentCfg.boldCounterfoilText,
+                boldSignatureText = currentCfg.boldSignatureText,
                 bnFontId = currentCfg.bnFontId,
                 enFontId = currentCfg.enFontId,
                 pageSize = currentCfg.pageSize,
@@ -439,6 +478,16 @@ object TestimonialLocalStore {
                 customSchoolAddress = currentCfg.customSchoolAddress,
                 customSignPlace = currentCfg.customSignPlace,
                 headTeacherName = currentCfg.headTeacherName,
+                showSignatureImage = currentCfg.showSignatureImage,
+                signatureScale = currentCfg.signatureScale,
+                showSignatureLine = currentCfg.showSignatureLine,
+                signatureHorizontalInsetPt = currentCfg.signatureHorizontalInsetPt,
+                textBoldnessLevel = currentCfg.textBoldnessLevel,
+                boldGovtAndAddress = currentCfg.boldGovtAndAddress,
+                boldBodyText = currentCfg.boldBodyText,
+                boldFieldValues = currentCfg.boldFieldValues,
+                boldCounterfoilText = currentCfg.boldCounterfoilText,
+                boldSignatureText = currentCfg.boldSignatureText,
                 bnFontId = currentCfg.bnFontId,
                 enFontId = currentCfg.enFontId,
                 pageSize = currentCfg.pageSize,
@@ -455,6 +504,16 @@ object TestimonialLocalStore {
                 customSchoolAddress = currentCfg.customSchoolAddress,
                 customSignPlace = currentCfg.customSignPlace,
                 headTeacherName = currentCfg.headTeacherName,
+                showSignatureImage = currentCfg.showSignatureImage,
+                signatureScale = currentCfg.signatureScale,
+                showSignatureLine = currentCfg.showSignatureLine,
+                signatureHorizontalInsetPt = currentCfg.signatureHorizontalInsetPt,
+                textBoldnessLevel = currentCfg.textBoldnessLevel,
+                boldGovtAndAddress = currentCfg.boldGovtAndAddress,
+                boldBodyText = currentCfg.boldBodyText,
+                boldFieldValues = currentCfg.boldFieldValues,
+                boldCounterfoilText = currentCfg.boldCounterfoilText,
+                boldSignatureText = currentCfg.boldSignatureText,
                 bnFontId = currentCfg.bnFontId,
                 enFontId = currentCfg.enFontId,
                 pageSize = currentCfg.pageSize,

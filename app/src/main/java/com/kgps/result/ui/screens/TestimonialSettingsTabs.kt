@@ -45,6 +45,7 @@ import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.TextFields
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -1253,7 +1254,13 @@ internal fun TestimonialSchoolAndSignTab(
     AdmitCollapsibleGroupCard(
         title = "স্বাক্ষর ও তারিখ (প্রধান ও শ্রেণি শিক্ষক)",
         summary = buildString {
-            append(if (signatureBitmap != null) "স্বাক্ষর যুক্ত" else "ফাঁকা স্বাক্ষর")
+            append(
+                when {
+                    !config.showSignatureImage -> "ছবি বন্ধ"
+                    signatureBitmap != null -> "স্বাক্ষর যুক্ত"
+                    else -> "ছবি চালু"
+                }
+            )
             if (config.showClassTeacherSignature) append(" · শ্রেণি শিক্ষক")
             append(" · ")
             append(if (config.showSignatureLine) "লাইন চালু" else "লাইন বন্ধ")
@@ -1262,60 +1269,108 @@ internal fun TestimonialSchoolAndSignTab(
         initiallyExpanded = false,
         testTag = "testimonial_grp_signature"
     ) {
-        AdmitCompactTextInput(
-            label = "প্রধান শিক্ষকের নাম (ঐচ্ছিক)",
-            value = config.headTeacherName,
-            onValueChange = { onUpdateConfig(config.copy(headTeacherName = it)) },
-            placeholder = "যেমন: মোঃ আব্দুর রহমান",
-            testTag = "testimonial_head_teacher_name_input"
-        )
-        AdmitCompactTextInput(
-            label = "প্রধান শিক্ষকের পদবি টেক্সট",
-            value = config.headTeacherTitle,
-            onValueChange = { onUpdateConfig(config.copy(headTeacherTitle = it)) },
-            placeholder = if (config.isCompletionMode) "প্রধান শিক্ষকের স্বাক্ষর ও সিল" else "(প্রধান শিক্ষক)",
-            testTag = "testimonial_sig_title_input"
-        )
-        AdmitCompactSwitchRow(
-            label = "স্বাক্ষরের নাম ও পদবি বোল্ড করুন",
-            checked = config.boldSignatureText,
-            onCheckedChange = { onUpdateConfig(config.copy(boldSignatureText = it)) },
-            testTag = "testimonial_sig_bold_toggle"
-        )
-        AdmitCompactSwitchRow(
-            label = "স্বাক্ষরের নিচে তারিখ লাইন (তারিখ:)",
-            checked = config.showSignatureDateLine,
-            onCheckedChange = { onUpdateConfig(config.copy(showSignatureDateLine = it)) },
-            testTag = "testimonial_sig_date_line_toggle"
-        )
-        AdmitCompactSwitchRow(
-            label = "স্বাক্ষরের নিচে বিদ্যালয় ও স্থান দেখান",
-            checked = config.showSchoolInSignature,
-            onCheckedChange = { onUpdateConfig(config.copy(showSchoolInSignature = it)) },
-            testTag = "testimonial_sig_school_toggle"
-        )
-        HorizontalDivider(color = SlateOutline.copy(alpha = 0.45f))
-        AdmitCompactSwitchRow(
-            label = "বাম পাশে শ্রেণি শিক্ষকের স্বাক্ষর দেখান",
-            checked = config.showClassTeacherSignature,
-            onCheckedChange = { onUpdateConfig(config.copy(showClassTeacherSignature = it)) },
-            testTag = "testimonial_class_teacher_sig_toggle"
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            AdmitCompactTextInput(
+                label = "প্রধান শিক্ষকের নাম (ঐচ্ছিক)",
+                value = config.headTeacherName,
+                onValueChange = { onUpdateConfig(config.copy(headTeacherName = it)) },
+                placeholder = "মোঃ আব্দুর রহমান",
+                modifier = Modifier.weight(1.05f),
+                testTag = "testimonial_head_teacher_name_input"
+            )
+            AdmitCompactTextInput(
+                label = "পদবি টেক্সট",
+                value = config.headTeacherTitle,
+                onValueChange = { onUpdateConfig(config.copy(headTeacherTitle = it)) },
+                placeholder = if (config.isCompletionMode) "প্রধান শিক্ষকের স্বাক্ষর ও সিল" else "(প্রধান শিক্ষক)",
+                modifier = Modifier.weight(0.95f),
+                testTag = "testimonial_sig_title_input"
+            )
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                AdmitCompactTogglePill(
+                    label = "ডিজিটাল স্বাক্ষর (ছবি)",
+                    checked = config.showSignatureImage,
+                    onCheckedChange = { onUpdateConfig(config.copy(showSignatureImage = it)) },
+                    modifier = Modifier.weight(1f),
+                    testTag = "testimonial_show_sig_img_switch"
+                )
+                AdmitCompactTogglePill(
+                    label = "স্বাক্ষরের লাইন",
+                    checked = config.showSignatureLine,
+                    onCheckedChange = { onUpdateConfig(config.copy(showSignatureLine = it)) },
+                    modifier = Modifier.weight(1f),
+                    testTag = "testimonial_sig_line_toggle"
+                )
+            }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                AdmitCompactTogglePill(
+                    label = "নিচে তারিখ:",
+                    checked = config.showSignatureDateLine,
+                    onCheckedChange = { onUpdateConfig(config.copy(showSignatureDateLine = it)) },
+                    modifier = Modifier.weight(1f),
+                    testTag = "testimonial_sig_date_line_toggle"
+                )
+                AdmitCompactTogglePill(
+                    label = "বিদ্যালয় ও স্থান",
+                    checked = config.showSchoolInSignature,
+                    onCheckedChange = { onUpdateConfig(config.copy(showSchoolInSignature = it)) },
+                    modifier = Modifier.weight(1f),
+                    testTag = "testimonial_sig_school_toggle"
+                )
+            }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                AdmitCompactTogglePill(
+                    label = "বাম শ্রেণি শিক্ষক",
+                    checked = config.showClassTeacherSignature,
+                    onCheckedChange = { onUpdateConfig(config.copy(showClassTeacherSignature = it)) },
+                    modifier = Modifier.weight(1f),
+                    testTag = "testimonial_class_teacher_sig_toggle"
+                )
+                AdmitCompactTogglePill(
+                    label = "স্বাক্ষরের লেখা বোল্ড",
+                    checked = config.boldSignatureText,
+                    onCheckedChange = { onUpdateConfig(config.copy(boldSignatureText = it)) },
+                    modifier = Modifier.weight(1f),
+                    testTag = "testimonial_sig_bold_toggle"
+                )
+            }
+        }
         if (config.showClassTeacherSignature) {
-            AdmitCompactTextInput(
-                label = "শ্রেণি শিক্ষকের নাম (ঐচ্ছিক)",
-                value = config.classTeacherName,
-                onValueChange = { onUpdateConfig(config.copy(classTeacherName = it)) },
-                placeholder = "যেমন: মোছাঃ সালমা খাতুন",
-                testTag = "testimonial_class_teacher_name_input"
-            )
-            AdmitCompactTextInput(
-                label = "শ্রেণি শিক্ষকের পদবি টেক্সট",
-                value = config.classTeacherTitle,
-                onValueChange = { onUpdateConfig(config.copy(classTeacherTitle = it)) },
-                placeholder = "শ্রেণি শিক্ষকের নাম ও স্বাক্ষর",
-                testTag = "testimonial_class_teacher_title_input"
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                AdmitCompactTextInput(
+                    label = "শ্রেণি শিক্ষকের নাম (ঐচ্ছিক)",
+                    value = config.classTeacherName,
+                    onValueChange = { onUpdateConfig(config.copy(classTeacherName = it)) },
+                    placeholder = "মোছাঃ সালমা খাতুন",
+                    modifier = Modifier.weight(1f),
+                    testTag = "testimonial_class_teacher_name_input"
+                )
+                AdmitCompactTextInput(
+                    label = "শ্রেণি শিক্ষকের পদবি",
+                    value = config.classTeacherTitle,
+                    onValueChange = { onUpdateConfig(config.copy(classTeacherTitle = it)) },
+                    placeholder = "শ্রেণি শিক্ষকের নাম ও স্বাক্ষর",
+                    modifier = Modifier.weight(1f),
+                    testTag = "testimonial_class_teacher_title_input"
+                )
+            }
         }
         if (signatureBitmap != null) {
             Surface(
@@ -1326,16 +1381,22 @@ internal fun TestimonialSchoolAndSignTab(
             ) {
                 Box(
                     contentAlignment = Alignment.Center,
-                    modifier = Modifier.fillMaxWidth().height(48.dp).padding(4.dp)
+                    modifier = Modifier.fillMaxWidth().height(42.dp).padding(4.dp)
                 ) {
                     Image(
                         bitmap = signatureBitmap.asImageBitmap(),
                         contentDescription = "প্রধান শিক্ষকের স্বাক্ষর",
                         contentScale = ContentScale.Fit,
-                        modifier = Modifier.fillMaxWidth().height(38.dp)
+                        modifier = Modifier.fillMaxWidth().height(34.dp)
                     )
                 }
             }
+        } else if (config.showSignatureImage) {
+            Text(
+                text = "ডিজিটাল স্বাক্ষর চালু — নিচে থেকে স্বাক্ষরের ছবি যুক্ত করুন",
+                fontSize = 9.2.sp,
+                color = TealDark
+            )
         }
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1344,30 +1405,40 @@ internal fun TestimonialSchoolAndSignTab(
         ) {
             OutlinedButton(
                 onClick = onPickSignatureFromGallery,
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
                 shape = RoundedCornerShape(8.dp),
                 modifier = Modifier.weight(1f).height(34.dp).testTag("testimonial_pick_gallery_btn")
             ) {
                 Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, modifier = Modifier.size(14.dp))
-                Spacer(Modifier.width(4.dp))
-                Text("গ্যালারি", fontSize = 10.5.sp)
+                Spacer(Modifier.width(3.dp))
+                Text("গ্যালারি", fontSize = 10.sp)
             }
             OutlinedButton(
                 onClick = onPickSignatureFromFiles,
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
                 shape = RoundedCornerShape(8.dp),
-                modifier = Modifier.weight(1.1f).height(34.dp).testTag("testimonial_pick_file_btn")
+                modifier = Modifier.weight(1.05f).height(34.dp).testTag("testimonial_pick_file_btn")
             ) {
                 Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(14.dp))
-                Spacer(Modifier.width(4.dp))
-                Text("ফাইল/ড্রাইভ", fontSize = 10.5.sp)
+                Spacer(Modifier.width(3.dp))
+                Text("ফাইল/ড্রাইভ", fontSize = 10.sp)
             }
             if (signatureBitmap != null) {
+                AdmitCompactPickerBox(
+                    label = "সাইজ",
+                    valueText = "${bn(String.format(Locale.US, "%.2g", config.safeSignatureScale))}×",
+                    options = ADMIT_SIG_SCALE_OPTIONS,
+                    selectedValue = config.safeSignatureScale,
+                    optionLabel = { "${bn(String.format(Locale.US, "%.2g", it))}×" },
+                    onSelect = { onUpdateConfig(config.copy(signatureScale = it)) },
+                    modifier = Modifier.weight(0.75f),
+                    testTag = "testimonial_sig_scale_picker"
+                )
                 OutlinedButton(
                     onClick = onClearSignature,
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = RoseDanger),
                     border = BorderStroke(1.dp, RoseDanger.copy(alpha = 0.45f)),
-                    contentPadding = PaddingValues(horizontal = 7.dp, vertical = 0.dp),
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
                     shape = RoundedCornerShape(8.dp),
                     modifier = Modifier.height(34.dp).testTag("testimonial_clear_sig_btn")
                 ) {
@@ -1375,74 +1446,50 @@ internal fun TestimonialSchoolAndSignTab(
                 }
             }
         }
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        Surface(
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, SlateOutline.copy(alpha = 0.8f)),
+            shape = RoundedCornerShape(8.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
-            AdmitCompactTogglePill(
-                label = "স্বাক্ষরের উপরে লাইন",
-                checked = config.showSignatureLine,
-                onCheckedChange = { onUpdateConfig(config.copy(showSignatureLine = it)) },
-                modifier = Modifier.weight(1f),
-                testTag = "testimonial_sig_line_toggle"
-            )
-            if (signatureBitmap != null) {
-                AdmitCompactTogglePill(
-                    label = "ছবি দেখাও",
-                    checked = config.showSignatureImage,
-                    onCheckedChange = { onUpdateConfig(config.copy(showSignatureImage = it)) },
-                    modifier = Modifier.weight(0.85f),
-                    testTag = "testimonial_show_sig_img_switch"
-                )
-                AdmitCompactPickerBox(
-                    label = "ছবির সাইজ",
-                    valueText = "${bn(String.format(Locale.US, "%.2g", config.safeSignatureScale))}×",
-                    options = ADMIT_SIG_SCALE_OPTIONS,
-                    selectedValue = config.safeSignatureScale,
-                    optionLabel = { "${bn(String.format(Locale.US, "%.2g", it))}×" },
-                    onSelect = { onUpdateConfig(config.copy(signatureScale = it)) },
-                    modifier = Modifier.weight(0.85f),
-                    testTag = "testimonial_sig_scale_picker"
-                )
-            }
-        }
-        if (config.showSignatureLine || signatureBitmap != null) {
-            Surface(
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, SlateOutline.copy(alpha = 0.8f)),
-                shape = RoundedCornerShape(8.dp),
-                modifier = Modifier.fillMaxWidth()
+            Column(
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
             ) {
-                Column(
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    if (config.showSignatureLine) {
-                        AdmitCompactSliderControl(
-                            label = "লেখা → লাইন গ্যাপ",
-                            value = config.safeSignatureLabelToLineGapPt,
-                            defaultValue = 4.2f,
-                            valueRange = 0f..24f,
-                            onValueChange = { onUpdateConfig(config.copy(signatureLabelToLineGapPt = it)) },
-                            sliderTestTag = "testimonial_sig_label_line_gap_slider",
-                            resetTestTag = "testimonial_sig_label_line_gap_reset"
-                        )
-                    }
-                    if (config.showSignatureLine && signatureBitmap != null) {
-                        HorizontalDivider(color = SlateOutline.copy(alpha = 0.35f))
-                    }
-                    if (signatureBitmap != null || config.showSignatureLine) {
-                        AdmitCompactSliderControl(
-                            label = if (config.showSignatureLine) "লাইন → স্বাক্ষর গ্যাপ" else "লেখা → স্বাক্ষর গ্যাপ",
-                            value = config.safeSignatureLineToImageGapPt,
-                            defaultValue = 4.8f,
-                            valueRange = 0f..24f,
-                            onValueChange = { onUpdateConfig(config.copy(signatureLineToImageGapPt = it)) },
-                            sliderTestTag = "testimonial_sig_line_img_gap_slider",
-                            resetTestTag = "testimonial_sig_line_img_gap_reset"
-                        )
-                    }
+                AdmitCompactSliderControl(
+                    label = "স্বাক্ষর বাম ↔ ডান (ভেতরে)",
+                    value = config.safeSignatureHorizontalInsetPt,
+                    defaultValue = 48f,
+                    valueRange = 0f..140f,
+                    snapStep = 2f,
+                    resetThreshold = 1.5f,
+                    onValueChange = { onUpdateConfig(config.copy(signatureHorizontalInsetPt = it)) },
+                    sliderTestTag = "testimonial_sig_inset_slider",
+                    resetTestTag = "testimonial_sig_inset_reset"
+                )
+                if (config.showSignatureLine) {
+                    HorizontalDivider(color = SlateOutline.copy(alpha = 0.35f))
+                    AdmitCompactSliderControl(
+                        label = "লেখা → লাইন গ্যাপ",
+                        value = config.safeSignatureLabelToLineGapPt,
+                        defaultValue = 4.2f,
+                        valueRange = 0f..24f,
+                        onValueChange = { onUpdateConfig(config.copy(signatureLabelToLineGapPt = it)) },
+                        sliderTestTag = "testimonial_sig_label_line_gap_slider",
+                        resetTestTag = "testimonial_sig_label_line_gap_reset"
+                    )
+                }
+                if (config.showSignatureLine || (config.showSignatureImage && signatureBitmap != null)) {
+                    HorizontalDivider(color = SlateOutline.copy(alpha = 0.35f))
+                    AdmitCompactSliderControl(
+                        label = if (config.showSignatureLine) "লাইন → স্বাক্ষর গ্যাপ" else "লেখা → স্বাক্ষর গ্যাপ",
+                        value = config.safeSignatureLineToImageGapPt,
+                        defaultValue = 4.8f,
+                        valueRange = 0f..24f,
+                        onValueChange = { onUpdateConfig(config.copy(signatureLineToImageGapPt = it)) },
+                        sliderTestTag = "testimonial_sig_line_img_gap_slider",
+                        resetTestTag = "testimonial_sig_line_img_gap_reset"
+                    )
                 }
             }
         }
@@ -1566,30 +1613,52 @@ internal fun TestimonialDesignAndFontTab(
             onSelect = { onUpdateConfig(config.copy(pageSize = it)) },
             tagPrefix = "testimonial_page_size"
         )
-        AdmitCompactSwitchRow(
-            label = "বাম পাশের মুড়ি অংশ (অফিস কপি) দেখান",
-            checked = config.showCounterfoil,
-            onCheckedChange = { onUpdateConfig(config.copy(showCounterfoil = it)) },
-            testTag = "testimonial_opt_counterfoil"
-        )
-        AdmitCompactSwitchRow(
-            label = "২-অঙ্কের রোল নম্বর (০১, ০২...)",
-            checked = config.padRollTwoDigits,
-            onCheckedChange = { onUpdateConfig(config.copy(padRollTwoDigits = it)) },
-            testTag = "testimonial_opt_pad_roll"
-        )
-        AdmitCompactSwitchRow(
-            label = "বাংলা সংখ্যায় প্রিন্ট (১২৩)",
-            checked = config.numeralMode == SeatPlanNumeralMode.BENGALI,
-            onCheckedChange = { checked ->
-                onUpdateConfig(
-                    config.copy(
-                        numeralMode = if (checked) SeatPlanNumeralMode.BENGALI else SeatPlanNumeralMode.ENGLISH
-                    )
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                AdmitCompactTogglePill(
+                    label = "অফিস কপি (মুড়ি)",
+                    checked = config.showCounterfoil,
+                    onCheckedChange = { onUpdateConfig(config.copy(showCounterfoil = it)) },
+                    modifier = Modifier.weight(1f),
+                    testTag = "testimonial_opt_counterfoil"
                 )
-            },
-            testTag = "testimonial_opt_bn_num"
-        )
+                AdmitCompactTogglePill(
+                    label = "বাম বাইন্ডিং মার্জিন",
+                    checked = config.useBindingMargin,
+                    onCheckedChange = { onUpdateConfig(config.copy(useBindingMargin = it)) },
+                    modifier = Modifier.weight(1f),
+                    testTag = "testimonial_use_binding_margin_toggle"
+                )
+            }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                AdmitCompactTogglePill(
+                    label = "২-অঙ্কের রোল (০১)",
+                    checked = config.padRollTwoDigits,
+                    onCheckedChange = { onUpdateConfig(config.copy(padRollTwoDigits = it)) },
+                    modifier = Modifier.weight(1f),
+                    testTag = "testimonial_opt_pad_roll"
+                )
+                AdmitCompactTogglePill(
+                    label = "বাংলা সংখ্যা (১২৩)",
+                    checked = config.numeralMode == SeatPlanNumeralMode.BENGALI,
+                    onCheckedChange = { checked ->
+                        onUpdateConfig(
+                            config.copy(
+                                numeralMode = if (checked) SeatPlanNumeralMode.BENGALI else SeatPlanNumeralMode.ENGLISH
+                            )
+                        )
+                    },
+                    modifier = Modifier.weight(1f),
+                    testTag = "testimonial_opt_bn_num"
+                )
+            }
+        }
         if (isClassic) {
             AdmitCompactPickerBox(
                 label = "বর্ডার স্টাইল",
@@ -1608,22 +1677,30 @@ internal fun TestimonialDesignAndFontTab(
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
             ) {
-                AdmitCompactSliderControl(
-                    label = "বাম বাইন্ডিং মার্জিন",
-                    value = config.safeLeftBindingMarginInches,
-                    defaultValue = if (config.isCompletionMode) 0.50f else 1.00f,
-                    valueRange = 0.50f..2.00f,
-                    snapStep = 0.05f,
-                    resetThreshold = 0.02f,
-                    valueFormatter = { formatTestimonialInchesBn(it) },
-                    onValueChange = { onUpdateConfig(config.copy(leftBindingMarginInches = it)) },
-                    sliderTestTag = "testimonial_left_margin_slider",
-                    resetTestTag = "testimonial_left_margin_reset"
-                )
-                HorizontalDivider(color = SlateOutline.copy(alpha = 0.35f))
+                if (config.useBindingMargin) {
+                    AdmitCompactSliderControl(
+                        label = "বাম বাইন্ডিং মার্জিন",
+                        value = config.safeLeftBindingMarginInches,
+                        defaultValue = if (config.isCompletionMode) 0.50f else 1.00f,
+                        valueRange = 0.50f..2.00f,
+                        snapStep = 0.05f,
+                        resetThreshold = 0.02f,
+                        valueFormatter = { formatTestimonialInchesBn(it) },
+                        onValueChange = { onUpdateConfig(config.copy(leftBindingMarginInches = it)) },
+                        sliderTestTag = "testimonial_left_margin_slider",
+                        resetTestTag = "testimonial_left_margin_reset"
+                    )
+                    HorizontalDivider(color = SlateOutline.copy(alpha = 0.35f))
+                } else {
+                    Text(
+                        text = "বাইন্ডিং মার্জিন বন্ধ — শুধু চারপাশের পেজ মার্জিন প্রযোজ্য",
+                        fontSize = 9.2.sp,
+                        color = SlateMuted
+                    )
+                }
                 AdmitCompactSliderControl(
                     label = "পেজ মার্জিন (চারপাশে)",
                     value = config.safeMarginInches,
@@ -1637,6 +1714,90 @@ internal fun TestimonialDesignAndFontTab(
                     resetTestTag = "testimonial_margin_reset"
                 )
             }
+        }
+    }
+
+    val boldActiveCount = listOf(
+        config.boldGovtAndAddress,
+        config.boldBodyText,
+        config.boldFieldValues,
+        config.boldSignatureText,
+        config.boldCounterfoilText
+    ).count { it }
+    AdmitCollapsibleGroupCard(
+        title = "লেখার গাঢ়ত্ব ও বোল্ডনেস",
+        summary = "গাঢ়ত্ব ${bn((config.safeTextBoldnessLevel * 100f).roundToInt().toString())}% · বোল্ড ${bn(boldActiveCount.toString())}টি অংশ",
+        icon = Icons.Rounded.Tune,
+        initiallyExpanded = false,
+        testTag = "testimonial_grp_boldness"
+    ) {
+        Surface(
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, SlateOutline.copy(alpha = 0.8f)),
+            shape = RoundedCornerShape(8.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)) {
+                AdmitCompactSliderControl(
+                    label = "সামগ্রিক গাঢ়ত্ব (Boldness)",
+                    value = config.safeTextBoldnessLevel,
+                    defaultValue = 0f,
+                    valueRange = 0f..1f,
+                    snapStep = 0.05f,
+                    resetThreshold = 0.03f,
+                    valueFormatter = { "${bn((it * 100f).roundToInt().toString())}%" },
+                    onValueChange = { onUpdateConfig(config.copy(textBoldnessLevel = it)) },
+                    sliderTestTag = "testimonial_text_boldness_slider",
+                    resetTestTag = "testimonial_text_boldness_reset"
+                )
+            }
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                AdmitCompactTogglePill(
+                    label = "সরকারি ও ঠিকানা",
+                    checked = config.boldGovtAndAddress,
+                    onCheckedChange = { onUpdateConfig(config.copy(boldGovtAndAddress = it)) },
+                    modifier = Modifier.weight(1f),
+                    testTag = "testimonial_bold_govt_toggle"
+                )
+                AdmitCompactTogglePill(
+                    label = "মূল বক্তব্য",
+                    checked = config.boldBodyText,
+                    onCheckedChange = { onUpdateConfig(config.copy(boldBodyText = it)) },
+                    modifier = Modifier.weight(1f),
+                    testTag = "testimonial_bold_body_toggle"
+                )
+            }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                AdmitCompactTogglePill(
+                    label = "তথ্য ও নাম",
+                    checked = config.boldFieldValues,
+                    onCheckedChange = { onUpdateConfig(config.copy(boldFieldValues = it)) },
+                    modifier = Modifier.weight(1f),
+                    testTag = "testimonial_bold_field_toggle"
+                )
+                AdmitCompactTogglePill(
+                    label = "স্বাক্ষরের লেখা",
+                    checked = config.boldSignatureText,
+                    onCheckedChange = { onUpdateConfig(config.copy(boldSignatureText = it)) },
+                    modifier = Modifier.weight(1f),
+                    testTag = "testimonial_bold_sig_toggle"
+                )
+            }
+            AdmitCompactTogglePill(
+                label = "অফিস কপি বোল্ড",
+                checked = config.boldCounterfoilText,
+                onCheckedChange = { onUpdateConfig(config.copy(boldCounterfoilText = it)) },
+                modifier = Modifier.fillMaxWidth(0.5f),
+                testTag = "testimonial_bold_stub_toggle"
+            )
         }
     }
 
