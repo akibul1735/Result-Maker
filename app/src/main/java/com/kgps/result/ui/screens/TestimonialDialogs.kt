@@ -137,24 +137,29 @@ internal fun TestimonialStudentInfoEditorDialog(
                 val existingOv = overrides[st.id]
                 val f = TestimonialPlanner.resolveFatherName(st, settings, existingOv)
                 val m = TestimonialPlanner.resolveMotherName(st, settings, config.motherFieldKeyHint, existingOv)
+                val g = existingOv?.guardianName?.takeIf { it.isNotBlank() }
+                    ?: TestimonialPlanner.resolveGuardianName(st, settings, config.guardianFieldKeyHint, null)
                 val rawDob = existingOv?.dob?.takeIf { it.isNotBlank() }
                     ?: TestimonialPlanner.resolveDob(st, settings, config.dobFieldKeyHint, SeatPlanNumeralMode.BENGALI, null)
                         .removeSuffix(" খ্রি.")
                         .trim()
-                put(st.id, TestimonialStudentOverride(fatherName = f, motherName = m, dob = rawDob))
+                put(st.id, TestimonialStudentOverride(fatherName = f, motherName = m, guardianName = g, dob = rawDob))
             }
         }
     }
     var alsoSaveProfile by remember { mutableStateOf(canSaveToProfile) }
     var filterOnlyMissing by remember { mutableStateOf(false) }
 
-    val visibleStudents = remember(students, filterOnlyMissing, editMap.toMap()) {
+    val visibleStudents = remember(students, filterOnlyMissing, editMap.toMap(), config.isCompletionMode) {
         if (!filterOnlyMissing) {
             students
         } else {
             students.filter { st ->
                 val cur = editMap[st.id] ?: TestimonialStudentOverride()
-                cur.fatherName.isBlank() || cur.motherName.isBlank() || cur.dob.isBlank()
+                cur.fatherName.isBlank() ||
+                    cur.motherName.isBlank() ||
+                    cur.dob.isBlank() ||
+                    (config.isCompletionMode && cur.guardianName.isBlank())
             }
         }
     }
@@ -178,7 +183,13 @@ internal fun TestimonialStudentInfoEditorDialog(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text("শিক্ষার্থীর পিতা, মাতা ও জন্মতারিখ", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = TealDark)
+                        Text(
+                            if (config.isCompletionMode) "শিক্ষার্থীর পিতা, মাতা, অভিভাবক ও জন্মতারিখ"
+                            else "শিক্ষার্থীর পিতা, মাতা ও জন্মতারিখ",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp,
+                            color = TealDark
+                        )
                         Text(
                             "মোট ${bn(students.size.toString())} জন শিক্ষার্থী (${bn(visibleStudents.size.toString())} জন প্রদর্শিত)",
                             fontSize = 11.sp,
@@ -229,7 +240,10 @@ internal fun TestimonialStudentInfoEditorDialog(
                 ) {
                     items(visibleStudents, key = { it.id }) { st ->
                         val cur = editMap[st.id] ?: TestimonialStudentOverride()
-                        val hasMissing = cur.fatherName.isBlank() || cur.motherName.isBlank() || cur.dob.isBlank()
+                        val hasMissing = cur.fatherName.isBlank() ||
+                            cur.motherName.isBlank() ||
+                            cur.dob.isBlank() ||
+                            (config.isCompletionMode && cur.guardianName.isBlank())
                         Surface(
                             color = SlateBg,
                             border = BorderStroke(
@@ -281,14 +295,35 @@ internal fun TestimonialStudentInfoEditorDialog(
                                         modifier = Modifier.weight(1f)
                                     )
                                 }
-                                OutlinedTextField(
-                                    value = cur.dob,
-                                    onValueChange = { v -> editMap[st.id] = cur.copy(dob = v) },
-                                    label = { Text("জন্মতারিখ (যেমন: ১০/০১/২০১৫)", fontSize = 10.sp) },
-                                    singleLine = true,
-                                    textStyle = TextStyle(fontSize = 12.sp),
-                                    modifier = Modifier.fillMaxWidth()
-                                )
+                                if (config.isCompletionMode) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                                        OutlinedTextField(
+                                            value = cur.guardianName,
+                                            onValueChange = { v -> editMap[st.id] = cur.copy(guardianName = v) },
+                                            label = { Text("অভিভাবকের নাম", fontSize = 10.sp) },
+                                            singleLine = true,
+                                            textStyle = TextStyle(fontSize = 12.sp),
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        OutlinedTextField(
+                                            value = cur.dob,
+                                            onValueChange = { v -> editMap[st.id] = cur.copy(dob = v) },
+                                            label = { Text("জন্মতারিখ", fontSize = 10.sp) },
+                                            singleLine = true,
+                                            textStyle = TextStyle(fontSize = 12.sp),
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                } else {
+                                    OutlinedTextField(
+                                        value = cur.dob,
+                                        onValueChange = { v -> editMap[st.id] = cur.copy(dob = v) },
+                                        label = { Text("জন্মতারিখ (যেমন: ১০/০১/২০১৫)", fontSize = 10.sp) },
+                                        singleLine = true,
+                                        textStyle = TextStyle(fontSize = 12.sp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
                             }
                         }
                     }
@@ -341,9 +376,18 @@ internal fun applyStudentProfileFieldUpdates(
         hintKey = config.dobFieldKeyHint,
         keywords = listOf("জন্ম", "dob", "birth")
     )
+    var guardianKey = config.guardianFieldKeyHint.takeIf { hint ->
+        hint.isNotBlank() && nextSettings.customFields.any { it.key == hint }
+    } ?: nextSettings.customFields.firstOrNull { cf ->
+        val l = cf.label.lowercase()
+        val k = cf.key.lowercase()
+        !l.contains("পিতা") && !k.contains("father") &&
+            (l.contains("অভিভাবক") || l.contains("guardian") || k.contains("guardian"))
+    }?.key
 
     val anyMotherInput = updatedMap.values.any { it.motherName.isNotBlank() }
     val anyDobInput = updatedMap.values.any { it.dob.isNotBlank() }
+    val anyGuardianInput = updatedMap.values.any { it.guardianName.isNotBlank() }
 
     if (anyMotherInput && motherKey == null) {
         motherKey = "CF_MOTHER_NAME"
@@ -357,6 +401,12 @@ internal fun applyStudentProfileFieldUpdates(
             customFields = nextSettings.customFields + CustomFieldDef(key = dobKey, label = "জন্মতারিখ")
         )
     }
+    if (anyGuardianInput && guardianKey == null) {
+        guardianKey = "CF_GUARDIAN_NAME"
+        nextSettings = nextSettings.copy(
+            customFields = nextSettings.customFields + CustomFieldDef(key = guardianKey, label = "অভিভাবকের নাম")
+        )
+    }
 
     val updatedStudents = students.mapNotNull { st ->
         val ov = updatedMap[st.id] ?: return@mapNotNull null
@@ -367,6 +417,9 @@ internal fun applyStudentProfileFieldUpdates(
         }
         if (dobKey != null && ov.dob.isNotBlank()) {
             nextX[dobKey] = ov.dob.trim()
+        }
+        if (guardianKey != null && ov.guardianName.isNotBlank()) {
+            nextX[guardianKey] = ov.guardianName.trim()
         }
         val changed = nextGuardian != st.guardian || nextX != st.x
         if (changed) st.copy(guardian = nextGuardian, x = nextX) else null

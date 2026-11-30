@@ -110,6 +110,7 @@ import com.kgps.result.TestimonialPageSpec
 import com.kgps.result.TestimonialPlanner
 import com.kgps.result.TestimonialSelectionMode
 import com.kgps.result.TestimonialStudentOverride
+import com.kgps.result.TestimonialType
 import com.kgps.result.activeClassIds
 import com.kgps.result.bn
 import com.kgps.result.classShortBn
@@ -179,8 +180,13 @@ fun TestimonialPdfScreen(
         )
     }
 
-    var config by remember(defaultConfig) {
-        val loaded = TestimonialLocalStore.loadActiveConfig(ctx, defaultConfig)
+    var config by remember(defaultConfig, settings, allowedClasses) {
+        val loaded = TestimonialLocalStore.loadActiveConfig(
+            ctx = ctx,
+            fallback = defaultConfig,
+            settings = settings,
+            allowedClassIds = allowedClasses
+        )
         mutableStateOf(
             loaded.copy(
                 selectedClass = loaded.selectedClass.takeIf { it in allowedClasses } ?: defaultConfig.selectedClass,
@@ -195,6 +201,29 @@ fun TestimonialPdfScreen(
 
     var rollFromText by remember(config.rollFrom) { mutableStateOf(config.rollFrom?.toString().orEmpty()) }
     var rollToText by remember(config.rollTo) { mutableStateOf(config.rollTo?.toString().orEmpty()) }
+
+    val onSwitchTestimonialType: (TestimonialType) -> Unit = { nextType ->
+        val switched = TestimonialLocalStore.switchTestimonialType(
+            ctx = ctx,
+            currentCfg = config,
+            nextType = nextType,
+            settings = settings,
+            allowedClassIds = allowedClasses,
+            fallbackRegular = defaultConfig
+        )
+        val validClasses = switched.resolvedSelectedClasses
+            .filter { it in allowedClasses }
+            .ifEmpty { defaultConfig.selectedClasses }
+        val validPrimary = switched.selectedClass.takeIf { it in validClasses }
+            ?: validClasses.first()
+        val normalized = switched.copy(
+            selectedClass = validPrimary,
+            selectedClasses = validClasses
+        )
+        config = normalized
+        rollFromText = normalized.rollFrom?.toString().orEmpty()
+        rollToText = normalized.rollTo?.toString().orEmpty()
+    }
 
     var activeTab by remember { mutableIntStateOf(0) }
     var panelOpen by remember { mutableStateOf(false) }
@@ -343,7 +372,12 @@ fun TestimonialPdfScreen(
             val f = TestimonialPlanner.resolveFatherName(st, settings, ov)
             val m = TestimonialPlanner.resolveMotherName(st, settings, config.motherFieldKeyHint, ov)
             val d = TestimonialPlanner.resolveDob(st, settings, config.dobFieldKeyHint, config.numeralMode, ov)
-            f.isBlank() || m.isBlank() || d.isBlank()
+            val g = if (config.isCompletionMode) {
+                TestimonialPlanner.resolveGuardianName(st, settings, config.guardianFieldKeyHint, ov)
+            } else {
+                "ok"
+            }
+            f.isBlank() || m.isBlank() || d.isBlank() || g.isBlank()
         }
     }
 
@@ -481,6 +515,52 @@ fun TestimonialPdfScreen(
                         Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(15.dp))
                         Spacer(Modifier.width(3.dp))
                         Text("PDF", fontWeight = FontWeight.Bold, fontSize = 11.5.sp)
+                    }
+                }
+            }
+
+            // 1b. Quick Document Type Bar (প্রত্যয়নপত্র / প্রশংসাপত্র / সমাপ্তি প্রত্যয়নপত্র)
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, SlateOutline.copy(alpha = 0.55f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TestimonialType.entries.forEach { docType ->
+                        val selected = config.testimonialType == docType
+                        Surface(
+                            onClick = { onSwitchTestimonialType(docType) },
+                            color = if (selected) TealPrimary else TealSoft.copy(alpha = 0.55f),
+                            border = BorderStroke(
+                                width = 1.dp,
+                                color = if (selected) TealPrimary else SlateOutline.copy(alpha = 0.7f)
+                            ),
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier
+                                .weight(if (docType == TestimonialType.PRE_PRIMARY_COMPLETION) 1.32f else 1f)
+                                .heightIn(min = 36.dp)
+                                .testTag("testimonial_top_type_${docType.name.lowercase()}")
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp)
+                            ) {
+                                Text(
+                                    text = docType.labelBn,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                                    color = if (selected) Color.White else TealDark,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -852,7 +932,8 @@ fun TestimonialPdfScreen(
                                         1 -> TestimonialContentAndBodyTab(
                                             config = config,
                                             settings = settings,
-                                            onUpdateConfig = { config = it }
+                                            onUpdateConfig = { config = it },
+                                            onSwitchTestimonialType = onSwitchTestimonialType
                                         )
                                         2 -> TestimonialSchoolAndSignTab(
                                             config = config,
@@ -1037,7 +1118,10 @@ fun TestimonialPdfScreen(
     }
 
     if (showResetConfirm) {
-        val activeFamilyLabel = if (config.layoutTemplate.isClassic) "ক্লাসিক টেমপ্লেট" else "আধুনিক কর্নার টেমপ্লেট"
+        val activeFamilyLabel = buildString {
+            append(if (config.layoutTemplate.isClassic) "ক্লাসিক টেমপ্লেট" else "আধুনিক কর্নার টেমপ্লেট")
+            if (config.isCompletionMode) append(" (সমাপ্তি প্রত্যয়নপত্র)")
+        }
         AlertDialog(
             onDismissRequest = { showResetConfirm = false },
             title = { Text("সেটিংস রিসেট করবেন?", fontSize = 15.sp, fontWeight = FontWeight.Bold) },
@@ -1045,8 +1129,13 @@ fun TestimonialPdfScreen(
             confirmButton = {
                 Button(
                     onClick = {
-                        TestimonialLocalStore.clearConfig(ctx, config.layoutTemplate)
-                        config = defaultConfig.copy(layoutTemplate = config.layoutTemplate)
+                        TestimonialLocalStore.clearConfig(ctx, config.layoutTemplate, config.isCompletionMode)
+                        val resetBase = if (config.isCompletionMode) {
+                            TestimonialPlanner.defaultCompletionConfig(defaultConfig, settings, allowedClasses)
+                        } else {
+                            defaultConfig
+                        }
+                        config = resetBase.copy(layoutTemplate = config.layoutTemplate)
                         rollFromText = ""
                         rollToText = ""
                         showResetConfirm = false
@@ -1083,12 +1172,17 @@ fun TestimonialPdfScreen(
             TestimonialSelectionMode.BLANK_ONLY -> "blank"
             TestimonialSelectionMode.ALL_IN_RANGE -> classSummary.replace(", ", "_")
         }
+        val cleanBannerTitle = TestimonialPlanner.resolvedBannerTitle(config).replace("\n", " ")
+        val itemDesc = buildString {
+            append(if (config.isCompletionMode) "সমাপ্তি প্রত্যয়নপত্র" else "প্রশংসাপত্র")
+            if (config.showCounterfoil) append(" ও মুড়ি অংশ")
+        }
         AlertDialog(
             onDismissRequest = { pendingExportAction = null },
-            title = { Text("$actionTitle — ${TestimonialPlanner.resolvedBannerTitle(config)}", fontSize = 15.sp, fontWeight = FontWeight.Bold) },
+            title = { Text("$actionTitle — $cleanBannerTitle", fontSize = 15.sp, fontWeight = FontWeight.Bold) },
             text = {
                 Text(
-                    "$scopeSummary\nমোট পৃষ্ঠা: ${bn(previewPages.size.toString())}টি (প্রতি পাতায় ১টি করে প্রশংসাপত্র ও মুড়ি অংশ)",
+                    "$scopeSummary\nমোট পৃষ্ঠা: ${bn(previewPages.size.toString())}টি (প্রতি পাতায় ১টি করে $itemDesc)",
                     fontSize = 12.5.sp,
                     color = SlateText
                 )
@@ -1097,12 +1191,12 @@ fun TestimonialPdfScreen(
                 Button(
                     onClick = {
                         pendingExportAction = null
-                        val titleSlug = TestimonialPlanner.resolvedBannerTitle(config)
+                        val titleSlug = cleanBannerTitle.replace(Regex("[/\\\\:*?\"<>|\\s]+"), "_")
                         val fileName = "${titleSlug}_${fileSlug}.pdf"
                         if (action == TestimonialExportAction.PDF) {
                             onExportPdf(previewPages, signatureBitmap, customAssets, fileName)
                         } else {
-                            onPrint(previewPages, signatureBitmap, customAssets, titleSlug)
+                            onPrint(previewPages, signatureBitmap, customAssets, cleanBannerTitle)
                         }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = TealPrimary)

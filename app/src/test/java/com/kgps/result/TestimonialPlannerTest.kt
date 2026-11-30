@@ -428,4 +428,102 @@ class TestimonialPlannerTest {
         )
         assertEquals("কটুরাকান্দি, আলফাডাঙ্গা, ফরিদপুর", TestimonialPlanner.resolveStudentAddress(stWithAddr))
     }
+
+    @Test
+    fun prePrimaryCompletionDefaultsAndGuardianResolutionWorkAsExpected() {
+        val prePrimaryCls = CustomClassDef(id = 6, nameBn = "প্রাক-প্রাথমিক (৫+)", shortBn = "প্রাক-প্রাথমিক")
+        val settings = sampleSettings(
+            customFields = listOf(
+                CustomFieldDef(key = "CF_FATHER", label = "পিতার নাম"),
+                CustomFieldDef(key = "CF_MOTHER", label = "মাতার নাম"),
+                CustomFieldDef(key = "CF_GUARDIAN", label = "অভিভাবকের নাম")
+            )
+        ).copy(customClasses = listOf(prePrimaryCls))
+
+        val completionCfg = TestimonialPlanner.defaultCompletionConfig(
+            base = TestimonialConfig(sessionYear = "২০২৬"),
+            settings = settings,
+            allowedClassIds = listOf(1, 2, 3, 4, 5, 6)
+        )
+
+        assertEquals(TestimonialType.PRE_PRIMARY_COMPLETION, completionCfg.testimonialType)
+        assertEquals(TestimonialBodyPreset.PRE_PRIMARY_COMPLETION, completionCfg.bodyPreset)
+        assertTrue(completionCfg.isCompletionMode)
+        assertEquals(6, completionCfg.selectedClass)
+        assertEquals(listOf(6), completionCfg.selectedClasses)
+        assertEquals(false, completionCfg.showCounterfoil)
+        assertEquals(false, completionCfg.showTopMetaRow)
+        assertEquals(true, completionCfg.showClassTeacherSignature)
+        assertEquals(true, completionCfg.showSignatureDateLine)
+        assertEquals(false, completionCfg.showSchoolInSignature)
+        assertEquals("প্রধান শিক্ষকের স্বাক্ষর ও সিল", completionCfg.headTeacherTitle)
+        assertEquals("শ্রেণি শিক্ষকের নাম ও স্বাক্ষর", completionCfg.classTeacherTitle)
+        assertEquals("প্রাক-প্রাথমিক (৫+ বয়সী) সমাপ্তি\nপ্রত্যয়নপত্র", TestimonialPlanner.resolvedBannerTitle(completionCfg))
+        assertEquals("", TestimonialPlanner.resolvedClosingLine(completionCfg))
+
+        val stWithGuardianField = Student(
+            id = "p1",
+            name = "তাসফিয়া",
+            guardian = "মোঃ কামাল",
+            cls = 6,
+            roll = 1,
+            x = mapOf(
+                "CF_FATHER" to "মোঃ কামাল",
+                "CF_MOTHER" to "নাসরিন আক্তার",
+                "CF_GUARDIAN" to "মোঃ রফিক (চাচা)"
+            )
+        )
+        assertEquals("মোঃ রফিক (চাচা)", TestimonialPlanner.resolveGuardianName(stWithGuardianField, settings))
+        assertEquals(
+            "মোছাঃ ফাতেমা",
+            TestimonialPlanner.resolveGuardianName(
+                stWithGuardianField,
+                settings,
+                override = TestimonialStudentOverride(guardianName = "মোছাঃ ফাতেমা")
+            )
+        )
+
+        val stFatherFallback = Student(
+            id = "p2",
+            name = "সাদমান",
+            guardian = "মোঃ জসিম",
+            cls = 6,
+            roll = 2
+        )
+        assertEquals("মোঃ জসিম", TestimonialPlanner.resolveGuardianName(stFatherFallback, settings))
+
+        val item = TestimonialItem(
+            studentId = "p1",
+            studentName = "তাসফিয়া",
+            fatherName = "মোঃ কামাল",
+            motherName = "নাসরিন আক্তার",
+            guardianName = "মোঃ রফিক",
+            dateOfBirth = "",
+            cls = 6,
+            roll = 1,
+            serialText = "",
+            sessionYear = "২০২৫"
+        )
+        val tokens = TestimonialPlanner.parseBodyTokens(item, completionCfg, settings)
+        val fieldValues = tokens.filterIsInstance<TestimonialBodyToken.Field>().map { it.value }
+        assertEquals(
+            listOf("তাসফিয়া", "নাসরিন আক্তার", "মোঃ কামাল", "মোঃ রফিক", "০১", "২০২৫"),
+            fieldValues
+        )
+
+        val (updatedStudents, nextSettings) = applyStudentProfileFieldUpdates(
+            students = listOf(stFatherFallback),
+            settings = sampleSettings(),
+            config = completionCfg,
+            updatedMap = mapOf(
+                "p2" to TestimonialStudentOverride(
+                    fatherName = "মোঃ জসিম",
+                    motherName = "রেহানা পারভীন",
+                    guardianName = "মোঃ শফিকুল"
+                )
+            )
+        )
+        assertTrue(nextSettings.customFields.any { it.key == "CF_GUARDIAN_NAME" && it.label == "অভিভাবকের নাম" })
+        assertEquals("মোঃ শফিকুল", updatedStudents.first().x["CF_GUARDIAN_NAME"])
+    }
 }

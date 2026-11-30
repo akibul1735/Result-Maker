@@ -799,22 +799,14 @@ private fun TestimonialSingleStudentPickerDialog(
 internal fun TestimonialContentAndBodyTab(
     config: TestimonialConfig,
     settings: Settings,
-    onUpdateConfig: (TestimonialConfig) -> Unit
+    onUpdateConfig: (TestimonialConfig) -> Unit,
+    onSwitchTestimonialType: (TestimonialType) -> Unit
 ) {
     AdmitSectionGroupCard(title = "ধরন ও শিরোনাম") {
         AdmitSegmentedOptionBar(
             items = TestimonialType.entries.map { it to it.labelBn },
             selected = config.testimonialType,
-            onSelect = { nextType ->
-                val shouldSwitchPreset = config.bodyPreset != TestimonialBodyPreset.CUSTOM &&
-                    config.bodyPreset == config.testimonialType.defaultPreset
-                onUpdateConfig(
-                    config.copy(
-                        testimonialType = nextType,
-                        bodyPreset = if (shouldSwitchPreset) nextType.defaultPreset else config.bodyPreset
-                    )
-                )
-            },
+            onSelect = onSwitchTestimonialType,
             tagPrefix = "testimonial_type"
         )
         Row(
@@ -825,7 +817,7 @@ internal fun TestimonialContentAndBodyTab(
                 label = "ব্যানার শিরোনাম (ঐচ্ছিক)",
                 value = config.customBannerTitle,
                 onValueChange = { onUpdateConfig(config.copy(customBannerTitle = it)) },
-                placeholder = config.testimonialType.defaultBannerTitle,
+                placeholder = config.testimonialType.defaultBannerTitle.replace("\n", " "),
                 modifier = Modifier.weight(1.1f),
                 testTag = "testimonial_banner_title_input"
             )
@@ -838,6 +830,12 @@ internal fun TestimonialContentAndBodyTab(
                 testTag = "testimonial_session_year_input"
             )
         }
+        AdmitCompactSwitchRow(
+            label = "বাম পাশে অফিস কপি (মুড়ি অংশ) যুক্ত করুন",
+            checked = config.showCounterfoil,
+            onCheckedChange = { onUpdateConfig(config.copy(showCounterfoil = it)) },
+            testTag = "testimonial_content_opt_counterfoil"
+        )
     }
 
     AdmitSectionGroupCard(title = "সিরিয়াল নম্বর ও ইস্যু তারিখ") {
@@ -908,6 +906,12 @@ internal fun TestimonialContentAndBodyTab(
                 Text("আজকের", fontSize = 10.5.sp)
             }
         }
+        AdmitCompactSwitchRow(
+            label = "ব্যানারের নিচে সিরিয়াল ও তারিখ দেখান",
+            checked = config.showTopMetaRow,
+            onCheckedChange = { onUpdateConfig(config.copy(showTopMetaRow = it)) },
+            testTag = "testimonial_opt_top_meta_row"
+        )
     }
 
     AdmitCollapsibleGroupCard(
@@ -946,7 +950,7 @@ internal fun TestimonialContentAndBodyTab(
             ) {
                 Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                        "কাস্টম বক্তব্য (ট্যাগ: {{NAME}}, {{FATHER}}, {{MOTHER}}, {{DOB}}, {{ROLL}}, {{YEAR}}, {{CLASS}})",
+                        "কাস্টম বক্তব্য (ট্যাগ: {{NAME}}, {{FATHER}}, {{MOTHER}}, {{GUARDIAN}}, {{DOB}}, {{ROLL}}, {{YEAR}}, {{CLASS}})",
                         fontSize = 9.sp,
                         color = SlateMuted
                     )
@@ -981,7 +985,7 @@ internal fun TestimonialContentAndBodyTab(
                     AdmitCompactSliderControl(
                         label = "মূল বক্তব্য উপরে ↔ নিচে (গ্যাপ)",
                         value = config.safeBodyTopGapPt,
-                        defaultValue = 52f,
+                        defaultValue = if (config.isCompletionMode) 36f else 52f,
                         valueRange = 22f..130f,
                         snapStep = 1f,
                         resetThreshold = 0.5f,
@@ -1247,9 +1251,10 @@ internal fun TestimonialSchoolAndSignTab(
     }
 
     AdmitCollapsibleGroupCard(
-        title = "প্রধান শিক্ষকের স্বাক্ষর",
+        title = "স্বাক্ষর ও তারিখ (প্রধান ও শ্রেণি শিক্ষক)",
         summary = buildString {
             append(if (signatureBitmap != null) "স্বাক্ষর যুক্ত" else "ফাঁকা স্বাক্ষর")
+            if (config.showClassTeacherSignature) append(" · শ্রেণি শিক্ষক")
             append(" · ")
             append(if (config.showSignatureLine) "লাইন চালু" else "লাইন বন্ধ")
         },
@@ -1265,18 +1270,53 @@ internal fun TestimonialSchoolAndSignTab(
             testTag = "testimonial_head_teacher_name_input"
         )
         AdmitCompactTextInput(
-            label = "পদবি টেক্সট",
+            label = "প্রধান শিক্ষকের পদবি টেক্সট",
             value = config.headTeacherTitle,
             onValueChange = { onUpdateConfig(config.copy(headTeacherTitle = it)) },
-            placeholder = "(প্রধান শিক্ষক)",
+            placeholder = if (config.isCompletionMode) "প্রধান শিক্ষকের স্বাক্ষর ও সিল" else "(প্রধান শিক্ষক)",
             testTag = "testimonial_sig_title_input"
         )
         AdmitCompactSwitchRow(
-            label = "প্রধান শিক্ষকের নাম ও পদবি বোল্ড করুন",
+            label = "স্বাক্ষরের নাম ও পদবি বোল্ড করুন",
             checked = config.boldSignatureText,
             onCheckedChange = { onUpdateConfig(config.copy(boldSignatureText = it)) },
             testTag = "testimonial_sig_bold_toggle"
         )
+        AdmitCompactSwitchRow(
+            label = "স্বাক্ষরের নিচে তারিখ লাইন (তারিখ:)",
+            checked = config.showSignatureDateLine,
+            onCheckedChange = { onUpdateConfig(config.copy(showSignatureDateLine = it)) },
+            testTag = "testimonial_sig_date_line_toggle"
+        )
+        AdmitCompactSwitchRow(
+            label = "স্বাক্ষরের নিচে বিদ্যালয় ও স্থান দেখান",
+            checked = config.showSchoolInSignature,
+            onCheckedChange = { onUpdateConfig(config.copy(showSchoolInSignature = it)) },
+            testTag = "testimonial_sig_school_toggle"
+        )
+        HorizontalDivider(color = SlateOutline.copy(alpha = 0.45f))
+        AdmitCompactSwitchRow(
+            label = "বাম পাশে শ্রেণি শিক্ষকের স্বাক্ষর দেখান",
+            checked = config.showClassTeacherSignature,
+            onCheckedChange = { onUpdateConfig(config.copy(showClassTeacherSignature = it)) },
+            testTag = "testimonial_class_teacher_sig_toggle"
+        )
+        if (config.showClassTeacherSignature) {
+            AdmitCompactTextInput(
+                label = "শ্রেণি শিক্ষকের নাম (ঐচ্ছিক)",
+                value = config.classTeacherName,
+                onValueChange = { onUpdateConfig(config.copy(classTeacherName = it)) },
+                placeholder = "যেমন: মোছাঃ সালমা খাতুন",
+                testTag = "testimonial_class_teacher_name_input"
+            )
+            AdmitCompactTextInput(
+                label = "শ্রেণি শিক্ষকের পদবি টেক্সট",
+                value = config.classTeacherTitle,
+                onValueChange = { onUpdateConfig(config.copy(classTeacherTitle = it)) },
+                placeholder = "শ্রেণি শিক্ষকের নাম ও স্বাক্ষর",
+                testTag = "testimonial_class_teacher_title_input"
+            )
+        }
         if (signatureBitmap != null) {
             Surface(
                 color = MaterialTheme.colorScheme.surface,
@@ -1496,7 +1536,7 @@ internal fun TestimonialDesignAndFontTab(
             )
         }
         Text(
-            text = "নোট: ক্লাসিক ও আধুনিক কর্নার টেমপ্লেটের সেটিংস আলাদাভাবে সংরক্ষিত হয়।",
+            text = "নোট: ক্লাসিক, আধুনিক কর্নার এবং সমাপ্তি প্রত্যয়নপত্রের সেটিংস আলাদাভাবে সংরক্ষিত হয়।",
             fontSize = 9.5.sp,
             color = TealDark
         )
@@ -1574,7 +1614,7 @@ internal fun TestimonialDesignAndFontTab(
                 AdmitCompactSliderControl(
                     label = "বাম বাইন্ডিং মার্জিন",
                     value = config.safeLeftBindingMarginInches,
-                    defaultValue = 1.00f,
+                    defaultValue = if (config.isCompletionMode) 0.50f else 1.00f,
                     valueRange = 0.50f..2.00f,
                     snapStep = 0.05f,
                     resetThreshold = 0.02f,
@@ -1587,7 +1627,7 @@ internal fun TestimonialDesignAndFontTab(
                 AdmitCompactSliderControl(
                     label = "পেজ মার্জিন (চারপাশে)",
                     value = config.safeMarginInches,
-                    defaultValue = 0.125f,
+                    defaultValue = if (config.isCompletionMode) 0.25f else 0.125f,
                     valueRange = 0.125f..2.00f,
                     snapStep = 0.025f,
                     resetThreshold = 0.015f,

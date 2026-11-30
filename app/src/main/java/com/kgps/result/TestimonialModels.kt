@@ -17,6 +17,11 @@ enum class TestimonialType(
         labelBn = "প্রশংসাপত্র",
         defaultBannerTitle = "প্রশংসাপত্র",
         defaultPreset = TestimonialBodyPreset.PASSED_CHARACTER
+    ),
+    PRE_PRIMARY_COMPLETION(
+        labelBn = "সমাপ্তি প্রত্যয়নপত্র",
+        defaultBannerTitle = "প্রাক-প্রাথমিক (৫+ বয়সী) সমাপ্তি\nপ্রত্যয়নপত্র",
+        defaultPreset = TestimonialBodyPreset.PRE_PRIMARY_COMPLETION
     )
 }
 
@@ -39,6 +44,11 @@ enum class TestimonialBodyPreset(
         labelBn = "অধ্যয়নরত প্রত্যয়ন",
         bodyTemplate = "এই মর্মে প্রত্যয়ন করা যাচ্ছে যে, {{NAME}}, পিতা: {{FATHER}}, মাতা: {{MOTHER}}, জন্মতারিখ: {{DOB}}, রোল নম্বর: {{ROLL}} এই বিদ্যালয়ে {{YEAR}} শিক্ষাবর্ষে {{CLASS}} শ্রেণিতে নিয়মিত অধ্যয়নরত আছে। তার স্বভাব চরিত্র ভালো।",
         defaultClosing = "আমি তার সর্বাঙ্গীণ মঙ্গল ও সাফল্য কামনা করি।"
+    ),
+    PRE_PRIMARY_COMPLETION(
+        labelBn = "প্রাক-প্রাথমিক (৫+ বয়সী) সমাপ্তি",
+        bodyTemplate = "শিশুর নাম: {{NAME}}, মাতার নাম: {{MOTHER}}, পিতার নাম: {{FATHER}}, অভিভাবকের নাম: {{GUARDIAN}}, রোল নম্বর: {{ROLL}}, শিক্ষাবর্ষ: {{YEAR}}, এই বিদ্যালয়ে এক বছর মেয়াদে প্রাক-প্রাথমিক (৫+ বয়সী) শিক্ষা কার্যক্রমে সফলতার সঙ্গে অংশগ্রহণ করেছে। সে এখন প্রথম শ্রেণিতে ভর্তির জন্য প্রস্তুত।",
+        defaultClosing = ""
     ),
     CUSTOM(
         labelBn = "নিজের মতো লিখুন",
@@ -195,6 +205,7 @@ enum class TestimonialSelectionMode(val labelBn: String) {
 data class TestimonialStudentOverride(
     val fatherName: String = "",
     val motherName: String = "",
+    val guardianName: String = "",
     val dob: String = ""
 )
 
@@ -269,9 +280,19 @@ data class TestimonialConfig(
     val signatureScale: Float = 1.0f,
     val signatureLabelToLineGapPt: Float = 4.2f,
     val signatureLineToImageGapPt: Float = 4.8f,
+    val showTopMetaRow: Boolean = true,
+    val showClassTeacherSignature: Boolean = false,
+    val classTeacherName: String = "",
+    val classTeacherTitle: String = "শ্রেণি শিক্ষকের নাম ও স্বাক্ষর",
+    val showSignatureDateLine: Boolean = false,
+    val showSchoolInSignature: Boolean = true,
     val motherFieldKeyHint: String = "",
+    val guardianFieldKeyHint: String = "",
     val dobFieldKeyHint: String = ""
 ) {
+    val isCompletionMode: Boolean
+        get() = testimonialType == TestimonialType.PRE_PRIMARY_COMPLETION
+
     val resolvedSelectedClasses: List<Int>
         get() = if (selectedClasses.isNotEmpty()) selectedClasses.distinct() else listOf(selectedClass)
 
@@ -310,6 +331,7 @@ data class TestimonialItem(
     val studentName: String,
     val fatherName: String,
     val motherName: String,
+    val guardianName: String = "",
     val dateOfBirth: String,
     val cls: Int,
     val roll: Int?,
@@ -335,7 +357,52 @@ object TestimonialPlanner {
 
     private val MOTHER_KEYWORDS = listOf("মাতা", "মায়ের", "মায়ের", "mother")
     private val FATHER_KEYWORDS = listOf("পিতা", "বাবা", "father", "guardian")
+    private val GUARDIAN_KEYWORDS = listOf("অভিভাবক", "local_guardian", "local guardian", "guardian")
     private val DOB_KEYWORDS = listOf("জন্ম", "dob", "birth")
+
+    fun findPrePrimaryClassId(settings: Settings, allowedClassIds: List<Int>): Int? {
+        return settings.customClasses.firstOrNull { cc ->
+            cc.id in allowedClassIds && (
+                cc.nameBn.contains("প্রাক") ||
+                    cc.nameBn.contains("শিশু") ||
+                    cc.shortBn.contains("প্রাক") ||
+                    cc.shortBn.contains("শিশু")
+                )
+        }?.id
+    }
+
+    fun defaultCompletionConfig(
+        base: TestimonialConfig,
+        settings: Settings,
+        allowedClassIds: List<Int> = activeClassIds(settings)
+    ): TestimonialConfig {
+        val preCls = findPrePrimaryClassId(settings, allowedClassIds)
+            ?: base.selectedClass.takeIf { it in allowedClassIds }
+            ?: allowedClassIds.firstOrNull()
+            ?: base.selectedClass
+        return base.copy(
+            selectedClass = preCls,
+            selectedClasses = listOf(preCls),
+            rollFrom = null,
+            rollTo = null,
+            extraBlankCount = 0,
+            testimonialType = TestimonialType.PRE_PRIMARY_COMPLETION,
+            customBannerTitle = "",
+            bodyPreset = TestimonialBodyPreset.PRE_PRIMARY_COMPLETION,
+            customBodyTemplate = "",
+            customClosingLine = "",
+            showCounterfoil = false,
+            showTopMetaRow = false,
+            showClassTeacherSignature = true,
+            classTeacherTitle = "শ্রেণি শিক্ষকের নাম ও স্বাক্ষর",
+            headTeacherTitle = "প্রধান শিক্ষকের স্বাক্ষর ও সিল",
+            showSignatureDateLine = true,
+            showSchoolInSignature = false,
+            bodyTopGapPt = 36f,
+            marginInches = 0.25f,
+            leftBindingMarginInches = 0.50f
+        )
+    }
 
     fun todayBanglaDateString(mode: SeatPlanNumeralMode = SeatPlanNumeralMode.BENGALI): String {
         val cal = Calendar.getInstance()
@@ -415,6 +482,7 @@ object TestimonialPlanner {
 
     fun resolvedCornerIntroLine(cfg: TestimonialConfig): String = when (cfg.bodyPreset) {
         TestimonialBodyPreset.PASSED_CHARACTER -> "এই মর্মে প্রত্যয়ন ও প্রশংসা করা যাচ্ছে যে,"
+        TestimonialBodyPreset.PRE_PRIMARY_COMPLETION -> "এই মর্মে প্রাক-প্রাথমিক (৫+ বয়সী) সমাপ্তি প্রত্যয়ন করা যাচ্ছে যে,"
         TestimonialBodyPreset.STUDIED_CLASSIC,
         TestimonialBodyPreset.CURRENTLY_STUDYING,
         TestimonialBodyPreset.CUSTOM -> "এই মর্মে প্রত্যয়ন করা যাচ্ছে যে,"
@@ -432,6 +500,8 @@ object TestimonialPlanner {
                 "এই বিদ্যালয়ে অধ্যয়ন করেছে। তার স্বভাব চরিত্র ভালো।"
             TestimonialBodyPreset.CURRENTLY_STUDYING ->
                 "এই বিদ্যালয়ে নিয়মিত অধ্যয়নরত আছে। তার স্বভাব চরিত্র ভালো।"
+            TestimonialBodyPreset.PRE_PRIMARY_COMPLETION ->
+                "এই বিদ্যালয়ে এক বছর মেয়াদে প্রাক-প্রাথমিক (৫+ বয়সী) শিক্ষা কার্যক্রমে সফলতার সঙ্গে অংশগ্রহণ করেছে। সে এখন প্রথম শ্রেণিতে ভর্তির জন্য প্রস্তুত।"
             TestimonialBodyPreset.CUSTOM -> {
                 val custom = cfg.customBodyTemplate.trim()
                 if (custom.isBlank() || custom == TestimonialBodyPreset.CUSTOM.bodyTemplate.trim()) {
@@ -444,6 +514,7 @@ object TestimonialPlanner {
                         .replace("{{NAME}}", item.studentName.ifBlank { "................" })
                         .replace("{{FATHER}}", item.fatherName.ifBlank { "................" })
                         .replace("{{MOTHER}}", item.motherName.ifBlank { "................" })
+                        .replace("{{GUARDIAN}}", item.guardianName.ifBlank { "................" })
                         .replace("{{DOB}}", item.dateOfBirth.ifBlank { "............" })
                         .replace("{{ROLL}}", rollLabel)
                         .replace("{{YEAR}}", yearLabel)
@@ -516,6 +587,37 @@ object TestimonialPlanner {
         val ov = override?.motherName?.trim().orEmpty()
         if (ov.isNotEmpty()) return ov
         return resolveExtraByKeywords(student, settings, hintKey, MOTHER_KEYWORDS)
+    }
+
+    fun resolveGuardianName(
+        student: Student,
+        settings: Settings,
+        hintKey: String = "",
+        override: TestimonialStudentOverride? = null
+    ): String {
+        val ov = override?.guardianName?.trim().orEmpty()
+        if (ov.isNotEmpty()) return ov
+        if (hintKey.isNotBlank()) {
+            val hinted = student.x[hintKey]?.trim().orEmpty()
+            if (hinted.isNotEmpty()) return hinted
+        }
+        settings.customFields.forEach { cf ->
+            val labelLower = cf.label.lowercase()
+            val keyLower = cf.key.lowercase()
+            val isFatherOnly = labelLower.contains("পিতা") || keyLower.contains("father")
+            if (!isFatherOnly && GUARDIAN_KEYWORDS.any { kw -> labelLower.contains(kw) || keyLower.contains(kw) }) {
+                val v = student.x[cf.key]?.trim().orEmpty()
+                if (v.isNotEmpty()) return v
+            }
+        }
+        student.x.entries.forEach { (k, v) ->
+            val keyLower = k.lowercase()
+            val isFatherOnly = keyLower.contains("father")
+            if (!isFatherOnly && GUARDIAN_KEYWORDS.any { kw -> keyLower.contains(kw) } && v.trim().isNotEmpty()) {
+                return v.trim()
+            }
+        }
+        return student.guardian.trim()
     }
 
     fun resolveDob(
@@ -602,16 +704,17 @@ object TestimonialPlanner {
         val yearLabel = if (item.isBlank) "" else item.sessionYear
 
         val replacements = mapOf(
-            "{{NAME}}" to (item.studentName to 190f),
-            "{{FATHER}}" to (item.fatherName to 200f),
-            "{{MOTHER}}" to (item.motherName to 200f),
+            "{{NAME}}" to (item.studentName to 210f),
+            "{{FATHER}}" to (item.fatherName to 210f),
+            "{{MOTHER}}" to (item.motherName to 210f),
+            "{{GUARDIAN}}" to (item.guardianName to 205f),
             "{{DOB}}" to (item.dateOfBirth to 118f),
-            "{{ROLL}}" to (formattedRoll to 58f),
-            "{{YEAR}}" to (yearLabel to 72f),
+            "{{ROLL}}" to (formattedRoll to 62f),
+            "{{YEAR}}" to (yearLabel to 78f),
             "{{CLASS}}" to (classLabel to 66f)
         )
 
-        val pattern = Regex("\\{\\{(NAME|FATHER|MOTHER|DOB|ROLL|YEAR|CLASS)\\}\\}")
+        val pattern = Regex("\\{\\{(NAME|FATHER|MOTHER|GUARDIAN|DOB|ROLL|YEAR|CLASS)\\}\\}")
         val tokens = mutableListOf<TestimonialBodyToken>()
         var cursor = 0
         pattern.findAll(template).forEach { match ->
@@ -678,6 +781,7 @@ object TestimonialPlanner {
                             studentName = targetStudent.name.ifBlank { "(নাম নেই)" },
                             fatherName = resolveFatherName(targetStudent, settings, ov),
                             motherName = resolveMotherName(targetStudent, settings, config.motherFieldKeyHint, ov),
+                            guardianName = resolveGuardianName(targetStudent, settings, config.guardianFieldKeyHint, ov),
                             dateOfBirth = resolveDob(targetStudent, settings, config.dobFieldKeyHint, config.numeralMode, ov),
                             cls = targetStudent.cls,
                             roll = targetStudent.roll,
@@ -728,6 +832,7 @@ object TestimonialPlanner {
                             studentName = st.name.ifBlank { "(নাম নেই)" },
                             fatherName = resolveFatherName(st, settings, ov),
                             motherName = resolveMotherName(st, settings, config.motherFieldKeyHint, ov),
+                            guardianName = resolveGuardianName(st, settings, config.guardianFieldKeyHint, ov),
                             dateOfBirth = resolveDob(st, settings, config.dobFieldKeyHint, config.numeralMode, ov),
                             cls = st.cls,
                             roll = st.roll,

@@ -17,13 +17,22 @@ object TestimonialLocalStore {
     private const val CONFIG_KEY = "testimonial_config_v1"
     private const val CLASSIC_CONFIG_KEY = "testimonial_config_classic_v1"
     private const val CORNER_CONFIG_KEY = "testimonial_config_corner_v1"
+    private const val COMPLETION_CLASSIC_CONFIG_KEY = "testimonial_completion_classic_v1"
+    private const val COMPLETION_CORNER_CONFIG_KEY = "testimonial_completion_corner_v1"
     private const val LAST_TEMPLATE_KEY = "testimonial_last_template_v1"
+    private const val LAST_DOC_MODE_KEY = "testimonial_last_doc_mode_v1"
     private const val OVERRIDES_KEY = "testimonial_overrides_v1"
 
     private const val CURRENT_SCHEMA_VERSION = 8
 
-    private fun bucketKeyFor(template: TestimonialLayoutTemplate): String =
+    private fun bucketKeyFor(
+        template: TestimonialLayoutTemplate,
+        isCompletion: Boolean = false
+    ): String = if (isCompletion) {
+        if (template.isClassic) COMPLETION_CLASSIC_CONFIG_KEY else COMPLETION_CORNER_CONFIG_KEY
+    } else {
         if (template.isClassic) CLASSIC_CONFIG_KEY else CORNER_CONFIG_KEY
+    }
 
     private fun encodeConfigJson(cfg: TestimonialConfig): JSONObject = JSONObject().apply {
         put("schemaVersion", CURRENT_SCHEMA_VERSION)
@@ -97,7 +106,14 @@ object TestimonialLocalStore {
         put("signatureScale", cfg.signatureScale.toDouble())
         put("signatureLabelToLineGapPt", cfg.signatureLabelToLineGapPt.toDouble())
         put("signatureLineToImageGapPt", cfg.signatureLineToImageGapPt.toDouble())
+        put("showTopMetaRow", cfg.showTopMetaRow)
+        put("showClassTeacherSignature", cfg.showClassTeacherSignature)
+        put("classTeacherName", cfg.classTeacherName)
+        put("classTeacherTitle", cfg.classTeacherTitle)
+        put("showSignatureDateLine", cfg.showSignatureDateLine)
+        put("showSchoolInSignature", cfg.showSchoolInSignature)
         put("motherFieldKeyHint", cfg.motherFieldKeyHint)
+        put("guardianFieldKeyHint", cfg.guardianFieldKeyHint)
         put("dobFieldKeyHint", cfg.dobFieldKeyHint)
     }
 
@@ -235,7 +251,14 @@ object TestimonialLocalStore {
                 signatureLineToImageGapPt = o.optDouble("signatureLineToImageGapPt", fallback.signatureLineToImageGapPt.toDouble())
                     .toFloat()
                     .coerceIn(0f, 24f),
+                showTopMetaRow = o.optBoolean("showTopMetaRow", fallback.showTopMetaRow),
+                showClassTeacherSignature = o.optBoolean("showClassTeacherSignature", fallback.showClassTeacherSignature),
+                classTeacherName = o.optString("classTeacherName", fallback.classTeacherName),
+                classTeacherTitle = o.optString("classTeacherTitle", fallback.classTeacherTitle),
+                showSignatureDateLine = o.optBoolean("showSignatureDateLine", fallback.showSignatureDateLine),
+                showSchoolInSignature = o.optBoolean("showSchoolInSignature", fallback.showSchoolInSignature),
                 motherFieldKeyHint = o.optString("motherFieldKeyHint", fallback.motherFieldKeyHint),
+                guardianFieldKeyHint = o.optString("guardianFieldKeyHint", fallback.guardianFieldKeyHint),
                 dobFieldKeyHint = o.optString("dobFieldKeyHint", fallback.dobFieldKeyHint)
             )
         } catch (_: Exception) {
@@ -243,9 +266,14 @@ object TestimonialLocalStore {
         }
     }
 
-    private fun readBucketRaw(prefs: android.content.SharedPreferences, template: TestimonialLayoutTemplate): String? {
-        val primary = prefs.getString(bucketKeyFor(template), null)
+    private fun readBucketRaw(
+        prefs: android.content.SharedPreferences,
+        template: TestimonialLayoutTemplate,
+        isCompletion: Boolean = false
+    ): String? {
+        val primary = prefs.getString(bucketKeyFor(template, isCompletion), null)
         if (!primary.isNullOrBlank()) return primary
+        if (isCompletion) return null
         // Migrate legacy v1 config if its template family matches
         val legacyRaw = prefs.getString(CONFIG_KEY, null) ?: return null
         val legacyTpl = runCatching {
@@ -259,12 +287,19 @@ object TestimonialLocalStore {
         ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .putString(LAST_TEMPLATE_KEY, cfg.layoutTemplate.name)
-            .putString(bucketKeyFor(cfg.layoutTemplate), json)
+            .putString(LAST_DOC_MODE_KEY, if (cfg.isCompletionMode) "COMPLETION" else "REGULAR")
+            .putString(bucketKeyFor(cfg.layoutTemplate, cfg.isCompletionMode), json)
             .apply()
     }
 
-    fun loadActiveConfig(ctx: Context, fallback: TestimonialConfig): TestimonialConfig {
+    fun loadActiveConfig(
+        ctx: Context,
+        fallback: TestimonialConfig,
+        settings: Settings = Settings(),
+        allowedClassIds: List<Int> = activeClassIds(settings)
+    ): TestimonialConfig {
         val prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val isCompletion = prefs.getString(LAST_DOC_MODE_KEY, null) == "COMPLETION"
         val lastRaw = prefs.getString(LAST_TEMPLATE_KEY, null)
         val activeTemplate = if (!lastRaw.isNullOrBlank()) {
             runCatching { TestimonialLayoutTemplate.valueOf(lastRaw) }.getOrDefault(fallback.layoutTemplate)
@@ -278,11 +313,17 @@ object TestimonialLocalStore {
                 fallback.layoutTemplate
             }
         }
-        val bucketRaw = readBucketRaw(prefs, activeTemplate)
-        return if (bucketRaw != null) {
-            parseConfigJson(bucketRaw, fallback).copy(layoutTemplate = activeTemplate)
+        val effectiveFallback = if (isCompletion) {
+            TestimonialPlanner.defaultCompletionConfig(fallback, settings, allowedClassIds)
+                .copy(layoutTemplate = activeTemplate)
         } else {
             fallback.copy(layoutTemplate = activeTemplate)
+        }
+        val bucketRaw = readBucketRaw(prefs, activeTemplate, isCompletion)
+        return if (bucketRaw != null) {
+            parseConfigJson(bucketRaw, effectiveFallback).copy(layoutTemplate = activeTemplate)
+        } else {
+            effectiveFallback
         }
     }
 
@@ -295,7 +336,6 @@ object TestimonialLocalStore {
         nextTemplate: TestimonialLayoutTemplate,
         fallback: TestimonialConfig
     ): TestimonialConfig {
-        // Persist current template family's edits before switching
         saveConfig(ctx, currentCfg)
 
         if (currentCfg.layoutTemplate.isClassic == nextTemplate.isClassic) {
@@ -304,13 +344,45 @@ object TestimonialLocalStore {
             return sameFamily
         }
 
-        val prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val targetRaw = readBucketRaw(prefs, nextTemplate)
-        val resolved = if (targetRaw != null) {
-            parseConfigJson(targetRaw, fallback).copy(layoutTemplate = nextTemplate)
-        } else {
-            // First time opening this template family: seed student scope & school details, keep fresh style/font defaults
+        val isCompletion = currentCfg.isCompletionMode
+        val effectiveFallback = if (isCompletion) {
             fallback.copy(
+                selectedClass = currentCfg.selectedClass,
+                selectedClasses = currentCfg.resolvedSelectedClasses,
+                selectionMode = currentCfg.selectionMode,
+                singleStudentId = currentCfg.singleStudentId,
+                rollOrder = currentCfg.rollOrder,
+                rollFrom = currentCfg.rollFrom,
+                rollTo = currentCfg.rollTo,
+                extraBlankCount = currentCfg.extraBlankCount,
+                testimonialType = TestimonialType.PRE_PRIMARY_COMPLETION,
+                bodyPreset = TestimonialBodyPreset.PRE_PRIMARY_COMPLETION,
+                customBannerTitle = currentCfg.customBannerTitle,
+                customBodyTemplate = currentCfg.customBodyTemplate,
+                customClosingLine = currentCfg.customClosingLine,
+                showCounterfoil = false,
+                showTopMetaRow = false,
+                showClassTeacherSignature = true,
+                classTeacherName = currentCfg.classTeacherName,
+                classTeacherTitle = currentCfg.classTeacherTitle,
+                headTeacherTitle = currentCfg.headTeacherTitle,
+                showSignatureDateLine = true,
+                showSchoolInSignature = false,
+                bodyTopGapPt = 36f,
+                marginInches = 0.25f,
+                leftBindingMarginInches = 0.50f,
+                layoutTemplate = nextTemplate
+            )
+        } else {
+            fallback.copy(layoutTemplate = nextTemplate)
+        }
+
+        val prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val targetRaw = readBucketRaw(prefs, nextTemplate, isCompletion)
+        val resolved = if (targetRaw != null) {
+            parseConfigJson(targetRaw, effectiveFallback).copy(layoutTemplate = nextTemplate)
+        } else {
+            effectiveFallback.copy(
                 selectedClass = currentCfg.selectedClass,
                 selectedClasses = currentCfg.resolvedSelectedClasses,
                 selectionMode = currentCfg.selectionMode,
@@ -325,7 +397,7 @@ object TestimonialLocalStore {
                 customSchoolAddress = currentCfg.customSchoolAddress,
                 customSignPlace = currentCfg.customSignPlace,
                 headTeacherName = currentCfg.headTeacherName,
-                headTeacherTitle = currentCfg.headTeacherTitle,
+                headTeacherTitle = if (isCompletion) currentCfg.headTeacherTitle else effectiveFallback.headTeacherTitle,
                 bnFontId = currentCfg.bnFontId,
                 enFontId = currentCfg.enFontId,
                 pageSize = currentCfg.pageSize,
@@ -336,15 +408,93 @@ object TestimonialLocalStore {
         return resolved
     }
 
+    fun switchTestimonialType(
+        ctx: Context,
+        currentCfg: TestimonialConfig,
+        nextType: TestimonialType,
+        settings: Settings,
+        allowedClassIds: List<Int>,
+        fallbackRegular: TestimonialConfig
+    ): TestimonialConfig {
+        val nextIsCompletion = nextType == TestimonialType.PRE_PRIMARY_COMPLETION
+        if (currentCfg.isCompletionMode == nextIsCompletion) {
+            val shouldSwitchPreset = currentCfg.bodyPreset != TestimonialBodyPreset.CUSTOM &&
+                currentCfg.bodyPreset == currentCfg.testimonialType.defaultPreset
+            val updated = currentCfg.copy(
+                testimonialType = nextType,
+                bodyPreset = if (shouldSwitchPreset) nextType.defaultPreset else currentCfg.bodyPreset
+            )
+            saveConfig(ctx, updated)
+            return updated
+        }
+
+        saveConfig(ctx, currentCfg)
+
+        val prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val targetFallback = if (nextIsCompletion) {
+            TestimonialPlanner.defaultCompletionConfig(fallbackRegular, settings, allowedClassIds).copy(
+                sessionYear = currentCfg.sessionYear,
+                establishedYear = currentCfg.establishedYear,
+                customSchoolName = currentCfg.customSchoolName,
+                customSchoolAddress = currentCfg.customSchoolAddress,
+                customSignPlace = currentCfg.customSignPlace,
+                headTeacherName = currentCfg.headTeacherName,
+                bnFontId = currentCfg.bnFontId,
+                enFontId = currentCfg.enFontId,
+                pageSize = currentCfg.pageSize,
+                rollOrder = currentCfg.rollOrder,
+                layoutTemplate = currentCfg.layoutTemplate
+            )
+        } else {
+            fallbackRegular.copy(
+                testimonialType = nextType,
+                bodyPreset = nextType.defaultPreset,
+                sessionYear = currentCfg.sessionYear,
+                establishedYear = currentCfg.establishedYear,
+                customSchoolName = currentCfg.customSchoolName,
+                customSchoolAddress = currentCfg.customSchoolAddress,
+                customSignPlace = currentCfg.customSignPlace,
+                headTeacherName = currentCfg.headTeacherName,
+                bnFontId = currentCfg.bnFontId,
+                enFontId = currentCfg.enFontId,
+                pageSize = currentCfg.pageSize,
+                rollOrder = currentCfg.rollOrder,
+                layoutTemplate = currentCfg.layoutTemplate
+            )
+        }
+
+        val targetRaw = readBucketRaw(prefs, currentCfg.layoutTemplate, nextIsCompletion)
+        val resolved = if (targetRaw != null) {
+            val parsed = parseConfigJson(targetRaw, targetFallback).copy(
+                layoutTemplate = currentCfg.layoutTemplate
+            )
+            if (!nextIsCompletion) {
+                val shouldSwitchPreset = parsed.bodyPreset != TestimonialBodyPreset.CUSTOM &&
+                    parsed.bodyPreset == parsed.testimonialType.defaultPreset
+                parsed.copy(
+                    testimonialType = nextType,
+                    bodyPreset = if (shouldSwitchPreset) nextType.defaultPreset else parsed.bodyPreset
+                )
+            } else {
+                parsed.copy(testimonialType = TestimonialType.PRE_PRIMARY_COMPLETION)
+            }
+        } else {
+            targetFallback
+        }
+        saveConfig(ctx, resolved)
+        return resolved
+    }
+
     fun saveOverrides(ctx: Context, overrides: Map<String, TestimonialStudentOverride>) {
         val root = JSONObject()
         overrides.forEach { (id, ov) ->
-            if (ov.fatherName.isNotBlank() || ov.motherName.isNotBlank() || ov.dob.isNotBlank()) {
+            if (ov.fatherName.isNotBlank() || ov.motherName.isNotBlank() || ov.guardianName.isNotBlank() || ov.dob.isNotBlank()) {
                 root.put(
                     id,
                     JSONObject().apply {
                         put("fatherName", ov.fatherName)
                         put("motherName", ov.motherName)
+                        put("guardianName", ov.guardianName)
                         put("dob", ov.dob)
                     }
                 )
@@ -372,6 +522,7 @@ object TestimonialLocalStore {
                         TestimonialStudentOverride(
                             fatherName = obj.optString("fatherName", ""),
                             motherName = obj.optString("motherName", ""),
+                            guardianName = obj.optString("guardianName", ""),
                             dob = obj.optString("dob", "")
                         )
                     )
@@ -382,12 +533,17 @@ object TestimonialLocalStore {
         }
     }
 
-    fun clearConfig(ctx: Context, activeTemplate: TestimonialLayoutTemplate) {
+    fun clearConfig(
+        ctx: Context,
+        activeTemplate: TestimonialLayoutTemplate,
+        isCompletion: Boolean = false
+    ) {
         val editor = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
-            .remove(bucketKeyFor(activeTemplate))
+            .remove(bucketKeyFor(activeTemplate, isCompletion))
             .putString(LAST_TEMPLATE_KEY, activeTemplate.name)
-        if (activeTemplate.isClassic) {
+            .putString(LAST_DOC_MODE_KEY, if (isCompletion) "COMPLETION" else "REGULAR")
+        if (!isCompletion && activeTemplate.isClassic) {
             editor.remove(CONFIG_KEY)
         }
         editor.apply()
@@ -399,7 +555,10 @@ object TestimonialLocalStore {
             .remove(CONFIG_KEY)
             .remove(CLASSIC_CONFIG_KEY)
             .remove(CORNER_CONFIG_KEY)
+            .remove(COMPLETION_CLASSIC_CONFIG_KEY)
+            .remove(COMPLETION_CORNER_CONFIG_KEY)
             .remove(LAST_TEMPLATE_KEY)
+            .remove(LAST_DOC_MODE_KEY)
             .apply()
     }
 

@@ -360,8 +360,14 @@ object TestimonialPdfGen {
         }
 
         // Authentic scroll banner in counterfoil (preserving exact PNG aspect ratio)
-        val bannerW = ((innerW - 4f) * (0.85f + 0.15f * hScale)).coerceIn(88f, 142f)
-        val bannerH = bannerW / 2.737f
+        val stubBannerTitle = TestimonialPlanner.resolvedBannerTitle(cfg)
+        val isStubMultiLine = stubBannerTitle.contains("\n")
+        val bannerW = if (isStubMultiLine) {
+            ((innerW - 2f) * (0.90f + 0.10f * hScale)).coerceIn(96f, 152f)
+        } else {
+            ((innerW - 4f) * (0.85f + 0.15f * hScale)).coerceIn(88f, 142f)
+        }
+        val bannerH = if (isStubMultiLine) bannerW / 2.38f else bannerW / 2.737f
         drawScrollBanner(
             ctx = ctx,
             c = c,
@@ -369,7 +375,7 @@ object TestimonialPdfGen {
             topY = y - 2f,
             w = bannerW,
             h = bannerH,
-            title = TestimonialPlanner.resolvedBannerTitle(cfg),
+            title = stubBannerTitle,
             fontSize = bannerStubPt,
             bnFont = bnFont,
             enFont = enFont,
@@ -414,7 +420,7 @@ object TestimonialPdfGen {
             "নাম:" to item.studentName,
             "পিতার নাম:" to item.fatherName,
             "মাতার নাম:" to item.motherName,
-            "জন্মতারিখ:" to item.dateOfBirth
+            if (cfg.isCompletionMode) "অভিভাবকের নাম:" to item.guardianName else "জন্মতারিখ:" to item.dateOfBirth
         )
         infoPairs.forEach { (label, value) ->
             y = drawCounterfoilLabeledLine(
@@ -745,8 +751,14 @@ object TestimonialPdfGen {
         }
 
         // Centered Scroll Ribbon Banner using authentic bundled scroll asset
-        val bannerW = (contentW * 0.37f).coerceIn(184f, 256f)
-        val bannerH = bannerW / 2.737f
+        val bannerTitle = TestimonialPlanner.resolvedBannerTitle(cfg)
+        val isMultiLineBanner = bannerTitle.contains("\n")
+        val bannerW = if (isMultiLineBanner) {
+            (contentW * 0.45f).coerceIn(220f, 326f)
+        } else {
+            (contentW * 0.37f).coerceIn(184f, 256f)
+        }
+        val bannerH = if (isMultiLineBanner) bannerW / 2.38f else bannerW / 2.737f
         val bannerTopY = y - 2f
         val bannerTitlePt = if (cfg.pageSize == TestimonialPageSize.US_LEGAL) {
             cfg.safeBannerFontPt
@@ -760,7 +772,7 @@ object TestimonialPdfGen {
             topY = bannerTopY,
             w = bannerW,
             h = bannerH,
-            title = TestimonialPlanner.resolvedBannerTitle(cfg),
+            title = bannerTitle,
             fontSize = bannerTitlePt,
             bnFont = bnFont,
             enFont = enFont,
@@ -769,32 +781,34 @@ object TestimonialPdfGen {
         y = bannerTopY + bannerH + 6f
 
         // Serial Number (left) & Date (right)
-        val serialPt = cfg.safeSerialFontPt
-        val serialLabelPaint = PdfGen.dualPaint(ctx, serialPt, false, bnFont, enFont, INK_PRIMARY)
-        val serialValPaint = PdfGen.dualPaint(ctx, serialPt, false, bnFont, enFont, INK_PRIMARY)
-        val serialPrefix = "সিরিয়াল নম্বর: "
-        PdfGen.drawMixedText(c, serialPrefix, contentLeft, y, serialLabelPaint, Paint.Align.LEFT)
-        val prefixW = PdfGen.measureMixedText(serialPrefix, serialLabelPaint)
-        if (item.serialText.isBlank()) {
-            val dotP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = INK_SECONDARY
-                style = Paint.Style.STROKE
-                strokeWidth = 0.75f
-                pathEffect = DashPathEffect(floatArrayOf(2.0f, 1.8f), 0f)
+        if (cfg.showTopMetaRow) {
+            val serialPt = cfg.safeSerialFontPt
+            val serialLabelPaint = PdfGen.dualPaint(ctx, serialPt, false, bnFont, enFont, INK_PRIMARY)
+            val serialValPaint = PdfGen.dualPaint(ctx, serialPt, false, bnFont, enFont, INK_PRIMARY)
+            val serialPrefix = "সিরিয়াল নম্বর: "
+            PdfGen.drawMixedText(c, serialPrefix, contentLeft, y, serialLabelPaint, Paint.Align.LEFT)
+            val prefixW = PdfGen.measureMixedText(serialPrefix, serialLabelPaint)
+            if (item.serialText.isBlank()) {
+                val dotP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = INK_SECONDARY
+                    style = Paint.Style.STROKE
+                    strokeWidth = 0.75f
+                    pathEffect = DashPathEffect(floatArrayOf(2.0f, 1.8f), 0f)
+                }
+                c.drawLine(contentLeft + prefixW + 2f, y + 2f, contentLeft + prefixW + 88f, y + 2f, dotP)
+            } else {
+                PdfGen.drawMixedText(c, item.serialText, contentLeft + prefixW, y, serialValPaint, Paint.Align.LEFT)
             }
-            c.drawLine(contentLeft + prefixW + 2f, y + 2f, contentLeft + prefixW + 88f, y + 2f, dotP)
-        } else {
-            PdfGen.drawMixedText(c, item.serialText, contentLeft + prefixW, y, serialValPaint, Paint.Align.LEFT)
-        }
 
-        val datePt = cfg.safeDateFontPt
-        val dateLabelPaint = PdfGen.dualPaint(ctx, datePt, false, bnFont, enFont, INK_PRIMARY)
-        val dateValPaint = PdfGen.dualPaint(ctx, datePt, false, bnFont, enFont, INK_PRIMARY)
-        val dateText = TestimonialPlanner.resolvedIssueDate(cfg)
-        val datePrefix = "তারিখ: "
-        val dateValueW = PdfGen.measureMixedText(dateText, dateValPaint)
-        PdfGen.drawMixedText(c, dateText, contentRight, y, dateValPaint, Paint.Align.RIGHT)
-        PdfGen.drawMixedText(c, datePrefix, contentRight - dateValueW, y, dateLabelPaint, Paint.Align.RIGHT)
+            val datePt = cfg.safeDateFontPt
+            val dateLabelPaint = PdfGen.dualPaint(ctx, datePt, false, bnFont, enFont, INK_PRIMARY)
+            val dateValPaint = PdfGen.dualPaint(ctx, datePt, false, bnFont, enFont, INK_PRIMARY)
+            val dateText = TestimonialPlanner.resolvedIssueDate(cfg)
+            val datePrefix = "তারিখ: "
+            val dateValueW = PdfGen.measureMixedText(dateText, dateValPaint)
+            PdfGen.drawMixedText(c, dateText, contentRight, y, dateValPaint, Paint.Align.RIGHT)
+            PdfGen.drawMixedText(c, datePrefix, contentRight - dateValueW, y, dateLabelPaint, Paint.Align.RIGHT)
+        }
 
         val bodyTopGap = if (cfg.pageSize == TestimonialPageSize.US_LEGAL) {
             cfg.safeBodyTopGapPt
@@ -803,7 +817,7 @@ object TestimonialPdfGen {
         }
         y += bodyTopGap
 
-        // Pre-compute bottom-right signature geometry & body font sizes
+        // Pre-compute bottom signature geometry & body font sizes
         val bodyFontPt = if (cfg.pageSize == TestimonialPageSize.US_LEGAL) {
             cfg.safeBodyFontPt
         } else {
@@ -816,35 +830,90 @@ object TestimonialPdfGen {
             (cfg.safeSignatureTextFontPt * 0.94f).coerceAtLeast(7.0f)
         }
 
+        val sigDateText = if (cfg.showSignatureDateLine) {
+            val explicitDate = cfg.issueDate.trim()
+            if (explicitDate.isNotEmpty()) {
+                "তারিখ: ${TestimonialPlanner.formatDigits(explicitDate, cfg.numeralMode)}"
+            } else {
+                "তারিখ:"
+            }
+        } else {
+            ""
+        }
         val signPlace = TestimonialPlanner.resolvedSignPlace(cfg, settings, students)
         val htName = cfg.headTeacherName.trim()
-        val sigTitle = cfg.headTeacherTitle.trim().ifBlank { "(প্রধান শিক্ষক)" }
+        val sigTitle = cfg.headTeacherTitle.trim().ifBlank {
+            if (cfg.isCompletionMode) "প্রধান শিক্ষকের স্বাক্ষর ও সিল" else "(প্রধান শিক্ষক)"
+        }
         val sigLines = buildList {
             if (htName.isNotEmpty()) add(htName)
             add(sigTitle)
-            add(schoolName)
-            if (signPlace.isNotBlank()) add(signPlace)
+            if (cfg.showSchoolInSignature) {
+                add(schoolName)
+                if (signPlace.isNotBlank()) add(signPlace)
+            }
         }
-        val maxSigW = min(240f, contentW * 0.45f)
-        val sigLineStep = sigTextPt * 1.30f
-        val sigCenterX = (contentRight - max(108f, maxSigW * 0.50f)).coerceAtLeast(contentLeft + contentW * 0.62f)
-        val lastSigBaseline = frameBottomClearY - 10f
-        val sigTextStartY = lastSigBaseline - (sigLines.size - 1) * sigLineStep
+        val rightFooterLines = if (sigDateText.isNotEmpty()) sigLines + sigDateText else sigLines
 
-        val topSigPaint = PdfGen.dualPaint(ctx, sigTextPt, cfg.boldSignatureText, bnFont, enFont, INK_PRIMARY)
+        val ctName = cfg.classTeacherName.trim()
+        val ctTitle = cfg.classTeacherTitle.trim().ifBlank { "শ্রেণি শিক্ষকের নাম ও স্বাক্ষর" }
+        val leftFooterLines = if (cfg.showClassTeacherSignature) {
+            buildList {
+                if (ctName.isNotEmpty()) add(ctName)
+                add(ctTitle)
+                if (sigDateText.isNotEmpty()) add(sigDateText)
+            }
+        } else {
+            emptyList()
+        }
+
+        val maxSigW = min(240f, contentW * 0.45f)
+        val sigLineStep = sigTextPt * 1.32f
+        val maxFooterLineCount = max(rightFooterLines.size, leftFooterLines.size).coerceAtLeast(1)
+        val lastSigBaseline = frameBottomClearY - 10f
+        val sigTextStartY = lastSigBaseline - (maxFooterLineCount - 1) * sigLineStep
+
+        val leftAlignedRightFooter = !cfg.showSchoolInSignature && (cfg.showClassTeacherSignature || cfg.isCompletionMode)
+        val topSigPaint = PdfGen.dualPaint(ctx, sigTextPt, cfg.boldSignatureText, bnFont, enFont, mainInkPrimary)
         PdfGen.shrinkMixedToFit(topSigPaint, sigLines.first(), maxSigW, minSize = 6.5f)
         val sigTextTopY = sigTextStartY + topSigPaint.bn.fontMetrics.ascent
+
+        val rightMeasureMaxW = sigLines.maxOf { line ->
+            val mp = PdfGen.dualPaint(ctx, sigTextPt, cfg.boldSignatureText, bnFont, enFont, mainInkPrimary)
+            PdfGen.shrinkMixedToFit(mp, line, maxSigW, minSize = 6.5f)
+            PdfGen.measureMixedText(line, mp)
+        }
+        val rightLineW = (rightMeasureMaxW + 28f).coerceIn(136f, maxSigW)
+        val sigCenterX = if (leftAlignedRightFooter) {
+            contentRight - 22f - rightLineW / 2f
+        } else {
+            (contentRight - max(108f, maxSigW * 0.50f)).coerceAtLeast(contentLeft + contentW * 0.62f)
+        }
 
         val sigAreaBottom = if (cfg.showSignatureLine) {
             val sigLineY = sigTextTopY - cfg.safeSignatureLabelToLineGapPt
             val titleW = PdfGen.measureMixedText(sigLines.first(), topSigPaint)
-            val lineHalfW = (titleW / 2f + 24f).coerceIn(48f, maxSigW * 0.48f)
+            val lineHalfW = if (leftAlignedRightFooter) {
+                rightLineW / 2f
+            } else {
+                (titleW / 2f + 24f).coerceIn(48f, maxSigW * 0.48f)
+            }
             val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = INK_PRIMARY
                 style = Paint.Style.STROKE
                 strokeWidth = 0.85f
             }
             c.drawLine(sigCenterX - lineHalfW, sigLineY, sigCenterX + lineHalfW, sigLineY, linePaint)
+            if (cfg.showClassTeacherSignature) {
+                val leftMeasureMaxW = leftFooterLines.maxOfOrNull { line ->
+                    val mp = PdfGen.dualPaint(ctx, sigTextPt, false, bnFont, enFont, mainInkPrimary)
+                    PdfGen.shrinkMixedToFit(mp, line, maxSigW, minSize = 6.5f)
+                    PdfGen.measureMixedText(line, mp)
+                } ?: 120f
+                val leftLineW = (leftMeasureMaxW + 28f).coerceIn(136f, maxSigW)
+                val leftBlockX = contentLeft + 22f
+                c.drawLine(leftBlockX, sigLineY, leftBlockX + leftLineW, sigLineY, linePaint)
+            }
             sigLineY - cfg.safeSignatureLineToImageGapPt
         } else {
             sigTextTopY - cfg.safeSignatureLineToImageGapPt
@@ -864,6 +933,7 @@ object TestimonialPdfGen {
         val bodyBottomLimit = (sigBlockTop - 20f).coerceAtMost(frameBottomClearY - 96f)
 
         // Certificate Body with Exact Reference Inline Dashed Underlines & Stretch Justification
+        val firstLineIndent = if (cfg.isCompletionMode) 0f else 46f
         val tokens = TestimonialPlanner.parseBodyTokens(item, cfg, settings)
         val afterBodyY = drawInlineTokenParagraph(
             ctx = ctx,
@@ -873,7 +943,7 @@ object TestimonialPdfGen {
             right = contentRight - 2f,
             startY = y,
             maxBottomY = bodyBottomLimit.coerceAtLeast(y + 40f),
-            firstLineIndent = 46f,
+            firstLineIndent = firstLineIndent,
             baseFontSize = bodyFontPt,
             lineHeight = bodyLineH,
             bnFont = bnFont,
@@ -887,9 +957,27 @@ object TestimonialPdfGen {
             var closeY = afterBodyY + 10f
             val closeStep = (bodyFontPt * 1.55f).coerceAtLeast(14f)
             closeLines.forEachIndexed { idx, line ->
-                val xOff = if (idx == 0) contentLeft + 46f else contentLeft + 2f
+                val xOff = if (idx == 0 && !cfg.isCompletionMode) contentLeft + 46f else contentLeft + 2f
                 PdfGen.drawMixedText(c, line, xOff, closeY, closePaint, Paint.Align.LEFT)
                 closeY += closeStep
+            }
+        }
+
+        if (cfg.showClassTeacherSignature) {
+            val leftBlockX = contentLeft + 22f
+            val leftBoldCount = if (ctName.isNotEmpty()) 2 else 1
+            leftFooterLines.forEachIndexed { idx, line ->
+                val isDateRow = sigDateText.isNotEmpty() && idx == leftFooterLines.lastIndex
+                val p = PdfGen.dualPaint(
+                    ctx = ctx,
+                    size = sigTextPt,
+                    bold = cfg.boldSignatureText && !isDateRow && idx < leftBoldCount,
+                    bnFontId = bnFont,
+                    enFontId = enFont,
+                    textColor = mainInkPrimary
+                )
+                PdfGen.shrinkMixedToFit(p, line, maxSigW, minSize = 6.5f)
+                PdfGen.drawMixedText(c, line, leftBlockX, sigTextStartY + idx * sigLineStep, p, Paint.Align.LEFT)
             }
         }
 
@@ -907,17 +995,27 @@ object TestimonialPdfGen {
         }
 
         val boldLineCount = if (htName.isNotEmpty()) 2 else 1
-        sigLines.forEachIndexed { idx, line ->
+        val rightBlockLeftX = sigCenterX - rightLineW / 2f
+        val titleW = PdfGen.measureMixedText(sigLines.first(), topSigPaint)
+        val centeredLeftEdge = sigCenterX - (titleW / 2f + 24f).coerceIn(48f, maxSigW * 0.48f)
+        rightFooterLines.forEachIndexed { idx, line ->
+            val isDateRow = sigDateText.isNotEmpty() && idx == rightFooterLines.lastIndex
             val p = PdfGen.dualPaint(
                 ctx = ctx,
                 size = sigTextPt,
-                bold = cfg.boldSignatureText && idx < boldLineCount,
+                bold = cfg.boldSignatureText && !isDateRow && idx < boldLineCount,
                 bnFontId = bnFont,
                 enFontId = enFont,
                 textColor = mainInkPrimary
             )
             PdfGen.shrinkMixedToFit(p, line, maxSigW, minSize = 6.5f)
-            PdfGen.drawMixedText(c, line, sigCenterX, sigTextStartY + idx * sigLineStep, p, Paint.Align.CENTER)
+            if (leftAlignedRightFooter) {
+                PdfGen.drawMixedText(c, line, rightBlockLeftX, sigTextStartY + idx * sigLineStep, p, Paint.Align.LEFT)
+            } else if (isDateRow) {
+                PdfGen.drawMixedText(c, line, centeredLeftEdge, sigTextStartY + idx * sigLineStep, p, Paint.Align.LEFT)
+            } else {
+                PdfGen.drawMixedText(c, line, sigCenterX, sigTextStartY + idx * sigLineStep, p, Paint.Align.CENTER)
+            }
         }
     }
 
@@ -1269,7 +1367,8 @@ object TestimonialPdfGen {
         )
         y = drawCornerStubKeyValue(
             ctx, c, innerLeft, y, innerW,
-            "জন্মতারিখ:", item.dateOfBirth,
+            if (cfg.isCompletionMode) "অভিভাবকের নাম:" else "জন্মতারিখ:",
+            if (cfg.isCompletionMode) item.guardianName else item.dateOfBirth,
             bodyPt, lineStep, palette, bnFont, enFont
         )
         y += blockGap
@@ -1552,14 +1651,35 @@ object TestimonialPdfGen {
 
         val headerBottomY = max(y, logoCy + logoSize / 2f + 2f)
 
-        // Title Divider Row: line — ◇ — Title — ◇ — line
+        // Title Divider Row: line — ◇ — Title — ◇ — line (supports multi-line titles)
         val titlePt = (cfg.safeBannerFontPt * 1.26f * (0.86f + 0.14f * hScale)).coerceIn(15f, 32f)
         val titleText = TestimonialPlanner.resolvedBannerTitle(cfg)
-        val titlePaint = PdfGen.dualPaint(ctx, titlePt, true, bnFont, enFont, palette.primaryAccent)
-        PdfGen.shrinkMixedToFit(titlePaint, titleText, contentW * 0.62f, minSize = 11f)
-        val titleW = PdfGen.measureMixedText(titleText, titlePaint)
-        val titleBaseline = headerBottomY + (14f * hScale) + titlePt * 0.78f
-        val titleCenterY = titleBaseline + (titlePaint.bn.ascent() + titlePaint.bn.descent()) / 2f
+        val rawTitleLines = titleText.split("\n").map { it.trim() }.filter { it.isNotEmpty() }.ifEmpty { listOf(titleText.trim()) }
+        val maxTitleZoneW = contentW * 0.64f
+        val titleLines = if (rawTitleLines.size > 1) {
+            rawTitleLines
+        } else {
+            val singleTest = PdfGen.dualPaint(ctx, titlePt, true, bnFont, enFont, palette.primaryAccent)
+            if (PdfGen.measureMixedText(rawTitleLines.first(), singleTest) > maxTitleZoneW && rawTitleLines.first().contains(" ")) {
+                wrapText(rawTitleLines.first(), singleTest, maxTitleZoneW).take(2)
+            } else {
+                rawTitleLines
+            }
+        }
+        val titleStartSize = if (titleLines.size > 1) (titlePt * 0.84f).coerceAtLeast(13f) else titlePt
+        val fittedTitleSize = titleLines.minOf { line ->
+            val tp = PdfGen.dualPaint(ctx, titleStartSize, true, bnFont, enFont, palette.primaryAccent)
+            PdfGen.shrinkMixedToFit(tp, line, maxTitleZoneW, minSize = 11f)
+            tp.bn.textSize
+        }
+        val titlePaint = PdfGen.dualPaint(ctx, fittedTitleSize, true, bnFont, enFont, palette.primaryAccent)
+        val maxLineW = titleLines.maxOf { PdfGen.measureMixedText(it, titlePaint) }
+        val titleLineStep = fittedTitleSize * 1.24f
+        val firstTitleBaseline = headerBottomY + (13f * hScale) + fittedTitleSize * 0.78f
+        val lastTitleBaseline = firstTitleBaseline + (titleLines.size - 1) * titleLineStep
+        val titleBlockTopY = firstTitleBaseline + titlePaint.bn.ascent()
+        val titleBlockBotY = lastTitleBaseline + titlePaint.bn.descent()
+        val titleCenterY = (titleBlockTopY + titleBlockBotY) / 2f
 
         val dividerLinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = palette.secondaryAccent
@@ -1567,7 +1687,7 @@ object TestimonialPdfGen {
             strokeWidth = 1.15f
         }
         val diamondHalf = 4.6f
-        val diamondOffset = titleW / 2f + 13f
+        val diamondOffset = maxLineW / 2f + 13f
         val leftDiamondX = cx - diamondOffset
         val rightDiamondX = cx + diamondOffset
 
@@ -1579,49 +1699,104 @@ object TestimonialPdfGen {
         }
         drawCornerDiamond(c, leftDiamondX, titleCenterY, diamondHalf, palette)
         drawCornerDiamond(c, rightDiamondX, titleCenterY, diamondHalf, palette)
-        PdfGen.drawMixedText(c, titleText, cx, titleBaseline, titlePaint, Paint.Align.CENTER)
+        titleLines.forEachIndexed { idx, line ->
+            PdfGen.drawMixedText(c, line, cx, firstTitleBaseline + idx * titleLineStep, titlePaint, Paint.Align.CENTER)
+        }
 
-        y = titleBaseline + 20f * hScale
+        y = lastTitleBaseline + (if (cfg.showTopMetaRow) 20f else 10f) * hScale
 
         // Meta Row: Serial (left) & Date (right)
-        val serialPt = (cfg.safeSerialFontPt * 0.88f * (0.88f + 0.12f * hScale)).coerceIn(7f, 16f)
-        val serialText = if (item.serialText.isBlank()) "................" else item.serialText
-        val serialPaint = PdfGen.dualPaint(ctx, serialPt, false, bnFont, enFont, palette.labelMuted)
-        PdfGen.drawMixedText(c, "সিরিয়াল নম্বর: $serialText", contentLeft, y, serialPaint, Paint.Align.LEFT)
+        if (cfg.showTopMetaRow) {
+            val serialPt = (cfg.safeSerialFontPt * 0.88f * (0.88f + 0.12f * hScale)).coerceIn(7f, 16f)
+            val serialText = if (item.serialText.isBlank()) "................" else item.serialText
+            val serialPaint = PdfGen.dualPaint(ctx, serialPt, false, bnFont, enFont, palette.labelMuted)
+            PdfGen.drawMixedText(c, "সিরিয়াল নম্বর: $serialText", contentLeft, y, serialPaint, Paint.Align.LEFT)
 
-        val datePt = (cfg.safeDateFontPt * 0.88f * (0.88f + 0.12f * hScale)).coerceIn(7f, 16f)
-        val datePaint = PdfGen.dualPaint(ctx, datePt, false, bnFont, enFont, palette.labelMuted)
-        PdfGen.drawMixedText(c, "তারিখ: ${TestimonialPlanner.resolvedIssueDate(cfg)}", contentRight, y, datePaint, Paint.Align.RIGHT)
+            val datePt = (cfg.safeDateFontPt * 0.88f * (0.88f + 0.12f * hScale)).coerceIn(7f, 16f)
+            val datePaint = PdfGen.dualPaint(ctx, datePt, false, bnFont, enFont, palette.labelMuted)
+            PdfGen.drawMixedText(c, "তারিখ: ${TestimonialPlanner.resolvedIssueDate(cfg)}", contentRight, y, datePaint, Paint.Align.RIGHT)
+        }
 
         // Pre-compute Footer Height so middle body fits cleanly without collision (no seal circle)
         val sigTextPt = (cfg.safeSignatureTextFontPt * 0.90f * (0.88f + 0.12f * hScale)).coerceIn(6.8f, 15.5f)
+        val sigDateText = if (cfg.showSignatureDateLine) {
+            val explicitDate = cfg.issueDate.trim()
+            if (explicitDate.isNotEmpty()) {
+                "তারিখ: ${TestimonialPlanner.formatDigits(explicitDate, cfg.numeralMode)}"
+            } else {
+                "তারিখ:"
+            }
+        } else {
+            ""
+        }
         val signPlace = TestimonialPlanner.resolvedSignPlace(cfg, settings, students)
         val htName = cfg.headTeacherName.trim()
-        val sigTitle = cfg.headTeacherTitle.trim().ifBlank { "(প্রধান শিক্ষক)" }
+        val sigTitle = cfg.headTeacherTitle.trim().ifBlank {
+            if (cfg.isCompletionMode) "প্রধান শিক্ষকের স্বাক্ষর ও সিল" else "(প্রধান শিক্ষক)"
+        }
         val sigLines = buildList {
             if (htName.isNotEmpty()) add(htName)
             add(sigTitle)
-            add(schoolName)
-            if (signPlace.isNotBlank()) add(signPlace)
+            if (cfg.showSchoolInSignature) {
+                add(schoolName)
+                if (signPlace.isNotBlank()) add(signPlace)
+            }
         }
-        val maxSigW = min(230f, contentW * 0.48f)
-        val sigLineStep = sigTextPt * 1.28f
-        val sigCenterX = contentRight - max(96f, maxSigW * 0.46f)
+        val rightFooterLines = if (sigDateText.isNotEmpty()) sigLines + sigDateText else sigLines
+        val ctName = cfg.classTeacherName.trim()
+        val ctTitle = cfg.classTeacherTitle.trim().ifBlank { "শ্রেণি শিক্ষকের নাম ও স্বাক্ষর" }
+        val leftFooterLines = if (cfg.showClassTeacherSignature) {
+            buildList {
+                if (ctName.isNotEmpty()) add(ctName)
+                add(ctTitle)
+                if (sigDateText.isNotEmpty()) add(sigDateText)
+            }
+        } else {
+            emptyList()
+        }
+
+        val maxSigW = min(230f, contentW * 0.45f)
+        val sigLineStep = sigTextPt * 1.30f
+        val maxFooterLineCount = max(rightFooterLines.size, leftFooterLines.size).coerceAtLeast(1)
         val lastSigBaseline = contentBottom - 4f
-        val sigTextStartY = lastSigBaseline - (sigLines.size - 1) * sigLineStep
+        val sigTextStartY = lastSigBaseline - (maxFooterLineCount - 1) * sigLineStep
+        val leftAlignedRightFooter = !cfg.showSchoolInSignature && (cfg.showClassTeacherSignature || cfg.isCompletionMode)
+
         val topSigPaint = PdfGen.dualPaint(ctx, sigTextPt, cfg.boldSignatureText, bnFont, enFont, palette.inkDark)
         PdfGen.shrinkMixedToFit(topSigPaint, sigLines.first(), maxSigW, minSize = 6.5f)
         val sigTextTopY = sigTextStartY + topSigPaint.bn.fontMetrics.ascent
 
+        val rightMeasureMaxW = sigLines.maxOf { line ->
+            val mp = PdfGen.dualPaint(ctx, sigTextPt, cfg.boldSignatureText, bnFont, enFont, palette.inkDark)
+            PdfGen.shrinkMixedToFit(mp, line, maxSigW, minSize = 6.5f)
+            PdfGen.measureMixedText(line, mp)
+        }
+        val rightLineW = (rightMeasureMaxW + 28f).coerceIn(136f, maxSigW)
+        val sigCenterX = if (leftAlignedRightFooter) {
+            contentRight - 10f - rightLineW / 2f
+        } else {
+            contentRight - max(96f, maxSigW * 0.46f)
+        }
+
         val sigAreaBottom = if (cfg.showSignatureLine) {
             val sigLineY = sigTextTopY - cfg.safeSignatureLabelToLineGapPt
-            val lineHalfW = max(78f, min(96f, maxSigW * 0.45f))
+            val lineHalfW = if (leftAlignedRightFooter) rightLineW / 2f else max(78f, min(96f, maxSigW * 0.45f))
             val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = palette.sigLineColor
                 style = Paint.Style.STROKE
                 strokeWidth = 1.05f
             }
             c.drawLine(sigCenterX - lineHalfW, sigLineY, sigCenterX + lineHalfW, sigLineY, linePaint)
+            if (cfg.showClassTeacherSignature) {
+                val leftMeasureMaxW = leftFooterLines.maxOfOrNull { line ->
+                    val mp = PdfGen.dualPaint(ctx, sigTextPt, false, bnFont, enFont, palette.inkDark)
+                    PdfGen.shrinkMixedToFit(mp, line, maxSigW, minSize = 6.5f)
+                    PdfGen.measureMixedText(line, mp)
+                } ?: 120f
+                val leftLineW = (leftMeasureMaxW + 28f).coerceIn(136f, maxSigW)
+                val leftBlockX = contentLeft + 10f
+                c.drawLine(leftBlockX, sigLineY, leftBlockX + leftLineW, sigLineY, linePaint)
+            }
             sigLineY - cfg.safeSignatureLineToImageGapPt
         } else {
             sigTextTopY - cfg.safeSignatureLineToImageGapPt
@@ -1720,10 +1895,19 @@ object TestimonialPdfGen {
         val rollLabel = if (item.isBlank) "......" else TestimonialPlanner.formatRoll(item.roll, cfg)
         val yrLabel = if (item.isBlank) "......" else item.sessionYear
 
+        val thirdFieldLabel = if (cfg.isCompletionMode) "অভিভাবকের নাম" else "জন্মতারিখ"
+        val thirdFieldVal = if (cfg.isCompletionMode) item.guardianName else item.dateOfBirth
+        val levelShortLabel = if (cfg.isCompletionMode) "প্রাক-প্রাথমিক (৫+)" else classLabel
+        val levelLabelKey = if (cfg.isCompletionMode) "স্তর" else "শ্রেণি"
+
         val cardsStartY: Float
         if (academicStyle == CornerAcademicDisplayStyle.BADGE_BELOW_NAME) {
             val badgeTop = y + badgeGapBelowName + extraSlack * 0.05f
-            val badgeText = "শ্রেণি: $classLabel   ·   রোল নম্বর: $rollLabel   ·   শিক্ষাবর্ষ: $yrLabel"
+            val badgeText = if (cfg.isCompletionMode) {
+                "প্রাক-প্রাথমিক (৫+ বয়সী)   ·   রোল নম্বর: $rollLabel   ·   শিক্ষাবর্ষ: $yrLabel"
+            } else {
+                "শ্রেণি: $classLabel   ·   রোল নম্বর: $rollLabel   ·   শিক্ষাবর্ষ: $yrLabel"
+            }
             val badgePt = (baseBodyPt * 0.94f).coerceIn(7.5f, 14f)
             val badgePaint = PdfGen.dualPaint(ctx, badgePt, true, bnFont, enFont, palette.primaryAccent)
             PdfGen.shrinkMixedToFit(badgePaint, badgeText, contentW * 0.88f, minSize = 7.0f)
@@ -1757,8 +1941,8 @@ object TestimonialPdfGen {
                 val cards = listOf(
                     "পিতার নাম" to item.fatherName,
                     "মাতার নাম" to item.motherName,
-                    "জন্মতারিখ" to item.dateOfBirth,
-                    "শ্রেণি · রোল · বর্ষ" to "$classLabel · $rollLabel · $yrLabel"
+                    thirdFieldLabel to thirdFieldVal,
+                    (if (cfg.isCompletionMode) "স্তর · রোল · বর্ষ" else "শ্রেণি · রোল · বর্ষ") to "$levelShortLabel · $rollLabel · $yrLabel"
                 )
                 cards.forEachIndexed { idx, (label, value) ->
                     val col = idx % 2
@@ -1778,8 +1962,8 @@ object TestimonialPdfGen {
                 val cards = listOf(
                     "পিতার নাম" to item.fatherName,
                     "মাতার নাম" to item.motherName,
-                    "জন্মতারিখ" to item.dateOfBirth,
-                    "অধ্যয়ন তথ্য" to "শ্রেণি: $classLabel  |  রোল: $rollLabel  |  বর্ষ: $yrLabel"
+                    thirdFieldLabel to thirdFieldVal,
+                    "অধ্যয়ন তথ্য" to "$levelLabelKey: $levelShortLabel  |  রোল: $rollLabel  |  বর্ষ: $yrLabel"
                 )
                 cards.forEachIndexed { idx, (label, value) ->
                     val col = idx % 2
@@ -1810,8 +1994,8 @@ object TestimonialPdfGen {
                 val row2Gap = 8f
                 val row2AvailW = contentW - row2Gap * 3f
                 val row2Specs = listOf(
-                    Triple("জন্মতারিখ", item.dateOfBirth, 1.48f),
-                    Triple("শ্রেণি", classLabel, 0.84f),
+                    Triple(thirdFieldLabel, thirdFieldVal, 1.48f),
+                    Triple(levelLabelKey, levelShortLabel, 0.84f),
                     Triple("রোল নম্বর", rollLabel, 0.76f),
                     Triple("শিক্ষাবর্ষ", yrLabel, 0.92f)
                 )
@@ -1834,7 +2018,7 @@ object TestimonialPdfGen {
                 val cards = listOf(
                     "পিতার নাম" to item.fatherName,
                     "মাতার নাম" to item.motherName,
-                    "জন্মতারিখ" to item.dateOfBirth
+                    thirdFieldLabel to thirdFieldVal
                 )
                 cards.forEachIndexed { col, (label, value) ->
                     val cLeft = contentLeft + col * (cardW + colGap)
@@ -1851,8 +2035,8 @@ object TestimonialPdfGen {
                 val cards = listOf(
                     "পিতার নাম" to item.fatherName,
                     "মাতার নাম" to item.motherName,
-                    "জন্মতারিখ" to item.dateOfBirth,
-                    "শ্রেণি" to classLabel,
+                    thirdFieldLabel to thirdFieldVal,
+                    levelLabelKey to levelShortLabel,
                     "রোল নম্বর" to rollLabel,
                     "শিক্ষাবর্ষ" to yrLabel
                 )
@@ -1874,10 +2058,10 @@ object TestimonialPdfGen {
                 val row1 = listOf(
                     "পিতার নাম" to item.fatherName,
                     "মাতার নাম" to item.motherName,
-                    "জন্মতারিখ" to item.dateOfBirth
+                    thirdFieldLabel to thirdFieldVal
                 )
                 val row2 = listOf(
-                    "শ্রেণি" to classLabel,
+                    levelLabelKey to levelShortLabel,
                     "রোল নম্বর" to rollLabel,
                     "শিক্ষাবর্ষ" to yrLabel
                 )
@@ -1904,7 +2088,7 @@ object TestimonialPdfGen {
                 val row1 = listOf(
                     "পিতার নাম" to item.fatherName,
                     "মাতার নাম" to item.motherName,
-                    "জন্মতারিখ" to item.dateOfBirth
+                    thirdFieldLabel to thirdFieldVal
                 )
                 row1.forEachIndexed { col, (label, value) ->
                     val cLeft = contentLeft + col * (cardW + colGap)
@@ -1917,7 +2101,7 @@ object TestimonialPdfGen {
                 drawCornerInfoCard(
                     ctx, c, RectF(contentLeft, row2Top, contentRight, row2Top + cardH),
                     "অধ্যয়ন ও পরীক্ষা তথ্য",
-                    "শ্রেণি: $classLabel   ·   রোল নম্বর: $rollLabel   ·   শিক্ষাবর্ষ: $yrLabel",
+                    "$levelLabelKey: $levelShortLabel   ·   রোল নম্বর: $rollLabel   ·   শিক্ষাবর্ষ: $yrLabel",
                     cardLabelPt, cardValuePt, palette, bnFont, enFont
                 )
                 afterCardsY = row2Top + cardH
@@ -1935,8 +2119,8 @@ object TestimonialPdfGen {
                 val row2Gap = 9f
                 val row2AvailW = contentW - row2Gap * 2f
                 val row2Specs = listOf(
-                    Triple("জন্মতারিখ", item.dateOfBirth, 1.35f),
-                    Triple("শ্রেণি", classLabel, 0.85f),
+                    Triple(thirdFieldLabel, thirdFieldVal, 1.35f),
+                    Triple(levelLabelKey, levelShortLabel, 0.85f),
                     Triple("রোল নম্বর", rollLabel, 0.80f)
                 )
                 val wSum = row2Specs.sumOf { it.third.toDouble() }.toFloat()
@@ -1976,8 +2160,8 @@ object TestimonialPdfGen {
                 val row2Gap = 9f
                 val row2AvailW = contentW - row2Gap * 2f
                 val row2Specs = listOf(
-                    Triple("জন্মতারিখ", item.dateOfBirth, 1.35f),
-                    Triple("শ্রেণি", classLabel, 0.85f),
+                    Triple(thirdFieldLabel, thirdFieldVal, 1.35f),
+                    Triple(levelLabelKey, levelShortLabel, 0.85f),
                     Triple("রোল নম্বর", rollLabel, 0.80f)
                 )
                 val w2Sum = row2Specs.sumOf { it.third.toDouble() }.toFloat()
@@ -1991,11 +2175,16 @@ object TestimonialPdfGen {
                     )
                     curLeft += cw + row2Gap
                 }
-                val characterVal = if (item.isBlank) "" else "উত্তম ও শৃঙ্খলাপূর্ণ"
+                val characterVal = when {
+                    item.isBlank -> ""
+                    cfg.isCompletionMode -> "১ম শ্রেণিতে ভর্তির উপযুক্ত"
+                    else -> "উত্তম ও শৃঙ্খলাপূর্ণ"
+                }
+                val thirdCard3Label = if (cfg.isCompletionMode) "প্রস্তুতি" else "স্বভাব ও চরিত্র"
                 val row3Specs = listOf(
                     Triple("শিক্ষাবর্ষ", yrLabel, 0.80f),
                     Triple("ঠিকানা", if (item.isBlank) "" else item.studentAddress, 1.30f),
-                    Triple("স্বভাব ও চরিত্র", characterVal, 0.90f)
+                    Triple(thirdCard3Label, characterVal, 0.90f)
                 )
                 val w3Sum = row3Specs.sumOf { it.third.toDouble() }.toFloat()
                 val row3Top = row2Top + cardH + cardRowGap
@@ -2022,7 +2211,26 @@ object TestimonialPdfGen {
             closeY += closingStep
         }
 
-        // Bottom-right Signature Image & Labels (Head Teacher Name + Title + School Name + Place)
+        // Bottom-left Class Teacher Signature (when enabled)
+        if (cfg.showClassTeacherSignature) {
+            val leftBlockX = contentLeft + 10f
+            val leftBoldCount = if (ctName.isNotEmpty()) 2 else 1
+            leftFooterLines.forEachIndexed { idx, line ->
+                val isDateRow = sigDateText.isNotEmpty() && idx == leftFooterLines.lastIndex
+                val p = PdfGen.dualPaint(
+                    ctx = ctx,
+                    size = sigTextPt,
+                    bold = cfg.boldSignatureText && !isDateRow && idx < leftBoldCount,
+                    bnFontId = bnFont,
+                    enFontId = enFont,
+                    textColor = if (!isDateRow && idx < leftBoldCount) palette.inkDark else palette.closingInk
+                )
+                PdfGen.shrinkMixedToFit(p, line, maxSigW, minSize = 6.2f)
+                PdfGen.drawMixedText(c, line, leftBlockX, sigTextStartY + idx * sigLineStep, p, Paint.Align.LEFT)
+            }
+        }
+
+        // Bottom-right Signature Image & Labels (Head Teacher Name + Title + School Name + Place + optional Date)
         if (hasSigImg && signatureBitmap != null) {
             val dst = RectF(
                 sigCenterX - sigDrawW / 2f,
@@ -2037,8 +2245,11 @@ object TestimonialPdfGen {
         }
 
         val boldLineCount = if (htName.isNotEmpty()) 2 else 1
-        sigLines.forEachIndexed { idx, line ->
-            val isAccentLine = idx < boldLineCount
+        val rightBlockLeftX = sigCenterX - rightLineW / 2f
+        val centeredLeftEdge = sigCenterX - max(78f, min(96f, maxSigW * 0.45f))
+        rightFooterLines.forEachIndexed { idx, line ->
+            val isDateRow = sigDateText.isNotEmpty() && idx == rightFooterLines.lastIndex
+            val isAccentLine = !isDateRow && idx < boldLineCount
             val p = PdfGen.dualPaint(
                 ctx = ctx,
                 size = sigTextPt,
@@ -2048,7 +2259,13 @@ object TestimonialPdfGen {
                 textColor = if (isAccentLine) palette.inkDark else palette.closingInk
             )
             PdfGen.shrinkMixedToFit(p, line, maxSigW, minSize = 6.2f)
-            PdfGen.drawMixedText(c, line, sigCenterX, sigTextStartY + idx * sigLineStep, p, Paint.Align.CENTER)
+            if (leftAlignedRightFooter) {
+                PdfGen.drawMixedText(c, line, rightBlockLeftX, sigTextStartY + idx * sigLineStep, p, Paint.Align.LEFT)
+            } else if (isDateRow) {
+                PdfGen.drawMixedText(c, line, centeredLeftEdge, sigTextStartY + idx * sigLineStep, p, Paint.Align.LEFT)
+            } else {
+                PdfGen.drawMixedText(c, line, sigCenterX, sigTextStartY + idx * sigLineStep, p, Paint.Align.CENTER)
+            }
         }
     }
 
@@ -2243,7 +2460,7 @@ object TestimonialPdfGen {
                 }
                 is TestimonialBodyToken.Field -> {
                     val v = tok.value.trim()
-                    val widthScale = ((right - left) / 612f).coerceIn(0.74f, 1.06f)
+                    val widthScale = ((right - left) / 612f).coerceIn(0.74f, 1.38f)
                     val scaledMinW = tok.minWidthPt * widthScale
                     val measured = if (v.isEmpty()) 0f else PdfGen.measureMixedText(v, fieldPaint) + 26f
                     val boxW = max(scaledMinW, measured).coerceAtMost(right - left - 20f)
@@ -2273,7 +2490,7 @@ object TestimonialPdfGen {
             group.add(first)
             idx++
 
-            // Bind single-word or 2-word field labels (e.g. "রোল নম্বর:" or "পিতা:") to their following BlankField
+            // Bind single-word or 2-word field labels (e.g. "রোল নম্বর:" or "শিশুর নাম:") to their following BlankField
             val next1 = rawAtoms.getOrNull(idx)
             val next2 = rawAtoms.getOrNull(idx + 1)
             if (first is LayoutAtom.Word && first.text.endsWith(":") && next1 is LayoutAtom.BlankField) {
@@ -2281,7 +2498,7 @@ object TestimonialPdfGen {
                 idx++
             } else if (
                 first is LayoutAtom.Word &&
-                first.text in setOf("রোল", "জন্ম", "পিতার", "মাতার", "ছাত্র/ছাত্রীর", "শিক্ষার্থীর", "ক্রমিক", "সিরিয়াল", "প্রদত্ত") &&
+                first.text in setOf("রোল", "জন্ম", "পিতার", "মাতার", "শিশুর", "অভিভাবকের", "ছাত্র/ছাত্রীর", "শিক্ষার্থীর", "ক্রমিক", "সিরিয়াল", "প্রদত্ত") &&
                 next1 is LayoutAtom.Word &&
                 next1.text.endsWith(":") &&
                 next2 is LayoutAtom.BlankField
@@ -2358,7 +2575,7 @@ object TestimonialPdfGen {
                 val used = measureLineWidth(lineAtoms, spaceW)
                 val slack = (limit - used).coerceAtLeast(0f)
                 if (slack > 8f) {
-                    val extraTotal = (slack * 0.96f).coerceAtMost(fieldAtoms.size * 240f)
+                    val extraTotal = (slack * 0.96f).coerceAtMost(fieldAtoms.size * 340f)
                     val perField = extraTotal / fieldAtoms.size.toFloat()
                     fieldAtoms.forEach { it.width += perField }
                 }
@@ -2449,6 +2666,8 @@ object TestimonialPdfGen {
         val bottom = topY + h
         val scrollBmp = loadBundledAsset(ctx, "testimonial/scroll_banner.png")
 
+        val titleLines = title.split("\n").map { it.trim() }.filter { it.isNotEmpty() }.ifEmpty { listOf(title.trim()) }
+
         if (scrollBmp != null && scrollBmp.width > 0 && scrollBmp.height > 0) {
             val dst = RectF(left, topY, right, bottom)
             val bmpPaint = Paint(Paint.FILTER_BITMAP_FLAG).apply {
@@ -2456,12 +2675,29 @@ object TestimonialPdfGen {
             }
             c.drawBitmap(scrollBmp, null, dst, bmpPaint)
 
-            val tp = PdfGen.dualPaint(ctx, fontSize, true, bnFont, enFont, INK_PRIMARY)
-            PdfGen.shrinkMixedToFit(tp, title, w * 0.74f, minSize = 7.0f)
             // The flat horizontal strip inside scroll_banner.png sits at y in [0.256..0.742] -> center at 0.499 * h
             val faceCenterY = topY + h * 0.498f
-            val textY = faceCenterY - (tp.bn.ascent() + tp.bn.descent()) / 2f
-            PdfGen.drawMixedText(c, title, cx, textY, tp, Paint.Align.CENTER)
+            val maxTextW = w * 0.72f
+            if (titleLines.size == 1) {
+                val tp = PdfGen.dualPaint(ctx, fontSize, true, bnFont, enFont, INK_PRIMARY)
+                PdfGen.shrinkMixedToFit(tp, titleLines.first(), maxTextW, minSize = 7.0f)
+                val textY = faceCenterY - (tp.bn.ascent() + tp.bn.descent()) / 2f
+                PdfGen.drawMixedText(c, titleLines.first(), cx, textY, tp, Paint.Align.CENTER)
+            } else {
+                val startSize = (fontSize * 0.84f).coerceAtLeast(6.5f)
+                val fittedSize = titleLines.minOf { line ->
+                    val lp = PdfGen.dualPaint(ctx, startSize, true, bnFont, enFont, INK_PRIMARY)
+                    PdfGen.shrinkMixedToFit(lp, line, maxTextW, minSize = 5.5f)
+                    lp.bn.textSize
+                }
+                val lp = PdfGen.dualPaint(ctx, fittedSize, true, bnFont, enFont, INK_PRIMARY)
+                val lineStep = (fittedSize * 1.24f).coerceAtMost((h * 0.42f) / titleLines.size.coerceAtLeast(1))
+                val blockSpan = (titleLines.size - 1) * lineStep
+                val firstBaseline = faceCenterY - blockSpan / 2f - (lp.bn.ascent() + lp.bn.descent()) / 2f
+                titleLines.forEachIndexed { idx, line ->
+                    PdfGen.drawMixedText(c, line, cx, firstBaseline + idx * lineStep, lp, Paint.Align.CENTER)
+                }
+            }
             return
         }
 
@@ -2522,10 +2758,27 @@ object TestimonialPdfGen {
         c.drawRoundRect(rightSpiral, curlW * 0.35f, curlW * 0.35f, foldShadowFill)
         c.drawRoundRect(rightSpiral, curlW * 0.35f, curlW * 0.35f, outline)
 
-        val tp = PdfGen.dualPaint(ctx, fontSize, true, bnFont, enFont, INK_PRIMARY)
-        PdfGen.shrinkMixedToFit(tp, title, bodyRect.width() - 16f, minSize = 7.0f)
-        val textY = bodyRect.centerY() - (tp.bn.ascent() + tp.bn.descent()) / 2f
-        PdfGen.drawMixedText(c, title, cx, textY, tp, Paint.Align.CENTER)
+        val vecMaxW = bodyRect.width() - 16f
+        if (titleLines.size == 1) {
+            val tp = PdfGen.dualPaint(ctx, fontSize, true, bnFont, enFont, INK_PRIMARY)
+            PdfGen.shrinkMixedToFit(tp, titleLines.first(), vecMaxW, minSize = 7.0f)
+            val textY = bodyRect.centerY() - (tp.bn.ascent() + tp.bn.descent()) / 2f
+            PdfGen.drawMixedText(c, titleLines.first(), cx, textY, tp, Paint.Align.CENTER)
+        } else {
+            val startSize = (fontSize * 0.84f).coerceAtLeast(6.5f)
+            val fittedSize = titleLines.minOf { line ->
+                val lp = PdfGen.dualPaint(ctx, startSize, true, bnFont, enFont, INK_PRIMARY)
+                PdfGen.shrinkMixedToFit(lp, line, vecMaxW, minSize = 5.5f)
+                lp.bn.textSize
+            }
+            val lp = PdfGen.dualPaint(ctx, fittedSize, true, bnFont, enFont, INK_PRIMARY)
+            val lineStep = (fittedSize * 1.24f).coerceAtMost((bodyRect.height() * 0.86f) / titleLines.size.coerceAtLeast(1))
+            val blockSpan = (titleLines.size - 1) * lineStep
+            val firstBaseline = bodyRect.centerY() - blockSpan / 2f - (lp.bn.ascent() + lp.bn.descent()) / 2f
+            titleLines.forEachIndexed { idx, line ->
+                PdfGen.drawMixedText(c, line, cx, firstBaseline + idx * lineStep, lp, Paint.Align.CENTER)
+            }
+        }
     }
 
     private fun drawCertificateBorder(
