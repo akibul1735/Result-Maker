@@ -69,8 +69,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
@@ -892,9 +890,9 @@ fun SettingsScreen(
                 groupKey = "classes",
                 title = "শ্রেণি ব্যবস্থাপনা ও নতুন শ্রেণি",
                 subtitle = if (s.customClasses.isEmpty()) {
-                    "মূল ১ম–৫ম শ্রেণি চালু আছে · প্রাক-প্রাথমিক ও নতুন শ্রেণি যোগ করুন"
+                    "মূল ১ম–৫ম শ্রেণি · প্রয়োজনে নতুন শ্রেণি যোগ করুন"
                 } else {
-                    "মোট ${bn(allClassesList.size.toString())}টি শ্রেণি (নতুন ${bn(s.customClasses.size.toString())}টি)"
+                    "মোট ${bn(allClassesList.size.toString())}টি শ্রেণি (অতিরিক্ত ${bn(s.customClasses.size.toString())}টি)"
                 },
                 badgeText = "${bn(allClassesList.size.toString())}টি",
                 icon = Icons.Rounded.School,
@@ -902,127 +900,6 @@ fun SettingsScreen(
             ) {
                 TreeBranchItem(isLast = true) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        val prePrimaryDef = s.customClasses.find { cc ->
-                            cc.nameBn.contains("প্রাক") || cc.nameBn.contains("শিশু") ||
-                                cc.shortBn.contains("প্রাক") || cc.shortBn.contains("শিশু")
-                        }
-                        val preStuCnt = prePrimaryDef?.let { def -> students.count { it.cls == def.id } } ?: 0
-                        Surface(
-                            color = if (prePrimaryDef != null) TealSoft else SlateBg,
-                            border = BorderStroke(
-                                1.dp,
-                                if (prePrimaryDef != null) TealPrimary.copy(alpha = 0.55f) else SlateOutline
-                            ),
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                        Text(
-                                            text = "প্রাক-প্রাথমিক (শিশু) শ্রেণি",
-                                            fontSize = 13.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = if (prePrimaryDef != null) TealDark else SlateText
-                                        )
-                                        Text(
-                                            text = if (prePrimaryDef != null) {
-                                                "চালু আছে · ${bn(preStuCnt.toString())} জন শিক্ষার্থী · সমাপ্তি প্রত্যয়ন ও ফলাফল সক্রিয়"
-                                            } else {
-                                                "চালু করলে শ্রেণি তালিকা, শিক্ষক ও সমাপ্তি প্রত্যয়নপত্রে যুক্ত হবে"
-                                            },
-                                            fontSize = 10.5.sp,
-                                            color = SlateMuted
-                                        )
-                                    }
-                                    Switch(
-                                        checked = prePrimaryDef != null,
-                                        enabled = isAdmin,
-                                        onCheckedChange = { enable ->
-                                            if (enable && prePrimaryDef == null) {
-                                                val ok = onAddCustomClass("প্রাক-প্রাথমিক", "প্রাক", 1)
-                                                if (ok) {
-                                                    onShowMessage("প্রাক-প্রাথমিক শ্রেণি চালু করা হয়েছে")
-                                                }
-                                            } else if (!enable && prePrimaryDef != null) {
-                                                if (preStuCnt == 0) {
-                                                    onRemoveCustomClass(prePrimaryDef.id)
-                                                    onShowMessage("প্রাক-প্রাথমিক শ্রেণি বন্ধ করা হয়েছে")
-                                                } else {
-                                                    pendingRemoveCustomClass = prePrimaryDef
-                                                }
-                                            }
-                                        },
-                                        colors = SwitchDefaults.colors(
-                                            checkedThumbColor = Color.White,
-                                            checkedTrackColor = TealPrimary
-                                        ),
-                                        modifier = Modifier.testTag("settings_preprimary_toggle")
-                                    )
-                                }
-                                if (prePrimaryDef != null) {
-                                    val preId = prePrimaryDef.id
-                                    Row(
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        OutlinedTextField(
-                                            value = s.teachers[preId] ?: "",
-                                            onValueChange = { v ->
-                                                if (isAdmin) s = s.copy(teachers = s.teachers + (preId to v))
-                                            },
-                                            enabled = isAdmin,
-                                            label = { Text("প্রাক-প্রাথমিক শ্রেণি শিক্ষক", fontSize = 11.sp) },
-                                            placeholder = { Text("যেমন: নওরিন আলম শোভা", fontSize = 11.sp) },
-                                            singleLine = true,
-                                            modifier = Modifier
-                                                .weight(1.1f)
-                                                .testTag("settings_preprimary_teacher_input")
-                                        )
-                                        OutlinedTextField(
-                                            value = s.teacherMobiles[preId] ?: "",
-                                            onValueChange = { v ->
-                                                if (isAdmin) s = s.copy(teacherMobiles = s.teacherMobiles + (preId to v))
-                                            },
-                                            enabled = isAdmin,
-                                            label = { Text("মোবাইল", fontSize = 11.sp) },
-                                            singleLine = true,
-                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                                            modifier = Modifier
-                                                .weight(0.8f)
-                                                .testTag("settings_preprimary_mobile_input")
-                                        )
-                                    }
-                                    if (isAdmin && (
-                                            (s.teachers[preId] ?: "") != (settings.teachers[preId] ?: "") ||
-                                                (s.teacherMobiles[preId] ?: "") != (settings.teacherMobiles[preId] ?: "")
-                                            )
-                                    ) {
-                                        Button(
-                                            onClick = {
-                                                onUpdateSettings(s)
-                                                onShowMessage("প্রাক-প্রাথমিক শ্রেণি শিক্ষকের তথ্য সংরক্ষিত হয়েছে")
-                                            },
-                                            shape = RoundedCornerShape(8.dp),
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .heightIn(min = 48.dp)
-                                                .testTag("settings_preprimary_save_btn")
-                                        ) {
-                                            Text("শ্রেণি শিক্ষক সংরক্ষণ করুন")
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
                         allClassesList.forEach { cDef ->
                             val stuCnt = students.count { it.cls == cDef.id }
                             Surface(

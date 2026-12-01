@@ -500,6 +500,36 @@ class ResultMakerViewModel(
                 }
         }
 
+        // Seed Pre-Primary as a normal default class once for existing schools that do not yet have it
+        viewModelScope.launch {
+            activeSchool
+                .distinctUntilChanged { old, new ->
+                    old?.id == new?.id && old?.settings?.customClasses == new?.settings?.customClasses
+                }
+                .collectLatest { school ->
+                    if (school == null || !school.isAdmin(currentUserId)) return@collectLatest
+                    val hasPrePrimary = school.settings.customClasses.any { cc ->
+                        cc.nameBn.contains("প্রাক") || cc.nameBn.contains("শিশু") ||
+                            cc.shortBn.contains("প্রাক") || cc.shortBn.contains("শিশু")
+                    }
+                    if (hasPrePrimary) return@collectLatest
+                    val uiPrefs = appContext.getSharedPreferences("kgps_app_ui_prefs", Context.MODE_PRIVATE)
+                    val seedKey = "preprimary_seeded_${school.id}"
+                    if (uiPrefs.getBoolean(seedKey, false)) return@collectLatest
+                    val nextId = nextAvailableCustomClassId(school.settings.customClasses) ?: return@collectLatest
+                    uiPrefs.edit().putBoolean(seedKey, true).apply()
+                    val preDef = CustomClassDef(
+                        id = nextId,
+                        nameBn = "প্রাক-প্রাথমিক",
+                        shortBn = "প্রাক",
+                        syllabusTier = 1
+                    )
+                    val updatedCustom = (school.settings.customClasses + preDef).sortedBy { it.id }
+                    SchoolClassRegistry.update(updatedCustom)
+                    cloudRepo.updateSchoolSettings(school, school.settings.copy(customClasses = updatedCustom))
+                }
+        }
+
         // Pre-sync all school blank sheet templates from Firestore into local offline cache
         viewModelScope.launch {
             combine(
@@ -1780,6 +1810,9 @@ class ResultMakerViewModel(
                 .onSuccess {
                     val msg = buildString {
                         append("ইমপোর্ট সম্পন্ন: নতুন ${bn(summary.addedCount.toString())} জন, হালনাগাদ ${bn(summary.updatedCount.toString())} জন")
+                        if (summary.skippedDuplicateCount > 0) {
+                            append(", ডুপ্লিকেট বাদ ${bn(summary.skippedDuplicateCount.toString())} জন")
+                        }
                         if (summary.createdClasses.isNotEmpty() && isUserAdmin) {
                             append(", নতুন শ্রেণি ${bn(summary.createdClasses.size.toString())}টি")
                         }

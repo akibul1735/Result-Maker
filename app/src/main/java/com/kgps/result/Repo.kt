@@ -1074,8 +1074,16 @@ object Repo {
         val addedCount: Int,
         val updatedCount: Int,
         val createdFields: List<CustomFieldDef>,
-        val createdClasses: List<CustomClassDef> = emptyList()
+        val createdClasses: List<CustomClassDef> = emptyList(),
+        val skippedDuplicateCount: Int = 0
     )
+
+    fun normalizeStudentNameForDup(name: String): String {
+        val nfc = Normalizer.normalize(name, Normalizer.Form.NFC)
+        return nfc.trim()
+            .replace(Regex("\\s+"), " ")
+            .lowercase()
+    }
 
     private fun matchSemanticColumn(
         header: String,
@@ -1217,12 +1225,13 @@ object Repo {
     @JvmOverloads
     fun applyMappedCsvImport(
         rows: List<List<String>>,
-        columns: List<CsvColMapping>,
+        columns: List<Repo.CsvColMapping>,
         existingStudents: List<Student>,
         existingSettings: Settings,
         defaultCls: Int = 1,
         sharedWorkingDaysByTerm: Map<Int, String> = emptyMap(),
-        classOverrides: Map<String, ClassResolver.ClassOverride> = emptyMap()
+        classOverrides: Map<String, ClassResolver.ClassOverride> = emptyMap(),
+        skipExistingDuplicates: Boolean = false
     ): CsvImportSummary {
         if (rows.size < 2) return CsvImportSummary(existingStudents, existingSettings, 0, 0, emptyList(), emptyList())
 
@@ -1280,7 +1289,17 @@ object Repo {
         val out = existingStudents.toMutableList()
         var addedCount = 0
         var updatedCount = 0
+        var skippedDuplicateCount = 0
         val autoRollByCls = mutableMapOf<Int, Int>()
+        val existingRollPairs = existingStudents.map { it.cls to it.roll }.toSet()
+        val existingNamePairs = existingStudents
+            .mapNotNull { st ->
+                val norm = normalizeStudentNameForDup(st.name)
+                if (norm.isBlank()) null else (st.cls to norm)
+            }
+            .toSet()
+        val seenCsvRollPairs = mutableSetOf<Pair<Int, Int>>()
+        val seenCsvNamePairs = mutableSetOf<Pair<Int, String>>()
 
         for (r in rows.drop(1)) {
             if (r.all { it.isBlank() }) continue
@@ -1365,12 +1384,27 @@ object Repo {
             val cls = clsVal ?: defaultCls
             if (cls !in 1..20) continue
             if (rollVal == null && stdMap["name"].isNullOrBlank()) continue
+            val normName = normalizeStudentNameForDup(stdMap["name"].orEmpty())
+            if (skipExistingDuplicates) {
+                val isDupRollExisting = rollVal != null && (cls to rollVal) in existingRollPairs
+                val isDupNameExisting = normName.isNotBlank() && (cls to normName) in existingNamePairs
+                val isDupRollCsv = rollVal != null && (cls to rollVal) in seenCsvRollPairs
+                val isDupNameCsv = normName.isNotBlank() && (cls to normName) in seenCsvNamePairs
+                if (isDupRollExisting || isDupNameExisting || isDupRollCsv || isDupNameCsv) {
+                    skippedDuplicateCount++
+                    continue
+                }
+            }
             val roll = rollVal ?: run {
                 val nextAuto = (autoRollByCls[cls] ?: out.filter { it.cls == cls }.maxOfOrNull { it.roll } ?: 0) + 1
                 autoRollByCls[cls] = nextAuto
                 nextAuto
             }
             if (roll !in 1..9999) continue
+            seenCsvRollPairs.add(cls to roll)
+            if (normName.isNotBlank()) {
+                seenCsvNamePairs.add(cls to normName)
+            }
 
             val pos = out.indexOfFirst { it.cls == cls && it.roll == roll }
             val base = if (pos >= 0) out[pos] else Student(UUID.randomUUID().toString(), cls, roll, "")
@@ -1525,7 +1559,8 @@ object Repo {
             addedCount = addedCount,
             updatedCount = updatedCount,
             createdFields = createdFields,
-            createdClasses = createdClasses
+            createdClasses = createdClasses,
+            skippedDuplicateCount = skippedDuplicateCount
         )
     }
 

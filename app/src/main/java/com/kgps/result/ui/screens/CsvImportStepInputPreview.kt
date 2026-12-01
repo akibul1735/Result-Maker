@@ -49,6 +49,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -67,6 +69,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kgps.result.ClassResolver
+import com.kgps.result.CsvDetectedClassSummary
 import com.kgps.result.CsvRowStatus
 import com.kgps.result.CsvValidatedRow
 import com.kgps.result.CsvValidationReport
@@ -74,6 +77,7 @@ import com.kgps.result.Repo
 import com.kgps.result.Settings
 import com.kgps.result.activeSchoolClasses
 import com.kgps.result.bn
+import com.kgps.result.classNameBn
 import com.kgps.result.classShortBn
 import com.kgps.result.fromBn
 import com.kgps.result.subjectsFor
@@ -124,7 +128,12 @@ fun CsvStepInputAndMapping(
     onClassOverridesChange: (Map<String, ClassResolver.ClassOverride>) -> Unit = {},
     onPickFile: () -> Unit,
     onPasteClipboard: () -> Unit,
-    onGoToPreview: () -> Unit
+    onGoToPreview: () -> Unit,
+    validationReport: CsvValidationReport? = null,
+    selectedClassFilter: Int? = null,
+    onSelectedClassFilterChange: (Int?) -> Unit = {},
+    skipDuplicates: Boolean = false,
+    onSkipDuplicatesChange: (Boolean) -> Unit = {}
 ) {
     var mappingExpanded by remember(columns.size) {
         mutableStateOf(columns.any { it.isNew })
@@ -355,6 +364,18 @@ fun CsvStepInputAndMapping(
                             classOverrides = classOverrides,
                             onClassOverridesChange = onClassOverridesChange,
                             tagPrefix = "csv"
+                        )
+                    }
+                    if (validationReport != null && validationReport.totalRows > 0) {
+                        CsvClassFilterAndDuplicateCard(
+                            detectedClasses = validationReport.detectedClassSummaries,
+                            totalUsableRows = validationReport.rows.count { it.status != CsvRowStatus.ERROR },
+                            duplicateCount = validationReport.duplicateCount,
+                            selectedClassFilter = selectedClassFilter,
+                            onSelectedClassFilterChange = onSelectedClassFilterChange,
+                            skipDuplicates = skipDuplicates,
+                            onSkipDuplicatesChange = onSkipDuplicatesChange,
+                            tagPrefix = "csv_map"
                         )
                     }
 
@@ -752,6 +773,157 @@ private fun CsvColumnMappingCard(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
+fun CsvClassFilterAndDuplicateCard(
+    detectedClasses: List<CsvDetectedClassSummary>,
+    totalUsableRows: Int,
+    duplicateCount: Int,
+    selectedClassFilter: Int?,
+    onSelectedClassFilterChange: (Int?) -> Unit,
+    skipDuplicates: Boolean,
+    onSkipDuplicatesChange: (Boolean) -> Unit,
+    tagPrefix: String = "csv"
+) {
+    val activeSummary = selectedClassFilter?.let { selId ->
+        detectedClasses.find { it.clsId == selId }
+    }
+    val scopedDupCount = activeSummary?.duplicateRows ?: duplicateCount
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = Color.White),
+        border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.35f)),
+        shape = RoundedCornerShape(12.dp)
+    ) {
+        Column(
+            modifier = Modifier.padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (detectedClasses.isNotEmpty()) {
+                Text(
+                    "কোন শ্রেণি ইমপোর্ট করবেন (একক শ্রেণি ফিল্টার)",
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = TealDark
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    val isAllSel = selectedClassFilter == null
+                    FilterChip(
+                        selected = isAllSel,
+                        onClick = { onSelectedClassFilterChange(null) },
+                        colors = appFilterChipColors(),
+                        border = appFilterChipBorder(isAllSel),
+                        label = {
+                            Text(
+                                "সব শ্রেণি (${bn(totalUsableRows.toString())})",
+                                fontSize = 11.sp,
+                                fontWeight = if (isAllSel) FontWeight.Bold else FontWeight.Normal
+                            )
+                        },
+                        modifier = Modifier.testTag("${tagPrefix}_class_filter_all")
+                    )
+                    detectedClasses.forEach { cs ->
+                        val isClsSel = selectedClassFilter == cs.clsId
+                        val chipLabel = when {
+                            skipDuplicates && cs.duplicateRows > 0 && cs.newRows > 0 ->
+                                "${cs.label} (${bn(cs.newRows.toString())} নতুন)"
+                            skipDuplicates && cs.duplicateRows > 0 && cs.newRows == 0 ->
+                                "${cs.label} (${bn(cs.totalRows.toString())} · আগে আছে)"
+                            else ->
+                                "${cs.label} (${bn(cs.totalRows.toString())})"
+                        }
+                        FilterChip(
+                            selected = isClsSel,
+                            onClick = {
+                                onSelectedClassFilterChange(if (isClsSel) null else cs.clsId)
+                            },
+                            colors = appFilterChipColors(),
+                            border = appFilterChipBorder(isClsSel),
+                            label = {
+                                Text(
+                                    chipLabel,
+                                    fontSize = 11.sp,
+                                    fontWeight = if (isClsSel) FontWeight.Bold else FontWeight.Normal
+                                )
+                            },
+                            modifier = Modifier.testTag("${tagPrefix}_class_filter_${cs.clsId}")
+                        )
+                    }
+                }
+                if (activeSummary != null) {
+                    Surface(
+                        color = TealSoft,
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.25f))
+                    ) {
+                        Text(
+                            "শুধু \"${activeSummary.fullNameBn}\" শ্রেণি ইমপোর্ট হবে — অন্য শ্রেণির তথ্য বাদ থাকবে",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = TealDark,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                        )
+                    }
+                }
+            }
+
+            Surface(
+                color = if (skipDuplicates) TealSoft else AmberBg,
+                shape = RoundedCornerShape(10.dp),
+                border = BorderStroke(
+                    1.dp,
+                    if (skipDuplicates) TealPrimary.copy(alpha = 0.35f) else AmberBorder
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onSkipDuplicatesChange(!skipDuplicates) }
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            "ডুপ্লিকেট তথ্য প্রতিরোধ (আগে থাকা শিক্ষার্থী বাদ)",
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (skipDuplicates) TealDark else AmberNotice
+                        )
+                        val desc = when {
+                            skipDuplicates && scopedDupCount > 0 ->
+                                "অ্যাপে আগেই আছে বা CSV-তে পুনরাবৃত্ত ${bn(scopedDupCount.toString())}টি সারি স্বয়ংক্রিয়ভাবে বাদ থাকবে"
+                            skipDuplicates ->
+                                "চালু আছে — একই শ্রেণি ও রোল বা নাম থাকলে পুনরায় ইমপোর্ট হবে না"
+                            else ->
+                                "বন্ধ আছে — একই শ্রেণি ও রোলের পুরনো শিক্ষার্থীর তথ্য হালনাগাদ হবে"
+                        }
+                        Text(desc, fontSize = 10.5.sp, color = SlateMuted)
+                    }
+                    Switch(
+                        checked = skipDuplicates,
+                        onCheckedChange = onSkipDuplicatesChange,
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Color.White,
+                            checkedTrackColor = TealPrimary
+                        ),
+                        modifier = Modifier.testTag("${tagPrefix}_skip_duplicates_switch")
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
 fun CsvStepPreviewAndSave(
     report: CsvValidationReport,
     selectedRowIndices: Set<Int>,
@@ -760,7 +932,11 @@ fun CsvStepPreviewAndSave(
     onClearSelection: () -> Unit,
     filter: CsvPreviewFilter,
     onFilterChange: (CsvPreviewFilter) -> Unit,
-    onJumpToInput: () -> Unit
+    onJumpToInput: () -> Unit,
+    selectedClassFilter: Int? = null,
+    onSelectedClassFilterChange: (Int?) -> Unit = {},
+    skipDuplicates: Boolean = false,
+    onSkipDuplicatesChange: (Boolean) -> Unit = {}
 ) {
     if (report.totalRows == 0) {
         Column(
@@ -791,13 +967,59 @@ fun CsvStepPreviewAndSave(
         return
     }
 
-    val filteredRows = remember(report.rows, filter) {
+    val classScopedRows = remember(report.rows, selectedClassFilter) {
+        if (selectedClassFilter == null) report.rows
+        else report.rows.filter { it.resolvedCls == selectedClassFilter }
+    }
+    val filteredRows = remember(classScopedRows, filter, skipDuplicates) {
         when (filter) {
-            CsvPreviewFilter.ALL -> report.rows
-            CsvPreviewFilter.ISSUES -> report.rows.filter { it.status != CsvRowStatus.VALID }
-            CsvPreviewFilter.ADD -> report.rows.filter { it.status != CsvRowStatus.ERROR && !it.isUpdate }
-            CsvPreviewFilter.UPDATE -> report.rows.filter { it.status != CsvRowStatus.ERROR && it.isUpdate }
+            CsvPreviewFilter.ALL -> classScopedRows
+            CsvPreviewFilter.ISSUES -> classScopedRows.filter {
+                it.status != CsvRowStatus.VALID ||
+                    (skipDuplicates && (it.isDuplicateInExisting || it.isDuplicateWithinCsv))
+            }
+            CsvPreviewFilter.ADD -> classScopedRows.filter {
+                it.status != CsvRowStatus.ERROR &&
+                    !it.isUpdate &&
+                    !(skipDuplicates && (it.isDuplicateInExisting || it.isDuplicateWithinCsv)) &&
+                    !it.isDuplicateWithinCsv
+            }
+            CsvPreviewFilter.UPDATE -> classScopedRows.filter {
+                it.status != CsvRowStatus.ERROR &&
+                    it.isUpdate &&
+                    !(skipDuplicates && (it.isDuplicateInExisting || it.isDuplicateWithinCsv)) &&
+                    !it.isDuplicateWithinCsv
+            }
         }
+    }
+
+    val usableScoped = remember(classScopedRows) { classScopedRows.filter { it.status != CsvRowStatus.ERROR } }
+    val dupSkippedScopedCount = remember(usableScoped, skipDuplicates) {
+        if (skipDuplicates) {
+            usableScoped.count { it.isDuplicateInExisting || it.isDuplicateWithinCsv }
+        } else {
+            usableScoped.count { it.isDuplicateWithinCsv }
+        }
+    }
+    val newScopedCount = remember(usableScoped, skipDuplicates) {
+        usableScoped.count {
+            !it.isUpdate &&
+                !(skipDuplicates && (it.isDuplicateInExisting || it.isDuplicateWithinCsv)) &&
+                !it.isDuplicateWithinCsv
+        }
+    }
+    val updateScopedCount = remember(usableScoped, skipDuplicates) {
+        if (skipDuplicates) 0 else usableScoped.count { it.isUpdate && !it.isDuplicateWithinCsv }
+    }
+    val warningScopedCount = remember(classScopedRows) {
+        classScopedRows.count { it.status == CsvRowStatus.WARNING }
+    }
+    val errorScopedCount = remember(classScopedRows) {
+        classScopedRows.count { it.status == CsvRowStatus.ERROR }
+    }
+    val scopedAutoCreatedClasses = remember(report.autoCreatedClasses, selectedClassFilter) {
+        if (selectedClassFilter == null) report.autoCreatedClasses
+        else report.autoCreatedClasses.filter { it.id == selectedClassFilter }
     }
 
     Column(
@@ -822,7 +1044,18 @@ fun CsvStepPreviewAndSave(
             }
         }
 
-        if (report.autoCreatedClasses.isNotEmpty()) {
+        CsvClassFilterAndDuplicateCard(
+            detectedClasses = report.detectedClassSummaries,
+            totalUsableRows = report.rows.count { it.status != CsvRowStatus.ERROR },
+            duplicateCount = report.duplicateCount,
+            selectedClassFilter = selectedClassFilter,
+            onSelectedClassFilterChange = onSelectedClassFilterChange,
+            skipDuplicates = skipDuplicates,
+            onSkipDuplicatesChange = onSkipDuplicatesChange,
+            tagPrefix = "csv_preview"
+        )
+
+        if (scopedAutoCreatedClasses.isNotEmpty()) {
             Surface(
                 color = TealSoft,
                 shape = RoundedCornerShape(10.dp),
@@ -835,7 +1068,7 @@ fun CsvStepPreviewAndSave(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
-                        "অ্যাপের তালিকায় না থাকা নতুন শ্রেণি স্বয়ংক্রিয়ভাবে যুক্ত হবে (${bn(report.autoCreatedClasses.size.toString())}টি):",
+                        "অ্যাপের তালিকায় না থাকা নতুন শ্রেণি স্বয়ংক্রিয়ভাবে যুক্ত হবে (${bn(scopedAutoCreatedClasses.size.toString())}টি):",
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.Bold,
                         color = TealDark
@@ -844,7 +1077,7 @@ fun CsvStepPreviewAndSave(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        report.autoCreatedClasses.forEach { pc ->
+                        scopedAutoCreatedClasses.forEach { pc ->
                             Surface(
                                 color = TealContainer,
                                 shape = RoundedCornerShape(6.dp),
@@ -864,7 +1097,7 @@ fun CsvStepPreviewAndSave(
             }
         }
 
-        if (report.excludedNonClassCount > 0) {
+        if (report.excludedNonClassCount > 0 && selectedClassFilter == null) {
             Surface(
                 color = SlateBg,
                 shape = RoundedCornerShape(10.dp),
@@ -915,10 +1148,14 @@ fun CsvStepPreviewAndSave(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            MetricPill("নতুন", bn(report.validAddCount.toString()), EmeraldGrade, TealSoft, Modifier.weight(1f))
-            MetricPill("হালনাগাদ", bn(report.validUpdateCount.toString()), TealDark, TealContainer.copy(alpha = 0.55f), Modifier.weight(1f))
-            MetricPill("সতর্কতা", bn(report.warningCount.toString()), AmberNotice, AmberBg, Modifier.weight(1f))
-            MetricPill("ত্রুটি/বাদ", bn(report.errorCount.toString()), RoseDanger, RoseBg, Modifier.weight(1f))
+            MetricPill("নতুন", bn(newScopedCount.toString()), EmeraldGrade, TealSoft, Modifier.weight(1f))
+            if (skipDuplicates) {
+                MetricPill("ডুপ্লিকেট বাদ", bn(dupSkippedScopedCount.toString()), AmberNotice, AmberBg, Modifier.weight(1f))
+            } else {
+                MetricPill("হালনাগাদ", bn(updateScopedCount.toString()), TealDark, TealContainer.copy(alpha = 0.55f), Modifier.weight(1f))
+            }
+            MetricPill("সতর্কতা", bn(warningScopedCount.toString()), AmberNotice, AmberBg, Modifier.weight(1f))
+            MetricPill("ত্রুটি/বাদ", bn(errorScopedCount.toString()), RoseDanger, RoseBg, Modifier.weight(1f))
         }
 
         // Filters & bulk select
@@ -978,6 +1215,7 @@ fun CsvStepPreviewAndSave(
                 CsvPreviewRowCard(
                     row = row,
                     selected = selectedRowIndices.contains(row.dataRowIndex),
+                    skipDuplicates = skipDuplicates,
                     onToggle = { onToggleRow(row.dataRowIndex) }
                 )
             }
@@ -1013,19 +1251,23 @@ private fun MetricPill(
 private fun CsvPreviewRowCard(
     row: CsvValidatedRow,
     selected: Boolean,
+    skipDuplicates: Boolean = false,
     onToggle: () -> Unit
 ) {
     val isError = row.status == CsvRowStatus.ERROR
     val isExcluded = row.isExcludedNonClass
+    val isDupBlocked = !isError && !isExcluded && (row.isDuplicateWithinCsv || (skipDuplicates && row.isDuplicateInExisting))
+    val isInteractive = !isError && !isDupBlocked
     val bg = when {
         isExcluded -> SlateBg
+        isDupBlocked -> SlateBg
         row.status == CsvRowStatus.ERROR -> RoseBg
         row.status == CsvRowStatus.WARNING -> AmberBg
         selected -> TealContainer.copy(alpha = 0.4f)
         else -> Color.White
     }
     val border = when {
-        isExcluded -> SlateOutline
+        isExcluded || isDupBlocked -> SlateOutline
         row.status == CsvRowStatus.ERROR -> RoseDanger.copy(alpha = 0.4f)
         row.status == CsvRowStatus.WARNING -> if (selected) AmberNotice else AmberBorder
         selected -> TealPrimary
@@ -1033,12 +1275,13 @@ private fun CsvPreviewRowCard(
     }
     val badgeText = when {
         isExcluded -> "বাদ"
+        isDupBlocked -> "ডুপ্লিকেট"
         isError -> "ত্রুটি"
         row.isUpdate -> "হালনাগাদ"
         else -> "নতুন"
     }
     val badgeColor = when {
-        isExcluded -> SlateMuted
+        isExcluded || isDupBlocked -> SlateMuted
         isError -> RoseDanger
         row.isUpdate -> TealPrimary
         else -> EmeraldGrade
@@ -1047,9 +1290,9 @@ private fun CsvPreviewRowCard(
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .then(if (!isError) Modifier.clickable(onClick = onToggle) else Modifier),
+            .then(if (isInteractive) Modifier.clickable(onClick = onToggle) else Modifier),
         colors = CardDefaults.cardColors(containerColor = bg),
-        border = BorderStroke(if (!isError && selected) 1.8.dp else 1.dp, border),
+        border = BorderStroke(if (isInteractive && selected) 1.8.dp else 1.dp, border),
         shape = RoundedCornerShape(10.dp)
     ) {
         Row(
@@ -1058,9 +1301,9 @@ private fun CsvPreviewRowCard(
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Checkbox(
-                checked = !isError && selected,
-                onCheckedChange = { if (!isError) onToggle() },
-                enabled = !isError,
+                checked = isInteractive && selected,
+                onCheckedChange = { if (isInteractive) onToggle() },
+                enabled = isInteractive,
                 modifier = Modifier.testTag("csv_row_check_${row.dataRowIndex}")
             )
             Column(

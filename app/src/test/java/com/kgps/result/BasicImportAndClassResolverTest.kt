@@ -438,6 +438,138 @@ class BasicImportAndClassResolverTest {
         return baos.toByteArray()
     }
 
+    @Test
+    fun singleClassFilterAndDuplicatePrevention_importsOnlyPrePrimaryAndSkipsExistingClassOne() {
+        val preSettings = DEFAULT_SETTINGS
+        SchoolClassRegistry.update(preSettings.customClasses)
+
+        val existing = listOf(
+            Student(id = "e-1-1", cls = 1, roll = 1, name = "মোসাঃ ছিনতিয়া", guardian = "পূর্বের অভিভাবক"),
+            Student(id = "e-1-2", cls = 1, roll = 2, name = "তানভীর হাসান"),
+            Student(id = "e-2-1", cls = 2, roll = 1, name = "মাহি")
+        )
+        val csv = """
+            শ্রেণি,রোল,নাম,পিতার নাম
+            প্রাক-প্রাথমিক,২৬,মো. আলিফ মোল্যা,মোঃ করিম মোল্যা
+            প্রাক-প্রাথমিক,২৭,সাদিয়া ইসলাম,মোঃ রফিক
+            ১ম,১,মোসাঃ ছিনতিয়া,নতুন অভিভাবক
+            ১ম,২,তানভীর হাসান,
+            ২য়,১,মাহি,
+        """.trimIndent()
+
+        val parsed = Repo.parseSmartCsvSheet(csv)
+        val cols = Repo.detectCsvColumns(parsed.rows, preSettings.customFields, profileOnly = true)
+        val report = CsvImportAssistant.validateCsvData(
+            parsedRows = parsed.rows,
+            columns = cols,
+            existingStudents = existing,
+            fallbackCls = 1,
+            customClasses = preSettings.customClasses,
+            skipExistingDuplicates = true
+        )
+
+        assertEquals(3, report.duplicateCount)
+        assertEquals(listOf(6, 1, 2), report.detectedClassSummaries.map { it.clsId })
+        val preSummary = report.detectedClassSummaries.first { it.clsId == 6 }
+        assertEquals(2, preSummary.newRows)
+        assertEquals(0, preSummary.duplicateRows)
+        val c1Summary = report.detectedClassSummaries.first { it.clsId == 1 }
+        assertEquals(0, c1Summary.newRows)
+        assertEquals(2, c1Summary.duplicateRows)
+
+        // 1. Filter to Pre-Primary (6) only
+        val preOnlySummary = CsvImportAssistant.buildFilteredImportSummary(
+            parsedRows = parsed.rows,
+            columns = cols,
+            selectedDataRowIndices = setOf(0, 1, 2, 3, 4),
+            existingStudents = existing,
+            existingSettings = preSettings,
+            fallbackCls = 1,
+            selectedClassFilter = 6,
+            skipExistingDuplicates = true
+        )!!
+        assertEquals(2, preOnlySummary.addedCount)
+        assertEquals(0, preOnlySummary.updatedCount)
+        assertEquals(0, preOnlySummary.skippedDuplicateCount)
+        assertEquals(5, preOnlySummary.students.size)
+        assertEquals(2, preOnlySummary.students.count { it.cls == 6 })
+        assertEquals("পূর্বের অভিভাবক", preOnlySummary.students.first { it.id == "e-1-1" }.guardian)
+
+        // 2. Even without class filter, skipExistingDuplicates prevents re-importing Class 1 & 2
+        val allWithDupSkip = CsvImportAssistant.buildFilteredImportSummary(
+            parsedRows = parsed.rows,
+            columns = cols,
+            selectedDataRowIndices = setOf(0, 1, 2, 3, 4),
+            existingStudents = existing,
+            existingSettings = preSettings,
+            fallbackCls = 1,
+            selectedClassFilter = null,
+            skipExistingDuplicates = true
+        )!!
+        assertEquals(2, allWithDupSkip.addedCount)
+        assertEquals(0, allWithDupSkip.updatedCount)
+        assertEquals(3, allWithDupSkip.skippedDuplicateCount)
+        assertEquals(5, allWithDupSkip.students.size)
+        assertEquals("পূর্বের অভিভাবক", allWithDupSkip.students.first { it.id == "e-1-1" }.guardian)
+    }
+
+    @Test
+    fun duplicatePrevention_catchesSameNameWithBlankOrDifferentRollAndIntraCsvDuplicates() {
+        SchoolClassRegistry.update(DEFAULT_SETTINGS.customClasses)
+        val existing = listOf(
+            Student(id = "e-1-1", cls = 1, roll = 1, name = "মোসাঃ ছিনতিয়া")
+        )
+        val csv = """
+            শ্রেণি,রোল,নাম
+            ১ম,,মোসাঃ ছিনতিয়া
+            ১ম,৫,মোসাঃ  ছিনতিয়া
+            প্রাক-প্রাথমিক,২৬,মো. আলিফ মোল্যা
+            প্রাক-প্রাথমিক,২৬,মো. আলিফ মোল্যা
+        """.trimIndent()
+
+        val parsed = Repo.parseSmartCsvSheet(csv)
+        val cols = Repo.detectCsvColumns(parsed.rows, emptyList(), profileOnly = true)
+        val report = CsvImportAssistant.validateCsvData(
+            parsedRows = parsed.rows,
+            columns = cols,
+            existingStudents = existing,
+            fallbackCls = 1,
+            customClasses = DEFAULT_SETTINGS.customClasses,
+            skipExistingDuplicates = true
+        )
+
+        assertTrue(report.rows[0].isDuplicateInExisting)
+        assertTrue(report.rows[1].isDuplicateInExisting)
+        assertFalse(report.rows[2].isDuplicateWithinCsv)
+        assertTrue(report.rows[3].isDuplicateWithinCsv)
+
+        val summary = Repo.applyMappedCsvImport(
+            rows = parsed.rows,
+            columns = cols,
+            existingStudents = existing,
+            existingSettings = DEFAULT_SETTINGS,
+            defaultCls = 1,
+            skipExistingDuplicates = true
+        )
+        assertEquals(1, summary.addedCount)
+        assertEquals(0, summary.updatedCount)
+        assertEquals(3, summary.skippedDuplicateCount)
+        assertEquals(2, summary.students.size)
+        assertEquals(listOf("মোসাঃ ছিনতিয়া", "মো. আলিফ মোল্যা"), summary.students.map { it.name })
+    }
+
+    @Test
+    fun defaultSettings_includesPrePrimaryClassNormally() {
+        val pre = DEFAULT_SETTINGS.customClasses.find { it.id == 6 }
+        assertNotNull(pre)
+        assertEquals("প্রাক-প্রাথমিক", pre!!.nameBn)
+        assertEquals("প্রাক", pre.shortBn)
+        assertEquals(1, pre.syllabusTier)
+
+        val classes = activeSchoolClasses(DEFAULT_SETTINGS)
+        assertEquals(listOf(1, 2, 3, 4, 5, 6), classes.map { it.id })
+    }
+
     private fun escapeXml(s: String): String = s
         .replace("&", "&amp;")
         .replace("<", "&lt;")

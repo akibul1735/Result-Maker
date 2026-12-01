@@ -145,8 +145,6 @@ internal fun TestimonialClassAndRollTab(
     rollToText: String,
     missingInfoCount: Int,
     selectedStudentsCount: Int,
-    isAdmin: Boolean = true,
-    onEnablePrePrimaryClass: (() -> Unit)? = null,
     onSelectClasses: (selectedClasses: List<Int>, primaryClass: Int) -> Unit,
     onUpdateConfig: (TestimonialConfig) -> Unit,
     onRollFromChange: (String) -> Unit,
@@ -486,23 +484,6 @@ internal fun TestimonialClassAndRollTab(
                                 )
                             }
                         }
-                    }
-                }
-                if (TestimonialPlanner.findPrePrimaryClassId(settings, allowedClasses) == null &&
-                    isAdmin &&
-                    onEnablePrePrimaryClass != null
-                ) {
-                    OutlinedButton(
-                        onClick = onEnablePrePrimaryClass,
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .testTag("testimonial_enable_preprimary_btn")
-                    ) {
-                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("প্রাক-প্রাথমিক শ্রেণি চালু করুন", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }

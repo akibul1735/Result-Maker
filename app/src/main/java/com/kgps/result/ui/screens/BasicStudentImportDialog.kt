@@ -75,6 +75,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.kgps.result.ClassResolver
 import com.kgps.result.CsvImportAssistant
 import com.kgps.result.CsvRowStatus
+import com.kgps.result.CsvValidationReport
 import com.kgps.result.Repo
 import com.kgps.result.Settings
 import com.kgps.result.Student
@@ -200,6 +201,9 @@ fun BasicStudentImportDialog(
         ClassResolver.detectExcludedNonClasses(rawClsValues, settings.customClasses, classOverrides)
     }
 
+    var selectedClassFilter by remember(rawText) { mutableStateOf<Int?>(null) }
+    var skipDuplicates by remember { mutableStateOf(true) }
+
     val validationReport = remember(
         parsedRows,
         columns,
@@ -207,7 +211,8 @@ fun BasicStudentImportDialog(
         fallbackCls,
         settings.customClasses,
         settings.customFields,
-        classOverrides
+        classOverrides,
+        skipDuplicates
     ) {
         CsvImportAssistant.validateCsvData(
             parsedRows = parsedRows,
@@ -217,14 +222,25 @@ fun BasicStudentImportDialog(
             sharedWorkingDaysByTerm = emptyMap(),
             customClasses = settings.customClasses,
             classOverrides = classOverrides,
-            existingCustomFieldsCount = settings.customFields.size
+            existingCustomFieldsCount = settings.customFields.size,
+            skipExistingDuplicates = skipDuplicates
         )
     }
 
     var selectedRowIndices by remember { mutableStateOf<Set<Int>>(emptySet()) }
-    LaunchedEffect(validationReport) {
+    LaunchedEffect(validationReport, selectedClassFilter, skipDuplicates) {
+        if (selectedClassFilter != null &&
+            validationReport.detectedClassSummaries.none { it.clsId == selectedClassFilter }
+        ) {
+            selectedClassFilter = null
+        }
         selectedRowIndices = validationReport.rows
-            .filter { it.status != CsvRowStatus.ERROR }
+            .filter { row ->
+                row.status != CsvRowStatus.ERROR &&
+                    (selectedClassFilter == null || row.resolvedCls == selectedClassFilter) &&
+                    !row.isDuplicateWithinCsv &&
+                    (!skipDuplicates || !row.isDuplicateInExisting)
+            }
             .map { it.dataRowIndex }
             .toSet()
     }
@@ -237,7 +253,9 @@ fun BasicStudentImportDialog(
         students,
         settings,
         fallbackCls,
-        classOverrides
+        classOverrides,
+        selectedClassFilter,
+        skipDuplicates
     ) {
         CsvImportAssistant.buildFilteredImportSummary(
             parsedRows = parsedRows,
@@ -247,7 +265,9 @@ fun BasicStudentImportDialog(
             existingSettings = settings,
             fallbackCls = fallbackCls,
             sharedWorkingDaysByTerm = emptyMap(),
-            classOverrides = classOverrides
+            classOverrides = classOverrides,
+            selectedClassFilter = selectedClassFilter,
+            skipExistingDuplicates = skipDuplicates
         )
     }
 
@@ -293,7 +313,11 @@ fun BasicStudentImportDialog(
     val pendingNewFields = remember(columns, settings.customFields) {
         columns.filter { it.targetType == "create_new" }
     }
-    val pendingSchemaAdditions = pendingNewFields.isNotEmpty() || validationReport.autoCreatedClasses.isNotEmpty()
+    val scopedAutoCreatedClasses = remember(validationReport.autoCreatedClasses, selectedClassFilter) {
+        if (selectedClassFilter == null) validationReport.autoCreatedClasses
+        else validationReport.autoCreatedClasses.filter { it.id == selectedClassFilter }
+    }
+    val pendingSchemaAdditions = pendingNewFields.isNotEmpty() || scopedAutoCreatedClasses.isNotEmpty()
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -444,6 +468,11 @@ fun BasicStudentImportDialog(
                             excludedNonClasses = excludedNonClasses,
                             classOverrides = classOverrides,
                             onClassOverridesChange = { classOverrides = it },
+                            validationReport = validationReport,
+                            selectedClassFilter = selectedClassFilter,
+                            onSelectedClassFilterChange = { selectedClassFilter = it },
+                            skipDuplicates = skipDuplicates,
+                            onSkipDuplicatesChange = { skipDuplicates = it },
                             isAdmin = isAdmin
                         )
 
@@ -533,14 +562,23 @@ fun BasicStudentImportDialog(
                                     },
                                     onSelectAllValid = {
                                         selectedRowIndices = validationReport.rows
-                                            .filter { it.status != CsvRowStatus.ERROR }
+                                            .filter { row ->
+                                                row.status != CsvRowStatus.ERROR &&
+                                                    (selectedClassFilter == null || row.resolvedCls == selectedClassFilter) &&
+                                                    !row.isDuplicateWithinCsv &&
+                                                    (!skipDuplicates || !row.isDuplicateInExisting)
+                                            }
                                             .map { it.dataRowIndex }
                                             .toSet()
                                     },
                                     onClearSelection = { selectedRowIndices = emptySet() },
                                     filter = previewFilter,
                                     onFilterChange = { previewFilter = it },
-                                    onJumpToInput = { currentStep = BasicImportStep.INPUT }
+                                    onJumpToInput = { currentStep = BasicImportStep.INPUT },
+                                    selectedClassFilter = selectedClassFilter,
+                                    onSelectedClassFilterChange = { selectedClassFilter = it },
+                                    skipDuplicates = skipDuplicates,
+                                    onSkipDuplicatesChange = { skipDuplicates = it }
                                 )
                             }
                         }
@@ -820,6 +858,11 @@ private fun BasicImportStepMapping(
     excludedNonClasses: List<ClassResolver.ExcludedNonClassGroup>,
     classOverrides: Map<String, ClassResolver.ClassOverride>,
     onClassOverridesChange: (Map<String, ClassResolver.ClassOverride>) -> Unit,
+    validationReport: CsvValidationReport,
+    selectedClassFilter: Int?,
+    onSelectedClassFilterChange: (Int?) -> Unit,
+    skipDuplicates: Boolean,
+    onSkipDuplicatesChange: (Boolean) -> Unit,
     isAdmin: Boolean
 ) {
     val activeClasses = remember(settings.customClasses) { activeSchoolClasses(settings) }
@@ -887,6 +930,19 @@ private fun BasicImportStepMapping(
                 classOverrides = classOverrides,
                 onClassOverridesChange = onClassOverridesChange,
                 tagPrefix = "basic"
+            )
+        }
+
+        if (validationReport.totalRows > 0) {
+            CsvClassFilterAndDuplicateCard(
+                detectedClasses = validationReport.detectedClassSummaries,
+                totalUsableRows = validationReport.rows.count { it.status != CsvRowStatus.ERROR },
+                duplicateCount = validationReport.duplicateCount,
+                selectedClassFilter = selectedClassFilter,
+                onSelectedClassFilterChange = onSelectedClassFilterChange,
+                skipDuplicates = skipDuplicates,
+                onSkipDuplicatesChange = onSkipDuplicatesChange,
+                tagPrefix = "basic_map"
             )
         }
 

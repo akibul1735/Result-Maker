@@ -91,6 +91,16 @@ fun effectiveTermsForConfig(config: CsvPromptConfig): List<Int> = when (config.m
 
 enum class CsvRowStatus { VALID, WARNING, ERROR }
 
+data class CsvDetectedClassSummary(
+    val clsId: Int,
+    val label: String,
+    val fullNameBn: String,
+    val totalRows: Int,
+    val newRows: Int,
+    val duplicateRows: Int,
+    val isAutoCreated: Boolean = false
+)
+
 data class CsvValidatedRow(
     val dataRowIndex: Int,
     val lineNumber: Int,
@@ -105,7 +115,9 @@ data class CsvValidatedRow(
     val rawCells: List<String>,
     val resolvedClassLabel: String = "",
     val isAutoCreatedClass: Boolean = false,
-    val isExcludedNonClass: Boolean = false
+    val isExcludedNonClass: Boolean = false,
+    val isDuplicateInExisting: Boolean = false,
+    val isDuplicateWithinCsv: Boolean = false
 )
 
 data class CsvValidationReport(
@@ -120,7 +132,9 @@ data class CsvValidationReport(
     val classLimitErrorCount: Int = 0,
     val customFieldLimitWarning: Boolean = false,
     val excludedNonClassCount: Int = 0,
-    val excludedClassValues: List<String> = emptyList()
+    val excludedClassValues: List<String> = emptyList(),
+    val duplicateCount: Int = 0,
+    val detectedClassSummaries: List<CsvDetectedClassSummary> = emptyList()
 )
 
 fun defaultSelectedColumnKeys(
@@ -930,7 +944,8 @@ object CsvImportAssistant {
         sharedWorkingDaysByTerm: Map<Int, String> = emptyMap(),
         customClasses: List<CustomClassDef> = SchoolClassRegistry.currentCustom(),
         classOverrides: Map<String, ClassResolver.ClassOverride> = emptyMap(),
-        existingCustomFieldsCount: Int = 0
+        existingCustomFieldsCount: Int = 0,
+        skipExistingDuplicates: Boolean = false
     ): CsvValidationReport {
         val createNewColsCount = columns.count { it.targetType == "create_new" }
         val customFieldLimitWarning = existingCustomFieldsCount + createNewColsCount > 30
@@ -974,30 +989,11 @@ object CsvImportAssistant {
         val tempSettings = Settings(customClasses = tempCustomClasses)
 
         val existingPairs = existingStudents.map { it.cls to it.roll }.toSet()
-        val seenPairsInCsv = mutableSetOf<Pair<Int, Int>>()
-        val duplicatePairsInCsv = mutableSetOf<Pair<Int, Int>>()
-
-        // Pre-pass to detect duplicates inside the CSV itself
-        for (r in parsedRows.drop(1)) {
-            if (r.all { it.isBlank() }) continue
-            var clsVal: Int? = null
-            var rollVal: Int? = null
-            columns.forEach { col ->
-                if (col.targetType == "standard") {
-                    val raw = r.getOrNull(col.colIndex)?.trim().orEmpty()
-                    if (col.targetKey == "cls" && raw.isNotBlank()) {
-                        clsVal = classPlan.resolve(raw)
-                            ?: ClassResolver.resolveExistingClassId(raw, tempCustomClasses, allowLegacyFallbackIds = false)
-                    }
-                    if (col.targetKey == "roll" && raw.isNotBlank()) rollVal = fromBn(raw).toIntOrNull()?.takeIf { it > 0 }
-                }
-            }
-            val effectiveCls = clsVal ?: fallbackCls
-            if (effectiveCls in 1..20 && rollVal != null) {
-                val pair = effectiveCls to rollVal!!
-                if (!seenPairsInCsv.add(pair)) duplicatePairsInCsv.add(pair)
-            }
-        }
+        val existingRollsByClsName = existingStudents
+            .filter { it.name.isNotBlank() }
+            .groupBy({ it.cls to Repo.normalizeStudentNameForDup(it.name) }, { it.roll })
+        val seenRollPairsInCsv = mutableSetOf<Pair<Int, Int>>()
+        val seenNamePairsInCsv = mutableSetOf<Pair<Int, String>>()
 
         val validatedRows = mutableListOf<CsvValidatedRow>()
         var classLimitErrorCount = 0
@@ -1221,14 +1217,48 @@ object CsvImportAssistant {
                 }
             }
 
-            val isUpdate = effectiveCls != null && parsedRoll != null && existingPairs.contains(effectiveCls to parsedRoll!!)
+            val normName = Repo.normalizeStudentNameForDup(studentName)
+            val matchesExistingRoll = effectiveCls != null && parsedRoll != null &&
+                existingPairs.contains(effectiveCls to parsedRoll!!)
+            val matchingRollsByName = if (effectiveCls != null && normName.isNotBlank()) {
+                existingRollsByClsName[effectiveCls to normName].orEmpty()
+            } else {
+                emptyList()
+            }
+            val matchesExistingName = matchingRollsByName.isNotEmpty()
+            val isDuplicateInExisting = matchesExistingRoll || matchesExistingName
+            val isUpdate = matchesExistingRoll
+
+            var isDuplicateWithinCsv = false
+            if (!hasError && effectiveCls != null && effectiveCls in 1..20) {
+                val rollDupInCsv = parsedRoll != null && !seenRollPairsInCsv.add(effectiveCls to parsedRoll!!)
+                val nameDupInCsv = normName.isNotBlank() && !seenNamePairsInCsv.add(effectiveCls to normName)
+                if (rollDupInCsv || nameDupInCsv) {
+                    isDuplicateWithinCsv = true
+                }
+            }
+
             if (!isUpdate && !hasError && studentName.isBlank()) {
                 hasWarning = true
                 messages.add("নতুন শিক্ষার্থীর নাম ফাঁকা")
             }
-            if (effectiveCls != null && parsedRoll != null && duplicatePairsInCsv.contains(effectiveCls to parsedRoll!!)) {
+            if (isDuplicateWithinCsv) {
                 hasWarning = true
-                messages.add("CSV-তে একই শ্রেণি ও রোল একাধিকবার আছে")
+                messages.add("CSV-তে একই শ্রেণি ও রোল বা নাম পুনরাবৃত্তি হয়েছে")
+            } else if (skipExistingDuplicates && isDuplicateInExisting) {
+                hasWarning = true
+                if (matchesExistingRoll) {
+                    messages.add("অ্যাপে একই শ্রেণি ও রোল আগেই আছে — ডুপ্লিকেট হিসেবে বাদ যাবে")
+                } else {
+                    messages.add(
+                        "অ্যাপে এই শ্রেণিতে \"$studentName\" আগেই আছে (রোল ${bn(matchingRollsByName.first().toString())}) — ডুপ্লিকেট হিসেবে বাদ যাবে"
+                    )
+                }
+            } else if (!matchesExistingRoll && matchesExistingName) {
+                hasWarning = true
+                messages.add(
+                    "সতর্কতা: এই শ্রেণিতে \"$studentName\" নামে শিক্ষার্থী আগেই আছে (রোল ${bn(matchingRollsByName.first().toString())})"
+                )
             }
 
             stdMap["guardian"]?.let { if (previewItems.size < 3) previewItems.add("অভিভাবক: $it") }
@@ -1259,12 +1289,39 @@ object CsvImportAssistant {
                     rawCells = r,
                     resolvedClassLabel = resolvedClassLabel,
                     isAutoCreatedClass = isAutoCreatedClass,
-                    isExcludedNonClass = isExcludedNonClass
+                    isExcludedNonClass = isExcludedNonClass,
+                    isDuplicateInExisting = isDuplicateInExisting,
+                    isDuplicateWithinCsv = isDuplicateWithinCsv
                 )
             )
         }
 
         val usableRows = validatedRows.filter { it.status != CsvRowStatus.ERROR }
+        val detectedClassSummaries = usableRows
+            .filter { it.resolvedCls != null && it.resolvedCls in 1..20 }
+            .groupBy { it.resolvedCls!! }
+            .entries
+            .map { (clsId, clsRows) ->
+                val fullName = classNameBn(clsId, tempSettings)
+                val shortLabel = classShortBn(clsId, tempSettings)
+                val dupRows = clsRows.count { it.isDuplicateInExisting || it.isDuplicateWithinCsv }
+                val newRows = clsRows.size - dupRows
+                CsvDetectedClassSummary(
+                    clsId = clsId,
+                    label = shortLabel,
+                    fullNameBn = fullName,
+                    totalRows = clsRows.size,
+                    newRows = newRows,
+                    duplicateRows = dupRows,
+                    isAutoCreated = clsId in classPlan.autoCreatedClassIds
+                )
+            }
+            .sortedBy { summary ->
+                val isPre = summary.fullNameBn.contains("প্রাক") || summary.fullNameBn.contains("শিশু") ||
+                    summary.label.contains("প্রাক") || summary.label.contains("শিশু")
+                if (isPre) 0 else summary.clsId
+            }
+
         return CsvValidationReport(
             rows = validatedRows,
             totalRows = validatedRows.size,
@@ -1277,7 +1334,9 @@ object CsvImportAssistant {
             classLimitErrorCount = classLimitErrorCount,
             customFieldLimitWarning = customFieldLimitWarning,
             excludedNonClassCount = excludedNonClassCount,
-            excludedClassValues = excludedClassValueSet.toList()
+            excludedClassValues = excludedClassValueSet.toList(),
+            duplicateCount = usableRows.count { it.isDuplicateInExisting || it.isDuplicateWithinCsv },
+            detectedClassSummaries = detectedClassSummaries
         )
     }
 
@@ -1290,12 +1349,46 @@ object CsvImportAssistant {
         existingSettings: Settings,
         fallbackCls: Int,
         sharedWorkingDaysByTerm: Map<Int, String> = emptyMap(),
-        classOverrides: Map<String, ClassResolver.ClassOverride> = emptyMap()
+        classOverrides: Map<String, ClassResolver.ClassOverride> = emptyMap(),
+        selectedClassFilter: Int? = null,
+        skipExistingDuplicates: Boolean = false
     ): Repo.CsvImportSummary? {
         if (parsedRows.size < 2 || columns.isEmpty()) return null
         val header = parsedRows.first()
         val dataRows = parsedRows.drop(1)
-        val filteredRows = dataRows.filterIndexed { idx, _ -> selectedDataRowIndices.contains(idx) }
+        val filteredRows = if (selectedClassFilter == null) {
+            dataRows.filterIndexed { idx, _ -> selectedDataRowIndices.contains(idx) }
+        } else {
+            val clsColIndices = columns
+                .filter { it.targetType == "standard" && it.targetKey == "cls" }
+                .map { it.colIndex }
+            val rawClsValues = if (clsColIndices.isEmpty()) {
+                emptyList()
+            } else {
+                dataRows.flatMap { r ->
+                    clsColIndices.mapNotNull { cIdx -> r.getOrNull(cIdx)?.trim()?.takeIf { it.isNotBlank() } }
+                }
+            }
+            val classPlan = ClassResolver.planForImport(
+                rawClassValues = rawClsValues,
+                existingCustomClasses = existingSettings.customClasses,
+                overrides = classOverrides
+            )
+            val tempCustom = (existingSettings.customClasses + classPlan.plannedClasses.map { it.toCustomClassDef() })
+                .distinctBy { it.id }
+            dataRows.filterIndexed { idx, r ->
+                if (!selectedDataRowIndices.contains(idx)) return@filterIndexed false
+                val nonBlankRaw = clsColIndices
+                    .mapNotNull { cIdx -> r.getOrNull(cIdx)?.trim()?.takeIf { it.isNotBlank() } }
+                    .lastOrNull()
+                val resolved = when {
+                    nonBlankRaw == null || Repo.isBlankOrDashPlaceholder(nonBlankRaw) -> fallbackCls
+                    else -> classPlan.resolve(nonBlankRaw)
+                        ?: ClassResolver.resolveExistingClassId(nonBlankRaw, tempCustom, allowLegacyFallbackIds = false)
+                }
+                resolved == selectedClassFilter
+            }
+        }
         if (filteredRows.isEmpty()) return null
         return Repo.applyMappedCsvImport(
             rows = listOf(header) + filteredRows,
@@ -1304,7 +1397,8 @@ object CsvImportAssistant {
             existingSettings = existingSettings,
             defaultCls = fallbackCls,
             sharedWorkingDaysByTerm = sharedWorkingDaysByTerm,
-            classOverrides = classOverrides
+            classOverrides = classOverrides,
+            skipExistingDuplicates = skipExistingDuplicates
         )
     }
 }

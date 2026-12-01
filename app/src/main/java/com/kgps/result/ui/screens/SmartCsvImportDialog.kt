@@ -304,6 +304,17 @@ fun SmartCsvImportDialog(
         mutableStateOf<Map<String, ClassResolver.ClassOverride>>(emptyMap())
     }
 
+    var selectedClassFilter by remember(rawText) { mutableStateOf<Int?>(null) }
+    var userOverrodeSkipDuplicates by remember { mutableStateOf(false) }
+    var skipDuplicates by remember {
+        mutableStateOf(promptConfig.module == CsvImportModule.STUDENT_PROFILE)
+    }
+    LaunchedEffect(promptConfig.module) {
+        if (!userOverrodeSkipDuplicates) {
+            skipDuplicates = (promptConfig.module == CsvImportModule.STUDENT_PROFILE)
+        }
+    }
+
     val validationReport = remember(
         parsedRows,
         columns,
@@ -312,7 +323,8 @@ fun SmartCsvImportDialog(
         sharedWorkingDaysByTerm,
         settings.customClasses,
         settings.customFields,
-        classOverrides
+        classOverrides,
+        skipDuplicates
     ) {
         CsvImportAssistant.validateCsvData(
             parsedRows = parsedRows,
@@ -322,14 +334,25 @@ fun SmartCsvImportDialog(
             sharedWorkingDaysByTerm = sharedWorkingDaysByTerm,
             customClasses = settings.customClasses,
             classOverrides = classOverrides,
-            existingCustomFieldsCount = settings.customFields.size
+            existingCustomFieldsCount = settings.customFields.size,
+            skipExistingDuplicates = skipDuplicates
         )
     }
 
     var selectedRowIndices by remember { mutableStateOf<Set<Int>>(emptySet()) }
-    LaunchedEffect(validationReport) {
+    LaunchedEffect(validationReport, selectedClassFilter, skipDuplicates) {
+        if (selectedClassFilter != null &&
+            validationReport.detectedClassSummaries.none { it.clsId == selectedClassFilter }
+        ) {
+            selectedClassFilter = null
+        }
         selectedRowIndices = validationReport.rows
-            .filter { it.status != CsvRowStatus.ERROR }
+            .filter { row ->
+                row.status != CsvRowStatus.ERROR &&
+                    (selectedClassFilter == null || row.resolvedCls == selectedClassFilter) &&
+                    !row.isDuplicateWithinCsv &&
+                    (!skipDuplicates || !row.isDuplicateInExisting)
+            }
             .map { it.dataRowIndex }
             .toSet()
     }
@@ -374,7 +397,9 @@ fun SmartCsvImportDialog(
         settings,
         fallbackCls,
         sharedWorkingDaysByTerm,
-        classOverrides
+        classOverrides,
+        selectedClassFilter,
+        skipDuplicates
     ) {
         CsvImportAssistant.buildFilteredImportSummary(
             parsedRows = parsedRows,
@@ -384,7 +409,9 @@ fun SmartCsvImportDialog(
             existingSettings = settings,
             fallbackCls = fallbackCls,
             sharedWorkingDaysByTerm = sharedWorkingDaysByTerm,
-            classOverrides = classOverrides
+            classOverrides = classOverrides,
+            selectedClassFilter = selectedClassFilter,
+            skipExistingDuplicates = skipDuplicates
         )
     }
 
@@ -587,7 +614,15 @@ fun SmartCsvImportDialog(
                                     Toast.makeText(ctx, "ক্লিপবোর্ড থেকে পেস্ট হয়েছে", Toast.LENGTH_SHORT).show()
                                 }
                             },
-                            onGoToPreview = { currentStep = CsvWizardStep.PREVIEW }
+                            onGoToPreview = { currentStep = CsvWizardStep.PREVIEW },
+                            validationReport = validationReport,
+                            selectedClassFilter = selectedClassFilter,
+                            onSelectedClassFilterChange = { selectedClassFilter = it },
+                            skipDuplicates = skipDuplicates,
+                            onSkipDuplicatesChange = {
+                                userOverrodeSkipDuplicates = true
+                                skipDuplicates = it
+                            }
                         )
 
                         CsvWizardStep.PREVIEW -> CsvStepPreviewAndSave(
@@ -602,14 +637,26 @@ fun SmartCsvImportDialog(
                             },
                             onSelectAllValid = {
                                 selectedRowIndices = validationReport.rows
-                                    .filter { it.status != CsvRowStatus.ERROR }
+                                    .filter { row ->
+                                        row.status != CsvRowStatus.ERROR &&
+                                            (selectedClassFilter == null || row.resolvedCls == selectedClassFilter) &&
+                                            !row.isDuplicateWithinCsv &&
+                                            (!skipDuplicates || !row.isDuplicateInExisting)
+                                    }
                                     .map { it.dataRowIndex }
                                     .toSet()
                             },
                             onClearSelection = { selectedRowIndices = emptySet() },
                             filter = previewFilter,
                             onFilterChange = { previewFilter = it },
-                            onJumpToInput = { currentStep = CsvWizardStep.INPUT }
+                            onJumpToInput = { currentStep = CsvWizardStep.INPUT },
+                            selectedClassFilter = selectedClassFilter,
+                            onSelectedClassFilterChange = { selectedClassFilter = it },
+                            skipDuplicates = skipDuplicates,
+                            onSkipDuplicatesChange = {
+                                userOverrodeSkipDuplicates = true
+                                skipDuplicates = it
+                            }
                         )
                     }
                 }

@@ -441,7 +441,15 @@ val DEFAULT_SETTINGS = Settings(
         5 to "01712345605"
     ),
     pdfFont = "noto_serif",
-    pdfEnglishFont = "times_new_roman"
+    pdfEnglishFont = "times_new_roman",
+    customClasses = listOf(
+        CustomClassDef(
+            id = 6,
+            nameBn = "প্রাক-প্রাথমিক",
+            shortBn = "প্রাক",
+            syllabusTier = 1
+        )
+    )
 )
 
 val SAMPLE_STUDENTS = listOf(
