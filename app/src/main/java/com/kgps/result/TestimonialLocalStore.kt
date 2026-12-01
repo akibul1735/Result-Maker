@@ -23,7 +23,7 @@ object TestimonialLocalStore {
     private const val LAST_DOC_MODE_KEY = "testimonial_last_doc_mode_v1"
     private const val OVERRIDES_KEY = "testimonial_overrides_v1"
 
-    private const val CURRENT_SCHEMA_VERSION = 8
+    private const val CURRENT_SCHEMA_VERSION = 9
 
     private fun bucketKeyFor(
         template: TestimonialLayoutTemplate,
@@ -173,6 +173,19 @@ object TestimonialLocalStore {
                 loadedCustomBody.isBlank() &&
                 loadedCustomClosing.isBlank()
 
+            val rawHeadTitle = o.optString("headTeacherTitle", fallback.headTeacherTitle)
+            val migratedHeadTitle = if (savedSchema < 9 && (rawHeadTitle == "(প্রধান শিক্ষক)" || rawHeadTitle == "প্রধান শিক্ষকের স্বাক্ষর ও সিল")) {
+                "প্রধান শিক্ষক"
+            } else {
+                rawHeadTitle
+            }
+            val rawClassTitle = o.optString("classTeacherTitle", fallback.classTeacherTitle)
+            val migratedClassTitle = if (savedSchema < 9 && rawClassTitle == "শ্রেণি শিক্ষকের নাম ও স্বাক্ষর") {
+                "শ্রেণি শিক্ষক"
+            } else {
+                rawClassTitle
+            }
+
             TestimonialConfig(
                 selectedClass = selCls,
                 selectedClasses = parsedClasses.ifEmpty { listOf(selCls) },
@@ -248,7 +261,7 @@ object TestimonialLocalStore {
                     .toFloat()
                     .coerceIn(0.50f, 2.00f),
                 headTeacherName = o.optString("headTeacherName", fallback.headTeacherName),
-                headTeacherTitle = o.optString("headTeacherTitle", fallback.headTeacherTitle),
+                headTeacherTitle = migratedHeadTitle,
                 boldSignatureText = o.optBoolean("boldSignatureText", fallback.boldSignatureText),
                 showSignatureLine = o.optBoolean("showSignatureLine", fallback.showSignatureLine),
                 showSignatureImage = o.optBoolean("showSignatureImage", fallback.showSignatureImage),
@@ -272,7 +285,7 @@ object TestimonialLocalStore {
                 showTopMetaRow = o.optBoolean("showTopMetaRow", fallback.showTopMetaRow),
                 showClassTeacherSignature = o.optBoolean("showClassTeacherSignature", fallback.showClassTeacherSignature),
                 classTeacherName = o.optString("classTeacherName", fallback.classTeacherName),
-                classTeacherTitle = o.optString("classTeacherTitle", fallback.classTeacherTitle),
+                classTeacherTitle = migratedClassTitle,
                 showSignatureDateLine = o.optBoolean("showSignatureDateLine", fallback.showSignatureDateLine),
                 showSchoolInSignature = o.optBoolean("showSchoolInSignature", fallback.showSchoolInSignature),
                 motherFieldKeyHint = o.optString("motherFieldKeyHint", fallback.motherFieldKeyHint),

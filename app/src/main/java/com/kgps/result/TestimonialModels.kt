@@ -274,7 +274,7 @@ data class TestimonialConfig(
     val useBindingMargin: Boolean = true,
     val leftBindingMarginInches: Float = 1.00f,
     val headTeacherName: String = "",
-    val headTeacherTitle: String = "(প্রধান শিক্ষক)",
+    val headTeacherTitle: String = "প্রধান শিক্ষক",
     val boldSignatureText: Boolean = false,
     val showSignatureLine: Boolean = true,
     val showSignatureImage: Boolean = true,
@@ -290,7 +290,7 @@ data class TestimonialConfig(
     val showTopMetaRow: Boolean = true,
     val showClassTeacherSignature: Boolean = false,
     val classTeacherName: String = "",
-    val classTeacherTitle: String = "শ্রেণি শিক্ষকের নাম ও স্বাক্ষর",
+    val classTeacherTitle: String = "শ্রেণি শিক্ষক",
     val showSignatureDateLine: Boolean = false,
     val showSchoolInSignature: Boolean = true,
     val motherFieldKeyHint: String = "",
@@ -405,8 +405,8 @@ object TestimonialPlanner {
             showCounterfoil = false,
             showTopMetaRow = false,
             showClassTeacherSignature = true,
-            classTeacherTitle = "শ্রেণি শিক্ষকের নাম ও স্বাক্ষর",
-            headTeacherTitle = "প্রধান শিক্ষকের স্বাক্ষর ও সিল",
+            classTeacherTitle = "শ্রেণি শিক্ষক",
+            headTeacherTitle = "প্রধান শিক্ষক",
             showSignatureDateLine = true,
             showSchoolInSignature = false,
             bodyTopGapPt = 36f,
@@ -414,6 +414,49 @@ object TestimonialPlanner {
             useBindingMargin = false,
             leftBindingMarginInches = 0.50f
         )
+    }
+
+    fun resolveClassTeacherDisplayName(
+        cfg: TestimonialConfig,
+        settings: Settings,
+        itemCls: Int
+    ): String = cfg.classTeacherName.trim().ifBlank { settings.teachers[itemCls]?.trim().orEmpty() }
+
+    fun resolveClassTeacherFooterLines(
+        cfg: TestimonialConfig,
+        settings: Settings,
+        itemCls: Int
+    ): List<String> {
+        if (!cfg.showClassTeacherSignature) return emptyList()
+        val ctName = resolveClassTeacherDisplayName(cfg, settings, itemCls)
+        val ctRole = cfg.classTeacherTitle.trim().ifBlank { "শ্রেণি শিক্ষক" }
+        val roleLine = if (ctName.isNotEmpty()) "$ctRole: $ctName" else ctRole
+        return buildList {
+            if (cfg.showSignatureDateLine) {
+                add("স্বাক্ষর ও তারিখ")
+            }
+            add(roleLine)
+        }
+    }
+
+    fun resolveHeadTeacherFooterLines(
+        cfg: TestimonialConfig,
+        schoolName: String,
+        signPlace: String
+    ): List<String> {
+        val htName = cfg.headTeacherName.trim()
+        val htRole = cfg.headTeacherTitle.trim().ifBlank { "প্রধান শিক্ষক" }
+        val roleLine = if (htName.isNotEmpty()) "$htRole: $htName" else htRole
+        return buildList {
+            if (cfg.showSignatureDateLine) {
+                add("স্বাক্ষর ও তারিখ")
+            }
+            add(roleLine)
+            if (cfg.showSchoolInSignature) {
+                add(schoolName)
+                if (signPlace.isNotBlank()) add(signPlace)
+            }
+        }
     }
 
     fun todayBanglaDateString(mode: SeatPlanNumeralMode = SeatPlanNumeralMode.BENGALI): String {

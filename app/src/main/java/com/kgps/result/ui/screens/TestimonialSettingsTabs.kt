@@ -145,6 +145,8 @@ internal fun TestimonialClassAndRollTab(
     rollToText: String,
     missingInfoCount: Int,
     selectedStudentsCount: Int,
+    isAdmin: Boolean = true,
+    onEnablePrePrimaryClass: (() -> Unit)? = null,
     onSelectClasses: (selectedClasses: List<Int>, primaryClass: Int) -> Unit,
     onUpdateConfig: (TestimonialConfig) -> Unit,
     onRollFromChange: (String) -> Unit,
@@ -484,6 +486,23 @@ internal fun TestimonialClassAndRollTab(
                                 )
                             }
                         }
+                    }
+                }
+                if (TestimonialPlanner.findPrePrimaryClassId(settings, allowedClasses) == null &&
+                    isAdmin &&
+                    onEnablePrePrimaryClass != null
+                ) {
+                    OutlinedButton(
+                        onClick = onEnablePrePrimaryClass,
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("testimonial_enable_preprimary_btn")
+                    ) {
+                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("প্রাক-প্রাথমিক শ্রেণি চালু করুন", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -1008,6 +1027,8 @@ internal fun TestimonialSchoolAndSignTab(
     settings: Settings,
     signatureBitmap: Bitmap?,
     customAssets: TestimonialCustomAssets,
+    isAdmin: Boolean = true,
+    onSaveClassTeacher: ((clsId: Int, teacherName: String) -> Unit)? = null,
     onUpdateConfig: (TestimonialConfig) -> Unit,
     onPickSignatureFromGallery: () -> Unit,
     onPickSignatureFromFiles: () -> Unit,
@@ -1285,7 +1306,7 @@ internal fun TestimonialSchoolAndSignTab(
                 label = "পদবি টেক্সট",
                 value = config.headTeacherTitle,
                 onValueChange = { onUpdateConfig(config.copy(headTeacherTitle = it)) },
-                placeholder = if (config.isCompletionMode) "প্রধান শিক্ষকের স্বাক্ষর ও সিল" else "(প্রধান শিক্ষক)",
+                placeholder = "প্রধান শিক্ষক",
                 modifier = Modifier.weight(0.95f),
                 testTag = "testimonial_sig_title_input"
             )
@@ -1315,7 +1336,7 @@ internal fun TestimonialSchoolAndSignTab(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 AdmitCompactTogglePill(
-                    label = "নিচে তারিখ:",
+                    label = "স্বাক্ষর ও তারিখ",
                     checked = config.showSignatureDateLine,
                     onCheckedChange = { onUpdateConfig(config.copy(showSignatureDateLine = it)) },
                     modifier = Modifier.weight(1f),
@@ -1334,9 +1355,16 @@ internal fun TestimonialSchoolAndSignTab(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 AdmitCompactTogglePill(
-                    label = "বাম শ্রেণি শিক্ষক",
+                    label = "শ্রেণি শিক্ষকের স্বাক্ষর",
                     checked = config.showClassTeacherSignature,
-                    onCheckedChange = { onUpdateConfig(config.copy(showClassTeacherSignature = it)) },
+                    onCheckedChange = { enabled ->
+                        onUpdateConfig(
+                            config.copy(
+                                showClassTeacherSignature = enabled,
+                                showSignatureDateLine = if (enabled) true else config.showSignatureDateLine
+                            )
+                        )
+                    },
                     modifier = Modifier.weight(1f),
                     testTag = "testimonial_class_teacher_sig_toggle"
                 )
@@ -1350,6 +1378,7 @@ internal fun TestimonialSchoolAndSignTab(
             }
         }
         if (config.showClassTeacherSignature) {
+            val settingsTeacherName = settings.teachers[config.selectedClass]?.trim().orEmpty()
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(5.dp)
@@ -1358,7 +1387,7 @@ internal fun TestimonialSchoolAndSignTab(
                     label = "শ্রেণি শিক্ষকের নাম (ঐচ্ছিক)",
                     value = config.classTeacherName,
                     onValueChange = { onUpdateConfig(config.copy(classTeacherName = it)) },
-                    placeholder = "মোছাঃ সালমা খাতুন",
+                    placeholder = settingsTeacherName.ifBlank { "নওরিন আলম শোভা" },
                     modifier = Modifier.weight(1f),
                     testTag = "testimonial_class_teacher_name_input"
                 )
@@ -1366,10 +1395,36 @@ internal fun TestimonialSchoolAndSignTab(
                     label = "শ্রেণি শিক্ষকের পদবি",
                     value = config.classTeacherTitle,
                     onValueChange = { onUpdateConfig(config.copy(classTeacherTitle = it)) },
-                    placeholder = "শ্রেণি শিক্ষকের নাম ও স্বাক্ষর",
+                    placeholder = "শ্রেণি শিক্ষক",
                     modifier = Modifier.weight(1f),
                     testTag = "testimonial_class_teacher_title_input"
                 )
+            }
+            if (config.classTeacherName.isBlank() && settingsTeacherName.isNotBlank()) {
+                Text(
+                    text = "মূল সেটিংস (${classShortBn(config.selectedClass, settings)}) থেকে স্বয়ংক্রিয়ভাবে নেওয়া হচ্ছে: $settingsTeacherName",
+                    fontSize = 9.5.sp,
+                    color = TealDark
+                )
+            }
+            val enteredTeacher = config.classTeacherName.trim()
+            if (isAdmin && onSaveClassTeacher != null && enteredTeacher.isNotBlank() && enteredTeacher != settingsTeacherName) {
+                OutlinedButton(
+                    onClick = { onSaveClassTeacher(config.selectedClass, enteredTeacher) },
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("testimonial_save_class_teacher_settings_btn")
+                ) {
+                    Icon(Icons.Rounded.Badge, contentDescription = null, modifier = Modifier.size(15.dp))
+                    Spacer(Modifier.width(5.dp))
+                    Text(
+                        text = "${classShortBn(config.selectedClass, settings)} শ্রেণির শিক্ষক হিসেবে সেটিংসে সংরক্ষণ করুন",
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
             }
         }
         if (signatureBitmap != null) {

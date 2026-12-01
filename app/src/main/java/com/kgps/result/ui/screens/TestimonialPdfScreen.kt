@@ -153,6 +153,9 @@ fun TestimonialPdfScreen(
     onExportPdf: (pages: List<TestimonialPageSpec>, signatureBitmap: Bitmap?, customAssets: TestimonialCustomAssets, fileName: String) -> Unit,
     onPrint: (pages: List<TestimonialPageSpec>, signatureBitmap: Bitmap?, customAssets: TestimonialCustomAssets, jobName: String) -> Unit,
     onSaveStudentProfiles: (updatedStudents: List<Student>, nextSettings: Settings) -> Unit = { _, _ -> },
+    isAdmin: Boolean = true,
+    onEnablePrePrimaryClass: (() -> Boolean)? = null,
+    onSaveClassTeacher: ((clsId: Int, teacherName: String) -> Unit)? = null,
     onBack: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
@@ -180,7 +183,7 @@ fun TestimonialPdfScreen(
         )
     }
 
-    var config by remember(defaultConfig, settings, allowedClasses) {
+    var config by remember {
         val loaded = TestimonialLocalStore.loadActiveConfig(
             ctx = ctx,
             fallback = defaultConfig,
@@ -198,6 +201,7 @@ fun TestimonialPdfScreen(
     var signatureBitmap by remember { mutableStateOf(AdmitCardLocalStore.loadSignatureBitmap(ctx)) }
     var customAssets by remember { mutableStateOf(TestimonialLocalStore.loadCustomAssets(ctx)) }
     var pendingAssetSlot by remember { mutableStateOf<TestimonialAssetSlot?>(null) }
+    var pendingSelectPrePrimary by remember { mutableStateOf(false) }
 
     var rollFromText by remember(config.rollFrom) { mutableStateOf(config.rollFrom?.toString().orEmpty()) }
     var rollToText by remember(config.rollTo) { mutableStateOf(config.rollTo?.toString().orEmpty()) }
@@ -313,7 +317,15 @@ fun TestimonialPdfScreen(
         TestimonialLocalStore.saveConfig(ctx, config)
     }
 
-    LaunchedEffect(allowedClasses) {
+    LaunchedEffect(allowedClasses, settings.customClasses, pendingSelectPrePrimary) {
+        if (pendingSelectPrePrimary) {
+            val preId = TestimonialPlanner.findPrePrimaryClassId(settings, allowedClasses)
+            if (preId != null) {
+                pendingSelectPrePrimary = false
+                config = config.copy(selectedClass = preId, selectedClasses = listOf(preId))
+                return@LaunchedEffect
+            }
+        }
         if (allowedClasses.isNotEmpty()) {
             val validSelected = config.resolvedSelectedClasses.filter { it in allowedClasses }
                 .ifEmpty { listOf(allowedClasses.first()) }
@@ -912,6 +924,15 @@ fun TestimonialPdfScreen(
                                             rollToText = rollToText,
                                             missingInfoCount = missingInfoCount,
                                             selectedStudentsCount = selectedStudentsForEditor.size,
+                                            isAdmin = isAdmin,
+                                            onEnablePrePrimaryClass = onEnablePrePrimaryClass?.let { enableFn ->
+                                                {
+                                                    val ok = enableFn()
+                                                    if (ok) {
+                                                        pendingSelectPrePrimary = true
+                                                    }
+                                                }
+                                            },
                                             onSelectClasses = { selectedList, primary ->
                                                 config = config.copy(
                                                     selectedClasses = selectedList,
@@ -940,6 +961,8 @@ fun TestimonialPdfScreen(
                                             settings = settings,
                                             signatureBitmap = signatureBitmap,
                                             customAssets = customAssets,
+                                            isAdmin = isAdmin,
+                                            onSaveClassTeacher = onSaveClassTeacher,
                                             onUpdateConfig = { config = it },
                                             onPickSignatureFromGallery = { launchImageGalleryFor(null) },
                                             onPickSignatureFromFiles = { launchImageFilesFor(null) },

@@ -1556,6 +1556,22 @@ fun ResultMakerWorkspace(
                                                     }
                                                 },
                                                 onSaveStudentProfiles = vm::saveTestimonialStudentProfiles,
+                                                isAdmin = activeSchool?.isAdmin(vm.currentUserId) ?: true,
+                                                onEnablePrePrimaryClass = {
+                                                    val ok = vm.addCustomClass("প্রাক-প্রাথমিক", "প্রাক", 1)
+                                                    if (ok) {
+                                                        vm.showMessage("প্রাক-প্রাথমিক শ্রেণি চালু করা হয়েছে")
+                                                    }
+                                                    ok
+                                                },
+                                                onSaveClassTeacher = { clsId, teacherName ->
+                                                    vm.updateSettings(
+                                                        settings.copy(
+                                                            teachers = settings.teachers + (clsId to teacherName)
+                                                        )
+                                                    )
+                                                    vm.showMessage("${classNameBn(clsId, settings)} শ্রেণির শিক্ষক সংরক্ষিত হয়েছে")
+                                                },
                                                 onBack = { vm.navigate(NavSection.DASHBOARD) },
                                                 modifier = Modifier.fillMaxSize()
                                             )
