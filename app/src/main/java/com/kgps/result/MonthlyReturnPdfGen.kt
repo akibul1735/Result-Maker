@@ -137,6 +137,7 @@ object MonthlyReturnPdfGen {
     private fun drawPage1(ctx: Context?, c: Canvas, resolved: ResolvedMonthlyReturn) {
         val r = resolved.report
         val m = r.meta
+        val fs = m.fontSizes
         val bnFont = m.bnFontId.ifBlank { "nikosh" }
         val enFont = m.enFontId.ifBlank { "arimo" }
 
@@ -146,45 +147,45 @@ object MonthlyReturnPdfGen {
         drawCellTextOnly(
             ctx, c,
             "বিদ্যালয়ের মাসিক বিবরণী (রিটার্ন), উপজেলা শিক্ষা অফিস, $upazilaTxt, $districtTxt ।",
-            16f, 14f, 692f, 19f, 10.6f, bold = true, bnFont = bnFont, enFont = enFont
+            16f, 14f, 692f, 19f, fs.topHeaderTitlePt, bold = true, bnFont = bnFont, enFont = enFont
         )
         drawCellTextOnly(
             ctx, c,
             m.schoolName.ifBlank { "বিদ্যালয়ের নাম" },
-            16f, 33f, 692f, 23f, 13.2f, bold = true, bnFont = bnFont, enFont = enFont
+            16f, 33f, 692f, 23f, fs.topSchoolNamePt, bold = true, bnFont = bnFont, enFont = enFont
         )
 
-        // Top-right 3-row status box (x = 714..992, y = 14..56)
+        // Top-right 3-row status box (x = 714..992, y = 14..56) — outer border only, matching reference
         val bx = 714f
         val bw = 278f
         val r1H = 15.5f
         val r2H = 13.25f
         val r3H = 13.25f
-        cell(
+        drawCellTextOnly(
             ctx, c,
             "মাস : ${r.monthTitleBn}",
-            bx, 14f, 168f, r1H, 8.8f, bold = true, align = Paint.Align.LEFT,
-            bnFont = bnFont, enFont = enFont, padX = 4f
-        )
-        drawSchoolNoCell(
-            ctx, c,
-            bn(m.schoolNumber),
-            bx + 168f, 14f, 110f, r1H,
+            bx + 2f, 14f, 166f, r1H, 8.8f, bold = true, align = Paint.Align.LEFT,
             bnFont = bnFont, enFont = enFont
         )
-        cell(
+        drawSchoolNoTextOnly(
+            ctx, c,
+            bn(m.schoolNumber),
+            bx + 168f, 14f, 108f, r1H,
+            bnFont = bnFont, enFont = enFont
+        )
+        drawCellTextOnly(
             ctx, c,
             "উপজেলা থেকে বিদ্যালয়ের দূরত্ব : ${bn(m.distanceFromUpazila)}",
             bx, 14f + r1H, bw, r2H, 7.6f, bold = false, align = Paint.Align.CENTER,
             bnFont = bnFont, enFont = enFont
         )
-        cell(
+        drawCellTextOnly(
             ctx, c,
             "কার্য দিবস সংখ্যা: ${pad2Bn(resolved.workingDayStats.effectiveWorkingDays)}",
             bx, 14f + r1H + r2H, bw / 2f, r3H, 7.6f, bold = false, align = Paint.Align.CENTER,
             bnFont = bnFont, enFont = enFont
         )
-        cell(
+        drawCellTextOnly(
             ctx, c,
             "পাঠ দিবস সংখ্যা : ${pad2Bn(resolved.workingDayStats.effectiveTeachingDays)}",
             bx + bw / 2f, 14f + r1H + r2H, bw / 2f, r3H, 7.6f, bold = false, align = Paint.Align.CENTER,
@@ -193,29 +194,29 @@ object MonthlyReturnPdfGen {
         c.drawRect(bx, 14f, bx + bw, 14f + r1H + r2H + r3H, thickBorderPaint)
 
         // Address strip (y = 57..74)
-        drawAddressStrip(ctx, c, m, 16f, 57f, 976f, 16f, bnFont, enFont)
+        drawAddressStrip(ctx, c, m, 16f, 57f, 976f, 16f, fs.addressStripPt, bnFont, enFont)
 
         // 2. Upper 7-Column Metadata Strip (y = 75..131, h = 56)
-        drawUpperMetadataGrid(ctx, c, m, 16f, 75f, 976f, 56f, bnFont, enFont)
+        drawUpperMetadataGrid(ctx, c, m, 16f, 75f, 976f, 56f, fs.upperMeta, bnFont, enFont)
 
         // 3. Right Full-Height Column: বিদ্যালয়ের তথ্যাবলী (x = 804..992, y = 135..597)
-        drawSchoolInfoSidebar(ctx, c, m.schoolInfoItems, 804f, 135f, 188f, 462f, bnFont, enFont)
+        drawSchoolInfoSidebar(ctx, c, m.schoolInfoItems, 804f, 135f, 188f, 462f, fs.schoolInfoTable, bnFont, enFont)
 
         // 4. Middle-Left: শিক্ষক তথ্য (x = 16..798, y = 135..371)
-        drawTeacherInfoTable(ctx, c, resolved, 16f, 135f, 782f, 236f, bnFont, enFont)
+        drawTeacherInfoTable(ctx, c, resolved, 16f, 135f, 782f, 236f, fs.teacherTable, bnFont, enFont)
 
         // 5. Lower-Left Middle Row: ছাত্র-ছাত্রীর তথ্য (x = 16..374) & জরিপ তথ্য (x = 378..798), y = 375..503
-        drawStudentStatsTable(ctx, c, resolved, 16f, 375f, 358f, 128f, bnFont, enFont)
-        drawSurveyTable(ctx, c, r.surveyRows, 378f, 375f, 420f, 128f, bnFont, enFont)
+        drawStudentStatsTable(ctx, c, resolved, 16f, 375f, 358f, 128f, fs.studentTable, bnFont, enFont)
+        drawSurveyTable(ctx, c, r.surveyRows, 378f, 375f, 420f, 128f, fs.surveyTable, bnFont, enFont)
 
         // 6. Bottom-Left Row (y = 507..597, h = 90)
-        drawLandTable(ctx, c, m, 16f, 507f, 142f, 90f, bnFont, enFont)
-        drawTreeTable(ctx, c, m, 162f, 507f, 96f, 90f, bnFont, enFont)
-        drawTubewellTable(ctx, c, m, 262f, 507f, 100f, 90f, bnFont, enFont)
-        drawDropoutTable(ctx, c, r.dropoutSummary, 366f, 507f, 432f, 90f, bnFont, enFont)
+        drawLandTable(ctx, c, m, 16f, 507f, 142f, 90f, fs.bottomSmallTables, bnFont, enFont)
+        drawTreeTable(ctx, c, m, 162f, 507f, 96f, 90f, fs.bottomSmallTables, bnFont, enFont)
+        drawTubewellTable(ctx, c, m, 262f, 507f, 100f, 90f, fs.bottomSmallTables, bnFont, enFont)
+        drawDropoutTable(ctx, c, r.dropoutSummary, 366f, 507f, 432f, 90f, fs.dropoutTable, bnFont, enFont)
     }
 
-    private fun drawSchoolNoCell(
+    private fun drawSchoolNoTextOnly(
         ctx: Context?,
         c: Canvas,
         schoolNo: String,
@@ -226,7 +227,6 @@ object MonthlyReturnPdfGen {
         bnFont: String,
         enFont: String
     ) {
-        c.drawRect(l, top, l + w, top + h, borderPaint)
         val label = "বিদ্যালয় নং : "
         val dpLabel = PdfGen.dualPaint(ctx, 8.8f, true, bnFont, enFont, INK)
         val dpVal = PdfGen.dualPaint(ctx, 13.0f, true, bnFont, enFont, INK)
@@ -252,6 +252,7 @@ object MonthlyReturnPdfGen {
         y: Float,
         w: Float,
         h: Float,
+        fontSizePt: Float,
         bnFont: String,
         enFont: String
     ) {
@@ -267,7 +268,7 @@ object MonthlyReturnPdfGen {
         val weights = floatArrayOf(1.25f, 1.15f, 1.55f, 0.88f, 1.15f, 1.05f, 2.30f)
         val totalWeight = weights.sum()
         var curX = x
-        val dpBold = PdfGen.dualPaint(ctx, 7.3f, true, bnFont, enFont, INK)
+        val dpBold = PdfGen.dualPaint(ctx, fontSizePt, true, bnFont, enFont, INK)
         val baseline = y + h * 0.72f
         parts.forEachIndexed { idx, (label, valStr) ->
             val colW = w * (weights[idx] / totalWeight)
@@ -275,9 +276,10 @@ object MonthlyReturnPdfGen {
             PdfGen.drawMixedText(c, label, curX + 2f, baseline, dpBold, Paint.Align.LEFT)
             if (valStr.isNotBlank()) {
                 val avail = (colW - labelW - 6f).coerceAtLeast(18f)
-                val valPaint = PdfGen.dualPaint(ctx, 7.3f, false, bnFont, enFont, INK)
-                PdfGen.shrinkMixedToFit(valPaint, valStr, avail, minSize = 5.2f)
-                if (idx == parts.lastIndex) {
+                val isEmail = idx == parts.lastIndex
+                val valPaint = PdfGen.dualPaint(ctx, fontSizePt, !isEmail, bnFont, enFont, INK)
+                PdfGen.shrinkMixedToFit(valPaint, valStr, avail, minSize = 4.8f)
+                if (isEmail) {
                     PdfGen.drawMixedText(c, valStr, curX + labelW + 5f, baseline, valPaint, Paint.Align.LEFT)
                 } else {
                     val centerX = curX + labelW + 4f + avail / 2f
@@ -296,6 +298,7 @@ object MonthlyReturnPdfGen {
         y: Float,
         w: Float,
         h: Float,
+        cfg: ReturnTableFontConfig,
         bnFont: String,
         enFont: String
     ) {
@@ -306,17 +309,15 @@ object MonthlyReturnPdfGen {
         fun drawThreeLineBox(colW: Float, rows: List<Pair<String, String>>) {
             c.drawRect(curX, y, curX + colW, y + h, borderPaint)
             rows.forEachIndexed { idx, (label, value) ->
-                val text = if (value.isBlank()) label else "$label $value"
-                drawWrappedOrShrunkCell(
-                    ctx, c, text, curX, y + idx * slotH, colW, slotH,
-                    size = 6.5f, bold = false, align = Paint.Align.LEFT,
-                    bnFont = bnFont, enFont = enFont, padX = 3f, allowSingleLineWrap = true
+                drawLabelValueSlot(
+                    ctx, c, label, value,
+                    curX, y + idx * slotH, colW, slotH,
+                    size = cfg.bodyPt, bnFont = bnFont, enFont = enFont
                 )
             }
             curX += colW
         }
 
-        // Col 1
         drawThreeLineBox(
             widths[0],
             listOf(
@@ -325,8 +326,6 @@ object MonthlyReturnPdfGen {
                 "মোবাইল:" to bn(m.uapeoMobile)
             )
         )
-
-        // Col 2
         drawThreeLineBox(
             widths[1],
             listOf(
@@ -335,8 +334,6 @@ object MonthlyReturnPdfGen {
                 "পুনঃনির্মাণ সন :" to bn(m.reconstructionYears)
             )
         )
-
-        // Col 3
         drawThreeLineBox(
             widths[2],
             listOf(
@@ -345,8 +342,6 @@ object MonthlyReturnPdfGen {
                 "বিদ্যালয়ের গ্রেড:" to m.schoolGrade
             )
         )
-
-        // Col 4
         drawThreeLineBox(
             widths[3],
             listOf(
@@ -355,8 +350,6 @@ object MonthlyReturnPdfGen {
                 "স্টাফ শেষ সভার তারিখ:" to bn(m.staffLastMeetingDate)
             )
         )
-
-        // Col 5
         drawThreeLineBox(
             widths[4],
             listOf(
@@ -373,8 +366,8 @@ object MonthlyReturnPdfGen {
         val c2 = 34f
         val c3 = 44f
         val c4 = widths[5] - c1 - c2 - c3
-        cell(ctx, c, "বৃত্তি পরীক্ষা", curX, y, c1 + c2, srH, 6.4f, bold = false, bnFont = bnFont, enFont = enFont)
-        cell(ctx, c, "ফলাফল", curX + c1 + c2, y, c3 + c4, srH, 6.4f, bold = false, bnFont = bnFont, enFont = enFont)
+        cell(ctx, c, "বৃত্তি পরীক্ষা", curX, y, c1 + c2, srH, cfg.headerPt, bold = false, bnFont = bnFont, enFont = enFont)
+        cell(ctx, c, "ফলাফল", curX + c1 + c2, y, c3 + c4, srH, cfg.headerPt, bold = false, bnFont = bnFont, enFont = enFont)
 
         val scRows = listOf(
             listOf("ডি আর ভুক্ত", bn(sc.drCount), "ট্যালেন্ট", bn(sc.talentCount)),
@@ -383,14 +376,13 @@ object MonthlyReturnPdfGen {
         )
         scRows.forEachIndexed { idx, row ->
             val ry = y + srH * (idx + 1)
-            cell(ctx, c, row[0], curX, ry, c1, srH, 6.1f, align = Paint.Align.LEFT, bnFont = bnFont, enFont = enFont, padX = 3f)
-            cell(ctx, c, row[1], curX + c1, ry, c2, srH, 6.1f, bnFont = bnFont, enFont = enFont)
-            cell(ctx, c, row[2], curX + c1 + c2, ry, c3, srH, 6.1f, align = Paint.Align.LEFT, bnFont = bnFont, enFont = enFont, padX = 3f)
-            cell(ctx, c, row[3], curX + c1 + c2 + c3, ry, c4, srH, 6.1f, bnFont = bnFont, enFont = enFont)
+            cell(ctx, c, row[0], curX, ry, c1, srH, (cfg.bodyPt - 0.3f).coerceAtLeast(4.5f), align = Paint.Align.CENTER, bnFont = bnFont, enFont = enFont)
+            cell(ctx, c, row[1], curX + c1, ry, c2, srH, (cfg.bodyPt - 0.3f).coerceAtLeast(4.5f), align = Paint.Align.CENTER, bnFont = bnFont, enFont = enFont)
+            cell(ctx, c, row[2], curX + c1 + c2, ry, c3, srH, (cfg.bodyPt - 0.3f).coerceAtLeast(4.5f), align = Paint.Align.CENTER, bnFont = bnFont, enFont = enFont)
+            cell(ctx, c, row[3], curX + c1 + c2 + c3, ry, c4, srH, (cfg.bodyPt - 0.3f).coerceAtLeast(4.5f), align = Paint.Align.CENTER, bnFont = bnFont, enFont = enFont)
         }
         curX += widths[5]
 
-        // Col 7
         drawThreeLineBox(
             widths[6],
             listOf(
@@ -403,6 +395,56 @@ object MonthlyReturnPdfGen {
         c.drawRect(x, y, x + w, y + h, thickBorderPaint)
     }
 
+    private fun drawLabelValueSlot(
+        ctx: Context?,
+        c: Canvas,
+        label: String,
+        value: String,
+        l: Float,
+        top: Float,
+        w: Float,
+        h: Float,
+        size: Float,
+        bnFont: String,
+        enFont: String
+    ) {
+        val padX = 3f
+        val availW = (w - padX * 2f).coerceAtLeast(10f)
+        val combined = if (value.isBlank()) label else "$label $value"
+        val dpProbe = PdfGen.dualPaint(ctx, size, false, bnFont, enFont, INK)
+
+        if (value.isBlank() || PdfGen.measureMixedText(combined, dpProbe) <= availW) {
+            drawWrappedOrShrunkCell(
+                ctx, c, combined, l, top, w, h,
+                size = size, bold = false, align = Paint.Align.LEFT,
+                bnFont = bnFont, enFont = enFont, padX = padX, allowSingleLineWrap = true
+            )
+            return
+        }
+
+        // Long label + value: wrap label neatly on left (~54% width) and center value beside it
+        val valW = PdfGen.measureMixedText(value, dpProbe)
+        if (valW <= availW * 0.50f && label.contains(" ")) {
+            val labelColW = (w - valW - padX * 3f).coerceAtLeast(w * 0.42f)
+            drawWrappedOrShrunkCell(
+                ctx, c, label, l, top, labelColW + padX, h,
+                size = size, bold = false, align = Paint.Align.LEFT,
+                bnFont = bnFont, enFont = enFont, padX = padX, allowSingleLineWrap = true
+            )
+            drawWrappedOrShrunkCell(
+                ctx, c, value, l + labelColW + padX, top, w - labelColW - padX, h,
+                size = size, bold = false, align = Paint.Align.CENTER,
+                bnFont = bnFont, enFont = enFont, padX = 1.5f, allowSingleLineWrap = false
+            )
+        } else {
+            drawWrappedOrShrunkCell(
+                ctx, c, combined, l, top, w, h,
+                size = size, bold = false, align = Paint.Align.LEFT,
+                bnFont = bnFont, enFont = enFont, padX = padX, allowSingleLineWrap = true
+            )
+        }
+    }
+
     private fun drawTeacherInfoTable(
         ctx: Context?,
         c: Canvas,
@@ -411,13 +453,13 @@ object MonthlyReturnPdfGen {
         y: Float,
         w: Float,
         h: Float,
+        cfg: ReturnTableFontConfig,
         bnFont: String,
         enFont: String
     ) {
         val r = resolved.report
         val m = r.meta
 
-        // Top summary bar (h = 14)
         val topH = 14f
         val barWidths = floatArrayOf(104f, 188f, 100f, 195f, 195f)
         val barTexts = listOf(
@@ -428,11 +470,13 @@ object MonthlyReturnPdfGen {
             "শূন্যপদ (সহকারী শিক্ষক):   ${pad2Bn(m.vacantAssistantTeacher)}"
         )
         var bx = x
+        val sectionTitlePt = (cfg.headerPt + 1.8f).coerceIn(6.5f, 12.0f)
+        val bannerStatPt = (cfg.headerPt + 1.1f).coerceIn(6.0f, 11.0f)
         barTexts.forEachIndexed { idx, txt ->
             val cw = barWidths[idx]
             drawCellTextOnly(
                 ctx, c, txt, bx, y, cw, topH,
-                size = if (idx == 0) 8.0f else 7.3f,
+                size = if (idx == 0) sectionTitlePt else bannerStatPt,
                 bold = idx == 0,
                 align = if (idx == 0) Paint.Align.LEFT else Paint.Align.CENTER,
                 bnFont = bnFont, enFont = enFont
@@ -447,18 +491,18 @@ object MonthlyReturnPdfGen {
             22f,  // ক্র. নং
             110f, // নাম ও মোবাইল
             32f,  // পদবী
-            62f,  // ব্যাংক হিসাব
-            76f,  // শিক্ষাগত যোগ্যতা
+            60f,  // ব্যাংক হিসাব
+            72f,  // শিক্ষাগত যোগ্যতা
             44f,  // জন্মতারিখ
             25f,  // নৈমিত্তিক: চলতি মাস
             25f,  // নৈমিত্তিক: এ পর্যন্ত
-            46f,  // চাকুরীতে প্রথম
-            46f,  // সরকারী চাকুরীতে প্রথম
-            46f,  // এ বিদ্যালয়ে
-            46f,  // বর্তমান পদে
+            45f,  // চাকুরীতে প্রথম
+            45f,  // সরকারি চাকুরীতে প্রথম
+            45f,  // এ বিদ্যালয়ে
+            45f,  // বর্তমান পদে
             42f,  // মূল বেতন
             72f,  // বিষয়ভিত্তিক প্রশিক্ষণ
-            88f   // পূর্ণ নাম স্বাক্ষর
+            98f   // পূর্ণ নাম স্বাক্ষর
         )
         val singleHeaders = listOf(
             0 to "ক্র. নং",
@@ -468,15 +512,16 @@ object MonthlyReturnPdfGen {
             4 to "সর্বোচ্চ শিক্ষাগত\nযোগ্যতাসহ পেশাগত\nপ্রশিক্ষণ",
             5 to "জন্মতারিখ",
             8 to "চাকুরীতে প্রথম\nযোগদান",
-            9 to "সরকারী\nচাকুরীতে প্রথম\nযোগদান",
+            9 to "সরকারি\nচাকুরীতে প্রথম\nযোগদান",
             10 to "এ বিদ্যালয়ে\nযোগদান",
             11 to "বর্তমান পদে\nযোগদান",
             12 to "মূল বেতন",
             13 to "বিষয়ভিত্তিক প্রশিক্ষণ\n(ICT সহ)",
-            14 to "পূর্ণ নাম স্বাক্ষর\n(অনু স্বাক্ষর নয়)"
+            14 to "পূর্ণ নাম স্বাক্ষর (অনু স্বাক্ষর নয়)"
         )
 
         var cx = x
+        val subHeaderPt = (cfg.headerPt - 0.4f).coerceAtLeast(4.5f)
         for (i in colW.indices) {
             val cw = colW[i]
             when (i) {
@@ -484,14 +529,14 @@ object MonthlyReturnPdfGen {
                     val subHTop = 18f
                     val subHBot = hh - subHTop
                     val combinedW = colW[6] + colW[7]
-                    cell(ctx, c, "নৈমিত্তিক ছুটি", cx, hy, combinedW, subHTop, 6.1f, bold = false, bnFont = bnFont, enFont = enFont)
-                    cell(ctx, c, "চলতি মাস", cx, hy + subHTop, colW[6], subHBot, 5.7f, bold = false, bnFont = bnFont, enFont = enFont)
-                    cell(ctx, c, "এ পর্যন্ত", cx + colW[6], hy + subHTop, colW[7], subHBot, 5.7f, bold = false, bnFont = bnFont, enFont = enFont)
+                    cell(ctx, c, "নৈমিত্তিক ছুটি", cx, hy, combinedW, subHTop, cfg.headerPt, bold = false, bnFont = bnFont, enFont = enFont)
+                    cell(ctx, c, "চলতি মাস", cx, hy + subHTop, colW[6], subHBot, subHeaderPt, bold = false, bnFont = bnFont, enFont = enFont)
+                    cell(ctx, c, "এ পর্যন্ত", cx + colW[6], hy + subHTop, colW[7], subHBot, subHeaderPt, bold = false, bnFont = bnFont, enFont = enFont)
                 }
                 7 -> Unit
                 else -> {
                     val label = singleHeaders.first { it.first == i }.second
-                    cell(ctx, c, label, cx, hy, cw, hh, 6.2f, bold = false, bnFont = bnFont, enFont = enFont)
+                    cell(ctx, c, label, cx, hy, cw, hh, cfg.headerPt, bold = false, bnFont = bnFont, enFont = enFont)
                 }
             }
             cx += cw
@@ -534,7 +579,7 @@ object MonthlyReturnPdfGen {
                 val cw = colW[colIdx]
                 cell(
                     ctx, c, text, cellX, ry, cw, rowH,
-                    size = if (colIdx == 1 || colIdx == 4 || colIdx == 13) 6.3f else 6.5f,
+                    size = cfg.bodyPt,
                     bold = false,
                     align = Paint.Align.CENTER,
                     bnFont = bnFont,
@@ -555,24 +600,26 @@ object MonthlyReturnPdfGen {
         y: Float,
         w: Float,
         h: Float,
+        cfg: ReturnTableFontConfig,
         bnFont: String,
         enFont: String
     ) {
         val titleH = 14f
         val headH = 26f
-        drawCellTextOnly(ctx, c, "বিদ্যালয়ের তথ্যাবলী", x, y, w, titleH, 8.2f, bold = true, bnFont = bnFont, enFont = enFont)
+        val sectionTitlePt = (cfg.headerPt + 1.6f).coerceIn(6.5f, 12.0f)
+        drawCellTextOnly(ctx, c, "বিদ্যালয়ের তথ্যাবলী", x, y, w, titleH, sectionTitlePt, bold = true, bnFont = bnFont, enFont = enFont)
 
         val hy = y + titleH
         val c1 = 114f
         val c2 = w - c1
-        cell(ctx, c, "বিবরণ", x, hy, c1, headH, 6.8f, bold = false, bnFont = bnFont, enFont = enFont)
-        cell(ctx, c, "সাল/ সংখ্যা/ সচল/ অচল/\nআছে/ নাই/ অন্যান্য", x + c1, hy, c2, headH, 5.9f, bold = false, bnFont = bnFont, enFont = enFont)
+        cell(ctx, c, "বিবরণ", x, hy, c1, headH, cfg.headerPt, bold = false, bnFont = bnFont, enFont = enFont)
+        cell(ctx, c, "সাল/ সংখ্যা/ সচল/ অচল/\nআছে/ নাই/ অন্যান্য", x + c1, hy, c2, headH, (cfg.headerPt - 0.6f).coerceAtLeast(4.5f), bold = false, bnFont = bnFont, enFont = enFont)
 
         val rowsY = hy + headH
         val rowsH = (y + h) - rowsY
         val count = items.size.coerceAtLeast(1)
         val hasTallLast = items.lastOrNull()?.key == "cub_scouts_leaders" && count > 1
-        val lastRowExtra = if (hasTallLast) 14f else 0f
+        val lastRowExtra = if (hasTallLast) 15f else 0f
         val stdRowH = (rowsH - lastRowExtra) / count.toFloat()
 
         var curY = rowsY
@@ -581,12 +628,12 @@ object MonthlyReturnPdfGen {
             val rh = if (isLastTall) stdRowH + lastRowExtra else stdRowH
             cell(
                 ctx, c, item.label, x, curY, c1, rh,
-                size = 6.0f, bold = false, align = Paint.Align.CENTER,
+                size = cfg.bodyPt, bold = false, align = Paint.Align.CENTER,
                 bnFont = bnFont, enFont = enFont, allowSingleLineWrap = isLastTall
             )
             cell(
                 ctx, c, bn(item.value), x + c1, curY, c2, rh,
-                size = 6.0f, bold = false, align = Paint.Align.CENTER,
+                size = cfg.bodyPt, bold = false, align = Paint.Align.CENTER,
                 bnFont = bnFont, enFont = enFont, allowSingleLineWrap = isLastTall
             )
             curY += rh
@@ -602,11 +649,13 @@ object MonthlyReturnPdfGen {
         y: Float,
         w: Float,
         h: Float,
+        cfg: ReturnTableFontConfig,
         bnFont: String,
         enFont: String
     ) {
         val titleH = 14f
-        drawCellTextOnly(ctx, c, "ছাত্র-ছাত্রীর তথ্য", x, y, w, titleH, 8.0f, bold = true, bnFont = bnFont, enFont = enFont)
+        val sectionTitlePt = (cfg.headerPt + 2.0f).coerceIn(6.5f, 12.0f)
+        drawCellTextOnly(ctx, c, "ছাত্র-ছাত্রীর তথ্য", x, y, w, titleH, sectionTitlePt, bold = true, bnFont = bnFont, enFont = enFont)
 
         val hy = y + titleH
         val hh = 36f
@@ -622,25 +671,26 @@ object MonthlyReturnPdfGen {
         val t1H = 11f
         val t2H = 14.5f
         val t3H = hh - t1H - t2H
+        val hSub = (cfg.headerPt - 0.3f).coerceAtLeast(4.5f)
 
-        cell(ctx, c, "শ্রেণি", x, hy, colW[0], hh, 6.1f, bold = false, bnFont = bnFont, enFont = enFont)
+        cell(ctx, c, "শ্রেণি", x, hy, colW[0], hh, cfg.headerPt, bold = false, bnFont = bnFont, enFont = enFont)
 
         val group1X = x + colW[0]
         val wTotalStudents = colW[1] + colW[2] + colW[3]
         val wHindu = colW[4] + colW[5]
         val wSpecial = colW[6] + colW[7] + colW[8]
-        cell(ctx, c, "ছাত্র-ছাত্রীর সংখ্যা", group1X, hy, wTotalStudents + wHindu + wSpecial, t1H, 6.0f, bold = false, bnFont = bnFont, enFont = enFont)
-        cell(ctx, c, "মোট ছাত্র-ছাত্রী", group1X, hy + t1H, wTotalStudents, t2H, 5.7f, bold = false, bnFont = bnFont, enFont = enFont)
-        cell(ctx, c, "মোট\nহিন্দু", group1X + wTotalStudents, hy + t1H, wHindu, t2H, 5.5f, bold = false, bnFont = bnFont, enFont = enFont)
-        cell(ctx, c, "বিশেষ চাহিদা সম্পন্ন", group1X + wTotalStudents + wHindu, hy + t1H, wSpecial, t2H, 5.6f, bold = false, bnFont = bnFont, enFont = enFont)
+        cell(ctx, c, "ছাত্র-ছাত্রীর সংখ্যা", group1X, hy, wTotalStudents + wHindu + wSpecial, t1H, cfg.headerPt, bold = false, bnFont = bnFont, enFont = enFont)
+        cell(ctx, c, "মোট ছাত্র-ছাত্রী", group1X, hy + t1H, wTotalStudents, t2H, hSub, bold = false, bnFont = bnFont, enFont = enFont)
+        cell(ctx, c, "মোট\nহিন্দু", group1X + wTotalStudents, hy + t1H, wHindu, t2H, hSub, bold = false, bnFont = bnFont, enFont = enFont)
+        cell(ctx, c, "বিশেষ চাহিদা সম্পন্ন", group1X + wTotalStudents + wHindu, hy + t1H, wSpecial, t2H, hSub, bold = false, bnFont = bnFont, enFont = enFont)
 
         val group2X = group1X + wTotalStudents + wHindu + wSpecial
         val wAvg = colW[9] + colW[10] + colW[11]
-        cell(ctx, c, "গড় উপস্থিতি", group2X, hy, wAvg, t1H + t2H, 5.8f, bold = false, bnFont = bnFont, enFont = enFont)
+        cell(ctx, c, "গড় উপস্থিতি", group2X, hy, wAvg, t1H + t2H, cfg.headerPt, bold = false, bnFont = bnFont, enFont = enFont)
 
         val group3X = group2X + wAvg
         val wRate = colW[12] + colW[13] + colW[14]
-        cell(ctx, c, "গড় উপস্থিতির হার", group3X, hy, wRate, t1H + t2H, 5.6f, bold = false, bnFont = bnFont, enFont = enFont)
+        cell(ctx, c, "গড় উপস্থিতির হার", group3X, hy, wRate, t1H + t2H, hSub, bold = false, bnFont = bnFont, enFont = enFont)
 
         val subLabels = listOf(
             "ছাত্র", "ছাত্রী", "মোট",
@@ -652,11 +702,10 @@ object MonthlyReturnPdfGen {
         var sx = group1X
         subLabels.forEachIndexed { idx, lbl ->
             val cw = colW[idx + 1]
-            cell(ctx, c, lbl, sx, hy + t1H + t2H, cw, t3H, 5.5f, bold = false, bnFont = bnFont, enFont = enFont)
+            cell(ctx, c, lbl, sx, hy + t1H + t2H, cw, t3H, hSub, bold = false, bnFont = bnFont, enFont = enFont)
             sx += cw
         }
 
-        // 8 data rows (7 classes + মোট)
         val bodyY = hy + hh
         val bodyH = (y + h) - bodyY
         val rowCount = resolved.studentStats.size + 1
@@ -686,7 +735,7 @@ object MonthlyReturnPdfGen {
             )
             var cx = x
             cells.forEachIndexed { cIdx, txt ->
-                cell(ctx, c, txt, cx, ry, colW[cIdx], rowH, 6.0f, bold = false, bnFont = bnFont, enFont = enFont)
+                cell(ctx, c, txt, cx, ry, colW[cIdx], rowH, cfg.bodyPt, bold = false, bnFont = bnFont, enFont = enFont)
                 cx += colW[cIdx]
             }
         }
@@ -712,7 +761,7 @@ object MonthlyReturnPdfGen {
         )
         var gx = x
         totalCells.forEachIndexed { cIdx, txt ->
-            cell(ctx, c, txt, gx, gy, colW[cIdx], rowH, 6.0f, bold = false, bnFont = bnFont, enFont = enFont)
+            cell(ctx, c, txt, gx, gy, colW[cIdx], rowH, cfg.bodyPt, bold = false, bnFont = bnFont, enFont = enFont)
             gx += colW[cIdx]
         }
         c.drawRect(x, hy, x + w, y + h, thickBorderPaint)
@@ -726,19 +775,22 @@ object MonthlyReturnPdfGen {
         y: Float,
         w: Float,
         h: Float,
+        cfg: ReturnTableFontConfig,
         bnFont: String,
         enFont: String
     ) {
         val titleH = 14f
-        drawCellTextOnly(ctx, c, "জরিপ তথ্য", x, y, w, titleH, 8.0f, bold = true, bnFont = bnFont, enFont = enFont)
+        val sectionTitlePt = (cfg.headerPt + 2.2f).coerceIn(6.5f, 12.0f)
+        drawCellTextOnly(ctx, c, "জরিপ তথ্য", x, y, w, titleH, sectionTitlePt, bold = true, bnFont = bnFont, enFont = enFont)
 
         val hy = y + titleH
         val hh = 36f
         val ageW = 24f
         val groupW = (w - ageW) / 6f
         val subW = groupW / 3f
+        val hSub = (cfg.headerPt - 0.3f).coerceAtLeast(4.5f)
 
-        cell(ctx, c, "বয়স", x, hy, ageW, hh, 5.9f, bold = false, bnFont = bnFont, enFont = enFont)
+        cell(ctx, c, "বয়স", x, hy, ageW, hh, cfg.headerPt, bold = false, bnFont = bnFont, enFont = enFont)
         val groupSpecs = listOf(
             "জরিপকৃত শিশু" to listOf("বালক", "বালিকা", "মোট"),
             "জরিপ থেকে নিজ\nবিদ্যালয়ে ভর্তি" to listOf("ছাত্র", "ছাত্রী", "মোট"),
@@ -751,9 +803,9 @@ object MonthlyReturnPdfGen {
         val botH = hh - topH
         var gx = x + ageW
         groupSpecs.forEach { (gTitle, subs) ->
-            cell(ctx, c, gTitle, gx, hy, groupW, topH, 5.7f, bold = false, bnFont = bnFont, enFont = enFont)
+            cell(ctx, c, gTitle, gx, hy, groupW, topH, cfg.headerPt, bold = false, bnFont = bnFont, enFont = enFont)
             subs.forEachIndexed { sIdx, sLabel ->
-                cell(ctx, c, sLabel, gx + sIdx * subW, hy + topH, subW, botH, 5.4f, bold = false, bnFont = bnFont, enFont = enFont)
+                cell(ctx, c, sLabel, gx + sIdx * subW, hy + topH, subW, botH, hSub, bold = false, bnFont = bnFont, enFont = enFont)
             }
             gx += groupW
         }
@@ -788,12 +840,11 @@ object MonthlyReturnPdfGen {
             var cx = x
             vals.forEachIndexed { cIdx, txt ->
                 val cw = if (cIdx == 0) ageW else subW
-                cell(ctx, c, txt, cx, ry, cw, rowH, 6.0f, bold = false, bnFont = bnFont, enFont = enFont)
+                cell(ctx, c, txt, cx, ry, cw, rowH, cfg.bodyPt, bold = false, bnFont = bnFont, enFont = enFont)
                 cx += cw
             }
         }
 
-        // Totals
         val ty = bodyY + surveyRows.size * rowH
         val sb = surveyRows.sumOf { it.surveyedBoys }
         val sg = surveyRows.sumOf { it.surveyedGirls }
@@ -820,7 +871,7 @@ object MonthlyReturnPdfGen {
         var tx = x
         totVals.forEachIndexed { cIdx, txt ->
             val cw = if (cIdx == 0) ageW else subW
-            cell(ctx, c, txt, tx, ty, cw, rowH, 6.0f, bold = false, bnFont = bnFont, enFont = enFont)
+            cell(ctx, c, txt, tx, ty, cw, rowH, cfg.bodyPt, bold = false, bnFont = bnFont, enFont = enFont)
             tx += cw
         }
         c.drawRect(x, hy, x + w, y + h, thickBorderPaint)
@@ -834,11 +885,13 @@ object MonthlyReturnPdfGen {
         y: Float,
         w: Float,
         h: Float,
+        cfg: ReturnTableFontConfig,
         bnFont: String,
         enFont: String
     ) {
         val titleH = 15f
-        cell(ctx, c, "জমি সংক্রান্ত তথ্য", x, y, w, titleH, 7.5f, bold = true, bnFont = bnFont, enFont = enFont)
+        val titlePt = (cfg.headerPt + 1.2f).coerceIn(6.2f, 11.5f)
+        cell(ctx, c, "জমি সংক্রান্ত তথ্য", x, y, w, titleH, titlePt, bold = true, bnFont = bnFont, enFont = enFont)
         val rows = listOf(
             "জমির পরিমাণ" to bn(m.landAmount),
             "দলিল নং" to bn(m.deedNo),
@@ -851,8 +904,8 @@ object MonthlyReturnPdfGen {
         val rh = (h - titleH) / rows.size.toFloat()
         rows.forEachIndexed { idx, (k, v) ->
             val ry = y + titleH + idx * rh
-            cell(ctx, c, k, x, ry, c1, rh, 6.1f, bold = false, align = Paint.Align.LEFT, bnFont = bnFont, enFont = enFont, padX = 3.5f)
-            cell(ctx, c, v, x + c1, ry, c2, rh, 6.1f, bold = false, bnFont = bnFont, enFont = enFont)
+            cell(ctx, c, k, x, ry, c1, rh, cfg.bodyPt, bold = false, align = Paint.Align.LEFT, bnFont = bnFont, enFont = enFont, padX = 3.5f)
+            cell(ctx, c, v, x + c1, ry, c2, rh, cfg.bodyPt, bold = false, bnFont = bnFont, enFont = enFont)
         }
         c.drawRect(x, y, x + w, y + h, thickBorderPaint)
     }
@@ -865,16 +918,18 @@ object MonthlyReturnPdfGen {
         y: Float,
         w: Float,
         h: Float,
+        cfg: ReturnTableFontConfig,
         bnFont: String,
         enFont: String
     ) {
         val titleH = 15f
-        cell(ctx, c, "বৃক্ষ সংক্রান্ত তথ্য", x, y, w, titleH, 7.5f, bold = true, bnFont = bnFont, enFont = enFont)
+        val titlePt = (cfg.headerPt + 1.2f).coerceIn(6.2f, 11.5f)
+        cell(ctx, c, "বৃক্ষ সংক্রান্ত তথ্য", x, y, w, titleH, titlePt, bold = true, bnFont = bnFont, enFont = enFont)
         val rh = (h - titleH) / 5f
         val c1 = w * 0.62f
         val c2 = w - c1
-        cell(ctx, c, "ধরণ", x, y + titleH, c1, rh, 6.2f, bold = false, bnFont = bnFont, enFont = enFont)
-        cell(ctx, c, "মোট", x + c1, y + titleH, c2, rh, 6.2f, bold = false, bnFont = bnFont, enFont = enFont)
+        cell(ctx, c, "ধরণ", x, y + titleH, c1, rh, cfg.headerPt, bold = false, bnFont = bnFont, enFont = enFont)
+        cell(ctx, c, "মোট", x + c1, y + titleH, c2, rh, cfg.headerPt, bold = false, bnFont = bnFont, enFont = enFont)
         val rows = listOf(
             "ফলজ" to pad2Bn(m.treesFruit),
             "বনজ" to pad2Bn(m.treesTimber),
@@ -883,8 +938,8 @@ object MonthlyReturnPdfGen {
         )
         rows.forEachIndexed { idx, (k, v) ->
             val ry = y + titleH + (idx + 1) * rh
-            cell(ctx, c, k, x, ry, c1, rh, 6.1f, bold = false, align = Paint.Align.LEFT, bnFont = bnFont, enFont = enFont, padX = 3.5f)
-            cell(ctx, c, v, x + c1, ry, c2, rh, 6.2f, bold = false, bnFont = bnFont, enFont = enFont)
+            cell(ctx, c, k, x, ry, c1, rh, cfg.bodyPt, bold = false, align = Paint.Align.CENTER, bnFont = bnFont, enFont = enFont)
+            cell(ctx, c, v, x + c1, ry, c2, rh, cfg.bodyPt, bold = false, bnFont = bnFont, enFont = enFont)
         }
         c.drawRect(x, y, x + w, y + h, thickBorderPaint)
     }
@@ -897,16 +952,18 @@ object MonthlyReturnPdfGen {
         y: Float,
         w: Float,
         h: Float,
+        cfg: ReturnTableFontConfig,
         bnFont: String,
         enFont: String
     ) {
         val titleH = 15f
-        cell(ctx, c, "নলকূপ", x, y, w, titleH, 7.5f, bold = true, bnFont = bnFont, enFont = enFont)
+        val titlePt = (cfg.headerPt + 1.2f).coerceIn(6.2f, 11.5f)
+        cell(ctx, c, "নলকূপ", x, y, w, titleH, titlePt, bold = true, bnFont = bnFont, enFont = enFont)
         val rh = (h - titleH) / 5f
         val c1 = w * 0.64f
         val c2 = w - c1
-        cell(ctx, c, "ধরণ", x, y + titleH, c1, rh, 6.2f, bold = false, bnFont = bnFont, enFont = enFont)
-        cell(ctx, c, "সংখ্যা", x + c1, y + titleH, c2, rh, 6.2f, bold = false, bnFont = bnFont, enFont = enFont)
+        cell(ctx, c, "ধরণ", x, y + titleH, c1, rh, cfg.headerPt, bold = false, bnFont = bnFont, enFont = enFont)
+        cell(ctx, c, "সংখ্যা", x + c1, y + titleH, c2, rh, cfg.headerPt, bold = false, bnFont = bnFont, enFont = enFont)
         val rows = listOf(
             "সচল" to formatIntReturnBn(m.tubewellWorking, true),
             "অচল" to formatIntReturnBn(m.tubewellBroken, true),
@@ -915,8 +972,8 @@ object MonthlyReturnPdfGen {
         )
         rows.forEachIndexed { idx, (k, v) ->
             val ry = y + titleH + (idx + 1) * rh
-            cell(ctx, c, k, x, ry, c1, rh, 6.1f, bold = false, align = Paint.Align.LEFT, bnFont = bnFont, enFont = enFont, padX = 3.5f)
-            cell(ctx, c, v, x + c1, ry, c2, rh, 6.2f, bold = false, bnFont = bnFont, enFont = enFont)
+            cell(ctx, c, k, x, ry, c1, rh, cfg.bodyPt, bold = false, align = Paint.Align.CENTER, bnFont = bnFont, enFont = enFont)
+            cell(ctx, c, v, x + c1, ry, c2, rh, cfg.bodyPt, bold = false, bnFont = bnFont, enFont = enFont)
         }
         c.drawRect(x, y, x + w, y + h, thickBorderPaint)
     }
@@ -929,11 +986,13 @@ object MonthlyReturnPdfGen {
         y: Float,
         w: Float,
         h: Float,
+        cfg: ReturnTableFontConfig,
         bnFont: String,
         enFont: String
     ) {
         val titleH = 15f
-        cell(ctx, c, "ঝরে পড়ার তথ্য", x, y, w, titleH, 7.6f, bold = true, bnFont = bnFont, enFont = enFont)
+        val titlePt = (cfg.headerPt + 1.8f).coerceIn(6.4f, 12.0f)
+        cell(ctx, c, "ঝরে পড়ার তথ্য", x, y, w, titleH, titlePt, bold = true, bnFont = bnFont, enFont = enFont)
 
         val head1H = 40f
         val head2H = 14f
@@ -951,9 +1010,9 @@ object MonthlyReturnPdfGen {
         )
         var gx = x
         titles.forEach { t ->
-            cell(ctx, c, t, gx, y + titleH, groupW, head1H, 5.7f, bold = false, bnFont = bnFont, enFont = enFont)
+            cell(ctx, c, t, gx, y + titleH, groupW, head1H, cfg.headerPt, bold = false, bnFont = bnFont, enFont = enFont)
             listOf("ছাত্র", "ছাত্রী", "মোট").forEachIndexed { sIdx, sLbl ->
-                cell(ctx, c, sLbl, gx + sIdx * subW, y + titleH + head1H, subW, head2H, 5.8f, bold = false, bnFont = bnFont, enFont = enFont)
+                cell(ctx, c, sLbl, gx + sIdx * subW, y + titleH + head1H, subW, head2H, cfg.headerPt, bold = false, bnFont = bnFont, enFont = enFont)
             }
             gx += groupW
         }
@@ -981,7 +1040,7 @@ object MonthlyReturnPdfGen {
         )
         var cx = x
         vals.forEach { v ->
-            cell(ctx, c, v, cx, dy, subW, dataH, 6.4f, bold = false, bnFont = bnFont, enFont = enFont)
+            cell(ctx, c, v, cx, dy, subW, dataH, cfg.bodyPt, bold = false, bnFont = bnFont, enFont = enFont)
             cx += subW
         }
         c.drawRect(x, y, x + w, y + h, thickBorderPaint)
@@ -992,22 +1051,23 @@ object MonthlyReturnPdfGen {
     private fun drawPage2(ctx: Context?, c: Canvas, resolved: ResolvedMonthlyReturn) {
         val r = resolved.report
         val m = r.meta
+        val fs = m.fontSizes
         val bnFont = m.bnFontId.ifBlank { "nikosh" }
         val enFont = m.enFontId.ifBlank { "arimo" }
 
         // Left block: Teacher Attendance (x = 16..684, width = 668)
-        drawTeacherAttendanceMatrix(ctx, c, resolved, 16f, 14f, 668f, 527f, bnFont, enFont)
+        drawTeacherAttendanceMatrix(ctx, c, resolved, 16f, 14f, 668f, 527f, fs.attendanceTable, bnFont, enFont)
 
         // Bottom Signatures under Left Table (y = 544..597)
-        drawPage2Signatures(ctx, c, 16f, 544f, 668f, 53f, bnFont, enFont)
+        drawPage2Signatures(ctx, c, 16f, 544f, 668f, 53f, fs.footerAndAttestationPt, bnFont, enFont)
 
         // Right block (x = 692..992, width = 300)
         val rx = 692f
         val rw = 300f
-        drawReadingFluencyTable(ctx, c, r.readingRows, rx, 26f, rw, 136f, bnFont, enFont)
-        drawLastExamResultTable(ctx, c, r.lastExamRows, rx, 172f, rw, 158f, bnFont, enFont)
-        drawBaselineSurveyTable(ctx, c, r.baselineRows, rx, 340f, rw, 198f, bnFont, enFont)
-        drawPage2Attestation(ctx, c, r.attestationText, rx, 543f, rw, 54f, bnFont, enFont)
+        drawReadingFluencyTable(ctx, c, r.readingRows, rx, 26f, rw, 136f, fs.readingTable, bnFont, enFont)
+        drawLastExamResultTable(ctx, c, r.lastExamRows, rx, 172f, rw, 158f, fs.lastExamTable, bnFont, enFont)
+        drawBaselineSurveyTable(ctx, c, r.baselineRows, rx, 340f, rw, 198f, fs.baselineTable, bnFont, enFont)
+        drawPage2Attestation(ctx, c, r.attestationText, rx, 543f, rw, 54f, fs.footerAndAttestationPt, bnFont, enFont)
     }
 
     private fun drawTeacherAttendanceMatrix(
@@ -1018,50 +1078,33 @@ object MonthlyReturnPdfGen {
         y: Float,
         w: Float,
         h: Float,
+        cfg: ReturnTableFontConfig,
         bnFont: String,
         enFont: String
     ) {
-        val r = resolved.report
-        val m = r.meta
-
         // Title above table (h = 16)
         val titleH = 16f
-        drawCellTextOnly(ctx, c, resolved.cycleTitleBn, x, y, w, titleH, 8.6f, bold = true, bnFont = bnFont, enFont = enFont)
+        val titlePt = (cfg.headerPt + 2.2f).coerceIn(7.0f, 12.5f)
+        drawCellTextOnly(ctx, c, resolved.cycleTitleBn, x, y, w, titleH, titlePt, bold = true, bnFont = bnFont, enFont = enFont)
 
         val ty = y + titleH
-        val headerH = 54f
-        val r1H = 14f
-        val r2H = 26f
-        val r3H = headerH - r1H - r2H
+        val headerH = 56f
+        val r1H = 17f
+        val r2H = headerH - r1H
 
-        val dateBlockW = 64f
-        val dateColW = 24f
-        val schedInW = 20f
-        val schedOutW = 20f
-
+        // Leftmost 1 column: তারিখ (vertical rotated -90°)
+        val dateColW = 20f
         val slots = resolved.displayTeacherSlots.coerceAtLeast(1)
-        val teacherColW = (w - dateBlockW) / slots.toFloat()
-        val halfTeacherW = teacherColW / 2f
+        val teacherBlockW = (w - dateColW) / slots.toFloat()
+        val inW = (teacherBlockW * 0.185f).coerceIn(13f, 21f)
+        val outW = inW
+        val sigW = (teacherBlockW - inW - outW).coerceAtLeast(24f)
 
-        // Corner header
-        val monthCorner = if (m.showEnglishMonthInAttendanceCorner) {
-            "${returnMonthNameEn(r.month)}/${bn(r.year.toString())}"
-        } else {
-            r.monthTitleBn
-        }
-        cell(ctx, c, monthCorner, x, ty, dateBlockW, r1H + r2H * 0.52f, 6.4f, bold = false, bnFont = bnFont, enFont = enFont)
-        val schedY = ty + r1H + r2H * 0.52f
-        val schedH = (ty + r1H + r2H) - schedY
-        cell(ctx, c, bn(m.scheduleCode), x, schedY, dateColW, schedH, 6.2f, bold = false, bnFont = bnFont, enFont = enFont)
-        cell(ctx, c, bn(m.defaultInTime), x + dateColW, schedY, schedInW, schedH, 6.2f, bold = false, bnFont = bnFont, enFont = enFont)
-        cell(ctx, c, bn(m.defaultOutTime), x + dateColW + schedInW, schedY, schedOutW, schedH, 6.2f, bold = false, bnFont = bnFont, enFont = enFont)
+        val rotHeaderPt = (cfg.headerPt + 0.5f).coerceIn(5.0f, 11.0f)
+        drawVerticalHeaderCell(ctx, c, "তারিখ", x, ty, dateColW, headerH, rotHeaderPt, bnFont, enFont)
 
-        cell(ctx, c, "তারিখ", x, ty + r1H + r2H, dateColW, r3H, 6.0f, bold = false, bnFont = bnFont, enFont = enFont)
-        cell(ctx, c, "আগমন", x + dateColW, ty + r1H + r2H, schedInW, r3H, 5.8f, bold = false, bnFont = bnFont, enFont = enFont)
-        cell(ctx, c, "প্রস্থান", x + dateColW + schedInW, ty + r1H + r2H, schedOutW, r3H, 5.8f, bold = false, bnFont = bnFont, enFont = enFont)
-
-        // Teacher columns header
-        var tx = x + dateBlockW
+        // Each teacher block: [আগমন (-90°)] [প্রস্থান (-90°)] [পদবী / নাম (signature column)]
+        var tx = x + dateColW
         for (slotIdx in 0 until slots) {
             val t = resolved.teacherSummaries.getOrNull(slotIdx)?.teacher
             val topTitle = if (t != null) {
@@ -1071,11 +1114,11 @@ object MonthlyReturnPdfGen {
             }
             val tName = t?.splitLinesNameAndMobile()?.first.orEmpty()
 
-            cell(ctx, c, topTitle, tx, ty, teacherColW, r1H, 6.2f, bold = false, bnFont = bnFont, enFont = enFont)
-            cell(ctx, c, tName, tx, ty + r1H, teacherColW, r2H, 6.4f, bold = false, bnFont = bnFont, enFont = enFont, allowSingleLineWrap = true)
-            cell(ctx, c, "আগমন", tx, ty + r1H + r2H, halfTeacherW, r3H, 5.9f, bold = false, bnFont = bnFont, enFont = enFont)
-            cell(ctx, c, "প্রস্থান", tx + halfTeacherW, ty + r1H + r2H, halfTeacherW, r3H, 5.9f, bold = false, bnFont = bnFont, enFont = enFont)
-            tx += teacherColW
+            drawVerticalHeaderCell(ctx, c, "আগমন", tx, ty, inW, headerH, rotHeaderPt, bnFont, enFont)
+            drawVerticalHeaderCell(ctx, c, "প্রস্থান", tx + inW, ty, outW, headerH, rotHeaderPt, bnFont, enFont)
+            cell(ctx, c, topTitle, tx + inW + outW, ty, sigW, r1H, cfg.headerPt, bold = false, bnFont = bnFont, enFont = enFont)
+            cell(ctx, c, tName, tx + inW + outW, ty + r1H, sigW, r2H, cfg.headerPt, bold = false, bnFont = bnFont, enFont = enFont, allowSingleLineWrap = true)
+            tx += teacherBlockW
         }
 
         // Date rows (11th of month to 10th of next month) — pure white cells matching reference
@@ -1086,22 +1129,49 @@ object MonthlyReturnPdfGen {
 
         cycleDays.forEachIndexed { dIdx, day ->
             val ry = rowsY + dIdx * rowH
-            cell(ctx, c, day.dayLabelBn, x, ry, dateColW, rowH, 6.3f, bold = false, bnFont = bnFont, enFont = enFont)
-            cell(ctx, c, "", x + dateColW, ry, schedInW, rowH, 6.2f, bold = false, bnFont = bnFont, enFont = enFont)
-            cell(ctx, c, "", x + dateColW + schedInW, ry, schedOutW, rowH, 6.2f, bold = false, bnFont = bnFont, enFont = enFont)
+            cell(ctx, c, day.dayLabelBn, x, ry, dateColW, rowH, cfg.bodyPt, bold = false, bnFont = bnFont, enFont = enFont)
 
-            var tCellX = x + dateBlockW
+            var tCellX = x + dateColW
             for (slotIdx in 0 until slots) {
                 val t = resolved.teacherSummaries.getOrNull(slotIdx)?.teacher
                 val cellData = if (t != null) resolved.teacherGrid[t.id]?.get(day.dateIso) else null
                 val inTxt = if (cellData != null) bn(cellData.inTime) else ""
                 val outTxt = if (cellData != null) bn(cellData.outTime) else ""
-                cell(ctx, c, inTxt, tCellX, ry, halfTeacherW, rowH, 6.3f, bold = false, bnFont = bnFont, enFont = enFont)
-                cell(ctx, c, outTxt, tCellX + halfTeacherW, ry, halfTeacherW, rowH, 6.3f, bold = false, bnFont = bnFont, enFont = enFont)
-                tCellX += teacherColW
+                cell(ctx, c, inTxt, tCellX, ry, inW, rowH, cfg.bodyPt, bold = false, bnFont = bnFont, enFont = enFont)
+                cell(ctx, c, outTxt, tCellX + inW, ry, outW, rowH, cfg.bodyPt, bold = false, bnFont = bnFont, enFont = enFont)
+                // Signature space under teacher name
+                c.drawRect(tCellX + inW + outW, ry, tCellX + teacherBlockW, ry + rowH, borderPaint)
+                tCellX += teacherBlockW
             }
         }
         c.drawRect(x, ty, x + w, y + h, thickBorderPaint)
+    }
+
+    private fun drawVerticalHeaderCell(
+        ctx: Context?,
+        c: Canvas,
+        text: String,
+        l: Float,
+        top: Float,
+        w: Float,
+        h: Float,
+        size: Float,
+        bnFont: String,
+        enFont: String
+    ) {
+        c.drawRect(l, top, l + w, top + h, borderPaint)
+        if (text.isBlank()) return
+        val dp = PdfGen.dualPaint(ctx, size, false, bnFont, enFont, INK)
+        val availAlongHeight = (h - 4f).coerceAtLeast(8f)
+        PdfGen.shrinkMixedToFit(dp, text, availAlongHeight, minSize = 4.2f)
+        val fm = dp.bn.fontMetrics
+        val baselineOffset = -(fm.ascent + fm.descent) / 2f
+        c.save()
+        c.clipRect(RectF(l + 0.4f, top + 0.4f, l + w - 0.4f, top + h - 0.4f))
+        c.translate(l + w / 2f, top + h / 2f)
+        c.rotate(-90f)
+        PdfGen.drawMixedText(c, text, 0f, baselineOffset, dp, Paint.Align.CENTER)
+        c.restore()
     }
 
     private fun drawPage2Signatures(
@@ -1111,12 +1181,14 @@ object MonthlyReturnPdfGen {
         y: Float,
         w: Float,
         h: Float,
+        basePt: Float,
         bnFont: String,
         enFont: String
     ) {
         val colW = w / 4f
-        drawCellTextOnly(ctx, c, "প্রতিস্বাক্ষরিত", x, y + 6f, colW, 14f, 7.2f, bold = false, bnFont = bnFont, enFont = enFont)
-        drawCellTextOnly(ctx, c, "যাচাইকৃত", x + colW * 1.4f, y + 6f, colW, 14f, 7.2f, bold = false, bnFont = bnFont, enFont = enFont)
+        val topPt = (basePt + 0.4f).coerceIn(5.5f, 11.0f)
+        drawCellTextOnly(ctx, c, "প্রতিস্বাক্ষরিত", x, y + 6f, colW, 14f, topPt, bold = false, bnFont = bnFont, enFont = enFont)
+        drawCellTextOnly(ctx, c, "যাচাইকৃত", x + colW * 1.4f, y + 6f, colW, 14f, topPt, bold = false, bnFont = bnFont, enFont = enFont)
 
         val bottomY = y + h - 14f
         val labels = listOf(
@@ -1126,7 +1198,7 @@ object MonthlyReturnPdfGen {
             "প্রধান শিক্ষকের স্বাক্ষর ও সীল"
         )
         labels.forEachIndexed { idx, lbl ->
-            drawCellTextOnly(ctx, c, lbl, x + idx * colW, bottomY, colW, 14f, 6.8f, bold = false, bnFont = bnFont, enFont = enFont)
+            drawCellTextOnly(ctx, c, lbl, x + idx * colW, bottomY, colW, 14f, basePt, bold = false, bnFont = bnFont, enFont = enFont)
         }
     }
 
@@ -1138,20 +1210,23 @@ object MonthlyReturnPdfGen {
         y: Float,
         w: Float,
         h: Float,
+        cfg: ReturnTableFontConfig,
         bnFont: String,
         enFont: String
     ) {
         val titleH = 14f
-        drawCellTextOnly(ctx, c, "পঠন দক্ষতা সংক্রান্ত তথ্য", x, y, w, titleH, 8.0f, bold = true, bnFont = bnFont, enFont = enFont)
+        val titlePt = (cfg.headerPt + 2.0f).coerceIn(6.5f, 12.0f)
+        drawCellTextOnly(ctx, c, "পঠন দক্ষতা সংক্রান্ত তথ্য", x, y, w, titleH, titlePt, bold = true, bnFont = bnFont, enFont = enFont)
 
         val hy = y + titleH
         val hh = 38f
         val r1H = 24f
         val r2H = hh - r1H
         val colW = floatArrayOf(28f, 38f, 39f, 39f, 39f, 39f, 39f, 39f)
+        val hSub = (cfg.headerPt - 0.1f).coerceAtLeast(4.5f)
 
-        cell(ctx, c, "শ্রেণি", x, hy, colW[0], hh, 6.0f, bold = false, bnFont = bnFont, enFont = enFont)
-        cell(ctx, c, "শিক্ষার্থী\nসংখ্যা", x + colW[0], hy, colW[1], hh, 5.9f, bold = false, bnFont = bnFont, enFont = enFont)
+        cell(ctx, c, "শ্রেণি", x, hy, colW[0], hh, cfg.headerPt, bold = false, bnFont = bnFont, enFont = enFont)
+        cell(ctx, c, "শিক্ষার্থী\nসংখ্যা", x + colW[0], hy, colW[1], hh, hSub, bold = false, bnFont = bnFont, enFont = enFont)
 
         val titles = listOf(
             "সাবলীলভাবে পড়তে\nপারে",
@@ -1160,9 +1235,9 @@ object MonthlyReturnPdfGen {
         )
         var gx = x + colW[0] + colW[1]
         titles.forEach { t ->
-            cell(ctx, c, t, gx, hy, 78f, r1H, 5.9f, bold = false, bnFont = bnFont, enFont = enFont)
-            cell(ctx, c, "বাংলা", gx, hy + r1H, 39f, r2H, 5.9f, bold = false, bnFont = bnFont, enFont = enFont)
-            cell(ctx, c, "ইংরেজি", gx + 39f, hy + r1H, 39f, r2H, 5.9f, bold = false, bnFont = bnFont, enFont = enFont)
+            cell(ctx, c, t, gx, hy, 78f, r1H, hSub, bold = false, bnFont = bnFont, enFont = enFont)
+            cell(ctx, c, "বাংলা", gx, hy + r1H, 39f, r2H, hSub, bold = false, bnFont = bnFont, enFont = enFont)
+            cell(ctx, c, "ইংরেজি", gx + 39f, hy + r1H, 39f, r2H, hSub, bold = false, bnFont = bnFont, enFont = enFont)
             gx += 78f
         }
 
@@ -1182,7 +1257,7 @@ object MonthlyReturnPdfGen {
             )
             var cx = x
             vals.forEachIndexed { cIdx, txt ->
-                cell(ctx, c, txt, cx, ry, colW[cIdx], rowH, 6.3f, bold = false, bnFont = bnFont, enFont = enFont)
+                cell(ctx, c, txt, cx, ry, colW[cIdx], rowH, cfg.bodyPt, bold = false, bnFont = bnFont, enFont = enFont)
                 cx += colW[cIdx]
             }
         }
@@ -1197,11 +1272,13 @@ object MonthlyReturnPdfGen {
         y: Float,
         w: Float,
         h: Float,
+        cfg: ReturnTableFontConfig,
         bnFont: String,
         enFont: String
     ) {
         val titleH = 14f
-        drawCellTextOnly(ctx, c, "গত চূড়ান্ত মূল্যায়নের ফলাফল", x, y, w, titleH, 8.0f, bold = true, bnFont = bnFont, enFont = enFont)
+        val titlePt = (cfg.headerPt + 2.0f).coerceIn(6.5f, 12.0f)
+        drawCellTextOnly(ctx, c, "গত চূড়ান্ত মূল্যায়নের ফলাফল", x, y, w, titleH, titlePt, bold = true, bnFont = bnFont, enFont = enFont)
 
         val hy = y + titleH
         val hh = 34f
@@ -1209,14 +1286,15 @@ object MonthlyReturnPdfGen {
         val r2H = hh - r1H
         val c0 = 36f
         val subW = (w - c0) / 8f
+        val hSub = (cfg.headerPt - 0.2f).coerceAtLeast(4.5f)
 
-        cell(ctx, c, "শ্রেণি", x, hy, c0, hh, 6.0f, bold = false, bnFont = bnFont, enFont = enFont)
+        cell(ctx, c, "শ্রেণি", x, hy, c0, hh, cfg.headerPt, bold = false, bnFont = bnFont, enFont = enFont)
         val groups = listOf("মোট ভর্তিকৃত", "পরীক্ষায়\nঅংশগ্রহণকারী", "উত্তীর্ণ", "অনুত্তীর্ণ")
         var gx = x + c0
         groups.forEach { g ->
-            cell(ctx, c, g, gx, hy, subW * 2f, r1H, 5.9f, bold = false, bnFont = bnFont, enFont = enFont)
-            cell(ctx, c, "মোট", gx, hy + r1H, subW, r2H, 5.8f, bold = false, bnFont = bnFont, enFont = enFont)
-            cell(ctx, c, "ছাত্রী", gx + subW, hy + r1H, subW, r2H, 5.8f, bold = false, bnFont = bnFont, enFont = enFont)
+            cell(ctx, c, g, gx, hy, subW * 2f, r1H, hSub, bold = false, bnFont = bnFont, enFont = enFont)
+            cell(ctx, c, "মোট", gx, hy + r1H, subW, r2H, hSub, bold = false, bnFont = bnFont, enFont = enFont)
+            cell(ctx, c, "ছাত্রী", gx + subW, hy + r1H, subW, r2H, hSub, bold = false, bnFont = bnFont, enFont = enFont)
             gx += subW * 2f
         }
 
@@ -1240,7 +1318,7 @@ object MonthlyReturnPdfGen {
             var cx = x
             vals.forEachIndexed { cIdx, txt ->
                 val cw = if (cIdx == 0) c0 else subW
-                cell(ctx, c, txt, cx, ry, cw, rowH, 6.2f, bold = false, bnFont = bnFont, enFont = enFont)
+                cell(ctx, c, txt, cx, ry, cw, rowH, cfg.bodyPt, bold = false, bnFont = bnFont, enFont = enFont)
                 cx += cw
             }
         }
@@ -1260,7 +1338,7 @@ object MonthlyReturnPdfGen {
         var tx = x
         totVals.forEachIndexed { cIdx, txt ->
             val cw = if (cIdx == 0) c0 else subW
-            cell(ctx, c, txt, tx, ty, cw, rowH, 6.2f, bold = false, bnFont = bnFont, enFont = enFont)
+            cell(ctx, c, txt, tx, ty, cw, rowH, cfg.bodyPt, bold = false, bnFont = bnFont, enFont = enFont)
             tx += cw
         }
         c.drawRect(x, hy, x + w, y + h, thickBorderPaint)
@@ -1274,11 +1352,13 @@ object MonthlyReturnPdfGen {
         y: Float,
         w: Float,
         h: Float,
+        cfg: ReturnTableFontConfig,
         bnFont: String,
         enFont: String
     ) {
         val titleH = 14f
-        drawCellTextOnly(ctx, c, "বেস লাইন সার্ভে বিবরণী", x, y, w, titleH, 8.0f, bold = true, bnFont = bnFont, enFont = enFont)
+        val titlePt = (cfg.headerPt + 2.1f).coerceIn(6.5f, 12.0f)
+        drawCellTextOnly(ctx, c, "বেস লাইন সার্ভে বিবরণী", x, y, w, titleH, titlePt, bold = true, bnFont = bnFont, enFont = enFont)
 
         val hy = y + titleH
         val hh = 28f
@@ -1295,7 +1375,7 @@ object MonthlyReturnPdfGen {
         )
         var hx = x
         headers.forEachIndexed { idx, hdr ->
-            cell(ctx, c, hdr, hx, hy, colW[idx], hh, 5.8f, bold = false, bnFont = bnFont, enFont = enFont)
+            cell(ctx, c, hdr, hx, hy, colW[idx], hh, cfg.headerPt, bold = false, bnFont = bnFont, enFont = enFont)
             hx += colW[idx]
         }
 
@@ -1307,8 +1387,8 @@ object MonthlyReturnPdfGen {
         rows.forEach { br ->
             val subs = br.subjects.ifEmpty { defaultBaselineRows().first().subjects }
             val clsSpanH = subH * subs.size
-            cell(ctx, c, br.classLabel, x, curY, colW[0], clsSpanH, 6.3f, bold = false, bnFont = bnFont, enFont = enFont)
-            cell(ctx, c, formatIntReturnBn(br.admittedCount, true), x + colW[0], curY, colW[1], clsSpanH, 6.3f, bold = false, bnFont = bnFont, enFont = enFont)
+            cell(ctx, c, br.classLabel, x, curY, colW[0], clsSpanH, cfg.bodyPt, bold = false, bnFont = bnFont, enFont = enFont)
+            cell(ctx, c, formatIntReturnBn(br.admittedCount, true), x + colW[0], curY, colW[1], clsSpanH, cfg.bodyPt, bold = false, bnFont = bnFont, enFont = enFont)
 
             subs.forEachIndexed { sIdx, sub ->
                 val sy = curY + sIdx * subH
@@ -1322,7 +1402,7 @@ object MonthlyReturnPdfGen {
                     bn(sub.excluded)
                 )
                 vals.forEachIndexed { vIdx, v ->
-                    cell(ctx, c, v, sx, sy, colW[vIdx + 2], subH, 6.1f, bold = false, bnFont = bnFont, enFont = enFont)
+                    cell(ctx, c, v, sx, sy, colW[vIdx + 2], subH, cfg.bodyPt, bold = false, bnFont = bnFont, enFont = enFont)
                     sx += colW[vIdx + 2]
                 }
             }
@@ -1339,19 +1419,22 @@ object MonthlyReturnPdfGen {
         y: Float,
         w: Float,
         h: Float,
+        basePt: Float,
         bnFont: String,
         enFont: String
     ) {
-        val dpBody = PdfGen.dualPaint(ctx, 6.1f, false, bnFont, enFont, INK)
-        var curY = y + 8.5f
+        val textPt = (basePt - 0.6f).coerceIn(4.8f, 9.5f)
+        val dpBody = PdfGen.dualPaint(ctx, textPt, false, bnFont, enFont, INK)
+        val lh = textPt * 1.48f
+        var curY = y + lh * 0.9f
         PdfGen.drawMixedText(c, "এই মর্মে প্রত্যয়ন করছি যে,", x + 2f, curY, dpBody, Paint.Align.LEFT)
-        curY += 9.4f
+        curY += lh
         val lines = wrapMixedText(attestationBody, dpBody, w - 4f)
         lines.forEach { line ->
             if (curY <= y + h) {
                 PdfGen.drawMixedText(c, line, x + 2f, curY, dpBody, Paint.Align.LEFT)
             }
-            curY += 9.4f
+            curY += lh
         }
     }
 

@@ -10,16 +10,24 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -27,13 +35,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kgps.result.BENGALI_PDF_FONT_LIST
 import com.kgps.result.ENGLISH_PDF_FONT_LIST
+import com.kgps.result.MonthlyReturnFontSizeSettings
 import com.kgps.result.MonthlyReturnReport
 import com.kgps.result.ResolvedMonthlyReturn
+import com.kgps.result.ReturnTableFontConfig
 import com.kgps.result.bn
 import com.kgps.result.ui.theme.SlateBg
 import com.kgps.result.ui.theme.SlateMuted
@@ -41,6 +52,7 @@ import com.kgps.result.ui.theme.SlateOutline
 import com.kgps.result.ui.theme.SlateText
 import com.kgps.result.ui.theme.TealDark
 import com.kgps.result.ui.theme.TealPrimary
+import kotlin.math.roundToInt
 
 // 6. বিদ্যালয়ের পরিচয় ও ব্যাংক
 @Composable
@@ -497,8 +509,13 @@ fun MiscAndPdfSettingsGroupEditor(
     val r = resolved.report
     val m = r.meta
 
+    val fs = m.fontSizes
+    fun updateFs(transform: (MonthlyReturnFontSizeSettings) -> MonthlyReturnFontSizeSettings) {
+        onUpdateReport(r.copy(meta = m.copy(fontSizes = transform(fs))))
+    }
+
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        ReturnSectionCard("শিক্ষক কলাম ও ২য় পাতার কোণার মাস") {
+        ReturnSectionCard("শিক্ষক কলাম সেটিংস") {
             Surface(
                 color = SlateBg,
                 shape = RoundedCornerShape(10.dp),
@@ -528,28 +545,6 @@ fun MiscAndPdfSettingsGroupEditor(
                     onValueChange = { onUpdateReport(r.copy(meta = m.copy(minTeacherSlots = it.coerceIn(1, 20)))) },
                     allowEmptyZero = false
                 )
-            }
-
-            Surface(
-                color = SlateBg,
-                shape = RoundedCornerShape(10.dp),
-                border = BorderStroke(1.dp, SlateOutline),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("২য় পাতার কোণায় ইংরেজি মাস (যেমন October/২০২৬)", fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp, color = SlateText)
-                        Text("বন্ধ থাকলে বাংলা মাস দেখাবে", fontSize = 11.sp, color = SlateMuted)
-                    }
-                    Switch(
-                        checked = m.showEnglishMonthInAttendanceCorner,
-                        onCheckedChange = { onUpdateReport(r.copy(meta = m.copy(showEnglishMonthInAttendanceCorner = it))) }
-                    )
-                }
             }
         }
 
@@ -584,6 +579,232 @@ fun MiscAndPdfSettingsGroupEditor(
                     )
                 }
             }
+        }
+
+        ReturnSectionCard("প্রতি টেবিল ভেদে ফন্ট সাইজ (হেডার ও তথ্যাবলী)") {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    "প্রতিটি টেবিলের হেডার এবং ভেতরের তথ্যের ফন্ট সাইজ আলাদাভাবে পরিবর্তন করা যাবে।",
+                    fontSize = 11.sp,
+                    color = SlateMuted,
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(
+                    onClick = { onUpdateReport(r.copy(meta = m.copy(fontSizes = MonthlyReturnFontSizeSettings()))) },
+                    modifier = Modifier.testTag("reset_return_font_sizes_btn")
+                ) {
+                    Icon(Icons.Rounded.RestartAlt, contentDescription = "ডিফল্ট ফন্ট সাইজ রিসেট")
+                    Spacer(Modifier.width(4.dp))
+                    Text("ডিফল্ট", fontSize = 11.5.sp)
+                }
+            }
+
+            SingleFontSizeRow(
+                label = "উপরের শিরোনাম (উপজেলা অফিস)",
+                value = fs.topHeaderTitlePt,
+                minPt = 7.0f,
+                maxPt = 14.0f,
+                onChange = { v -> updateFs { it.copy(topHeaderTitlePt = v) } }
+            )
+            SingleFontSizeRow(
+                label = "বিদ্যালয়ের নাম (মূল শিরোনাম)",
+                value = fs.topSchoolNamePt,
+                minPt = 9.0f,
+                maxPt = 17.0f,
+                onChange = { v -> updateFs { it.copy(topSchoolNamePt = v) } }
+            )
+            SingleFontSizeRow(
+                label = "ঠিকানা সারি (গ্রাম..ই-মেইল)",
+                value = fs.addressStripPt,
+                minPt = 5.0f,
+                maxPt = 10.5f,
+                onChange = { v -> updateFs { it.copy(addressStripPt = v) } }
+            )
+
+            TableFontPairCard(
+                title = "১. সাধারণ তথ্য বক্স (পৃষ্ঠা ১ উপরে)",
+                cfg = fs.upperMeta,
+                onChange = { c -> updateFs { it.copy(upperMeta = c) } }
+            )
+            TableFontPairCard(
+                title = "২. শিক্ষক তথ্য টেবিল",
+                cfg = fs.teacherTable,
+                onChange = { c -> updateFs { it.copy(teacherTable = c) } }
+            )
+            TableFontPairCard(
+                title = "৩. বিদ্যালয়ের তথ্যাবলী (ডান পাশ)",
+                cfg = fs.schoolInfoTable,
+                onChange = { c -> updateFs { it.copy(schoolInfoTable = c) } }
+            )
+            TableFontPairCard(
+                title = "৪. ছাত্র-ছাত্রীর তথ্য টেবিল",
+                cfg = fs.studentTable,
+                onChange = { c -> updateFs { it.copy(studentTable = c) } }
+            )
+            TableFontPairCard(
+                title = "৫. জরিপ তথ্য টেবিল",
+                cfg = fs.surveyTable,
+                onChange = { c -> updateFs { it.copy(surveyTable = c) } }
+            )
+            TableFontPairCard(
+                title = "৬. জমি, বৃক্ষ ও নলকূপ",
+                cfg = fs.bottomSmallTables,
+                onChange = { c -> updateFs { it.copy(bottomSmallTables = c) } }
+            )
+            TableFontPairCard(
+                title = "৭. ঝরে পড়ার তথ্য টেবিল",
+                cfg = fs.dropoutTable,
+                onChange = { c -> updateFs { it.copy(dropoutTable = c) } }
+            )
+            TableFontPairCard(
+                title = "৮. শিক্ষক উপস্থিতি তালিকা (পৃষ্ঠা ২)",
+                cfg = fs.attendanceTable,
+                onChange = { c -> updateFs { it.copy(attendanceTable = c) } }
+            )
+            TableFontPairCard(
+                title = "৯. পঠন দক্ষতা সংক্রান্ত তথ্য",
+                cfg = fs.readingTable,
+                onChange = { c -> updateFs { it.copy(readingTable = c) } }
+            )
+            TableFontPairCard(
+                title = "১০. গত চূড়ান্ত মূল্যায়নের ফলাফল",
+                cfg = fs.lastExamTable,
+                onChange = { c -> updateFs { it.copy(lastExamTable = c) } }
+            )
+            TableFontPairCard(
+                title = "১১. বেস লাইন সার্ভে বিবরণী",
+                cfg = fs.baselineTable,
+                onChange = { c -> updateFs { it.copy(baselineTable = c) } }
+            )
+
+            SingleFontSizeRow(
+                label = "পৃষ্ঠা ২ স্বাক্ষর ও প্রত্যয়ন লেখা",
+                value = fs.footerAndAttestationPt,
+                minPt = 5.0f,
+                maxPt = 10.5f,
+                onChange = { v -> updateFs { it.copy(footerAndAttestationPt = v) } }
+            )
+        }
+    }
+}
+
+private fun roundPt(value: Float, minPt: Float, maxPt: Float): Float =
+    ((value.coerceIn(minPt, maxPt) * 10f).roundToInt() / 10f)
+
+private fun formatPtLabel(value: Float): String {
+    val tenth = (value * 10f).roundToInt()
+    return "${tenth / 10}.${tenth % 10} pt"
+}
+
+@Composable
+private fun SingleFontSizeRow(
+    label: String,
+    value: Float,
+    minPt: Float,
+    maxPt: Float,
+    onChange: (Float) -> Unit
+) {
+    Surface(
+        color = SlateBg,
+        shape = RoundedCornerShape(10.dp),
+        border = BorderStroke(1.dp, SlateOutline),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                label,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                color = SlateText,
+                modifier = Modifier.weight(1f)
+            )
+            FontSizeStepper(
+                value = value,
+                minPt = minPt,
+                maxPt = maxPt,
+                onChange = onChange
+            )
+        }
+    }
+}
+
+@Composable
+private fun TableFontPairCard(
+    title: String,
+    cfg: ReturnTableFontConfig,
+    onChange: (ReturnTableFontConfig) -> Unit
+) {
+    Surface(
+        color = SlateBg,
+        shape = RoundedCornerShape(10.dp),
+        border = BorderStroke(1.dp, SlateOutline),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(title, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = TealDark)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("হেডার", fontSize = 11.5.sp, color = SlateMuted)
+                FontSizeStepper(
+                    value = cfg.headerPt,
+                    minPt = 4.5f,
+                    maxPt = 12.0f,
+                    onChange = { onChange(cfg.copy(headerPt = it)) }
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("তথ্যাবলী", fontSize = 11.5.sp, color = SlateMuted)
+                FontSizeStepper(
+                    value = cfg.bodyPt,
+                    minPt = 4.5f,
+                    maxPt = 12.0f,
+                    onChange = { onChange(cfg.copy(bodyPt = it)) }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun FontSizeStepper(
+    value: Float,
+    minPt: Float,
+    maxPt: Float,
+    onChange: (Float) -> Unit
+) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        IconButton(
+            onClick = { onChange(roundPt(value - 0.2f, minPt, maxPt)) },
+            enabled = value > minPt + 0.05f
+        ) {
+            Icon(Icons.Rounded.Remove, contentDescription = "ফন্ট ছোট করুন")
+        }
+        Text(
+            formatPtLabel(value),
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = SlateText
+        )
+        IconButton(
+            onClick = { onChange(roundPt(value + 0.2f, minPt, maxPt)) },
+            enabled = value < maxPt - 0.05f
+        ) {
+            Icon(Icons.Rounded.Add, contentDescription = "ফন্ট বড় করুন")
         }
     }
 }

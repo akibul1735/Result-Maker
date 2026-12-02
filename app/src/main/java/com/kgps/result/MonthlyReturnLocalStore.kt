@@ -260,6 +260,7 @@ object MonthlyReturnLocalStore {
             put("showEnglishMonthInAttendanceCorner", m.showEnglishMonthInAttendanceCorner)
             put("bnFontId", m.bnFontId)
             put("enFontId", m.enFontId)
+            put("fontSizes", encodeFontSizes(m.fontSizes))
         })
 
         put("teachers", JSONArray().apply {
@@ -499,9 +500,10 @@ object MonthlyReturnLocalStore {
             defaultOutTime = mo.optString("defaultOutTime", "০৪"),
             minTeacherSlots = mo.optInt("minTeacherSlots", 7).coerceIn(1, 20),
             trimEmptyTeacherSlots = mo.optBoolean("trimEmptyTeacherSlots", false),
-            showEnglishMonthInAttendanceCorner = mo.optBoolean("showEnglishMonthInAttendanceCorner", true),
+            showEnglishMonthInAttendanceCorner = mo.optBoolean("showEnglishMonthInAttendanceCorner", false),
             bnFontId = resolvedBnFont,
-            enFontId = resolvedEnFont
+            enFontId = resolvedEnFont,
+            fontSizes = decodeFontSizes(mo.optJSONObject("fontSizes"))
         )
 
         val teachers = buildList {
@@ -713,6 +715,63 @@ object MonthlyReturnLocalStore {
             attestationText = o.optString("attestationText", DEFAULT_MONTHLY_RETURN_ATTESTATION)
                 .ifBlank { DEFAULT_MONTHLY_RETURN_ATTESTATION },
             updatedAtMs = o.optLong("updatedAtMs", System.currentTimeMillis())
+        )
+    }
+
+    private fun encodeFontSizes(fs: MonthlyReturnFontSizeSettings): JSONObject {
+        fun putCfg(key: String, cfg: ReturnTableFontConfig, obj: JSONObject) {
+            obj.put(key, JSONObject().apply {
+                put("h", cfg.headerPt.toDouble())
+                put("b", cfg.bodyPt.toDouble())
+            })
+        }
+        return JSONObject().apply {
+            put("topHeaderTitlePt", fs.topHeaderTitlePt.toDouble())
+            put("topSchoolNamePt", fs.topSchoolNamePt.toDouble())
+            put("addressStripPt", fs.addressStripPt.toDouble())
+            putCfg("upperMeta", fs.upperMeta, this)
+            putCfg("teacherTable", fs.teacherTable, this)
+            putCfg("schoolInfoTable", fs.schoolInfoTable, this)
+            putCfg("studentTable", fs.studentTable, this)
+            putCfg("surveyTable", fs.surveyTable, this)
+            putCfg("bottomSmallTables", fs.bottomSmallTables, this)
+            putCfg("dropoutTable", fs.dropoutTable, this)
+            putCfg("attendanceTable", fs.attendanceTable, this)
+            putCfg("readingTable", fs.readingTable, this)
+            putCfg("lastExamTable", fs.lastExamTable, this)
+            putCfg("baselineTable", fs.baselineTable, this)
+            put("footerAndAttestationPt", fs.footerAndAttestationPt.toDouble())
+        }
+    }
+
+    private fun decodeFontSizes(obj: JSONObject?): MonthlyReturnFontSizeSettings {
+        val def = MonthlyReturnFontSizeSettings()
+        if (obj == null) return def
+        fun floatOf(key: String, fallback: Float): Float =
+            obj.optDouble(key, fallback.toDouble()).toFloat().coerceIn(4.5f, 18.0f)
+        fun cfgOf(key: String, fallback: ReturnTableFontConfig): ReturnTableFontConfig {
+            val sub = obj.optJSONObject(key) ?: return fallback
+            return ReturnTableFontConfig(
+                headerPt = sub.optDouble("h", fallback.headerPt.toDouble()).toFloat().coerceIn(4.5f, 14.0f),
+                bodyPt = sub.optDouble("b", fallback.bodyPt.toDouble()).toFloat().coerceIn(4.5f, 14.0f)
+            )
+        }
+        return MonthlyReturnFontSizeSettings(
+            topHeaderTitlePt = floatOf("topHeaderTitlePt", def.topHeaderTitlePt),
+            topSchoolNamePt = floatOf("topSchoolNamePt", def.topSchoolNamePt),
+            addressStripPt = floatOf("addressStripPt", def.addressStripPt),
+            upperMeta = cfgOf("upperMeta", def.upperMeta),
+            teacherTable = cfgOf("teacherTable", def.teacherTable),
+            schoolInfoTable = cfgOf("schoolInfoTable", def.schoolInfoTable),
+            studentTable = cfgOf("studentTable", def.studentTable),
+            surveyTable = cfgOf("surveyTable", def.surveyTable),
+            bottomSmallTables = cfgOf("bottomSmallTables", def.bottomSmallTables),
+            dropoutTable = cfgOf("dropoutTable", def.dropoutTable),
+            attendanceTable = cfgOf("attendanceTable", def.attendanceTable),
+            readingTable = cfgOf("readingTable", def.readingTable),
+            lastExamTable = cfgOf("lastExamTable", def.lastExamTable),
+            baselineTable = cfgOf("baselineTable", def.baselineTable),
+            footerAndAttestationPt = floatOf("footerAndAttestationPt", def.footerAndAttestationPt)
         )
     }
 }

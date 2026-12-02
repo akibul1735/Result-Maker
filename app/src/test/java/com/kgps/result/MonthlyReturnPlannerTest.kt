@@ -237,4 +237,31 @@ class MonthlyReturnPlannerTest {
         assertEquals("noto_serif", decodedV2.meta.bnFontId)
         assertEquals("times_new_roman", decodedV2.meta.enFontId)
     }
+
+    @Test
+    fun perTableFontSizesRoundTripPreservesHeaderAndBodySizes() {
+        val customSizes = MonthlyReturnFontSizeSettings(
+            topHeaderTitlePt = 11.4f,
+            teacherTable = ReturnTableFontConfig(headerPt = 7.0f, bodyPt = 6.8f),
+            attendanceTable = ReturnTableFontConfig(headerPt = 7.2f, bodyPt = 6.6f),
+            baselineTable = ReturnTableFontConfig(headerPt = 6.4f, bodyPt = 6.8f),
+            footerAndAttestationPt = 7.4f
+        )
+        val report = MonthlyReturnReport(
+            year = 2026,
+            month = 10,
+            meta = MonthlyReturnSchoolMeta(fontSizes = customSizes)
+        )
+        val decoded = MonthlyReturnLocalStore.decodeReportJson(
+            MonthlyReturnLocalStore.encodeReportJson(report).toString()
+        )
+        assertEquals(11.4f, decoded.meta.fontSizes.topHeaderTitlePt, 0.01f)
+        assertEquals(7.0f, decoded.meta.fontSizes.teacherTable.headerPt, 0.01f)
+        assertEquals(6.8f, decoded.meta.fontSizes.teacherTable.bodyPt, 0.01f)
+        assertEquals(7.2f, decoded.meta.fontSizes.attendanceTable.headerPt, 0.01f)
+        assertEquals(6.6f, decoded.meta.fontSizes.attendanceTable.bodyPt, 0.01f)
+        assertEquals(6.4f, decoded.meta.fontSizes.baselineTable.headerPt, 0.01f)
+        assertEquals(6.8f, decoded.meta.fontSizes.baselineTable.bodyPt, 0.01f)
+        assertEquals(7.4f, decoded.meta.fontSizes.footerAndAttestationPt, 0.01f)
+    }
 }
