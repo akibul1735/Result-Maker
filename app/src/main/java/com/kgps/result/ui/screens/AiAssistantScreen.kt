@@ -4,7 +4,6 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -322,7 +321,7 @@ fun AiAssistantScreen(
     }
 
     val photoPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
+        contract = ActivityResultContracts.GetContent()
     ) { uri ->
         if (uri != null) onPickMarksheetUri(uri)
     }
@@ -949,9 +948,7 @@ fun AiAssistantScreen(
                         onLaunchGallery = {
                             activeConfigMenu = null
                             runCatching {
-                                photoPicker.launch(
-                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                )
+                                photoPicker.launch("image/*")
                             }.onFailure {
                                 fallbackDocumentPicker.launch(arrayOf("image/*"))
                             }

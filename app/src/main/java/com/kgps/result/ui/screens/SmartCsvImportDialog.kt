@@ -6,7 +6,6 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
@@ -230,7 +229,7 @@ fun SmartCsvImportDialog(
     }
 
     val sheetGalleryPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
+        contract = ActivityResultContracts.GetContent()
     ) { uri ->
         if (uri != null) scanSheetUri(uri)
     }
@@ -261,7 +260,7 @@ fun SmartCsvImportDialog(
     }
     val launchSheetGallery: () -> Unit = {
         runCatching {
-            sheetGalleryPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            sheetGalleryPicker.launch("image/*")
         }.onFailure {
             sheetDocFallbackPicker.launch(arrayOf("image/*"))
         }

@@ -4,7 +4,6 @@ import android.content.Context
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
@@ -270,7 +269,7 @@ fun BirthCertScanDialog(
         }
     }
 
-    val galleryLauncher = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+    val galleryLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
             onPickImageUri(uri)
         }
@@ -444,7 +443,7 @@ fun BirthCertScanDialog(
                                     onClick = {
                                         onClearError()
                                         runCatching {
-                                            galleryLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                            galleryLauncher.launch("image/*")
                                         }.onFailure {
                                             docImageLauncher.launch(arrayOf("image/*"))
                                         }

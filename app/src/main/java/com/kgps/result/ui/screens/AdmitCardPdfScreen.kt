@@ -5,7 +5,6 @@ package com.kgps.result.ui.screens
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
-import android.provider.MediaStore
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -260,6 +259,18 @@ fun AdmitCardPdfScreen(
         }
     }
 
+    val signatureGetContentLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.GetContent()
+    ) { uri ->
+        handlePickedSignatureUri(uri)
+    }
+
+    val signatureDocFallbackLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        handlePickedSignatureUri(uri)
+    }
+
     val signatureIntentLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
@@ -267,21 +278,10 @@ fun AdmitCardPdfScreen(
     }
 
     fun openGalleryPicker() {
-        val pickIntent = Intent(Intent.ACTION_PICK, MediaStore.Images.Media.EXTERNAL_CONTENT_URI).apply {
-            type = "image/*"
-        }
-        val chooser = Intent.createChooser(pickIntent, "গ্যালারি থেকে স্বাক্ষর বাছুন")
         runCatching {
-            signatureIntentLauncher.launch(chooser)
+            signatureGetContentLauncher.launch("image/*")
         }.onFailure {
-            val fallback = Intent.createChooser(
-                Intent(Intent.ACTION_GET_CONTENT).apply {
-                    type = "image/*"
-                    addCategory(Intent.CATEGORY_OPENABLE)
-                },
-                "গ্যালারি থেকে স্বাক্ষর বাছুন"
-            )
-            runCatching { signatureIntentLauncher.launch(fallback) }
+            runCatching { signatureDocFallbackLauncher.launch(arrayOf("image/*")) }
         }
     }
 
@@ -327,6 +327,18 @@ fun AdmitCardPdfScreen(
         }
     }
 
+    val noticeGetContentLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.GetContent()
+    ) { uri ->
+        processNoticeUriWithAi(uri)
+    }
+
+    val noticeDocFallbackLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        processNoticeUriWithAi(uri)
+    }
+
     val noticeUriLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
@@ -334,21 +346,10 @@ fun AdmitCardPdfScreen(
     }
 
     fun openNoticeImagePicker() {
-        val pickIntent = Intent(Intent.ACTION_PICK, MediaStore.Images.Media.EXTERNAL_CONTENT_URI).apply {
-            type = "image/*"
-        }
-        val chooser = Intent.createChooser(pickIntent, "নোটিশের ছবি বাছুন")
         runCatching {
-            noticeUriLauncher.launch(chooser)
+            noticeGetContentLauncher.launch("image/*")
         }.onFailure {
-            val fallback = Intent.createChooser(
-                Intent(Intent.ACTION_GET_CONTENT).apply {
-                    type = "image/*"
-                    addCategory(Intent.CATEGORY_OPENABLE)
-                },
-                "নোটিশের ছবি বাছুন"
-            )
-            runCatching { noticeUriLauncher.launch(fallback) }
+            runCatching { noticeDocFallbackLauncher.launch(arrayOf("image/*")) }
         }
     }
 

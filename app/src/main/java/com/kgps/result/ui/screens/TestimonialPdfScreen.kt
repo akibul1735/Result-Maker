@@ -2,10 +2,8 @@
 
 package com.kgps.result.ui.screens
 
-import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
-import android.provider.MediaStore
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -269,13 +267,9 @@ fun TestimonialPdfScreen(
     }
 
     val galleryPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult()
-    ) { res ->
-        if (res.resultCode == android.app.Activity.RESULT_OK) {
-            handleImagePicked(res.data?.data)
-        } else {
-            pendingAssetSlot = null
-        }
+        contract = ActivityResultContracts.GetContent()
+    ) { uri ->
+        handleImagePicked(uri)
     }
 
     val docPickerLauncher = rememberLauncherForActivityResult(
@@ -286,11 +280,11 @@ fun TestimonialPdfScreen(
 
     val launchImageGalleryFor: (TestimonialAssetSlot?) -> Unit = { slot ->
         pendingAssetSlot = slot
-        val pickIntent = Intent(
-            Intent.ACTION_PICK,
-            MediaStore.Images.Media.EXTERNAL_CONTENT_URI
-        ).apply { type = "image/*" }
-        galleryPickerLauncher.launch(pickIntent)
+        runCatching {
+            galleryPickerLauncher.launch("image/*")
+        }.onFailure {
+            docPickerLauncher.launch(arrayOf("image/*"))
+        }
     }
 
     val launchImageFilesFor: (TestimonialAssetSlot?) -> Unit = { slot ->
