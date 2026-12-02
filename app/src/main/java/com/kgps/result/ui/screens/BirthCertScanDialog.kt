@@ -1,6 +1,7 @@
 package com.kgps.result.ui.screens
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -10,6 +11,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,8 +27,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -33,6 +39,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.RotateRight
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.CameraAlt
@@ -46,10 +53,11 @@ import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.QrCodeScanner
-import androidx.compose.material.icons.rounded.RotateRight
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material.icons.rounded.ZoomIn
+import androidx.compose.material.icons.rounded.ZoomOut
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -59,6 +67,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -69,6 +78,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -76,8 +86,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -158,6 +171,13 @@ fun BirthCertScanDialog(
     var showPasteTextBox by remember { mutableStateOf(false) }
     var pasteTextInput by remember { mutableStateOf("") }
     var showAddressSection by remember { mutableStateOf(false) }
+    var showFullScreenImage by remember { mutableStateOf(false) }
+
+    LaunchedEffect(state.selectedBitmap == null) {
+        if (state.selectedBitmap == null) {
+            showFullScreenImage = false
+        }
+    }
 
     // Editable fields synced with latest extracted scan
     var nameBn by remember { mutableStateOf("") }
@@ -301,15 +321,16 @@ fun BirthCertScanDialog(
 
         Surface(
             modifier = Modifier
-                .widthIn(max = 680.dp)
-                .fillMaxWidth(0.96f)
-                .heightIn(max = 820.dp),
-            shape = RoundedCornerShape(20.dp),
+                .widthIn(max = 640.dp)
+                .fillMaxWidth(0.97f)
+                .heightIn(max = 760.dp)
+                .imePadding(),
+            shape = RoundedCornerShape(16.dp),
             color = SlateBg,
             shadowElevation = 8.dp
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
-                // Header
+                // Compact Header
                 Surface(
                     color = TealDark,
                     modifier = Modifier.fillMaxWidth()
@@ -317,31 +338,31 @@ fun BirthCertScanDialog(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Surface(
                             color = Color.White.copy(alpha = 0.16f),
-                            shape = RoundedCornerShape(10.dp)
+                            shape = RoundedCornerShape(8.dp)
                         ) {
                             Icon(
                                 Icons.Rounded.QrCodeScanner,
                                 contentDescription = "জন্ম নিবন্ধন স্ক্যান",
                                 tint = Color.White,
-                                modifier = Modifier.padding(8.dp).size(20.dp)
+                                modifier = Modifier.padding(6.dp).size(18.dp)
                             )
                         }
                         Column(Modifier.weight(1f)) {
                             Text(
                                 "জন্ম নিবন্ধন স্ক্যান",
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 15.5.sp,
+                                fontSize = 14.sp,
                                 color = Color.White
                             )
                             Text(
-                                "ডিজিটাল BDRIS, জমনি ফরম-৩, পুরোনো সনদ ও everify স্ক্রিনশট",
-                                fontSize = 10.5.sp,
+                                "BDRIS, জমনি ফরম-৩, পুরোনো সনদ ও everify",
+                                fontSize = 10.sp,
                                 color = Color.White.copy(alpha = 0.85f),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -354,52 +375,58 @@ fun BirthCertScanDialog(
                                 .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                                 .testTag("birth_cert_close_btn")
                         ) {
-                            Icon(Icons.Rounded.Close, contentDescription = "বন্ধ করুন", tint = Color.White)
+                            Icon(Icons.Rounded.Close, contentDescription = "বন্ধ করুন", tint = Color.White, modifier = Modifier.size(20.dp))
                         }
                     }
                 }
 
-                // Body
+                // Compact Body
                 Column(
                     modifier = Modifier
                         .weight(1f, fill = false)
                         .fillMaxWidth()
                         .verticalScroll(rememberScrollState())
-                        .padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                        .padding(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
                     // Gemini API notice if not configured
                     if (!isGeminiConfigured) {
                         Surface(
                             color = AmberBg,
                             border = BorderStroke(1.dp, AmberBorder),
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(10.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
-                                modifier = Modifier.padding(10.dp),
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalArrangement = Arrangement.spacedBy(7.dp)
                             ) {
-                                Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = AmberNotice, modifier = Modifier.size(18.dp))
+                                Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = AmberNotice, modifier = Modifier.size(16.dp))
                                 Column(Modifier.weight(1f)) {
                                     Text(
                                         "Gemini API Key সেট করা নেই",
                                         fontWeight = FontWeight.Bold,
-                                        fontSize = 12.sp,
+                                        fontSize = 11.sp,
                                         color = AmberNotice
                                     )
                                     Text(
-                                        "ছবি থেকে স্ক্যানের জন্য সেটিংসে API Key যুক্ত করুন, অথবা নিচের 'টেক্সট পেস্ট' দিয়ে ফ্রি অফলাইনে তথ্য নিন।",
-                                        fontSize = 11.sp,
-                                        color = SlateText
+                                        "ছবি স্ক্যানে API Key দিন বা 'পেস্ট' দিয়ে অফলাইনে নিন।",
+                                        fontSize = 10.sp,
+                                        color = SlateText,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
-                                TextButton(onClick = {
-                                    onDismiss()
-                                    onOpenAiSettings()
-                                }) {
-                                    Text("সেটিংস", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                                TextButton(
+                                    onClick = {
+                                        onDismiss()
+                                        onOpenAiSettings()
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                    modifier = Modifier.defaultMinSize(minHeight = 36.dp)
+                                ) {
+                                    Text("সেটিংস", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                                 }
                             }
                         }
@@ -409,15 +436,15 @@ fun BirthCertScanDialog(
                     Card(
                         colors = CardDefaults.cardColors(containerColor = Color.White),
                         border = BorderStroke(1.dp, SlateOutline.copy(alpha = 0.85f)),
-                        shape = RoundedCornerShape(14.dp)
+                        shape = RoundedCornerShape(12.dp)
                     ) {
                         Column(
-                            modifier = Modifier.padding(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                            modifier = Modifier.padding(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 OutlinedButton(
                                     onClick = {
@@ -428,16 +455,16 @@ fun BirthCertScanDialog(
                                                 cameraLauncher.launch(uri)
                                             }
                                     },
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                                    shape = RoundedCornerShape(10.dp),
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                                    shape = RoundedCornerShape(9.dp),
                                     modifier = Modifier
                                         .weight(1f)
                                         .defaultMinSize(minHeight = 48.dp)
                                         .testTag("birth_cert_camera_btn")
                                 ) {
-                                    Icon(Icons.Rounded.CameraAlt, contentDescription = null, modifier = Modifier.size(17.dp))
-                                    Spacer(Modifier.width(5.dp))
-                                    Text("ক্যামেরা", fontSize = 12.sp, maxLines = 1)
+                                    Icon(Icons.Rounded.CameraAlt, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("ক্যামেরা", fontSize = 11.5.sp, maxLines = 1)
                                 }
                                 OutlinedButton(
                                     onClick = {
@@ -448,16 +475,16 @@ fun BirthCertScanDialog(
                                             docImageLauncher.launch(arrayOf("image/*"))
                                         }
                                     },
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                                    shape = RoundedCornerShape(10.dp),
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                                    shape = RoundedCornerShape(9.dp),
                                     modifier = Modifier
                                         .weight(1f)
                                         .defaultMinSize(minHeight = 48.dp)
                                         .testTag("birth_cert_gallery_btn")
                                 ) {
-                                    Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, modifier = Modifier.size(17.dp))
-                                    Spacer(Modifier.width(5.dp))
-                                    Text("গ্যালারি", fontSize = 12.sp, maxLines = 1)
+                                    Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("গ্যালারি", fontSize = 11.5.sp, maxLines = 1)
                                 }
                                 OutlinedButton(
                                     onClick = {
@@ -468,45 +495,50 @@ fun BirthCertScanDialog(
                                         }
                                         showPasteTextBox = !showPasteTextBox
                                     },
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                                    shape = RoundedCornerShape(10.dp),
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                                    shape = RoundedCornerShape(9.dp),
                                     modifier = Modifier
                                         .weight(1f)
                                         .defaultMinSize(minHeight = 48.dp)
                                         .testTag("birth_cert_paste_btn")
                                 ) {
-                                    Icon(Icons.Rounded.ContentPaste, contentDescription = null, modifier = Modifier.size(17.dp))
-                                    Spacer(Modifier.width(5.dp))
-                                    Text("পেস্ট (ফ্রি)", fontSize = 11.5.sp, maxLines = 1)
+                                    Icon(Icons.Rounded.ContentPaste, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("পেস্ট", fontSize = 11.5.sp, maxLines = 1)
                                 }
                             }
 
                             AnimatedVisibility(visible = showPasteTextBox) {
-                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                                     OutlinedTextField(
                                         value = pasteTextInput,
                                         onValueChange = { pasteTextInput = it },
-                                        label = { Text("everify বা জন্ম নিবন্ধন টেক্সট পেস্ট করুন", fontSize = 11.5.sp) },
-                                        minLines = 3,
-                                        maxLines = 5,
+                                        label = { Text("everify বা জন্ম নিবন্ধন টেক্সট পেস্ট করুন", fontSize = 11.sp) },
+                                        textStyle = LocalTextStyle.current.copy(fontSize = 12.sp),
+                                        minLines = 2,
+                                        maxLines = 4,
                                         modifier = Modifier.fillMaxWidth()
                                     )
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End)
                                     ) {
-                                        TextButton(onClick = { showPasteTextBox = false }) {
-                                            Text("বন্ধ", fontSize = 12.sp)
+                                        TextButton(
+                                            onClick = { showPasteTextBox = false },
+                                            modifier = Modifier.defaultMinSize(minHeight = 40.dp)
+                                        ) {
+                                            Text("বন্ধ", fontSize = 11.5.sp)
                                         }
                                         Button(
                                             onClick = {
                                                 onParseOfflineText(pasteTextInput)
                                                 showPasteTextBox = false
                                             },
-                                            shape = RoundedCornerShape(9.dp),
-                                            modifier = Modifier.testTag("birth_cert_parse_text_btn")
+                                            shape = RoundedCornerShape(8.dp),
+                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                            modifier = Modifier.defaultMinSize(minHeight = 40.dp).testTag("birth_cert_parse_text_btn")
                                         ) {
-                                            Text("তথ্য আলাদা করুন (০ API)", fontSize = 12.sp)
+                                            Text("তথ্য আলাদা করুন (০ API)", fontSize = 11.5.sp)
                                         }
                                     }
                                 }
@@ -514,13 +546,13 @@ fun BirthCertScanDialog(
 
                             if (state.loadingImage) {
                                 Row(
-                                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
                                     horizontalArrangement = Arrangement.Center,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = TealPrimary)
-                                    Spacer(Modifier.width(8.dp))
-                                    Text("ছবি প্রস্তুত হচ্ছে...", fontSize = 12.sp, color = SlateMuted)
+                                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = TealPrimary)
+                                    Spacer(Modifier.width(7.dp))
+                                    Text("ছবি প্রস্তুত হচ্ছে...", fontSize = 11.5.sp, color = SlateMuted)
                                 }
                             }
 
@@ -528,18 +560,19 @@ fun BirthCertScanDialog(
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .heightIn(max = 200.dp)
-                                        .clip(RoundedCornerShape(10.dp))
+                                        .height(116.dp)
+                                        .clip(RoundedCornerShape(9.dp))
                                         .background(if (state.isDarkThemeDetected) Color(0xFF182224) else SlateSurfaceVariant)
+                                        .clickable { showFullScreenImage = true }
+                                        .testTag("birth_cert_image_preview_box")
                                 ) {
                                     Image(
                                         bitmap = bmp.asImageBitmap(),
-                                        contentDescription = "নির্বাচিত জন্ম নিবন্ধন সনদ",
+                                        contentDescription = "নির্বাচিত জন্ম নিবন্ধন সনদ — বড় করে জুম করতে ট্যাপ করুন",
                                         contentScale = ContentScale.Fit,
                                         modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(180.dp)
-                                            .padding(4.dp)
+                                            .fillMaxSize()
+                                            .padding(3.dp)
                                     )
                                     if (state.isDarkThemeDetected) {
                                         Surface(
@@ -547,64 +580,81 @@ fun BirthCertScanDialog(
                                             shape = RoundedCornerShape(50),
                                             modifier = Modifier
                                                 .align(Alignment.TopStart)
-                                                .padding(8.dp)
+                                                .padding(6.dp)
                                         ) {
                                             Row(
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
                                                 verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                                horizontalArrangement = Arrangement.spacedBy(3.dp)
                                             ) {
-                                                Icon(Icons.Rounded.DarkMode, contentDescription = null, tint = Color.White, modifier = Modifier.size(12.dp))
-                                                Text("ডার্ক স্ক্রিনশট মোড", fontSize = 10.sp, color = Color.White)
+                                                Icon(Icons.Rounded.DarkMode, contentDescription = null, tint = Color.White, modifier = Modifier.size(11.dp))
+                                                Text("ডার্ক মোড", fontSize = 9.5.sp, color = Color.White)
                                             }
+                                        }
+                                    }
+                                    Surface(
+                                        color = Color(0xBF0F172A),
+                                        shape = RoundedCornerShape(50),
+                                        modifier = Modifier
+                                            .align(Alignment.BottomEnd)
+                                            .padding(6.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                        ) {
+                                            Icon(Icons.Rounded.ZoomIn, contentDescription = null, tint = Color.White, modifier = Modifier.size(12.dp))
+                                            Text("ফুল স্ক্রিন / জুম", fontSize = 9.5.sp, color = Color.White, fontWeight = FontWeight.Medium)
                                         }
                                     }
                                 }
 
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     OutlinedButton(
                                         onClick = onRotateImage,
                                         enabled = !state.scanning && !state.saving,
-                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                                        shape = RoundedCornerShape(9.dp),
+                                        contentPadding = PaddingValues(horizontal = 9.dp, vertical = 4.dp),
+                                        shape = RoundedCornerShape(8.dp),
                                         modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                                     ) {
-                                        Icon(Icons.Rounded.RotateRight, contentDescription = "ঘোরান", modifier = Modifier.size(16.dp))
+                                        Icon(Icons.AutoMirrored.Rounded.RotateRight, contentDescription = "ঘোরান", modifier = Modifier.size(15.dp))
                                         Spacer(Modifier.width(4.dp))
-                                        Text("ঘোরান", fontSize = 11.5.sp)
+                                        Text("ঘোরান", fontSize = 11.sp)
                                     }
                                     IconButton(
                                         onClick = onClearImage,
                                         enabled = !state.scanning && !state.saving,
                                         modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                                     ) {
-                                        Icon(Icons.Rounded.DeleteOutline, contentDescription = "ছবি মুছুন", tint = RoseDanger)
+                                        Icon(Icons.Rounded.DeleteOutline, contentDescription = "ছবি মুছুন", tint = RoseDanger, modifier = Modifier.size(19.dp))
                                     }
                                     Spacer(Modifier.weight(1f))
                                     Button(
                                         onClick = { onScanWithAi("") },
                                         enabled = isGeminiConfigured && !state.scanning && !state.saving,
-                                        shape = RoundedCornerShape(10.dp),
+                                        shape = RoundedCornerShape(9.dp),
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                                         modifier = Modifier
                                             .defaultMinSize(minHeight = 48.dp)
                                             .testTag("birth_cert_scan_btn")
                                     ) {
                                         if (state.scanning) {
                                             CircularProgressIndicator(
-                                                modifier = Modifier.size(16.dp),
+                                                modifier = Modifier.size(15.dp),
                                                 strokeWidth = 2.dp,
                                                 color = Color.White
                                             )
-                                            Spacer(Modifier.width(6.dp))
-                                            Text("স্ক্যান হচ্ছে...", fontSize = 12.sp)
+                                            Spacer(Modifier.width(5.dp))
+                                            Text("স্ক্যান হচ্ছে...", fontSize = 11.5.sp)
                                         } else {
-                                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
-                                            Spacer(Modifier.width(6.dp))
-                                            Text("AI দিয়ে স্ক্যান করুন", fontSize = 12.sp)
+                                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(15.dp))
+                                            Spacer(Modifier.width(5.dp))
+                                            Text("AI স্ক্যান", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
                                         }
                                     }
                                 }
@@ -774,146 +824,171 @@ fun BirthCertScanDialog(
                         }
                     }
 
-                    // Bengali Primary Info Card
+                    // Bengali Primary Info Card (Compact)
                     Card(
                         colors = CardDefaults.cardColors(containerColor = Color.White),
                         border = BorderStroke(1.dp, SlateOutline.copy(alpha = 0.85f)),
-                        shape = RoundedCornerShape(14.dp)
+                        shape = RoundedCornerShape(12.dp)
                     ) {
                         Column(
-                            modifier = Modifier.padding(11.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                            modifier = Modifier.padding(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
-                                Icon(Icons.Rounded.Badge, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(17.dp))
-                                Text("সনদের মূল তথ্য (বাংলা)", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = SlateText)
+                                Icon(Icons.Rounded.Badge, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(15.dp))
+                                Text("সনদের মূল তথ্য (বাংলা)", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = SlateText)
                             }
                             OutlinedTextField(
                                 value = nameBn,
                                 onValueChange = { nameBn = it },
-                                label = { Text("শিক্ষার্থীর নাম (বাংলা) *", fontSize = 11.5.sp) },
+                                label = { Text("শিক্ষার্থীর নাম (বাংলা) *", fontSize = 11.sp) },
+                                textStyle = LocalTextStyle.current.copy(fontSize = 12.5.sp),
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth().testTag("birth_cert_name_bn_input")
                             )
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 OutlinedTextField(
                                     value = fatherBn,
                                     onValueChange = { fatherBn = it },
-                                    label = { Text("পিতার নাম", fontSize = 11.5.sp) },
+                                    label = { Text("পিতার নাম", fontSize = 11.sp) },
+                                    textStyle = LocalTextStyle.current.copy(fontSize = 12.5.sp),
                                     singleLine = true,
                                     modifier = Modifier.weight(1f)
                                 )
                                 OutlinedTextField(
                                     value = motherBn,
                                     onValueChange = { motherBn = it },
-                                    label = { Text("মাতার নাম", fontSize = 11.5.sp) },
+                                    label = { Text("মাতার নাম", fontSize = 11.sp) },
+                                    textStyle = LocalTextStyle.current.copy(fontSize = 12.5.sp),
                                     singleLine = true,
                                     modifier = Modifier.weight(1f)
                                 )
                             }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 OutlinedTextField(
                                     value = birthRegNo,
                                     onValueChange = { birthRegNo = fromBn(it).filter { ch -> ch.isDigit() }.take(17) },
-                                    label = { Text("জন্ম নিবন্ধন নম্বর (১৭ অঙ্ক)", fontSize = 11.sp) },
+                                    label = { Text("নিবন্ধন নম্বর (১৭ অঙ্ক)", fontSize = 10.5.sp) },
+                                    textStyle = LocalTextStyle.current.copy(fontSize = 12.sp),
                                     singleLine = true,
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                    modifier = Modifier.weight(1.35f)
+                                    modifier = Modifier.weight(1.4f)
                                 )
                                 OutlinedTextField(
                                     value = dob,
                                     onValueChange = { dob = it },
-                                    label = { Text("জন্মতারিখ", fontSize = 11.sp) },
-                                    placeholder = { Text("০১/০১/২০১৯", fontSize = 11.sp) },
+                                    label = { Text("জন্মতারিখ", fontSize = 10.5.sp) },
+                                    placeholder = { Text("০১/০১/২০১৯", fontSize = 10.5.sp) },
+                                    textStyle = LocalTextStyle.current.copy(fontSize = 12.sp),
                                     singleLine = true,
-                                    modifier = Modifier.weight(1f)
+                                    modifier = Modifier.weight(0.95f)
                                 )
                             }
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
-                                Text("লিঙ্গ:", fontSize = 11.5.sp, color = SlateMuted, fontWeight = FontWeight.Medium)
+                                Text("লিঙ্গ:", fontSize = 11.sp, color = SlateMuted, fontWeight = FontWeight.Medium)
                                 listOf("পুরুষ", "নারী", "অন্যান্য").forEach { option ->
                                     val selected = sex == option
                                     FilterChip(
                                         selected = selected,
                                         onClick = { sex = if (selected) "" else option },
-                                        label = { Text(option, fontSize = 11.sp) },
+                                        label = { Text(option, fontSize = 10.5.sp) },
                                         colors = appFilterChipColors(),
-                                        border = appFilterChipBorder(selected)
+                                        border = appFilterChipBorder(selected),
+                                        modifier = Modifier.heightIn(min = 32.dp)
                                     )
                                 }
                             }
                             OutlinedTextField(
                                 value = birthPlaceBn,
                                 onValueChange = { birthPlaceBn = it },
-                                label = { Text("জন্মস্থান", fontSize = 11.5.sp) },
+                                label = { Text("জন্মস্থান", fontSize = 11.sp) },
+                                textStyle = LocalTextStyle.current.copy(fontSize = 12.5.sp),
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth()
                             )
                         }
                     }
 
-                    // Auto-saved English Fields Card
+                    // Auto-saved English Fields Card (Compact)
                     Card(
                         colors = CardDefaults.cardColors(containerColor = TealSoft.copy(alpha = 0.55f)),
                         border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.35f)),
-                        shape = RoundedCornerShape(14.dp)
+                        shape = RoundedCornerShape(12.dp)
                     ) {
                         Column(
-                            modifier = Modifier.padding(11.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                            modifier = Modifier.padding(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Row(
+                                modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Icon(Icons.Rounded.Translate, contentDescription = null, tint = TealDark, modifier = Modifier.size(16.dp))
-                                Text(
-                                    "ইংরেজি তথ্য (অটো-সেভ)",
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 13.sp,
-                                    color = TealDark
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Icon(Icons.Rounded.Translate, contentDescription = null, tint = TealDark, modifier = Modifier.size(15.dp))
+                                    Text(
+                                        "ইংরেজি তথ্য",
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.sp,
+                                        color = TealDark
+                                    )
+                                }
+                                Surface(
+                                    color = TealContainer.copy(alpha = 0.7f),
+                                    shape = RoundedCornerShape(50)
+                                ) {
+                                    Text(
+                                        "অটো-সেভ",
+                                        fontSize = 9.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = TealDark,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                    )
+                                }
                             }
-                            Text(
-                                "সনদে থাকা ইংরেজি নাম, পিতার নাম ও মাতার নাম শিক্ষার্থীর কাস্টম ফিল্ডে স্বয়ংক্রিয়ভাবে সংরক্ষিত হবে।",
-                                fontSize = 10.5.sp,
-                                color = SlateMuted
-                            )
                             OutlinedTextField(
                                 value = nameEn,
                                 onValueChange = { nameEn = it },
-                                label = { Text("Name (English)", fontSize = 11.5.sp) },
+                                label = { Text("Name (English)", fontSize = 11.sp) },
+                                textStyle = LocalTextStyle.current.copy(fontSize = 12.sp),
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth().testTag("birth_cert_name_en_input")
                             )
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 OutlinedTextField(
                                     value = fatherEn,
                                     onValueChange = { fatherEn = it },
-                                    label = { Text("Father's Name (EN)", fontSize = 11.sp) },
+                                    label = { Text("Father (EN)", fontSize = 10.5.sp) },
+                                    textStyle = LocalTextStyle.current.copy(fontSize = 12.sp),
                                     singleLine = true,
                                     modifier = Modifier.weight(1f)
                                 )
                                 OutlinedTextField(
                                     value = motherEn,
                                     onValueChange = { motherEn = it },
-                                    label = { Text("Mother's Name (EN)", fontSize = 11.sp) },
+                                    label = { Text("Mother (EN)", fontSize = 10.5.sp) },
+                                    textStyle = LocalTextStyle.current.copy(fontSize = 12.sp),
                                     singleLine = true,
                                     modifier = Modifier.weight(1f)
                                 )
@@ -921,13 +996,13 @@ fun BirthCertScanDialog(
                         }
                     }
 
-                    // Address Collapsible Card
+                    // Address Collapsible Card (Compact)
                     Card(
                         colors = CardDefaults.cardColors(containerColor = Color.White),
                         border = BorderStroke(1.dp, SlateOutline.copy(alpha = 0.85f)),
-                        shape = RoundedCornerShape(14.dp)
+                        shape = RoundedCornerShape(12.dp)
                     ) {
-                        Column(modifier = Modifier.padding(11.dp)) {
+                        Column(modifier = Modifier.padding(8.dp)) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -939,54 +1014,59 @@ fun BirthCertScanDialog(
                                 Text(
                                     "ঠিকানার বিবরণ (ঐচ্ছিক)",
                                     fontWeight = FontWeight.SemiBold,
-                                    fontSize = 12.5.sp,
+                                    fontSize = 12.sp,
                                     color = SlateText
                                 )
                                 Icon(
                                     if (showAddressSection) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                                    contentDescription = null,
-                                    tint = SlateMuted
+                                    contentDescription = if (showAddressSection) "ঠিকানা লুকান" else "ঠিকানা দেখুন",
+                                    tint = SlateMuted,
+                                    modifier = Modifier.size(18.dp)
                                 )
                             }
                             AnimatedVisibility(visible = showAddressSection) {
                                 Column(
-                                    modifier = Modifier.padding(top = 8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    modifier = Modifier.padding(top = 6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
                                         OutlinedTextField(
                                             value = village,
                                             onValueChange = { village = it },
-                                            label = { Text("গ্রাম / মহল্লা", fontSize = 11.sp) },
+                                            label = { Text("গ্রাম / মহল্লা", fontSize = 10.5.sp) },
+                                            textStyle = LocalTextStyle.current.copy(fontSize = 12.sp),
                                             singleLine = true,
                                             modifier = Modifier.weight(1f)
                                         )
                                         OutlinedTextField(
                                             value = post,
                                             onValueChange = { post = it },
-                                            label = { Text("ডাকঘর", fontSize = 11.sp) },
+                                            label = { Text("ডাকঘর", fontSize = 10.5.sp) },
+                                            textStyle = LocalTextStyle.current.copy(fontSize = 12.sp),
                                             singleLine = true,
                                             modifier = Modifier.weight(1f)
                                         )
                                     }
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
                                         OutlinedTextField(
                                             value = union,
                                             onValueChange = { union = it },
-                                            label = { Text("ইউনিয়ন / পৌরসভা", fontSize = 11.sp) },
+                                            label = { Text("ইউনিয়ন / পৌরসভা", fontSize = 10.5.sp) },
+                                            textStyle = LocalTextStyle.current.copy(fontSize = 12.sp),
                                             singleLine = true,
                                             modifier = Modifier.weight(1f)
                                         )
                                         OutlinedTextField(
                                             value = upazila,
                                             onValueChange = { upazila = it },
-                                            label = { Text("উপজেলা / থানা", fontSize = 11.sp) },
+                                            label = { Text("উপজেলা / থানা", fontSize = 10.5.sp) },
+                                            textStyle = LocalTextStyle.current.copy(fontSize = 12.sp),
                                             singleLine = true,
                                             modifier = Modifier.weight(1f)
                                         )
@@ -994,7 +1074,8 @@ fun BirthCertScanDialog(
                                     OutlinedTextField(
                                         value = district,
                                         onValueChange = { district = it },
-                                        label = { Text("জেলা", fontSize = 11.sp) },
+                                        label = { Text("জেলা", fontSize = 10.5.sp) },
+                                        textStyle = LocalTextStyle.current.copy(fontSize = 12.sp),
                                         singleLine = true,
                                         modifier = Modifier.fillMaxWidth()
                                     )
@@ -1003,30 +1084,36 @@ fun BirthCertScanDialog(
                         }
                     }
 
-                    // Class, Roll, Religion, Mobile Card
+                    // Class, Roll, Religion, Mobile Card (Compact)
                     Card(
                         colors = CardDefaults.cardColors(containerColor = Color.White),
                         border = BorderStroke(1.dp, SlateOutline.copy(alpha = 0.85f)),
-                        shape = RoundedCornerShape(14.dp)
+                        shape = RoundedCornerShape(12.dp)
                     ) {
                         Column(
-                            modifier = Modifier.padding(11.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                            modifier = Modifier.padding(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Text(
-                                "শ্রেণি, রোল, ধর্ম ও মোবাইল (সব ঐচ্ছিক)",
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 13.sp,
-                                color = SlateText
-                            )
-                            Text(
-                                "শ্রেণি না দিলে অনির্ধারিত হিসেবে যোগ হবে। শ্রেণি দিয়ে রোল ফাঁকা রাখলে রোল বিহীন যুক্ত হবে।",
-                                fontSize = 10.5.sp,
-                                color = SlateMuted
-                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    "শ্রেণি, রোল, ধর্ম ও মোবাইল",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp,
+                                    color = SlateText
+                                )
+                                Text(
+                                    "সব ঐচ্ছিক · রোল ফাঁকা রাখা যাবে",
+                                    fontSize = 9.5.sp,
+                                    color = SlateMuted
+                                )
+                            }
 
                             FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
                                 verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 val noneSelected = selectedCls == 0
@@ -1036,27 +1123,27 @@ fun BirthCertScanDialog(
                                         selectedCls = 0
                                         rollText = "" // শুধু রোল দেওয়া যাবে না
                                     },
-                                    label = { Text("শ্রেণি ছাড়া", fontSize = 11.sp) },
+                                    label = { Text("শ্রেণি ছাড়া", fontSize = 10.5.sp) },
                                     colors = appFilterChipColors(),
                                     border = appFilterChipBorder(noneSelected),
-                                    modifier = Modifier.testTag("birth_cert_cls_none_chip")
+                                    modifier = Modifier.heightIn(min = 32.dp).testTag("birth_cert_cls_none_chip")
                                 )
                                 activeAllowedClasses.forEach { c ->
                                     val isSel = selectedCls == c
                                     FilterChip(
                                         selected = isSel,
                                         onClick = { selectedCls = c },
-                                        label = { Text(classNameBn(c, settings), fontSize = 11.sp) },
+                                        label = { Text(classNameBn(c, settings), fontSize = 10.5.sp) },
                                         colors = appFilterChipColors(),
                                         border = appFilterChipBorder(isSel),
-                                        modifier = Modifier.testTag("birth_cert_cls_${c}_chip")
+                                        modifier = Modifier.heightIn(min = 32.dp).testTag("birth_cert_cls_${c}_chip")
                                     )
                                 }
                             }
 
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 OutlinedTextField(
                                     value = if (selectedCls <= 0) "" else rollText,
@@ -1066,23 +1153,17 @@ fun BirthCertScanDialog(
                                         }
                                     },
                                     enabled = selectedCls > 0,
-                                    label = { Text("রোল (ঐচ্ছিক)", fontSize = 11.5.sp) },
-                                    placeholder = {
-                                        Text(
-                                            if (selectedCls <= 0) "আগে শ্রেণি বেছে নিন" else "ফাঁকা = রোল বিহীন",
-                                            fontSize = 11.sp
-                                        )
-                                    },
-                                    supportingText = {
+                                    label = {
                                         Text(
                                             when {
-                                                selectedCls <= 0 -> "শুধু রোল দেওয়া যাবে না"
-                                                rollText.isBlank() -> "রোল বিহীন যুক্ত হবে"
-                                                else -> "রোল ${bn(rollText)}"
+                                                selectedCls <= 0 -> "রোল (আগে শ্রেণি দিন)"
+                                                else -> "রোল (ফাঁকা=রোলহীন)"
                                             },
-                                            fontSize = 10.sp
+                                            fontSize = 10.5.sp
                                         )
                                     },
+                                    placeholder = { Text("—", fontSize = 11.sp) },
+                                    textStyle = LocalTextStyle.current.copy(fontSize = 12.sp),
                                     singleLine = true,
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                     modifier = Modifier.weight(1f).testTag("birth_cert_roll_input")
@@ -1090,12 +1171,12 @@ fun BirthCertScanDialog(
                                 OutlinedTextField(
                                     value = mobileText,
                                     onValueChange = { mobileText = fromBn(it).filter { ch -> ch.isDigit() || ch == '+' || ch == '-' }.take(16) },
-                                    label = { Text("মোবাইল (ঐচ্ছিক)", fontSize = 11.5.sp) },
-                                    placeholder = { Text("01XXXXXXXXX", fontSize = 11.sp) },
-                                    supportingText = { Text("না দিলেও যুক্ত হবে", fontSize = 10.sp) },
+                                    label = { Text("মোবাইল (ঐচ্ছিক)", fontSize = 10.5.sp) },
+                                    placeholder = { Text("01XXXXXXXXX", fontSize = 10.5.sp) },
+                                    textStyle = LocalTextStyle.current.copy(fontSize = 12.sp),
                                     singleLine = true,
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                                    modifier = Modifier.weight(1.25f).testTag("birth_cert_mobile_input")
+                                    modifier = Modifier.weight(1.15f).testTag("birth_cert_mobile_input")
                                 )
                             }
 
@@ -1104,17 +1185,18 @@ fun BirthCertScanDialog(
                                     .fillMaxWidth()
                                     .horizontalScroll(rememberScrollState()),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
-                                Text("ধর্ম:", fontSize = 11.5.sp, color = SlateMuted, fontWeight = FontWeight.Medium)
+                                Text("ধর্ম:", fontSize = 11.sp, color = SlateMuted, fontWeight = FontWeight.Medium)
                                 RELIGIONS.forEach { rel ->
                                     val isSel = selectedReligion == rel
                                     FilterChip(
                                         selected = isSel,
                                         onClick = { selectedReligion = rel },
-                                        label = { Text(rel, fontSize = 11.sp) },
+                                        label = { Text(rel, fontSize = 10.5.sp) },
                                         colors = appFilterChipColors(),
-                                        border = appFilterChipBorder(isSel)
+                                        border = appFilterChipBorder(isSel),
+                                        modifier = Modifier.heightIn(min = 32.dp)
                                     )
                                 }
                             }
@@ -1124,12 +1206,12 @@ fun BirthCertScanDialog(
 
                 HorizontalDivider(color = SlateOutline.copy(alpha = 0.7f))
 
-                // Footer action bar
+                // Compact Footer action bar
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(Color.White)
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                        .padding(horizontal = 12.dp, vertical = 7.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -1138,7 +1220,7 @@ fun BirthCertScanDialog(
                         enabled = !state.saving,
                         modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                     ) {
-                        Text("বাতিল", fontSize = 13.sp)
+                        Text("বাতিল", fontSize = 12.5.sp)
                     }
                     Button(
                         onClick = {
@@ -1152,7 +1234,7 @@ fun BirthCertScanDialog(
                             )
                         },
                         enabled = canSave,
-                        shape = RoundedCornerShape(11.dp),
+                        shape = RoundedCornerShape(10.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = TealPrimary),
                         modifier = Modifier
                             .defaultMinSize(minHeight = 48.dp)
@@ -1160,19 +1242,174 @@ fun BirthCertScanDialog(
                     ) {
                         if (state.saving) {
                             CircularProgressIndicator(
-                                modifier = Modifier.size(16.dp),
+                                modifier = Modifier.size(15.dp),
                                 strokeWidth = 2.dp,
                                 color = Color.White
                             )
-                            Spacer(Modifier.width(6.dp))
-                            Text("সংরক্ষণ হচ্ছে...", fontSize = 13.sp)
+                            Spacer(Modifier.width(5.dp))
+                            Text("সংরক্ষণ হচ্ছে...", fontSize = 12.5.sp)
                         } else {
-                            Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(17.dp))
-                            Spacer(Modifier.width(6.dp))
+                            Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(5.dp))
                             Text(
                                 if (duplicateMatch != null && updateMatchedExisting) "আপডেট করুন" else "শিক্ষার্থী যোগ করুন",
-                                fontSize = 13.sp,
+                                fontSize = 12.5.sp,
                                 fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    val previewBitmap = state.selectedBitmap
+    if (showFullScreenImage && previewBitmap != null) {
+        BirthCertFullScreenZoomDialog(
+            bitmap = previewBitmap,
+            onDismiss = { showFullScreenImage = false }
+        )
+    }
+}
+
+@Composable
+private fun BirthCertFullScreenZoomDialog(
+    bitmap: Bitmap,
+    onDismiss: () -> Unit
+) {
+    var scale by remember { mutableFloatStateOf(1f) }
+    var offset by remember { mutableStateOf(Offset.Zero) }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        BackHandler { onDismiss() }
+
+        Surface(
+            color = Color.Black,
+            modifier = Modifier.fillMaxSize()
+        ) {
+            Box(Modifier.fillMaxSize()) {
+                Image(
+                    bitmap = bitmap.asImageBitmap(),
+                    contentDescription = "জন্ম নিবন্ধন সনদের পূর্ণ স্ক্রিন ছবি",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .pointerInput(Unit) {
+                            detectTapGestures(
+                                onDoubleTap = {
+                                    if (scale > 1.25f) {
+                                        scale = 1f
+                                        offset = Offset.Zero
+                                    } else {
+                                        scale = 2.5f
+                                    }
+                                }
+                            )
+                        }
+                        .pointerInput(Unit) {
+                            detectTransformGestures { _, pan, zoom, _ ->
+                                val nextScale = (scale * zoom).coerceIn(1f, 6f)
+                                scale = nextScale
+                                offset = if (nextScale <= 1.02f) Offset.Zero else offset + pan
+                            }
+                        }
+                        .graphicsLayer(
+                            scaleX = scale,
+                            scaleY = scale,
+                            translationX = offset.x,
+                            translationY = offset.y
+                        )
+                )
+
+                // Top overlay bar
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .align(Alignment.TopCenter)
+                        .background(Color.Black.copy(alpha = 0.62f))
+                        .statusBarsPadding()
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = "সনদ জুম (${bn((scale * 100).toInt().toString())}%)",
+                            color = Color.White,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "দুই আঙুলে বা ডাবল-ট্যাপ করে জুম ও ড্র্যাগ করুন",
+                            color = Color.White.copy(alpha = 0.8f),
+                            fontSize = 10.5.sp
+                        )
+                    }
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier
+                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                            .testTag("birth_cert_zoom_close_btn")
+                    ) {
+                        Icon(Icons.Rounded.Close, contentDescription = "বন্ধ করুন", tint = Color.White)
+                    }
+                }
+
+                // Bottom zoom controls pill
+                Surface(
+                    color = Color.Black.copy(alpha = 0.68f),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.2f)),
+                    shape = RoundedCornerShape(50),
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(bottom = 14.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        IconButton(
+                            onClick = {
+                                val next = (scale - 0.5f).coerceAtLeast(1f)
+                                scale = next
+                                if (next <= 1.02f) offset = Offset.Zero
+                            },
+                            enabled = scale > 1.02f,
+                            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        ) {
+                            Icon(
+                                Icons.Rounded.ZoomOut,
+                                contentDescription = "জুম কমান",
+                                tint = if (scale > 1.02f) Color.White else Color.White.copy(alpha = 0.35f)
+                            )
+                        }
+                        if (scale > 1.05f) {
+                            TextButton(
+                                onClick = {
+                                    scale = 1f
+                                    offset = Offset.Zero
+                                },
+                                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                            ) {
+                                Text("রিসেট", color = Color.White, fontSize = 12.sp)
+                            }
+                        }
+                        IconButton(
+                            onClick = {
+                                scale = (scale + 0.5f).coerceAtMost(6f)
+                            },
+                            enabled = scale < 5.95f,
+                            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        ) {
+                            Icon(
+                                Icons.Rounded.ZoomIn,
+                                contentDescription = "জুম বাড়ান",
+                                tint = if (scale < 5.95f) Color.White else Color.White.copy(alpha = 0.35f)
                             )
                         }
                     }
