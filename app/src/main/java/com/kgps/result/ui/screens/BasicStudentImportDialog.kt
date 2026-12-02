@@ -7,6 +7,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -34,6 +36,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material.icons.rounded.WarningAmber
@@ -65,9 +68,12 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -325,39 +331,40 @@ fun BasicStudentImportDialog(
     ) {
         Surface(
             modifier = Modifier
-                .fillMaxWidth(0.95f)
+                .fillMaxWidth(0.96f)
                 .widthIn(max = 880.dp)
-                .heightIn(min = 520.dp, max = 780.dp),
-            shape = RoundedCornerShape(18.dp),
+                .fillMaxHeight(0.92f)
+                .heightIn(min = 520.dp, max = 900.dp),
+            shape = RoundedCornerShape(16.dp),
             color = Color.White,
             tonalElevation = 4.dp
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
-                // Header + 3-step Stepper
+                // Compact Header + 3-step Stepper
                 Surface(color = TealSoft) {
                     Column {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 2.dp),
+                                .padding(start = 12.dp, end = 4.dp, top = 2.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 modifier = Modifier.weight(1f)
                             ) {
                                 Icon(
                                     Icons.Rounded.Badge,
                                     contentDescription = null,
                                     tint = TealPrimary,
-                                    modifier = Modifier.size(20.dp)
+                                    modifier = Modifier.size(18.dp)
                                 )
                                 Text(
                                     "পূর্ণাঙ্গ বেসিক তথ্য ইমপোর্ট",
                                     fontWeight = FontWeight.Bold,
-                                    fontSize = 15.5.sp,
+                                    fontSize = 14.5.sp,
                                     color = TealDark,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -366,14 +373,14 @@ fun BasicStudentImportDialog(
                             IconButton(
                                 onClick = onDismiss,
                                 modifier = Modifier
-                                    .size(48.dp)
+                                    .size(44.dp)
                                     .testTag("basic_import_close_btn")
                             ) {
                                 Icon(
                                     Icons.Rounded.Close,
                                     contentDescription = "বন্ধ করুন",
                                     tint = SlateText,
-                                    modifier = Modifier.size(20.dp)
+                                    modifier = Modifier.size(19.dp)
                                 )
                             }
                         }
@@ -381,8 +388,8 @@ fun BasicStudentImportDialog(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                .padding(start = 10.dp, end = 10.dp, bottom = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
                             BasicImportStep.entries.forEach { step ->
                                 val active = currentStep == step
@@ -401,20 +408,20 @@ fun BasicStudentImportDialog(
                                 Surface(
                                     modifier = Modifier
                                         .weight(1f)
-                                        .heightIn(min = 48.dp)
+                                        .heightIn(min = 36.dp)
                                         .testTag("basic_import_step_${step.num}")
                                         .clickable { currentStep = step },
-                                    shape = RoundedCornerShape(10.dp),
+                                    shape = RoundedCornerShape(9.dp),
                                     color = bg,
                                     border = BorderStroke(1.dp, if (active || done) TealPrimary.copy(alpha = 0.4f) else SlateOutline)
                                 ) {
                                     Box(
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
+                                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Text(
                                             "${bn(step.num.toString())}. ${step.titleBn}",
-                                            fontSize = 11.5.sp,
+                                            fontSize = 11.sp,
                                             fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold,
                                             color = fg,
                                             maxLines = 1,
@@ -476,134 +483,61 @@ fun BasicStudentImportDialog(
                             isAdmin = isAdmin
                         )
 
-                        BasicImportStep.PREVIEW -> Column(modifier = Modifier.fillMaxSize()) {
-                            if (pendingSchemaAdditions || !isAdmin) {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(start = 16.dp, end = 16.dp, top = 10.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    if (!isAdmin && pendingSchemaAdditions) {
-                                        Surface(
-                                            color = RoseBg,
-                                            shape = RoundedCornerShape(10.dp),
-                                            border = BorderStroke(1.dp, RoseDanger.copy(alpha = 0.35f))
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.padding(10.dp),
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = RoseDanger, modifier = Modifier.size(18.dp))
-                                                Text(
-                                                    "নতুন শ্রেণি বা কাস্টম ফিল্ড যোগ করতে বিদ্যালয়ের অ্যাডমিন অনুমতি প্রয়োজন। ধাপ ২ থেকে এগুলো বাদ দিন বা বিদ্যমান ফিল্ডে ম্যাপ করুন।",
-                                                    fontSize = 11.5.sp,
-                                                    color = RoseDanger,
-                                                    fontWeight = FontWeight.SemiBold
-                                                )
-                                            }
-                                        }
-                                    }
-                                    if (pendingNewFields.isNotEmpty()) {
-                                        Surface(
-                                            color = AmberBg,
-                                            shape = RoundedCornerShape(10.dp),
-                                            border = BorderStroke(1.dp, AmberBorder)
-                                        ) {
-                                            Column(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .padding(10.dp),
-                                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                                            ) {
-                                                Text(
-                                                    "অ্যাপের সাথে না মেলা ${bn(pendingNewFields.size.toString())}টি নতুন কাস্টম ফিল্ড তৈরি হয়ে ডেটা জমা হবে:",
-                                                    fontSize = 11.5.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = AmberNotice
-                                                )
-                                                FlowRow(
-                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                                                ) {
-                                                    pendingNewFields.forEach { cf ->
-                                                        Surface(
-                                                            color = Color.White,
-                                                            shape = RoundedCornerShape(6.dp),
-                                                            border = BorderStroke(1.dp, AmberBorder)
-                                                        ) {
-                                                            Text(
-                                                                "+ ${cf.newLabel.ifBlank { cf.header }}",
-                                                                fontSize = 11.sp,
-                                                                fontWeight = FontWeight.SemiBold,
-                                                                color = SlateText,
-                                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                                            )
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
+                        BasicImportStep.PREVIEW -> CsvStepPreviewAndSave(
+                            report = validationReport,
+                            selectedRowIndices = selectedRowIndices,
+                            onToggleRow = { idx ->
+                                selectedRowIndices = if (selectedRowIndices.contains(idx)) {
+                                    selectedRowIndices - idx
+                                } else {
+                                    selectedRowIndices + idx
                                 }
-                            }
-
-                            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                                CsvStepPreviewAndSave(
-                                    report = validationReport,
-                                    selectedRowIndices = selectedRowIndices,
-                                    onToggleRow = { idx ->
-                                        selectedRowIndices = if (selectedRowIndices.contains(idx)) {
-                                            selectedRowIndices - idx
-                                        } else {
-                                            selectedRowIndices + idx
-                                        }
-                                    },
-                                    onSelectAllValid = {
-                                        selectedRowIndices = validationReport.rows
-                                            .filter { row ->
-                                                row.status != CsvRowStatus.ERROR &&
-                                                    (selectedClassFilter == null || row.resolvedCls == selectedClassFilter) &&
-                                                    !row.isDuplicateWithinCsv &&
-                                                    (!skipDuplicates || !row.isDuplicateInExisting)
-                                            }
-                                            .map { it.dataRowIndex }
-                                            .toSet()
-                                    },
-                                    onClearSelection = { selectedRowIndices = emptySet() },
-                                    filter = previewFilter,
-                                    onFilterChange = { previewFilter = it },
-                                    onJumpToInput = { currentStep = BasicImportStep.INPUT },
-                                    selectedClassFilter = selectedClassFilter,
-                                    onSelectedClassFilterChange = { selectedClassFilter = it },
-                                    skipDuplicates = skipDuplicates,
-                                    onSkipDuplicatesChange = { skipDuplicates = it }
-                                )
-                            }
-                        }
+                            },
+                            onSelectAllValid = {
+                                selectedRowIndices = validationReport.rows
+                                    .filter { row ->
+                                        row.status != CsvRowStatus.ERROR &&
+                                            (selectedClassFilter == null || row.resolvedCls == selectedClassFilter) &&
+                                            !row.isDuplicateWithinCsv &&
+                                            (!skipDuplicates || !row.isDuplicateInExisting)
+                                    }
+                                    .map { it.dataRowIndex }
+                                    .toSet()
+                            },
+                            onClearSelection = { selectedRowIndices = emptySet() },
+                            filter = previewFilter,
+                            onFilterChange = { previewFilter = it },
+                            onJumpToInput = { currentStep = BasicImportStep.INPUT },
+                            selectedClassFilter = selectedClassFilter,
+                            onSelectedClassFilterChange = { selectedClassFilter = it },
+                            skipDuplicates = skipDuplicates,
+                            onSkipDuplicatesChange = { skipDuplicates = it },
+                            newCustomFieldLabels = pendingNewFields.map { it.newLabel.ifBlank { it.header } },
+                            nonAdminSchemaBlocked = !isAdmin && pendingSchemaAdditions
+                        )
                     }
                 }
 
-                // Bottom action bar
+                // Compact bottom action bar
                 HorizontalDivider(color = SlateOutline)
                 Surface(color = SlateBg) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         if (currentStep == BasicImportStep.INPUT) {
                             OutlinedButton(
                                 onClick = onDismiss,
-                                shape = RoundedCornerShape(10.dp),
+                                shape = RoundedCornerShape(9.dp),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                                 modifier = Modifier
-                                    .heightIn(min = 48.dp)
+                                    .heightIn(min = 42.dp)
                                     .testTag("basic_import_cancel_btn")
                             ) {
-                                Text("বাতিল", fontSize = 12.5.sp)
+                                Text("বাতিল", fontSize = 12.sp)
                             }
                         } else {
                             OutlinedButton(
@@ -614,12 +548,13 @@ fun BasicStudentImportDialog(
                                         BasicImportStep.INPUT -> BasicImportStep.INPUT
                                     }
                                 },
-                                shape = RoundedCornerShape(10.dp),
+                                shape = RoundedCornerShape(9.dp),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                                 modifier = Modifier
-                                    .heightIn(min = 48.dp)
+                                    .heightIn(min = 42.dp)
                                     .testTag("basic_import_prev_btn")
                             ) {
-                                Text("← পূর্ববর্তী", fontSize = 12.5.sp)
+                                Text("← পূর্ববর্তী", fontSize = 12.sp)
                             }
                         }
 
@@ -630,24 +565,26 @@ fun BasicStudentImportDialog(
                                 onClick = { currentStep = BasicImportStep.MAPPING },
                                 enabled = parsedRows.size >= 2,
                                 colors = ButtonDefaults.buttonColors(containerColor = TealPrimary),
-                                shape = RoundedCornerShape(10.dp),
+                                shape = RoundedCornerShape(9.dp),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                                 modifier = Modifier
-                                    .heightIn(min = 48.dp)
+                                    .heightIn(min = 42.dp)
                                     .testTag("basic_import_to_mapping_btn")
                             ) {
-                                Text("ফিল্ড ও শ্রেণি মিলান →", fontSize = 12.5.sp)
+                                Text("ফিল্ড ও শ্রেণি মিলান →", fontSize = 12.sp)
                             }
 
                             BasicImportStep.MAPPING -> Button(
                                 onClick = { currentStep = BasicImportStep.PREVIEW },
                                 enabled = parsedRows.size >= 2,
                                 colors = ButtonDefaults.buttonColors(containerColor = TealPrimary),
-                                shape = RoundedCornerShape(10.dp),
+                                shape = RoundedCornerShape(9.dp),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                                 modifier = Modifier
-                                    .heightIn(min = 48.dp)
+                                    .heightIn(min = 42.dp)
                                     .testTag("basic_import_to_preview_btn")
                             ) {
-                                Text("প্রিভিউ ও যাচাই →", fontSize = 12.5.sp)
+                                Text("প্রিভিউ ও যাচাই →", fontSize = 12.sp)
                             }
 
                             BasicImportStep.PREVIEW -> {
@@ -665,9 +602,10 @@ fun BasicStudentImportDialog(
                                     onClick = { if (finalSummary != null) onImported(finalSummary) },
                                     enabled = canSave,
                                     colors = ButtonDefaults.buttonColors(containerColor = TealPrimary),
-                                    shape = RoundedCornerShape(10.dp),
+                                    shape = RoundedCornerShape(9.dp),
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                                     modifier = Modifier
-                                        .heightIn(min = 48.dp)
+                                        .heightIn(min = 42.dp)
                                         .testTag("basic_import_save_btn")
                                 ) {
                                     Text(
@@ -676,7 +614,7 @@ fun BasicStudentImportDialog(
                                         } else {
                                             "চূড়ান্ত সংরক্ষণ"
                                         },
-                                        fontSize = 12.5.sp
+                                        fontSize = 12.sp
                                     )
                                 }
                             }
@@ -846,7 +784,6 @@ private fun BasicImportStepInput(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun BasicImportStepMapping(
     columns: List<Repo.CsvColMapping>,
@@ -874,46 +811,51 @@ private fun BasicImportStepMapping(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(7.dp)
     ) {
-        // Fallback Class Selection
-        Card(
+        // Compact Default Class Selection
+        Surface(
             modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(containerColor = SlateBg),
+            color = SlateBg,
             border = BorderStroke(1.dp, SlateOutline),
-            shape = RoundedCornerShape(12.dp)
+            shape = RoundedCornerShape(10.dp)
         ) {
             Column(
-                modifier = Modifier.padding(10.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Text(
-                    "ডিফল্ট শ্রেণি (কোনো সারিতে শ্রেণি না থাকলে ব্যবহৃত হবে)",
-                    fontSize = 12.sp,
+                    "ডিফল্ট শ্রেণি (শ্রেণি কলাম ফাঁকা থাকলে):",
+                    fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     color = SlateText
                 )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     activeClasses.forEach { clsDef ->
                         val sel = fallbackCls == clsDef.id
-                        FilterChip(
-                            selected = sel,
+                        Surface(
                             onClick = { onFallbackClsChange(clsDef.id) },
-                            colors = appFilterChipColors(),
-                            border = appFilterChipBorder(sel),
-                            label = {
-                                Text(
-                                    clsDef.shortBn,
-                                    fontSize = 11.5.sp,
-                                    fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal
-                                )
-                            },
+                            color = if (sel) TealPrimary else Color.White,
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(1.dp, if (sel) TealPrimary else SlateOutline),
                             modifier = Modifier.testTag("basic_fallback_cls_${clsDef.id}")
-                        )
+                        ) {
+                            Text(
+                                clsDef.shortBn,
+                                fontSize = 11.sp,
+                                fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium,
+                                color = if (sel) Color.White else SlateText,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -946,35 +888,31 @@ private fun BasicImportStepMapping(
             )
         }
 
-        // Field quota & admin status banner
+        // Compact field quota & bulk controls banner
         Surface(
             color = if (totalProjectedFields > 30) AmberBg else SlateSurfaceVariant,
-            shape = RoundedCornerShape(10.dp),
+            shape = RoundedCornerShape(9.dp),
             border = BorderStroke(1.dp, if (totalProjectedFields > 30) AmberBorder else SlateOutline)
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                    .padding(horizontal = 8.dp, vertical = 5.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        "মিলেছে: ${bn(matchedColsCount.toString())}টি · নতুন ফিল্ড: ${bn(newColsCount.toString())}টি",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = SlateText
-                    )
-                    Text(
-                        "কাস্টম ফিল্ড সীমা: ${bn(totalProjectedFields.toString())}/৩০টি",
-                        fontSize = 11.sp,
-                        color = if (totalProjectedFields > 30) AmberNotice else SlateMuted
-                    )
-                }
+                Text(
+                    "মিলেছে ${bn(matchedColsCount.toString())} · নতুন ${bn(newColsCount.toString())} · সীমা ${bn(totalProjectedFields.toString())}/৩০",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (totalProjectedFields > 30) AmberNotice else SlateText,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
                 if (columns.any { it.isNew }) {
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        TextButton(
+                        Surface(
                             onClick = {
                                 onColumnsChange(
                                     columns.map { col ->
@@ -983,12 +921,20 @@ private fun BasicImportStepMapping(
                                     }
                                 )
                             },
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                            color = TealSoft,
+                            shape = RoundedCornerShape(6.dp),
+                            border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.3f)),
                             modifier = Modifier.testTag("basic_enable_all_new_fields_btn")
                         ) {
-                            Text("সব নতুন রাখুন", fontSize = 11.sp)
+                            Text(
+                                "সব রাখুন",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = TealDark,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                            )
                         }
-                        TextButton(
+                        Surface(
                             onClick = {
                                 onColumnsChange(
                                     columns.map { col ->
@@ -997,10 +943,18 @@ private fun BasicImportStepMapping(
                                     }
                                 )
                             },
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                            color = Color.White,
+                            shape = RoundedCornerShape(6.dp),
+                            border = BorderStroke(1.dp, SlateOutline),
                             modifier = Modifier.testTag("basic_skip_new_fields_btn")
                         ) {
-                            Text("নতুন বাদ", fontSize = 11.sp, color = SlateMuted)
+                            Text(
+                                "নতুন বাদ",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = SlateMuted,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                            )
                         }
                     }
                 }
@@ -1014,18 +968,18 @@ private fun BasicImportStepMapping(
         if (!isAdmin && (newColsCount > 0 || hasPendingNewClasses)) {
             Surface(
                 color = AmberBg,
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(9.dp),
                 border = BorderStroke(1.dp, AmberBorder)
             ) {
                 Row(
-                    modifier = Modifier.padding(10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = AmberNotice, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = AmberNotice, modifier = Modifier.size(16.dp))
                     Text(
-                        "আপনি অ্যাডমিন নন — নতুন ফিল্ড বা নতুন শ্রেণি ডাটাবেসে যোগ করতে বিদ্যালয়ের অ্যাডমিনের মাধ্যমে ইমপোর্ট করুন, অথবা বিদ্যমান ফিল্ড/শ্রেণিতে ম্যাপ করুন।",
-                        fontSize = 11.sp,
+                        "আপনি অ্যাডমিন নন — নতুন ফিল্ড বা শ্রেণি যোগ করতে অ্যাডমিনের মাধ্যমে ইমপোর্ট করুন বা বিদ্যমান ফিল্ডে ম্যাপ করুন।",
+                        fontSize = 10.5.sp,
                         color = AmberNotice,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -1063,69 +1017,96 @@ private fun BasicColumnMappingCard(
         else -> col.targetKey
     }
 
-    Card(
+    Surface(
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = if (col.targetType == "create_new") AmberBg else Color.White
-        ),
+        color = if (col.targetType == "create_new") AmberBg else Color.White,
         border = BorderStroke(1.dp, if (col.targetType == "create_new") AmberBorder else SlateOutline),
-        shape = RoundedCornerShape(10.dp)
+        shape = RoundedCornerShape(9.dp)
     ) {
-        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                val samplePreview = col.samples.firstOrNull()?.takeIf { it.isNotBlank() }
                 Text(
-                    "${bn((index + 1).toString())}. ${col.header}",
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 13.sp,
-                    color = SlateText,
+                    buildAnnotatedString {
+                        withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = SlateText)) {
+                            append("${bn((index + 1).toString())}. ${col.header}")
+                        }
+                        if (samplePreview != null) {
+                            withStyle(SpanStyle(fontWeight = FontWeight.Normal, color = SlateMuted, fontSize = 10.5.sp)) {
+                                append(" · $samplePreview")
+                            }
+                        }
+                    },
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
                 val statusBadge = when (col.targetType) {
                     "skip" -> "বাদ" to SlateMuted
-                    "create_new" -> "নতুন ফিল্ড" to AmberNotice
+                    "create_new" -> "নতুন" to AmberNotice
                     else -> "মিলেছে" to EmeraldGrade
                 }
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                Surface(
+                    color = statusBadge.second.copy(alpha = 0.12f),
+                    shape = RoundedCornerShape(5.dp)
                 ) {
-                    if (col.targetType == "create_new") {
-                        Icon(Icons.Rounded.AddCircleOutline, contentDescription = null, tint = AmberNotice, modifier = Modifier.size(14.dp))
+                    Row(
+                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        if (col.targetType == "create_new") {
+                            Icon(Icons.Rounded.AddCircleOutline, contentDescription = null, tint = AmberNotice, modifier = Modifier.size(11.dp))
+                        }
+                        Text(
+                            statusBadge.first,
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = statusBadge.second
+                        )
                     }
-                    Text(
-                        statusBadge.first,
-                        fontSize = 10.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = statusBadge.second
-                    )
                 }
-            }
-
-            if (col.samples.isNotEmpty()) {
-                Text(
-                    "নমুনা: ${col.samples.joinToString(" · ")}",
-                    fontSize = 11.sp,
-                    color = SlateMuted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
             }
 
             Box {
-                OutlinedButton(
+                Surface(
                     onClick = { dropdownOpen = true },
+                    color = if (col.targetType == "create_new") Color.White else SlateBg,
+                    shape = RoundedCornerShape(7.dp),
+                    border = BorderStroke(1.dp, SlateOutline),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .testTag("basic_col_map_btn_${col.colIndex}"),
-                    shape = RoundedCornerShape(8.dp),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                        .heightIn(min = 36.dp)
+                        .testTag("basic_col_map_btn_${col.colIndex}")
                 ) {
-                    Text("$targetDesc ▾", fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 9.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            targetDesc,
+                            fontSize = 11.5.sp,
+                            color = if (col.targetType == "skip") SlateMuted else SlateText,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Icon(
+                            Icons.Rounded.ExpandMore,
+                            contentDescription = "কলাম নির্বাচন করুন",
+                            tint = SlateMuted,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
                 }
 
                 DropdownMenu(expanded = dropdownOpen, onDismissRequest = { dropdownOpen = false }) {
@@ -1225,6 +1206,7 @@ private fun BasicColumnMappingCard(
                     onValueChange = { lbl -> onUpdateCol(col.copy(newLabel = lbl.take(80))) },
                     label = { Text("নতুন কাস্টম ফিল্ডের নাম", fontSize = 10.sp) },
                     singleLine = true,
+                    textStyle = TextStyle(fontSize = 11.5.sp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("basic_new_field_label_${col.colIndex}")

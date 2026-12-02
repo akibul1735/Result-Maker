@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -60,6 +61,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
@@ -771,7 +773,6 @@ private fun CsvColumnMappingCard(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CsvClassFilterAndDuplicateCard(
     detectedClasses: List<CsvDetectedClassSummary>,
@@ -788,93 +789,108 @@ fun CsvClassFilterAndDuplicateCard(
     }
     val scopedDupCount = activeSummary?.duplicateRows ?: duplicateCount
 
-    Card(
+    Surface(
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = Color.White),
+        color = Color.White,
         border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.35f)),
-        shape = RoundedCornerShape(12.dp)
+        shape = RoundedCornerShape(10.dp)
     ) {
         Column(
-            modifier = Modifier.padding(10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             if (detectedClasses.isNotEmpty()) {
-                Text(
-                    "কোন শ্রেণি ইমপোর্ট করবেন (একক শ্রেণি ফিল্টার)",
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = TealDark
-                )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "শ্রেণি ফিল্টার",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = TealDark
+                    )
+                    if (activeSummary != null) {
+                        Surface(
+                            color = TealSoft,
+                            shape = RoundedCornerShape(6.dp),
+                            border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.3f))
+                        ) {
+                            Text(
+                                "শুধু ${activeSummary.fullNameBn} ইমপোর্ট হবে",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = TealDark,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     val isAllSel = selectedClassFilter == null
-                    FilterChip(
-                        selected = isAllSel,
+                    Surface(
                         onClick = { onSelectedClassFilterChange(null) },
-                        colors = appFilterChipColors(),
-                        border = appFilterChipBorder(isAllSel),
-                        label = {
-                            Text(
-                                "সব শ্রেণি (${bn(totalUsableRows.toString())})",
-                                fontSize = 11.sp,
-                                fontWeight = if (isAllSel) FontWeight.Bold else FontWeight.Normal
-                            )
-                        },
+                        color = if (isAllSel) TealPrimary else SlateBg,
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(1.dp, if (isAllSel) TealPrimary else SlateOutline),
                         modifier = Modifier.testTag("${tagPrefix}_class_filter_all")
-                    )
+                    ) {
+                        Text(
+                            "সব (${bn(totalUsableRows.toString())})",
+                            fontSize = 11.sp,
+                            fontWeight = if (isAllSel) FontWeight.Bold else FontWeight.Medium,
+                            color = if (isAllSel) Color.White else SlateText,
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                        )
+                    }
                     detectedClasses.forEach { cs ->
                         val isClsSel = selectedClassFilter == cs.clsId
                         val chipLabel = when {
                             skipDuplicates && cs.duplicateRows > 0 && cs.newRows > 0 ->
                                 "${cs.label} (${bn(cs.newRows.toString())} নতুন)"
                             skipDuplicates && cs.duplicateRows > 0 && cs.newRows == 0 ->
-                                "${cs.label} (${bn(cs.totalRows.toString())} · আগে আছে)"
+                                "${cs.label} (${bn(cs.totalRows.toString())}·আছে)"
                             else ->
                                 "${cs.label} (${bn(cs.totalRows.toString())})"
                         }
-                        FilterChip(
-                            selected = isClsSel,
+                        Surface(
                             onClick = {
                                 onSelectedClassFilterChange(if (isClsSel) null else cs.clsId)
                             },
-                            colors = appFilterChipColors(),
-                            border = appFilterChipBorder(isClsSel),
-                            label = {
-                                Text(
-                                    chipLabel,
-                                    fontSize = 11.sp,
-                                    fontWeight = if (isClsSel) FontWeight.Bold else FontWeight.Normal
-                                )
-                            },
+                            color = if (isClsSel) TealPrimary else SlateBg,
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(1.dp, if (isClsSel) TealPrimary else SlateOutline),
                             modifier = Modifier.testTag("${tagPrefix}_class_filter_${cs.clsId}")
-                        )
-                    }
-                }
-                if (activeSummary != null) {
-                    Surface(
-                        color = TealSoft,
-                        shape = RoundedCornerShape(8.dp),
-                        border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.25f))
-                    ) {
-                        Text(
-                            "শুধু \"${activeSummary.fullNameBn}\" শ্রেণি ইমপোর্ট হবে — অন্য শ্রেণির তথ্য বাদ থাকবে",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = TealDark,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
-                        )
+                        ) {
+                            Text(
+                                chipLabel,
+                                fontSize = 11.sp,
+                                fontWeight = if (isClsSel) FontWeight.Bold else FontWeight.Medium,
+                                color = if (isClsSel) Color.White else SlateText,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                            )
+                        }
                     }
                 }
             }
 
             Surface(
                 color = if (skipDuplicates) TealSoft else AmberBg,
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(8.dp),
                 border = BorderStroke(
                     1.dp,
-                    if (skipDuplicates) TealPrimary.copy(alpha = 0.35f) else AmberBorder
+                    if (skipDuplicates) TealPrimary.copy(alpha = 0.3f) else AmberBorder
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -883,29 +899,34 @@ fun CsvClassFilterAndDuplicateCard(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            "ডুপ্লিকেট তথ্য প্রতিরোধ (আগে থাকা শিক্ষার্থী বাদ)",
-                            fontSize = 11.5.sp,
+                            "ডুপ্লিকেট বাদ দিন (আগে থাকা শিক্ষার্থী)",
+                            fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
-                            color = if (skipDuplicates) TealDark else AmberNotice
+                            color = if (skipDuplicates) TealDark else AmberNotice,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         val desc = when {
                             skipDuplicates && scopedDupCount > 0 ->
-                                "অ্যাপে আগেই আছে বা CSV-তে পুনরাবৃত্ত ${bn(scopedDupCount.toString())}টি সারি স্বয়ংক্রিয়ভাবে বাদ থাকবে"
+                                "আগে থাকা ${bn(scopedDupCount.toString())}টি সারি স্বয়ংক্রিয়ভাবে বাদ থাকবে"
                             skipDuplicates ->
-                                "চালু আছে — একই শ্রেণি ও রোল বা নাম থাকলে পুনরায় ইমপোর্ট হবে না"
+                                "চালু — একই শ্রেণি ও রোল বা নাম থাকলে পুনরায় ইমপোর্ট হবে না"
                             else ->
-                                "বন্ধ আছে — একই শ্রেণি ও রোলের পুরনো শিক্ষার্থীর তথ্য হালনাগাদ হবে"
+                                "বন্ধ — একই শ্রেণি ও রোলের পুরনো তথ্য হালনাগাদ হবে"
                         }
-                        Text(desc, fontSize = 10.5.sp, color = SlateMuted)
+                        Text(
+                            desc,
+                            fontSize = 10.sp,
+                            color = SlateMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                     Switch(
                         checked = skipDuplicates,
@@ -914,7 +935,10 @@ fun CsvClassFilterAndDuplicateCard(
                             checkedThumbColor = Color.White,
                             checkedTrackColor = TealPrimary
                         ),
-                        modifier = Modifier.testTag("${tagPrefix}_skip_duplicates_switch")
+                        modifier = Modifier
+                            .height(26.dp)
+                            .scale(0.78f)
+                            .testTag("${tagPrefix}_skip_duplicates_switch")
                     )
                 }
             }
@@ -936,7 +960,9 @@ fun CsvStepPreviewAndSave(
     selectedClassFilter: Int? = null,
     onSelectedClassFilterChange: (Int?) -> Unit = {},
     skipDuplicates: Boolean = false,
-    onSkipDuplicatesChange: (Boolean) -> Unit = {}
+    onSkipDuplicatesChange: (Boolean) -> Unit = {},
+    newCustomFieldLabels: List<String> = emptyList(),
+    nonAdminSchemaBlocked: Boolean = false
 ) {
     if (report.totalRows == 0) {
         Column(
@@ -1025,25 +1051,9 @@ fun CsvStepPreviewAndSave(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
-        if (report.hasMissingRollOrNameMapping) {
-            Surface(
-                color = RoseBg,
-                shape = RoundedCornerShape(10.dp),
-                border = BorderStroke(1.dp, RoseDanger.copy(alpha = 0.35f))
-            ) {
-                Text(
-                    "কমপক্ষে 'রোল (roll)' অথবা 'শিক্ষার্থীর নাম (name)' কলাম ম্যাপ করতে হবে। ধাপ ৩ থেকে কলাম ম্যাপিং ঠিক করুন।",
-                    fontSize = 11.5.sp,
-                    color = RoseDanger,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(10.dp)
-                )
-            }
-        }
-
         CsvClassFilterAndDuplicateCard(
             detectedClasses = report.detectedClassSummaries,
             totalUsableRows = report.rows.count { it.status != CsvRowStatus.ERROR },
@@ -1055,162 +1065,257 @@ fun CsvStepPreviewAndSave(
             tagPrefix = "csv_preview"
         )
 
-        if (scopedAutoCreatedClasses.isNotEmpty()) {
-            Surface(
-                color = TealSoft,
-                shape = RoundedCornerShape(10.dp),
-                border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.35f))
+        // Compact single-line summary metrics strip
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            MetricPill("নতুন", bn(newScopedCount.toString()), EmeraldGrade, TealSoft, Modifier.weight(1f))
+            if (skipDuplicates) {
+                MetricPill("বাদ", bn(dupSkippedScopedCount.toString()), AmberNotice, AmberBg, Modifier.weight(1f))
+            } else {
+                MetricPill("আপডেট", bn(updateScopedCount.toString()), TealDark, TealContainer.copy(alpha = 0.55f), Modifier.weight(1f))
+            }
+            MetricPill("সতর্ক", bn(warningScopedCount.toString()), AmberNotice, AmberBg, Modifier.weight(1f))
+            MetricPill("ত্রুটি", bn(errorScopedCount.toString()), RoseDanger, RoseBg, Modifier.weight(1f))
+        }
+
+        // Compact single-row filter pills & bulk select actions
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        "অ্যাপের তালিকায় না থাকা নতুন শ্রেণি স্বয়ংক্রিয়ভাবে যুক্ত হবে (${bn(scopedAutoCreatedClasses.size.toString())}টি):",
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = TealDark
-                    )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                CsvPreviewFilter.entries.forEach { f ->
+                    val isFilterSel = filter == f
+                    Surface(
+                        onClick = { onFilterChange(f) },
+                        color = if (isFilterSel) TealPrimary else SlateBg,
+                        shape = RoundedCornerShape(7.dp),
+                        border = BorderStroke(1.dp, if (isFilterSel) TealPrimary else SlateOutline),
+                        modifier = Modifier.testTag("csv_preview_filter_${f.id}")
                     ) {
-                        scopedAutoCreatedClasses.forEach { pc ->
-                            Surface(
-                                color = TealContainer,
-                                shape = RoundedCornerShape(6.dp),
-                                border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.3f))
-                            ) {
-                                Text(
-                                    "+ ${pc.nameBn} (${pc.shortBn})",
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = TealDark,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                )
-                            }
-                        }
+                        Text(
+                            f.labelBn,
+                            fontSize = 10.5.sp,
+                            fontWeight = if (isFilterSel) FontWeight.Bold else FontWeight.Medium,
+                            color = if (isFilterSel) Color.White else SlateText,
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
                     }
                 }
             }
-        }
-
-        if (report.excludedNonClassCount > 0 && selectedClassFilter == null) {
             Surface(
-                color = SlateBg,
-                shape = RoundedCornerShape(10.dp),
-                border = BorderStroke(1.dp, SlateOutline),
-                modifier = Modifier.testTag("csv_excluded_non_class_banner")
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        Icons.Rounded.DoNotDisturbOn,
-                        contentDescription = null,
-                        tint = SlateMuted,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Text(
-                        "শ্রেণি নয় — ${bn(report.excludedNonClassCount.toString())}টি সারি বাদ দেওয়া হয়েছে (${report.excludedClassValues.joinToString(", ")})। এগুলো নতুন শ্রেণি হিসেবে যুক্ত হবে না এবং ইমপোর্ট হবে না।",
-                        fontSize = 11.5.sp,
-                        color = SlateText,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-            }
-        }
-
-        if (report.customFieldLimitWarning) {
-            Surface(
-                color = AmberBg,
-                shape = RoundedCornerShape(10.dp),
-                border = BorderStroke(1.dp, AmberBorder)
+                onClick = onSelectAllValid,
+                color = TealSoft,
+                shape = RoundedCornerShape(7.dp),
+                border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.35f)),
+                modifier = Modifier.testTag("csv_select_all_valid_btn")
             ) {
                 Text(
-                    "সতর্কতা: কাস্টম ফিল্ডের সর্বোচ্চ সীমা ৩০টি পূর্ণ হয়েছে — অতিরিক্ত নতুন কলাম স্কিপ হতে পারে।",
-                    fontSize = 11.5.sp,
-                    color = AmberNotice,
+                    "বৈধ সব",
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = TealDark,
+                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
+                )
+            }
+            Surface(
+                onClick = onClearSelection,
+                color = SlateBg,
+                shape = RoundedCornerShape(7.dp),
+                border = BorderStroke(1.dp, SlateOutline),
+                modifier = Modifier.testTag("csv_clear_sel_btn")
+            ) {
+                Text(
+                    "বাদ",
+                    fontSize = 10.5.sp,
                     fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(10.dp)
+                    color = SlateMuted,
+                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
                 )
             }
         }
 
-        // Summary metrics strip
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            MetricPill("নতুন", bn(newScopedCount.toString()), EmeraldGrade, TealSoft, Modifier.weight(1f))
-            if (skipDuplicates) {
-                MetricPill("ডুপ্লিকেট বাদ", bn(dupSkippedScopedCount.toString()), AmberNotice, AmberBg, Modifier.weight(1f))
-            } else {
-                MetricPill("হালনাগাদ", bn(updateScopedCount.toString()), TealDark, TealContainer.copy(alpha = 0.55f), Modifier.weight(1f))
-            }
-            MetricPill("সতর্কতা", bn(warningScopedCount.toString()), AmberNotice, AmberBg, Modifier.weight(1f))
-            MetricPill("ত্রুটি/বাদ", bn(errorScopedCount.toString()), RoseDanger, RoseBg, Modifier.weight(1f))
-        }
-
-        // Filters & bulk select
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            FlowRow(
-                modifier = Modifier.weight(1f),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                CsvPreviewFilter.entries.forEach { f ->
-                    val isFilterSel = filter == f
-                    FilterChip(
-                        selected = isFilterSel,
-                        onClick = { onFilterChange(f) },
-                        colors = appFilterChipColors(),
-                        border = appFilterChipBorder(isFilterSel),
-                        label = {
-                            Text(
-                                f.labelBn,
-                                fontSize = 11.sp,
-                                fontWeight = if (isFilterSel) FontWeight.Bold else FontWeight.Normal
-                            )
-                        },
-                        modifier = Modifier.testTag("csv_preview_filter_${f.id}")
-                    )
-                }
-            }
-            Row {
-                TextButton(
-                    onClick = onSelectAllValid,
-                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
-                    modifier = Modifier.testTag("csv_select_all_valid_btn")
-                ) {
-                    Text("বৈধ সব", fontSize = 11.sp)
-                }
-                TextButton(
-                    onClick = onClearSelection,
-                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
-                    modifier = Modifier.testTag("csv_clear_sel_btn")
-                ) {
-                    Text("বাদ", fontSize = 11.sp, color = SlateMuted)
-                }
-            }
-        }
-
+        // Scrollable preview area (notices scroll cleanly with rows so preview always has generous space)
         LazyColumn(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(5.dp),
+            contentPadding = PaddingValues(bottom = 4.dp)
         ) {
+            if (report.hasMissingRollOrNameMapping) {
+                item(key = "banner_missing_roll_name") {
+                    Surface(
+                        color = RoseBg,
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(1.dp, RoseDanger.copy(alpha = 0.35f))
+                    ) {
+                        Text(
+                            "কমপক্ষে 'রোল (roll)' অথবা 'শিক্ষার্থীর নাম (name)' কলাম ম্যাপ করতে হবে। আগের ধাপ থেকে ঠিক করুন।",
+                            fontSize = 11.sp,
+                            color = RoseDanger,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                        )
+                    }
+                }
+            }
+
+            if (nonAdminSchemaBlocked) {
+                item(key = "banner_non_admin_schema") {
+                    Surface(
+                        color = RoseBg,
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(1.dp, RoseDanger.copy(alpha = 0.35f))
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = RoseDanger, modifier = Modifier.size(16.dp))
+                            Text(
+                                "নতুন শ্রেণি বা কাস্টম ফিল্ড যোগ করতে অ্যাডমিন অনুমতি প্রয়োজন। ধাপ ২ থেকে বাদ দিন বা বিদ্যমান ফিল্ডে ম্যাপ করুন।",
+                                fontSize = 11.sp,
+                                color = RoseDanger,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (newCustomFieldLabels.isNotEmpty()) {
+                item(key = "banner_new_custom_fields") {
+                    Surface(
+                        color = AmberBg,
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(1.dp, AmberBorder)
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                "নতুন কাস্টম ফিল্ড যুক্ত হবে (${bn(newCustomFieldLabels.size.toString())}টি): ${newCustomFieldLabels.joinToString(", ") { "+ $it" }}",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = AmberNotice
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (scopedAutoCreatedClasses.isNotEmpty()) {
+                item(key = "banner_auto_classes") {
+                    Surface(
+                        color = TealSoft,
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.3f))
+                    ) {
+                        Text(
+                            "স্বয়ংক্রিয় নতুন শ্রেণি (${bn(scopedAutoCreatedClasses.size.toString())}টি): ${scopedAutoCreatedClasses.joinToString(", ") { "+ ${it.nameBn} (${it.shortBn})" }}",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = TealDark,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 8.dp, vertical = 6.dp)
+                        )
+                    }
+                }
+            }
+
+            if (report.excludedNonClassCount > 0 && selectedClassFilter == null) {
+                item(key = "banner_excluded_non_class") {
+                    Surface(
+                        color = SlateBg,
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(1.dp, SlateOutline),
+                        modifier = Modifier.testTag("csv_excluded_non_class_banner")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                Icons.Rounded.DoNotDisturbOn,
+                                contentDescription = null,
+                                tint = SlateMuted,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                "শ্রেণি নয় — ${bn(report.excludedNonClassCount.toString())}টি সারি বাদ (${report.excludedClassValues.joinToString(", ")})।",
+                                fontSize = 11.sp,
+                                color = SlateText,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (report.customFieldLimitWarning) {
+                item(key = "banner_custom_field_limit") {
+                    Surface(
+                        color = AmberBg,
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(1.dp, AmberBorder)
+                    ) {
+                        Text(
+                            "সতর্কতা: কাস্টম ফিল্ডের সর্বোচ্চ সীমা ৩০টি পূর্ণ হয়েছে — অতিরিক্ত নতুন কলাম স্কিপ হতে পারে।",
+                            fontSize = 11.sp,
+                            color = AmberNotice,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 8.dp, vertical = 6.dp)
+                        )
+                    }
+                }
+            }
+
+            item(key = "preview_list_header") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 2.dp, vertical = 1.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "শিক্ষার্থী প্রিভিউ (${bn(filteredRows.size.toString())} জন)",
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = SlateMuted
+                    )
+                    Text(
+                        "নির্বাচিত: ${bn(selectedRowIndices.size.toString())} জন",
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = TealDark
+                    )
+                }
+            }
+
             items(filteredRows, key = { it.dataRowIndex }) { row ->
                 CsvPreviewRowCard(
                     row = row,
@@ -1234,15 +1339,27 @@ private fun MetricPill(
     Surface(
         modifier = modifier,
         color = bgColor,
-        shape = RoundedCornerShape(10.dp),
+        shape = RoundedCornerShape(8.dp),
         border = BorderStroke(1.dp, textColor.copy(alpha = 0.25f))
     ) {
-        Column(
-            modifier = Modifier.padding(vertical = 6.dp, horizontal = 4.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+        Row(
+            modifier = Modifier.padding(vertical = 4.dp, horizontal = 4.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(value, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = textColor)
-            Text(label, fontSize = 10.5.sp, color = textColor, maxLines = 1)
+            Text(
+                "$label ",
+                fontSize = 10.sp,
+                color = textColor,
+                maxLines = 1
+            )
+            Text(
+                value,
+                fontWeight = FontWeight.Bold,
+                fontSize = 12.sp,
+                color = textColor,
+                maxLines = 1
+            )
         }
     }
 }
@@ -1292,23 +1409,26 @@ private fun CsvPreviewRowCard(
             .fillMaxWidth()
             .then(if (isInteractive) Modifier.clickable(onClick = onToggle) else Modifier),
         colors = CardDefaults.cardColors(containerColor = bg),
-        border = BorderStroke(if (isInteractive && selected) 1.8.dp else 1.dp, border),
-        shape = RoundedCornerShape(10.dp)
+        border = BorderStroke(if (isInteractive && selected) 1.5.dp else 1.dp, border),
+        shape = RoundedCornerShape(9.dp)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 5.dp),
             verticalAlignment = Alignment.Top,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             Checkbox(
                 checked = isInteractive && selected,
                 onCheckedChange = { if (isInteractive) onToggle() },
                 enabled = isInteractive,
-                modifier = Modifier.testTag("csv_row_check_${row.dataRowIndex}")
+                modifier = Modifier
+                    .size(28.dp)
+                    .scale(0.85f)
+                    .testTag("csv_row_check_${row.dataRowIndex}")
             )
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(3.dp)
+                verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1321,7 +1441,7 @@ private fun CsvPreviewRowCard(
                     Text(
                         "$clsStr · $rollStr · $nameStr",
                         fontWeight = FontWeight.Bold,
-                        fontSize = 13.sp,
+                        fontSize = 12.5.sp,
                         color = SlateText,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -1334,27 +1454,27 @@ private fun CsvPreviewRowCard(
                         if (row.isAutoCreatedClass) {
                             Surface(
                                 color = TealContainer,
-                                shape = RoundedCornerShape(6.dp)
+                                shape = RoundedCornerShape(5.dp)
                             ) {
                                 Text(
                                     "নতুন শ্রেণি",
-                                    fontSize = 9.5.sp,
+                                    fontSize = 9.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = TealDark,
-                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
                                 )
                             }
                         }
                         Surface(
                             color = badgeColor.copy(alpha = 0.14f),
-                            shape = RoundedCornerShape(6.dp)
+                            shape = RoundedCornerShape(5.dp)
                         ) {
                             Text(
                                 badgeText,
-                                fontSize = 10.sp,
+                                fontSize = 9.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = badgeColor,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
                             )
                         }
                     }
@@ -1367,9 +1487,9 @@ private fun CsvPreviewRowCard(
                     }
                     Text(
                         info,
-                        fontSize = 11.sp,
+                        fontSize = 10.5.sp,
                         color = SlateMuted,
-                        maxLines = 2,
+                        maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
@@ -1388,19 +1508,19 @@ private fun CsvPreviewRowCard(
                     row.messages.forEach { msg ->
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
                         ) {
-                            Icon(msgIcon, contentDescription = null, tint = msgColor, modifier = Modifier.size(14.dp))
-                            Text(msg, fontSize = 11.sp, color = msgColor)
+                            Icon(msgIcon, contentDescription = null, tint = msgColor, modifier = Modifier.size(12.dp))
+                            Text(msg, fontSize = 10.5.sp, color = msgColor)
                         }
                     }
                 } else {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
-                        Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = EmeraldGrade, modifier = Modifier.size(13.dp))
-                        Text("সারি ${bn(row.lineNumber.toString())} · সব তথ্য বৈধ", fontSize = 10.5.sp, color = EmeraldGrade)
+                        Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = EmeraldGrade, modifier = Modifier.size(12.dp))
+                        Text("সারি ${bn(row.lineNumber.toString())} · বৈধ", fontSize = 10.sp, color = EmeraldGrade)
                     }
                 }
             }
@@ -1419,33 +1539,33 @@ internal fun ExcludedNonClassSummaryBanner(
     val labels = autoGroups.joinToString(", ") { "${it.displayLabel} (${bn(it.rowCount.toString())})" }
     Surface(
         color = SlateBg,
-        shape = RoundedCornerShape(10.dp),
+        shape = RoundedCornerShape(9.dp),
         border = BorderStroke(1.dp, SlateOutline),
         modifier = Modifier
             .fillMaxWidth()
             .testTag("excluded_non_class_auto_banner")
     ) {
         Row(
-            modifier = Modifier.padding(10.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.Top
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
                 Icons.Rounded.DoNotDisturbOn,
                 contentDescription = null,
                 tint = SlateMuted,
-                modifier = Modifier.size(18.dp)
+                modifier = Modifier.size(16.dp)
             )
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 Text(
-                    "শ্রেণি নয় — ${bn(totalAutoRows.toString())}টি সারি স্বয়ংক্রিয়ভাবে বাদ দেওয়া হয়েছে",
-                    fontSize = 12.sp,
+                    "শ্রেণি নয় — ${bn(totalAutoRows.toString())}টি সারি স্বয়ংক্রিয়ভাবে বাদ",
+                    fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     color = SlateText
                 )
                 Text(
-                    "শনাক্তকৃত মান: $labels — এগুলো নতুন শ্রেণি হিসেবে তৈরি হবে না ও এই সারিগুলো ইমপোর্ট থেকে বাদ যাবে।",
-                    fontSize = 11.sp,
+                    "মান: $labels — নতুন শ্রেণি হবে না ও ইমপোর্ট থেকে বাদ যাবে।",
+                    fontSize = 10.sp,
                     color = SlateMuted
                 )
             }
@@ -1463,33 +1583,28 @@ internal fun UnregisteredClassesResolutionCard(
 ) {
     if (detectedUnregisteredClasses.isEmpty()) return
     val activeClasses = remember(settings.customClasses) { activeSchoolClasses(settings) }
-    Card(
+    Surface(
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = TealSoft),
+        color = TealSoft,
         border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.35f)),
-        shape = RoundedCornerShape(12.dp)
+        shape = RoundedCornerShape(10.dp)
     ) {
         Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            modifier = Modifier.padding(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
-                Icon(Icons.Rounded.Class, contentDescription = null, tint = TealDark, modifier = Modifier.size(18.dp))
+                Icon(Icons.Rounded.Class, contentDescription = null, tint = TealDark, modifier = Modifier.size(16.dp))
                 Text(
                     "অ্যাপে না থাকা শ্রেণি / মান শনাক্ত (${bn(detectedUnregisteredClasses.size.toString())}টি)",
-                    fontSize = 13.sp,
+                    fontSize = 11.5.sp,
                     fontWeight = FontWeight.Bold,
                     color = TealDark
                 )
             }
-            Text(
-                "একই শ্রেণির বিভিন্ন বানান বা রূপ একসাথে দলবদ্ধ করা হয়েছে। চাইলে নতুন শ্রেণি হিসেবে যুক্ত করুন, বিদ্যমান শ্রেণির সাথে মিলান, অথবা শ্রেণি না হলে 'বাদ দিন' চাপুন:",
-                fontSize = 11.sp,
-                color = SlateText
-            )
 
             detectedUnregisteredClasses.forEach { det ->
                 val currentOv = classOverrides[det.canonicalKey]
@@ -1503,14 +1618,14 @@ internal fun UnregisteredClassesResolutionCard(
 
                 Surface(
                     color = if (isRejected) SlateBg else Color.White,
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(8.dp),
                     border = BorderStroke(1.dp, if (isRejected) RoseDanger.copy(alpha = 0.35f) else SlateOutline)
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                            .padding(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -1521,21 +1636,20 @@ internal fun UnregisteredClassesResolutionCard(
                                 Text(
                                     if (isRejected) "$displayName (বাদ)" else displayName,
                                     fontWeight = FontWeight.Bold,
-                                    fontSize = 13.sp,
+                                    fontSize = 12.sp,
                                     color = if (isRejected) SlateMuted else TealDark
                                 )
                                 Text(
-                                    "পাওয়া মান: ${det.rawVariants.joinToString(", ")} (${bn(det.rowCount.toString())} সারি)",
-                                    fontSize = 11.sp,
+                                    "${det.rawVariants.joinToString(", ")} (${bn(det.rowCount.toString())} সারি)",
+                                    fontSize = 10.sp,
                                     color = SlateMuted
                                 )
                             }
                             Row(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                FilterChip(
-                                    selected = isRejected,
+                                Surface(
                                     onClick = {
                                         val next = classOverrides.toMutableMap()
                                         if (isRejected) {
@@ -1545,28 +1659,27 @@ internal fun UnregisteredClassesResolutionCard(
                                         }
                                         onClassOverridesChange(next)
                                     },
-                                    colors = appFilterChipColors(),
-                                    border = appFilterChipBorder(isRejected),
-                                    label = {
-                                        Text(
-                                            if (isRejected) "বাদ হয়েছে" else "✕ বাদ দিন",
-                                            fontSize = 11.sp,
-                                            fontWeight = if (isRejected) FontWeight.Bold else FontWeight.SemiBold,
-                                            color = if (isRejected) RoseDanger else SlateText
-                                        )
-                                    },
-                                    modifier = Modifier
-                                        .heightIn(min = 48.dp)
-                                        .testTag("${tagPrefix}_class_reject_btn_${det.canonicalKey}")
-                                )
+                                    color = if (isRejected) RoseBg else SlateBg,
+                                    shape = RoundedCornerShape(7.dp),
+                                    border = BorderStroke(1.dp, if (isRejected) RoseDanger else SlateOutline),
+                                    modifier = Modifier.testTag("${tagPrefix}_class_reject_btn_${det.canonicalKey}")
+                                ) {
+                                    Text(
+                                        if (isRejected) "বাদ হয়েছে" else "✕ বাদ",
+                                        fontSize = 10.5.sp,
+                                        fontWeight = if (isRejected) FontWeight.Bold else FontWeight.SemiBold,
+                                        color = if (isRejected) RoseDanger else SlateText,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                                    )
+                                }
 
                                 Box {
-                                    OutlinedButton(
+                                    Surface(
                                         onClick = { mapMenuOpen = true },
-                                        shape = RoundedCornerShape(8.dp),
-                                        modifier = Modifier
-                                            .heightIn(min = 48.dp)
-                                            .testTag("${tagPrefix}_class_override_btn_${det.canonicalKey}")
+                                        color = Color.White,
+                                        shape = RoundedCornerShape(7.dp),
+                                        border = BorderStroke(1.dp, SlateOutline),
+                                        modifier = Modifier.testTag("${tagPrefix}_class_override_btn_${det.canonicalKey}")
                                     ) {
                                         val modeLabel = when {
                                             isRejected -> "বাদ ▾"
@@ -1576,7 +1689,13 @@ internal fun UnregisteredClassesResolutionCard(
                                             }
                                             else -> "+ নতুন শ্রেণি ▾"
                                         }
-                                        Text(modeLabel, fontSize = 11.sp)
+                                        Text(
+                                            modeLabel,
+                                            fontSize = 10.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = TealDark,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                                        )
                                     }
                                     DropdownMenu(
                                         expanded = mapMenuOpen,
