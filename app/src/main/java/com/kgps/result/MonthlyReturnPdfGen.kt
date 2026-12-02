@@ -1,0 +1,1399 @@
+package com.kgps.result
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.pdf.PdfDocument
+import android.os.Bundle
+import android.os.CancellationSignal
+import android.os.ParcelFileDescriptor
+import android.print.PageRange
+import android.print.PrintAttributes
+import android.print.PrintDocumentAdapter
+import android.print.PrintDocumentInfo
+import android.print.PrintManager
+import java.io.FileOutputStream
+import java.io.OutputStream
+import kotlin.math.max
+
+object MonthlyReturnPdfGen {
+    // Legal Landscape (14 x 8.5 inch at 72 dpi)
+    const val PAGE_W = 1008
+    const val PAGE_H = 612
+
+    private const val INK = 0xFF0F172A.toInt()
+    private const val HEADER_TINT = 0xFFF8FAFC.toInt()
+    private const val TOTAL_TINT = 0xFFF1F5F9.toInt()
+    private const val HOLIDAY_TINT = 0xFFFAFAFA.toInt()
+
+    private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xFF1E293B.toInt()
+        style = Paint.Style.STROKE
+        strokeWidth = 0.65f
+    }
+    private val thickBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xFF0F172A.toInt()
+        style = Paint.Style.STROKE
+        strokeWidth = 0.95f
+    }
+    private val fillHeaderPaint = Paint().apply {
+        color = HEADER_TINT
+        style = Paint.Style.FILL
+    }
+    private val fillTotalPaint = Paint().apply {
+        color = TOTAL_TINT
+        style = Paint.Style.FILL
+    }
+    private val fillHolidayPaint = Paint().apply {
+        color = HOLIDAY_TINT
+        style = Paint.Style.FILL
+    }
+
+    fun renderPageBitmap(
+        ctx: Context,
+        resolved: ResolvedMonthlyReturn,
+        pageIndex: Int, // 0 or 1
+        scale: Float = 2.0f
+    ): Bitmap {
+        val bmp = Bitmap.createBitmap(
+            (PAGE_W * scale).toInt(),
+            (PAGE_H * scale).toInt(),
+            Bitmap.Config.ARGB_8888
+        )
+        val c = Canvas(bmp)
+        c.drawColor(Color.WHITE)
+        c.scale(scale, scale)
+        if (pageIndex == 0) {
+            drawPage1(ctx, c, resolved)
+        } else {
+            drawPage2(ctx, c, resolved)
+        }
+        return bmp
+    }
+
+    fun write(
+        ctx: Context,
+        resolved: ResolvedMonthlyReturn,
+        out: OutputStream
+    ) {
+        val doc = PdfDocument()
+        try {
+            val p1 = doc.startPage(PdfDocument.PageInfo.Builder(PAGE_W, PAGE_H, 1).create())
+            p1.canvas.drawColor(Color.WHITE)
+            drawPage1(ctx, p1.canvas, resolved)
+            doc.finishPage(p1)
+
+            val p2 = doc.startPage(PdfDocument.PageInfo.Builder(PAGE_W, PAGE_H, 2).create())
+            p2.canvas.drawColor(Color.WHITE)
+            drawPage2(ctx, p2.canvas, resolved)
+            doc.finishPage(p2)
+
+            doc.writeTo(out)
+        } finally {
+            doc.close()
+        }
+    }
+
+    fun print(
+        ctx: Context,
+        resolved: ResolvedMonthlyReturn,
+        jobName: String
+    ) {
+        val printManager = ctx.getSystemService(Context.PRINT_SERVICE) as? PrintManager ?: return
+        val adapter = object : PrintDocumentAdapter() {
+            override fun onLayout(
+                oldAttributes: PrintAttributes?,
+                newAttributes: PrintAttributes,
+                cancellationSignal: CancellationSignal?,
+                callback: LayoutResultCallback,
+                extras: Bundle?
+            ) {
+                if (cancellationSignal?.isCanceled == true) {
+                    callback.onLayoutCancelled()
+                    return
+                }
+                val info = PrintDocumentInfo.Builder(jobName)
+                    .setContentType(PrintDocumentInfo.CONTENT_TYPE_DOCUMENT)
+                    .setPageCount(2)
+                    .build()
+                callback.onLayoutFinished(info, true)
+            }
+
+            override fun onWrite(
+                pageRanges: Array<out PageRange>?,
+                destination: ParcelFileDescriptor,
+                cancellationSignal: CancellationSignal?,
+                callback: WriteResultCallback
+            ) {
+                try {
+                    FileOutputStream(destination.fileDescriptor).use { out ->
+                        write(ctx, resolved, out)
+                    }
+                    callback.onWriteFinished(arrayOf(PageRange.ALL_PAGES))
+                } catch (e: Exception) {
+                    callback.onWriteFailed(e.message)
+                }
+            }
+        }
+        printManager.print(
+            jobName,
+            adapter,
+            PrintAttributes.Builder()
+                .setMediaSize(PrintAttributes.MediaSize.NA_LEGAL.asLandscape())
+                .build()
+        )
+    }
+
+    // ==================== PAGE 1 ====================
+
+    private fun drawPage1(ctx: Context?, c: Canvas, resolved: ResolvedMonthlyReturn) {
+        val r = resolved.report
+        val m = r.meta
+        val bnFont = m.bnFontId.ifBlank { "noto_serif" }
+        val enFont = m.enFontId.ifBlank { "times_new_roman" }
+
+        // 1. Header Band (x = 16..992, y = 14..75)
+        val upazilaTxt = m.upazila.ifBlank { DEFAULT_UPAZILA }
+        val districtTxt = m.district.ifBlank { DEFAULT_DISTRICT }
+        drawCellTextOnly(
+            ctx, c,
+            "বিদ্যালয়ের মাসিক বিবরণী (রিটার্ন), উপজেলা শিক্ষা অফিস, $upazilaTxt, $districtTxt ।",
+            16f, 14f, 694f, 18f, 9.8f, bold = true, bnFont = bnFont, enFont = enFont
+        )
+        drawCellTextOnly(
+            ctx, c,
+            m.schoolName.ifBlank { "বিদ্যালয়ের নাম" },
+            16f, 32f, 694f, 22f, 12.2f, bold = true, bnFont = bnFont, enFont = enFont
+        )
+
+        // Top-right 3-row status box (x = 716..992, y = 14..55)
+        val bx = 716f
+        val bw = 276f
+        val bh = 13.6f
+        cell(ctx, c, "মাস : ${r.monthTitleBn}", bx, 14f, 164f, bh, 7.6f, bold = true, align = Paint.Align.LEFT, bnFont = bnFont, enFont = enFont)
+        cell(ctx, c, "বিদ্যালয় নং : ${bn(m.schoolNumber)}", bx + 164f, 14f, 112f, bh, 8.2f, bold = true, align = Paint.Align.LEFT, bnFont = bnFont, enFont = enFont)
+        cell(ctx, c, "উপজেলা থেকে বিদ্যালয়ের দূরত্ব : ${bn(m.distanceFromUpazila)}", bx, 14f + bh, bw, bh, 7.4f, bold = false, align = Paint.Align.CENTER, bnFont = bnFont, enFont = enFont)
+        cell(ctx, c, "কার্য দিবস সংখ্যা: ${pad2Bn(resolved.workingDayStats.effectiveWorkingDays)}", bx, 14f + bh * 2f, 138f, bh, 7.5f, bold = false, align = Paint.Align.CENTER, bnFont = bnFont, enFont = enFont)
+        cell(ctx, c, "পাঠ দিবস সংখ্যা : ${pad2Bn(resolved.workingDayStats.effectiveTeachingDays)}", bx + 138f, 14f + bh * 2f, 138f, bh, 7.5f, bold = false, align = Paint.Align.CENTER, bnFont = bnFont, enFont = enFont)
+        c.drawRect(bx, 14f, bx + bw, 14f + bh * 3f, thickBorderPaint)
+
+        // Address strip (y = 57..74)
+        drawAddressStrip(ctx, c, m, 16f, 57f, 976f, 16f, bnFont, enFont)
+
+        // 2. Upper 7-Column Metadata Strip (y = 75..131, h = 56)
+        drawUpperMetadataGrid(ctx, c, m, 16f, 75f, 976f, 56f, bnFont, enFont)
+
+        // 3. Right Full-Height Column: বিদ্যালয়ের তথ্যাবলী (x = 804..992, y = 135..597)
+        drawSchoolInfoSidebar(ctx, c, m.schoolInfoItems, 804f, 135f, 188f, 462f, bnFont, enFont)
+
+        // 4. Middle-Left: শিক্ষক তথ্য (x = 16..798, y = 135..371)
+        drawTeacherInfoTable(ctx, c, resolved, 16f, 135f, 782f, 236f, bnFont, enFont)
+
+        // 5. Lower-Left Middle Row: ছাত্র-ছাত্রীর তথ্য (x = 16..374) & জরিপ তথ্য (x = 378..798), y = 375..503
+        drawStudentStatsTable(ctx, c, resolved, 16f, 375f, 358f, 128f, bnFont, enFont)
+        drawSurveyTable(ctx, c, r.surveyRows, 378f, 375f, 420f, 128f, bnFont, enFont)
+
+        // 6. Bottom-Left Row (y = 507..597, h = 90)
+        drawLandTable(ctx, c, m, 16f, 507f, 142f, 90f, bnFont, enFont)
+        drawTreeTable(ctx, c, m, 162f, 507f, 96f, 90f, bnFont, enFont)
+        drawTubewellTable(ctx, c, m, 262f, 507f, 100f, 90f, bnFont, enFont)
+        drawDropoutTable(ctx, c, r.dropoutSummary, 366f, 507f, 432f, 90f, bnFont, enFont)
+    }
+
+    private fun drawAddressStrip(
+        ctx: Context?,
+        c: Canvas,
+        m: MonthlyReturnSchoolMeta,
+        x: Float,
+        y: Float,
+        w: Float,
+        h: Float,
+        bnFont: String,
+        enFont: String
+    ) {
+        val parts = listOf(
+            "গ্রাম :" to m.village,
+            "ডাকঘর :" to m.postOffice,
+            "ইউনিয়ন/ পৌরসভা :" to m.unionOrPourashava,
+            "ওয়ার্ড নং :" to bn(m.wardNo),
+            "উপজেলা :" to m.upazila,
+            "জেলা :" to m.district,
+            "বিদ্যালয়ের ই-মেইল :" to m.email
+        )
+        val weights = floatArrayOf(1.20f, 1.15f, 1.50f, 0.85f, 1.15f, 1.05f, 2.25f)
+        val totalWeight = weights.sum()
+        var curX = x
+        val dpBold = PdfGen.dualPaint(ctx, 6.7f, true, bnFont, enFont, INK)
+        val dpNorm = PdfGen.dualPaint(ctx, 6.7f, false, bnFont, enFont, INK)
+        val baseline = y + h * 0.70f
+        parts.forEachIndexed { idx, (label, valStr) ->
+            val colW = w * (weights[idx] / totalWeight)
+            val labelW = PdfGen.measureMixedText(label, dpBold)
+            PdfGen.drawMixedText(c, label, curX + 2f, baseline, dpBold, Paint.Align.LEFT)
+            val avail = (colW - labelW - 6f).coerceAtLeast(18f)
+            val valPaint = PdfGen.dualPaint(ctx, 6.8f, false, bnFont, enFont, INK)
+            PdfGen.shrinkMixedToFit(valPaint, valStr, avail, minSize = 4.8f)
+            PdfGen.drawMixedText(c, valStr, curX + labelW + 5f, baseline, valPaint, Paint.Align.LEFT)
+            curX += colW
+        }
+    }
+
+    private fun drawUpperMetadataGrid(
+        ctx: Context?,
+        c: Canvas,
+        m: MonthlyReturnSchoolMeta,
+        x: Float,
+        y: Float,
+        w: Float,
+        h: Float,
+        bnFont: String,
+        enFont: String
+    ) {
+        val widths = floatArrayOf(92f, 115f, 116f, 170f, 172f, 156f, 155f)
+        val rowH = h / 3f
+        var curX = x
+
+        fun labelValCell(label: String, value: String, cx: Float, cy: Float, cw: Float, ch: Float) {
+            c.drawRect(cx, cy, cx + cw, cy + ch, borderPaint)
+            val text = if (value.isBlank()) label else "$label $value"
+            drawWrappedOrShrunkCell(
+                ctx, c, text, cx, cy, cw, ch,
+                size = 6.3f, bold = false, align = Paint.Align.LEFT,
+                bnFont = bnFont, enFont = enFont, padX = 2.5f
+            )
+        }
+
+        // Col 1
+        labelValCell("ক্লাস্টার:", m.cluster, curX, y, widths[0], rowH)
+        labelValCell("UAPEO:", m.uapeoName, curX, y + rowH, widths[0], rowH)
+        labelValCell("মোবাইল:", bn(m.uapeoMobile), curX, y + rowH * 2f, widths[0], rowH)
+        curX += widths[0]
+
+        // Col 2
+        labelValCell("স্থাপিত :", bn(m.establishedYear), curX, y, widths[1], rowH)
+        labelValCell("নির্মাণ সন :", bn(m.constructionYears), curX, y + rowH, widths[1], rowH)
+        labelValCell("পুনঃনির্মাণ সন :", bn(m.reconstructionYears), curX, y + rowH * 2f, widths[1], rowH)
+        curX += widths[1]
+
+        // Col 3
+        labelValCell("EMIS কোড:", bn(m.emisCode), curX, y, widths[2], rowH)
+        labelValCell("বিদ্যালয়ের কোড:", bn(m.schoolCode), curX, y + rowH, widths[2], rowH)
+        labelValCell("বিদ্যালয়ের গ্রেড:", m.schoolGrade, curX, y + rowH * 2f, widths[2], rowH)
+        curX += widths[2]
+
+        // Col 4
+        labelValCell("SMC অনুমোদনের তারিখ:", bn(m.smcApprovalDate), curX, y, widths[3], rowH)
+        labelValCell("SMC শেষ সভার তারিখ:", bn(m.smcLastMeetingDate), curX, y + rowH, widths[3], rowH)
+        labelValCell("স্টাফ শেষ সভার তারিখ:", bn(m.staffLastMeetingDate), curX, y + rowH * 2f, widths[3], rowH)
+        curX += widths[3]
+
+        // Col 5
+        labelValCell("স্লিপ হিসাব নম্বর :", bn(m.slipAccountNo), curX, y, widths[4], rowH)
+        labelValCell("বিদ্যালয়ের হিসাব নম্বর :", bn(m.schoolAccountNo), curX, y + rowH, widths[4], rowH)
+        labelValCell("প্রধান শিক্ষকের হিসাব নম্বর:", bn(m.headTeacherAccountNo), curX, y + rowH * 2f, widths[4], rowH)
+        curX += widths[4]
+
+        // Col 6 (বৃত্তি পরীক্ষা ফলাফল mini 4x4 table)
+        val sc = m.scholarship
+        val srH = h / 4f
+        val c1 = 44f
+        val c2 = 34f
+        val c3 = 44f
+        val c4 = widths[5] - c1 - c2 - c3
+        cell(ctx, c, "বৃত্তি পরীক্ষা", curX, y, c1 + c2, srH, 6.2f, bold = true, fill = true, bnFont = bnFont, enFont = enFont)
+        cell(ctx, c, "ফলাফল", curX + c1 + c2, y, c3 + c4, srH, 6.2f, bold = true, fill = true, bnFont = bnFont, enFont = enFont)
+
+        val scRows = listOf(
+            listOf("ডি আর ভুক্ত", bn(sc.drCount), "ট্যালেন্ট", bn(sc.talentCount)),
+            listOf("অংশগ্রহণ", bn(sc.appearedCount), "সাধারণ", bn(sc.generalCount)),
+            listOf("পাশ", bn(sc.passedCount), "সম্পূরক", bn(sc.supplementaryCount))
+        )
+        scRows.forEachIndexed { idx, row ->
+            val ry = y + srH * (idx + 1)
+            cell(ctx, c, row[0], curX, ry, c1, srH, 5.9f, align = Paint.Align.LEFT, bnFont = bnFont, enFont = enFont)
+            cell(ctx, c, row[1], curX + c1, ry, c2, srH, 6.0f, bnFont = bnFont, enFont = enFont)
+            cell(ctx, c, row[2], curX + c1 + c2, ry, c3, srH, 5.9f, align = Paint.Align.LEFT, bnFont = bnFont, enFont = enFont)
+            cell(ctx, c, row[3], curX + c1 + c2 + c3, ry, c4, srH, 6.0f, bnFont = bnFont, enFont = enFont)
+        }
+        curX += widths[5]
+
+        // Col 7
+        labelValCell("শেষ পরিদর্শন :", bn(m.lastInspectionDate), curX, y, widths[6], rowH)
+        labelValCell("পরিদর্শক :", m.inspectorName, curX, y + rowH, widths[6], rowH)
+        labelValCell("পদবী :", m.inspectorDesignation, curX, y + rowH * 2f, widths[6], rowH)
+
+        c.drawRect(x, y, x + w, y + h, thickBorderPaint)
+    }
+
+    private fun drawTeacherInfoTable(
+        ctx: Context?,
+        c: Canvas,
+        resolved: ResolvedMonthlyReturn,
+        x: Float,
+        y: Float,
+        w: Float,
+        h: Float,
+        bnFont: String,
+        enFont: String
+    ) {
+        val r = resolved.report
+        val m = r.meta
+
+        // Top summary bar (h = 15)
+        val topH = 15f
+        val barWidths = floatArrayOf(110f, 180f, 100f, 196f, 196f)
+        val barTexts = listOf(
+            "শিক্ষক তথ্য",
+            "অনুমোদিত শিক্ষক পদসংখ্যা:   ${pad2Bn(m.sanctionedTeacherPosts)}",
+            "কর্মরত:   ${pad2Bn(r.teachers.size)}",
+            "শূন্যপদ (প্রধান শিক্ষক) :   ${pad2Bn(m.vacantHeadTeacher)}",
+            "শূন্যপদ (সহকারী শিক্ষক):   ${pad2Bn(m.vacantAssistantTeacher)}"
+        )
+        var bx = x
+        barTexts.forEachIndexed { idx, txt ->
+            val cw = barWidths[idx]
+            drawCellTextOnly(
+                ctx, c, txt, bx, y, cw, topH,
+                size = if (idx == 0) 7.4f else 6.8f,
+                bold = true,
+                align = if (idx == 0) Paint.Align.LEFT else Paint.Align.CENTER,
+                bnFont = bnFont, enFont = enFont
+            )
+            bx += cw
+        }
+
+        // Column headers (y + 15 .. y + 52, h = 37)
+        val hy = y + topH
+        val hh = 37f
+        val colW = floatArrayOf(
+            22f,  // ক্র. নং
+            108f, // নাম ও মোবাইল
+            32f,  // পদবী
+            62f,  // ব্যাংক হিসাব
+            76f,  // শিক্ষাগত যোগ্যতা
+            44f,  // জন্মতারিখ
+            25f,  // নৈমিত্তিক: চলতি মাস
+            25f,  // নৈমিত্তিক: এ পর্যন্ত
+            46f,  // চাকুরীতে প্রথম
+            46f,  // সরকারী চাকুরীতে প্রথম
+            46f,  // এ বিদ্যালয়ে
+            46f,  // বর্তমান পদে
+            42f,  // মূল বেতন
+            74f,  // বিষয়ভিত্তিক প্রশিক্ষণ
+            88f   // পূর্ণ নাম স্বাক্ষর
+        )
+        val singleHeaders = listOf(
+            0 to "ক্র. নং",
+            1 to "শিক্ষকের নাম ও মোবাইল নম্বর\n(এসএসসি সনদ অনুযায়ী)",
+            2 to "পদবী",
+            3 to "ব্যাংক হিসাব নম্বর",
+            4 to "সর্বোচ্চ শিক্ষাগত\nযোগ্যতাসহ পেশাগত\nপ্রশিক্ষণ",
+            5 to "জন্মতারিখ",
+            8 to "চাকুরীতে প্রথম\nযোগদান",
+            9 to "সরকারী চাকুরীতে\nপ্রথম যোগদান",
+            10 to "এ বিদ্যালয়ে\nযোগদান",
+            11 to "বর্তমান পদে\nযোগদান",
+            12 to "মূল বেতন",
+            13 to "বিষয়ভিত্তিক প্রশিক্ষণ\n(ICT সহ)",
+            14 to "পূর্ণ নাম স্বাক্ষর (অনু স্বাক্ষর নয়)"
+        )
+
+        var cx = x
+        for (i in colW.indices) {
+            val cw = colW[i]
+            when (i) {
+                6 -> {
+                    val subHTop = 18f
+                    val subHBot = hh - subHTop
+                    val combinedW = colW[6] + colW[7]
+                    cell(ctx, c, "নৈমিত্তিক ছুটি", cx, hy, combinedW, subHTop, 5.7f, bold = true, fill = true, bnFont = bnFont, enFont = enFont)
+                    cell(ctx, c, "চলতি মাস", cx, hy + subHTop, colW[6], subHBot, 5.2f, bold = true, fill = true, bnFont = bnFont, enFont = enFont)
+                    cell(ctx, c, "এ পর্যন্ত", cx + colW[6], hy + subHTop, colW[7], subHBot, 5.2f, bold = true, fill = true, bnFont = bnFont, enFont = enFont)
+                }
+                7 -> Unit // handled above
+                else -> {
+                    val label = singleHeaders.first { it.first == i }.second
+                    cell(ctx, c, label, cx, hy, cw, hh, 5.7f, bold = true, fill = true, bnFont = bnFont, enFont = enFont)
+                }
+            }
+            cx += cw
+        }
+
+        // Data rows
+        val rowsCount = resolved.displayTeacherSlots.coerceAtLeast(1)
+        val bodyY = hy + hh
+        val bodyH = (y + h) - bodyY
+        val rowH = bodyH / rowsCount.toFloat()
+
+        for (slotIdx in 0 until rowsCount) {
+            val ry = bodyY + slotIdx * rowH
+            val summary = resolved.teacherSummaries.getOrNull(slotIdx)
+            val t = summary?.teacher
+            val values = if (t != null) {
+                listOf(
+                    pad2Bn(slotIdx + 1),
+                    bn(t.nameAndMobile),
+                    t.designation,
+                    bn(t.bankAccount),
+                    t.qualificationAndTraining,
+                    bn(t.birthDate),
+                    pad2Bn(summary.casualLeaveCurrentMonth),
+                    pad2Bn(summary.casualLeaveYtd),
+                    bn(t.firstJoiningDate),
+                    bn(t.govtJoiningDate),
+                    bn(t.currentSchoolJoiningDate),
+                    bn(t.currentPostJoiningDate),
+                    bn(t.basicPay),
+                    t.subjectTraining,
+                    ""
+                )
+            } else {
+                listOf(pad2Bn(slotIdx + 1)) + List(14) { "" }
+            }
+
+            var cellX = x
+            values.forEachIndexed { colIdx, text ->
+                val cw = colW[colIdx]
+                cell(
+                    ctx, c, text, cellX, ry, cw, rowH,
+                    size = if (colIdx == 1 || colIdx == 4 || colIdx == 13) 5.8f else 5.9f,
+                    bold = false,
+                    align = Paint.Align.CENTER,
+                    bnFont = bnFont,
+                    enFont = enFont
+                )
+                cellX += cw
+            }
+        }
+        c.drawRect(x, hy, x + w, y + h, thickBorderPaint)
+    }
+
+    private fun drawSchoolInfoSidebar(
+        ctx: Context?,
+        c: Canvas,
+        items: List<MonthlyReturnSchoolItem>,
+        x: Float,
+        y: Float,
+        w: Float,
+        h: Float,
+        bnFont: String,
+        enFont: String
+    ) {
+        val titleH = 15f
+        val headH = 24f
+        drawCellTextOnly(ctx, c, "বিদ্যালয়ের তথ্যাবলী", x, y, w, titleH, 7.6f, bold = true, bnFont = bnFont, enFont = enFont)
+
+        val hy = y + titleH
+        val c1 = 114f
+        val c2 = w - c1
+        cell(ctx, c, "বিবরণ", x, hy, c1, headH, 6.2f, bold = true, fill = true, bnFont = bnFont, enFont = enFont)
+        cell(ctx, c, "সাল/ সংখ্যা/ সচল/ অচল/\nআছে/ নাই/ অন্যান্য", x + c1, hy, c2, headH, 5.4f, bold = true, fill = true, bnFont = bnFont, enFont = enFont)
+
+        val rowsY = hy + headH
+        val rowsH = (y + h) - rowsY
+        val count = items.size.coerceAtLeast(1)
+        val hasTallLast = items.lastOrNull()?.key == "cub_scouts_leaders" && count > 1
+        val lastRowExtra = if (hasTallLast) 12f else 0f
+        val stdRowH = (rowsH - lastRowExtra) / count.toFloat()
+
+        var curY = rowsY
+        items.forEachIndexed { idx, item ->
+            val rh = if (hasTallLast && idx == count - 1) stdRowH + lastRowExtra else stdRowH
+            cell(ctx, c, item.label, x, curY, c1, rh, 5.5f, align = Paint.Align.LEFT, bnFont = bnFont, enFont = enFont)
+            cell(ctx, c, bn(item.value), x + c1, curY, c2, rh, 5.5f, align = Paint.Align.CENTER, bnFont = bnFont, enFont = enFont)
+            curY += rh
+        }
+        c.drawRect(x, hy, x + w, y + h, thickBorderPaint)
+    }
+
+    private fun drawStudentStatsTable(
+        ctx: Context?,
+        c: Canvas,
+        resolved: ResolvedMonthlyReturn,
+        x: Float,
+        y: Float,
+        w: Float,
+        h: Float,
+        bnFont: String,
+        enFont: String
+    ) {
+        val titleH = 13f
+        drawCellTextOnly(ctx, c, "ছাত্র-ছাত্রীর তথ্য", x, y, w, titleH, 7.3f, bold = true, bnFont = bnFont, enFont = enFont)
+
+        val hy = y + titleH
+        val hh = 34f
+        val colW = floatArrayOf(
+            30f, // শ্রেণি
+            23f, 23f, 23f, // মোট ছাত্র-ছাত্রী (69)
+            23f, 23f, // মোট হিন্দু (46)
+            24f, 24f, 25f, // বিশেষ চাহিদা (73)
+            23f, 23f, 23f, // গড় উপস্থিতি (69)
+            23f, 24f, 24f  // গড় উপস্থিতির হার (71)
+        )
+
+        val t1H = 11f
+        val t2H = 12f
+        val t3H = hh - t1H - t2H
+
+        // Col 0: শ্রেণি
+        cell(ctx, c, "শ্রেণি", x, hy, colW[0], hh, 5.8f, bold = true, fill = true, bnFont = bnFont, enFont = enFont)
+
+        // ছাত্র-ছাত্রীর সংখ্যা (cols 1..8)
+        val group1X = x + colW[0]
+        val wTotalStudents = colW[1] + colW[2] + colW[3]
+        val wHindu = colW[4] + colW[5]
+        val wSpecial = colW[6] + colW[7] + colW[8]
+        cell(ctx, c, "ছাত্র-ছাত্রীর সংখ্যা", group1X, hy, wTotalStudents + wHindu + wSpecial, t1H, 5.7f, bold = true, fill = true, bnFont = bnFont, enFont = enFont)
+        cell(ctx, c, "মোট ছাত্র-ছাত্রী", group1X, hy + t1H, wTotalStudents, t2H, 5.2f, bold = true, fill = true, bnFont = bnFont, enFont = enFont)
+        cell(ctx, c, "মোট\nহিন্দু", group1X + wTotalStudents, hy + t1H, wHindu, t2H, 4.9f, bold = true, fill = true, bnFont = bnFont, enFont = enFont)
+        cell(ctx, c, "বিশেষ চাহিদা সম্পন্ন", group1X + wTotalStudents + wHindu, hy + t1H, wSpecial, t2H, 5.0f, bold = true, fill = true, bnFont = bnFont, enFont = enFont)
+
+        // গড় উপস্থিতি (cols 9..11)
+        val group2X = group1X + wTotalStudents + wHindu + wSpecial
+        val wAvg = colW[9] + colW[10] + colW[11]
+        cell(ctx, c, "গড় উপস্থিতি", group2X, hy, wAvg, t1H + t2H, 5.4f, bold = true, fill = true, bnFont = bnFont, enFont = enFont)
+
+        // গড় উপস্থিতির হার (cols 12..14)
+        val group3X = group2X + wAvg
+        val wRate = colW[12] + colW[13] + colW[14]
+        cell(ctx, c, "গড় উপস্থিতির হার", group3X, hy, wRate, t1H + t2H, 5.2f, bold = true, fill = true, bnFont = bnFont, enFont = enFont)
+
+        val subLabels = listOf(
+            "ছাত্র", "ছাত্রী", "মোট",
+            "ছাত্র", "ছাত্রী",
+            "ছাত্র", "ছাত্রী", "মোট",
+            "ছাত্র", "ছাত্রী", "মোট",
+            "ছাত্র", "ছাত্রী", "মোট"
+        )
+        var sx = group1X
+        subLabels.forEachIndexed { idx, lbl ->
+            val cw = colW[idx + 1]
+            cell(ctx, c, lbl, sx, hy + t1H + t2H, cw, t3H, 5.0f, bold = true, fill = true, bnFont = bnFont, enFont = enFont)
+            sx += cw
+        }
+
+        // 8 data rows
+        val bodyY = hy + hh
+        val bodyH = (y + h) - bodyY
+        val rowCount = resolved.studentStats.size + 1
+        val rowH = bodyH / rowCount.toFloat()
+
+        fun pctText(pct: Int?): String = if (pct == null) "-" else "${bn(pct.toString())}%"
+
+        resolved.studentStats.forEachIndexed { idx, st ->
+            val ry = bodyY + idx * rowH
+            val row = st.row
+            val cells = listOf(
+                row.classLabel,
+                formatIntReturnBn(row.boys, dashIfZero = true),
+                formatIntReturnBn(row.girls, dashIfZero = true),
+                formatIntReturnBn(st.totalStudents, dashIfZero = true),
+                formatIntReturnBn(row.hinduBoys, dashIfZero = true),
+                formatIntReturnBn(row.hinduGirls, dashIfZero = true),
+                formatIntReturnBn(row.specialBoys, dashIfZero = true),
+                formatIntReturnBn(row.specialGirls, dashIfZero = true),
+                formatIntReturnBn(st.specialTotal, dashIfZero = true),
+                formatIntReturnBn(st.avgBoys, dashIfZero = true),
+                formatIntReturnBn(st.avgGirls, dashIfZero = true),
+                formatIntReturnBn(st.avgTotal, dashIfZero = true),
+                pctText(st.rateBoysPct),
+                pctText(st.rateGirlsPct),
+                pctText(st.rateTotalPct)
+            )
+            var cx = x
+            cells.forEachIndexed { cIdx, txt ->
+                cell(ctx, c, txt, cx, ry, colW[cIdx], rowH, 5.5f, bold = cIdx == 0, bnFont = bnFont, enFont = enFont)
+                cx += colW[cIdx]
+            }
+        }
+
+        // Grand Total Row
+        val g = resolved.studentGrandTotal
+        val gy = bodyY + resolved.studentStats.size * rowH
+        val totalCells = listOf(
+            "মোট",
+            formatIntReturnBn(g.boys, dashIfZero = true),
+            formatIntReturnBn(g.girls, dashIfZero = true),
+            formatIntReturnBn(g.total, dashIfZero = true),
+            formatIntReturnBn(g.hinduBoys, dashIfZero = true),
+            formatIntReturnBn(g.hinduGirls, dashIfZero = true),
+            formatIntReturnBn(g.specialBoys, dashIfZero = true),
+            formatIntReturnBn(g.specialGirls, dashIfZero = true),
+            formatIntReturnBn(g.specialTotal, dashIfZero = true),
+            formatIntReturnBn(g.avgBoys, dashIfZero = true),
+            formatIntReturnBn(g.avgGirls, dashIfZero = true),
+            formatIntReturnBn(g.avgTotal, dashIfZero = true),
+            pctText(g.rateBoysPct),
+            pctText(g.rateGirlsPct),
+            pctText(g.rateTotalPct)
+        )
+        var gx = x
+        totalCells.forEachIndexed { cIdx, txt ->
+            cell(ctx, c, txt, gx, gy, colW[cIdx], rowH, 5.5f, bold = true, fill = true, fillPaint = fillTotalPaint, bnFont = bnFont, enFont = enFont)
+            gx += colW[cIdx]
+        }
+        c.drawRect(x, hy, x + w, y + h, thickBorderPaint)
+    }
+
+    private fun drawSurveyTable(
+        ctx: Context?,
+        c: Canvas,
+        surveyRows: List<MonthlyReturnSurveyRow>,
+        x: Float,
+        y: Float,
+        w: Float,
+        h: Float,
+        bnFont: String,
+        enFont: String
+    ) {
+        val titleH = 13f
+        drawCellTextOnly(ctx, c, "জরিপ তথ্য", x, y, w, titleH, 7.3f, bold = true, bnFont = bnFont, enFont = enFont)
+
+        val hy = y + titleH
+        val hh = 34f
+        val ageW = 24f
+        val groupW = (w - ageW) / 6f
+        val subW = groupW / 3f
+
+        cell(ctx, c, "বয়স", x, hy, ageW, hh, 5.4f, bold = true, fill = true, bnFont = bnFont, enFont = enFont)
+        val groupSpecs = listOf(
+            "জরিপকৃত শিশু" to listOf("বালক", "বালিকা", "মোট"),
+            "জরিপ থেকে নিজ\nবিদ্যালয়ে ভর্তি" to listOf("ছাত্র", "ছাত্রী", "মোট"),
+            "জরিপ থেকে অন্য\nবিদ্যালয়ে ভর্তি" to listOf("ছাত্র", "ছাত্রী", "মোট"),
+            "অভর্তি" to listOf("বালক", "বালিকা", "মোট"),
+            "এ বছরে ঝরে পড়া" to listOf("ছাত্র", "ছাত্রী", "মোট"),
+            "জরিপের বাহির থেকে\nআগত" to listOf("ছাত্র", "ছাত্রী", "মোট")
+        )
+        val topH = 22f
+        val botH = hh - topH
+        var gx = x + ageW
+        groupSpecs.forEach { (gTitle, subs) ->
+            cell(ctx, c, gTitle, gx, hy, groupW, topH, 5.1f, bold = true, fill = true, bnFont = bnFont, enFont = enFont)
+            subs.forEachIndexed { sIdx, sLabel ->
+                cell(ctx, c, sLabel, gx + sIdx * subW, hy + topH, subW, botH, 4.9f, bold = true, fill = true, bnFont = bnFont, enFont = enFont)
+            }
+            gx += groupW
+        }
+
+        val bodyY = hy + hh
+        val rowCount = surveyRows.size + 1
+        val rowH = ((y + h) - bodyY) / rowCount.toFloat()
+
+        surveyRows.forEachIndexed { idx, sv ->
+            val ry = bodyY + idx * rowH
+            val vals = listOf(
+                sv.ageLabel,
+                formatIntReturnBn(sv.surveyedBoys, true),
+                formatIntReturnBn(sv.surveyedGirls, true),
+                formatIntReturnBn(sv.surveyedBoys + sv.surveyedGirls, true),
+                formatIntReturnBn(sv.admittedOwnBoys, true),
+                formatIntReturnBn(sv.admittedOwnGirls, true),
+                formatIntReturnBn(sv.admittedOwnBoys + sv.admittedOwnGirls, true),
+                formatIntReturnBn(sv.admittedOtherBoys, true),
+                formatIntReturnBn(sv.admittedOtherGirls, true),
+                formatIntReturnBn(sv.admittedOtherBoys + sv.admittedOtherGirls, true),
+                formatIntReturnBn(sv.unadmittedBoys, true),
+                formatIntReturnBn(sv.unadmittedGirls, true),
+                formatIntReturnBn(sv.unadmittedBoys + sv.unadmittedGirls, true),
+                formatIntReturnBn(sv.dropoutBoys, true),
+                formatIntReturnBn(sv.dropoutGirls, true),
+                formatIntReturnBn(sv.dropoutBoys + sv.dropoutGirls, true),
+                formatIntReturnBn(sv.outsideIncomingBoys, true),
+                formatIntReturnBn(sv.outsideIncomingGirls, true),
+                formatIntReturnBn(sv.outsideIncomingBoys + sv.outsideIncomingGirls, true)
+            )
+            var cx = x
+            vals.forEachIndexed { cIdx, txt ->
+                val cw = if (cIdx == 0) ageW else subW
+                cell(ctx, c, txt, cx, ry, cw, rowH, 5.4f, bold = cIdx == 0, bnFont = bnFont, enFont = enFont)
+                cx += cw
+            }
+        }
+
+        // Totals
+        val ty = bodyY + surveyRows.size * rowH
+        val sb = surveyRows.sumOf { it.surveyedBoys }
+        val sg = surveyRows.sumOf { it.surveyedGirls }
+        val aob = surveyRows.sumOf { it.admittedOwnBoys }
+        val aog = surveyRows.sumOf { it.admittedOwnGirls }
+        val aotb = surveyRows.sumOf { it.admittedOtherBoys }
+        val aotg = surveyRows.sumOf { it.admittedOtherGirls }
+        val ub = surveyRows.sumOf { it.unadmittedBoys }
+        val ug = surveyRows.sumOf { it.unadmittedGirls }
+        val db = surveyRows.sumOf { it.dropoutBoys }
+        val dg = surveyRows.sumOf { it.dropoutGirls }
+        val oib = surveyRows.sumOf { it.outsideIncomingBoys }
+        val oig = surveyRows.sumOf { it.outsideIncomingGirls }
+
+        val totVals = listOf(
+            "মোট",
+            formatIntReturnBn(sb, true), formatIntReturnBn(sg, true), formatIntReturnBn(sb + sg, true),
+            formatIntReturnBn(aob, true), formatIntReturnBn(aog, true), formatIntReturnBn(aob + aog, true),
+            formatIntReturnBn(aotb, true), formatIntReturnBn(aotg, true), formatIntReturnBn(aotb + aotg, true),
+            formatIntReturnBn(ub, true), formatIntReturnBn(ug, true), formatIntReturnBn(ub + ug, true),
+            formatIntReturnBn(db, true), formatIntReturnBn(dg, true), formatIntReturnBn(db + dg, true),
+            formatIntReturnBn(oib, true), formatIntReturnBn(oig, true), formatIntReturnBn(oib + oig, true)
+        )
+        var tx = x
+        totVals.forEachIndexed { cIdx, txt ->
+            val cw = if (cIdx == 0) ageW else subW
+            cell(ctx, c, txt, tx, ty, cw, rowH, 5.4f, bold = true, fill = true, fillPaint = fillTotalPaint, bnFont = bnFont, enFont = enFont)
+            tx += cw
+        }
+        c.drawRect(x, hy, x + w, y + h, thickBorderPaint)
+    }
+
+    private fun drawLandTable(
+        ctx: Context?,
+        c: Canvas,
+        m: MonthlyReturnSchoolMeta,
+        x: Float,
+        y: Float,
+        w: Float,
+        h: Float,
+        bnFont: String,
+        enFont: String
+    ) {
+        val titleH = 13f
+        cell(ctx, c, "জমি সংক্রান্ত তথ্য", x, y, w, titleH, 6.7f, bold = true, fill = true, bnFont = bnFont, enFont = enFont)
+        val rows = listOf(
+            "জমির পরিমাণ" to bn(m.landAmount),
+            "দলিল নং" to bn(m.deedNo),
+            "খতিয়ান নং" to bn(m.khatianNo),
+            "দাগ নং" to bn(m.dagNo),
+            "নামজারী হয়েছে কিনা" to m.mutationDone
+        )
+        val c1 = w * 0.56f
+        val c2 = w - c1
+        val rh = (h - titleH) / rows.size.toFloat()
+        rows.forEachIndexed { idx, (k, v) ->
+            val ry = y + titleH + idx * rh
+            cell(ctx, c, k, x, ry, c1, rh, 5.5f, align = Paint.Align.LEFT, bnFont = bnFont, enFont = enFont)
+            cell(ctx, c, v, x + c1, ry, c2, rh, 5.5f, bnFont = bnFont, enFont = enFont)
+        }
+        c.drawRect(x, y, x + w, y + h, thickBorderPaint)
+    }
+
+    private fun drawTreeTable(
+        ctx: Context?,
+        c: Canvas,
+        m: MonthlyReturnSchoolMeta,
+        x: Float,
+        y: Float,
+        w: Float,
+        h: Float,
+        bnFont: String,
+        enFont: String
+    ) {
+        val titleH = 13f
+        cell(ctx, c, "বৃক্ষ সংক্রান্ত তথ্য", x, y, w, titleH, 6.7f, bold = true, fill = true, bnFont = bnFont, enFont = enFont)
+        val rh = (h - titleH) / 5f
+        val c1 = w * 0.62f
+        val c2 = w - c1
+        cell(ctx, c, "ধরণ", x, y + titleH, c1, rh, 5.7f, bold = true, fill = true, bnFont = bnFont, enFont = enFont)
+        cell(ctx, c, "মোট", x + c1, y + titleH, c2, rh, 5.7f, bold = true, fill = true, bnFont = bnFont, enFont = enFont)
+        val rows = listOf(
+            "ফলজ" to pad2Bn(m.treesFruit),
+            "বনজ" to pad2Bn(m.treesTimber),
+            "ঔষধি" to pad2Bn(m.treesMedicinal),
+            "সৌন্দর্য বর্ধক" to pad2Bn(m.treesOrnamental)
+        )
+        rows.forEachIndexed { idx, (k, v) ->
+            val ry = y + titleH + (idx + 1) * rh
+            cell(ctx, c, k, x, ry, c1, rh, 5.5f, align = Paint.Align.LEFT, bnFont = bnFont, enFont = enFont)
+            cell(ctx, c, v, x + c1, ry, c2, rh, 5.7f, bnFont = bnFont, enFont = enFont)
+        }
+        c.drawRect(x, y, x + w, y + h, thickBorderPaint)
+    }
+
+    private fun drawTubewellTable(
+        ctx: Context?,
+        c: Canvas,
+        m: MonthlyReturnSchoolMeta,
+        x: Float,
+        y: Float,
+        w: Float,
+        h: Float,
+        bnFont: String,
+        enFont: String
+    ) {
+        val titleH = 13f
+        cell(ctx, c, "নলকূপ", x, y, w, titleH, 6.7f, bold = true, fill = true, bnFont = bnFont, enFont = enFont)
+        val rh = (h - titleH) / 5f
+        val c1 = w * 0.64f
+        val c2 = w - c1
+        cell(ctx, c, "ধরণ", x, y + titleH, c1, rh, 5.7f, bold = true, fill = true, bnFont = bnFont, enFont = enFont)
+        cell(ctx, c, "সংখ্যা", x + c1, y + titleH, c2, rh, 5.7f, bold = true, fill = true, bnFont = bnFont, enFont = enFont)
+        val rows = listOf(
+            "সচল" to formatIntReturnBn(m.tubewellWorking, true),
+            "অচল" to formatIntReturnBn(m.tubewellBroken, true),
+            "নিরাপদ (গভীর)" to formatIntReturnBn(m.tubewellDeepSafe, true),
+            "সাবমার্সিবল" to formatIntReturnBn(m.tubewellSubmersible, true)
+        )
+        rows.forEachIndexed { idx, (k, v) ->
+            val ry = y + titleH + (idx + 1) * rh
+            cell(ctx, c, k, x, ry, c1, rh, 5.5f, align = Paint.Align.LEFT, bnFont = bnFont, enFont = enFont)
+            cell(ctx, c, v, x + c1, ry, c2, rh, 5.7f, bnFont = bnFont, enFont = enFont)
+        }
+        c.drawRect(x, y, x + w, y + h, thickBorderPaint)
+    }
+
+    private fun drawDropoutTable(
+        ctx: Context?,
+        c: Canvas,
+        d: MonthlyReturnDropoutSummary,
+        x: Float,
+        y: Float,
+        w: Float,
+        h: Float,
+        bnFont: String,
+        enFont: String
+    ) {
+        val titleH = 13f
+        cell(ctx, c, "ঝরে পড়ার তথ্য", x, y, w, titleH, 6.9f, bold = true, fill = true, bnFont = bnFont, enFont = enFont)
+
+        val head1H = 40f
+        val head2H = 14f
+        val dataH = h - titleH - head1H - head2H
+        val groupW = w / 6f
+        val subW = groupW / 3f
+
+        val titles = listOf(
+            "৫ বছর আগে ১ম শ্রেণিতে\nভর্তিকৃত শিশুর সংখ্যা",
+            "গত বছর চূড়ান্ত মূল্যায়নে\nঅংশগ্রহণকারী শিশুর সংখ্যা",
+            "পুনরাবৃত্তি শিশুর সংখ্যা",
+            "গত ৫ বছরে অন্য\nবিদ্যালয়ে গমনকৃত শিশুর\nসংখ্যা",
+            "ঝরে পড়া শিশুর সংখ্যা",
+            "ঝরে পড়ার হার"
+        )
+        var gx = x
+        titles.forEach { t ->
+            cell(ctx, c, t, gx, y + titleH, groupW, head1H, 5.1f, bold = true, fill = true, bnFont = bnFont, enFont = enFont)
+            listOf("ছাত্র", "ছাত্রী", "মোট").forEachIndexed { sIdx, sLbl ->
+                cell(ctx, c, sLbl, gx + sIdx * subW, y + titleH + head1H, subW, head2H, 5.2f, bold = true, fill = true, bnFont = bnFont, enFont = enFont)
+            }
+            gx += groupW
+        }
+
+        val dy = y + titleH + head1H + head2H
+        val vals = listOf(
+            formatIntReturnBn(d.enrolled5YearsAgoBoys, true),
+            formatIntReturnBn(d.enrolled5YearsAgoGirls, true),
+            formatIntReturnBn(d.enrolled5YearsAgoBoys + d.enrolled5YearsAgoGirls, true),
+            formatIntReturnBn(d.lastYearFinalExamBoys, true),
+            formatIntReturnBn(d.lastYearFinalExamGirls, true),
+            formatIntReturnBn(d.lastYearFinalExamBoys + d.lastYearFinalExamGirls, true),
+            formatIntReturnBn(d.repeaterBoys, true),
+            formatIntReturnBn(d.repeaterGirls, true),
+            formatIntReturnBn(d.repeaterBoys + d.repeaterGirls, true),
+            formatIntReturnBn(d.transferredOut5YearsBoys, true),
+            formatIntReturnBn(d.transferredOut5YearsGirls, true),
+            formatIntReturnBn(d.transferredOut5YearsBoys + d.transferredOut5YearsGirls, true),
+            formatIntReturnBn(d.dropoutCountBoys, true),
+            formatIntReturnBn(d.dropoutCountGirls, true),
+            formatIntReturnBn(d.dropoutCountBoys + d.dropoutCountGirls, true),
+            d.dropoutRateBoys.ifBlank { "-" }.let { bn(it) },
+            d.dropoutRateGirls.ifBlank { "-" }.let { bn(it) },
+            d.dropoutRateTotal.ifBlank { "-" }.let { bn(it) }
+        )
+        var cx = x
+        vals.forEach { v ->
+            cell(ctx, c, v, cx, dy, subW, dataH, 6.0f, bnFont = bnFont, enFont = enFont)
+            cx += subW
+        }
+        c.drawRect(x, y, x + w, y + h, thickBorderPaint)
+    }
+
+    // ==================== PAGE 2 ====================
+
+    private fun drawPage2(ctx: Context?, c: Canvas, resolved: ResolvedMonthlyReturn) {
+        val r = resolved.report
+        val m = r.meta
+        val bnFont = m.bnFontId.ifBlank { "noto_serif" }
+        val enFont = m.enFontId.ifBlank { "times_new_roman" }
+
+        // Left block: Teacher Attendance (x = 16..684, width = 668)
+        drawTeacherAttendanceMatrix(ctx, c, resolved, 16f, 15f, 668f, 526f, bnFont, enFont)
+
+        // Bottom Signatures under Left Table (y = 544..597)
+        drawPage2Signatures(ctx, c, 16f, 544f, 668f, 53f, bnFont, enFont)
+
+        // Right block (x = 692..992, width = 300)
+        val rx = 692f
+        val rw = 300f
+        drawReadingFluencyTable(ctx, c, r.readingRows, rx, 31f, rw, 132f, bnFont, enFont)
+        drawLastExamResultTable(ctx, c, r.lastExamRows, rx, 175f, rw, 152f, bnFont, enFont)
+        drawBaselineSurveyTable(ctx, c, r.baselineRows, rx, 339f, rw, 198f, bnFont, enFont)
+        drawPage2Attestation(ctx, c, r.attestationText, rx, 543f, rw, 54f, bnFont, enFont)
+    }
+
+    private fun drawTeacherAttendanceMatrix(
+        ctx: Context?,
+        c: Canvas,
+        resolved: ResolvedMonthlyReturn,
+        x: Float,
+        y: Float,
+        w: Float,
+        h: Float,
+        bnFont: String,
+        enFont: String
+    ) {
+        val r = resolved.report
+        val m = r.meta
+
+        // Title above table (h = 16)
+        val titleH = 16f
+        drawCellTextOnly(ctx, c, resolved.cycleTitleBn, x, y, w, titleH, 8.2f, bold = true, bnFont = bnFont, enFont = enFont)
+
+        val ty = y + titleH
+        val headerH = 54f
+        val r1H = 14f
+        val r2H = 26f
+        val r3H = headerH - r1H - r2H
+
+        val dateBlockW = 64f
+        val dateColW = 24f
+        val schedInW = 20f
+        val schedOutW = 20f
+
+        val slots = resolved.displayTeacherSlots.coerceAtLeast(1)
+        val teacherColW = (w - dateBlockW) / slots.toFloat()
+        val halfTeacherW = teacherColW / 2f
+
+        // Corner header
+        val monthCorner = if (m.showEnglishMonthInAttendanceCorner) {
+            "${returnMonthNameEn(r.month)}/${bn(r.year.toString())}"
+        } else {
+            r.monthTitleBn
+        }
+        cell(ctx, c, monthCorner, x, ty, dateBlockW, r1H + r2H * 0.52f, 6.2f, bold = true, fill = true, bnFont = bnFont, enFont = enFont)
+        val schedY = ty + r1H + r2H * 0.52f
+        val schedH = (ty + r1H + r2H) - schedY
+        cell(ctx, c, bn(m.scheduleCode), x, schedY, dateColW, schedH, 6.0f, bold = true, bnFont = bnFont, enFont = enFont)
+        cell(ctx, c, bn(m.defaultInTime), x + dateColW, schedY, schedInW, schedH, 6.0f, bold = true, bnFont = bnFont, enFont = enFont)
+        cell(ctx, c, bn(m.defaultOutTime), x + dateColW + schedInW, schedY, schedOutW, schedH, 6.0f, bold = true, bnFont = bnFont, enFont = enFont)
+
+        cell(ctx, c, "তারিখ", x, ty + r1H + r2H, dateColW, r3H, 5.7f, bold = true, fill = true, bnFont = bnFont, enFont = enFont)
+        cell(ctx, c, "আগমন", x + dateColW, ty + r1H + r2H, schedInW, r3H, 5.2f, bold = true, fill = true, bnFont = bnFont, enFont = enFont)
+        cell(ctx, c, "প্রস্থান", x + dateColW + schedInW, ty + r1H + r2H, schedOutW, r3H, 5.2f, bold = true, fill = true, bnFont = bnFont, enFont = enFont)
+
+        // Teacher columns header
+        var tx = x + dateBlockW
+        for (slotIdx in 0 until slots) {
+            val t = resolved.teacherSummaries.getOrNull(slotIdx)?.teacher
+            val topTitle = if (t != null) {
+                "${bn((slotIdx + 1).toString())}. ${t.shortDesignationForHeader()}"
+            } else {
+                "${bn((slotIdx + 1).toString())}. সহকারী শিক্ষক"
+            }
+            val tName = t?.splitLinesNameAndMobile()?.first.orEmpty()
+
+            cell(ctx, c, topTitle, tx, ty, teacherColW, r1H, 5.5f, bold = true, fill = true, bnFont = bnFont, enFont = enFont)
+            cell(ctx, c, tName, tx, ty + r1H, teacherColW, r2H, 5.8f, bold = true, bnFont = bnFont, enFont = enFont)
+            cell(ctx, c, "আগমন", tx, ty + r1H + r2H, halfTeacherW, r3H, 5.2f, bold = true, fill = true, bnFont = bnFont, enFont = enFont)
+            cell(ctx, c, "প্রস্থান", tx + halfTeacherW, ty + r1H + r2H, halfTeacherW, r3H, 5.2f, bold = true, fill = true, bnFont = bnFont, enFont = enFont)
+            tx += teacherColW
+        }
+
+        // Date rows (11th of month to 10th of next month)
+        val cycleDays = resolved.attendanceCycleDays
+        val rowsY = ty + headerH
+        val rowsH = (y + h) - rowsY
+        val rowH = rowsH / max(1, cycleDays.size).toFloat()
+
+        cycleDays.forEachIndexed { dIdx, day ->
+            val ry = rowsY + dIdx * rowH
+            val rowBg = if (day.isHoliday) fillHolidayPaint else null
+            cell(ctx, c, day.dayLabelBn, x, ry, dateColW, rowH, 5.9f, bold = true, fill = rowBg != null, fillPaint = rowBg ?: fillHeaderPaint, bnFont = bnFont, enFont = enFont)
+            cell(ctx, c, "", x + dateColW, ry, schedInW, rowH, 5.8f, fill = rowBg != null, fillPaint = rowBg ?: fillHeaderPaint, bnFont = bnFont, enFont = enFont)
+            cell(ctx, c, "", x + dateColW + schedInW, ry, schedOutW, rowH, 5.8f, fill = rowBg != null, fillPaint = rowBg ?: fillHeaderPaint, bnFont = bnFont, enFont = enFont)
+
+            var tCellX = x + dateBlockW
+            for (slotIdx in 0 until slots) {
+                val t = resolved.teacherSummaries.getOrNull(slotIdx)?.teacher
+                val cellData = if (t != null) resolved.teacherGrid[t.id]?.get(day.dateIso) else null
+                val inTxt = if (cellData != null) bn(cellData.inTime) else ""
+                val outTxt = if (cellData != null) bn(cellData.outTime) else ""
+                cell(ctx, c, inTxt, tCellX, ry, halfTeacherW, rowH, 5.9f, fill = rowBg != null, fillPaint = rowBg ?: fillHeaderPaint, bnFont = bnFont, enFont = enFont)
+                cell(ctx, c, outTxt, tCellX + halfTeacherW, ry, halfTeacherW, rowH, 5.9f, fill = rowBg != null, fillPaint = rowBg ?: fillHeaderPaint, bnFont = bnFont, enFont = enFont)
+                tCellX += teacherColW
+            }
+        }
+        c.drawRect(x, ty, x + w, y + h, thickBorderPaint)
+    }
+
+    private fun drawPage2Signatures(
+        ctx: Context?,
+        c: Canvas,
+        x: Float,
+        y: Float,
+        w: Float,
+        h: Float,
+        bnFont: String,
+        enFont: String
+    ) {
+        val colW = w / 4f
+        drawCellTextOnly(ctx, c, "প্রতিস্বাক্ষরিত", x, y + 6f, colW, 14f, 6.8f, bold = false, bnFont = bnFont, enFont = enFont)
+        drawCellTextOnly(ctx, c, "যাচাইকৃত", x + colW * 1.4f, y + 6f, colW, 14f, 6.8f, bold = false, bnFont = bnFont, enFont = enFont)
+
+        val bottomY = y + h - 14f
+        val labels = listOf(
+            "উপজেলা প্রাথমিক শিক্ষা অফিসার",
+            "উপজেলা সহকারী প্রাথমিক শিক্ষা অফিসার",
+            "এসএমসি সভাপতির স্বাক্ষর ও সীল",
+            "প্রধান শিক্ষকের স্বাক্ষর ও সীল"
+        )
+        labels.forEachIndexed { idx, lbl ->
+            drawCellTextOnly(ctx, c, lbl, x + idx * colW, bottomY, colW, 14f, 6.4f, bold = false, bnFont = bnFont, enFont = enFont)
+        }
+    }
+
+    private fun drawReadingFluencyTable(
+        ctx: Context?,
+        c: Canvas,
+        rows: List<MonthlyReturnReadingRow>,
+        x: Float,
+        y: Float,
+        w: Float,
+        h: Float,
+        bnFont: String,
+        enFont: String
+    ) {
+        val titleH = 14f
+        cell(ctx, c, "পঠন দক্ষতা সংক্রান্ত তথ্য", x, y, w, titleH, 7.1f, bold = true, fill = true, bnFont = bnFont, enFont = enFont)
+
+        val hy = y + titleH
+        val hh = 38f
+        val r1H = 24f
+        val r2H = hh - r1H
+        val colW = floatArrayOf(28f, 38f, 39f, 39f, 39f, 39f, 39f, 39f)
+
+        cell(ctx, c, "শ্রেণি", x, hy, colW[0], hh, 5.7f, bold = true, fill = true, bnFont = bnFont, enFont = enFont)
+        cell(ctx, c, "শিক্ষার্থী\nসংখ্যা", x + colW[0], hy, colW[1], hh, 5.5f, bold = true, fill = true, bnFont = bnFont, enFont = enFont)
+
+        val titles = listOf(
+            "সাবলীলভাবে পড়তে\nপারে",
+            "শিক্ষকের সহায়তায়\nপড়তে পারে",
+            "একেবারেই পড়তে পারে\nনা"
+        )
+        var gx = x + colW[0] + colW[1]
+        titles.forEach { t ->
+            cell(ctx, c, t, gx, hy, 78f, r1H, 5.2f, bold = true, fill = true, bnFont = bnFont, enFont = enFont)
+            cell(ctx, c, "বাংলা", gx, hy + r1H, 39f, r2H, 5.3f, bold = true, fill = true, bnFont = bnFont, enFont = enFont)
+            cell(ctx, c, "ইংরেজি", gx + 39f, hy + r1H, 39f, r2H, 5.3f, bold = true, fill = true, bnFont = bnFont, enFont = enFont)
+            gx += 78f
+        }
+
+        val bodyY = hy + hh
+        val rowH = ((y + h) - bodyY) / max(1, rows.size).toFloat()
+        rows.forEachIndexed { idx, rr ->
+            val ry = bodyY + idx * rowH
+            val vals = listOf(
+                rr.classLabel,
+                pad2Bn(rr.studentCount),
+                pad2Bn(rr.fluentBn),
+                pad2Bn(rr.fluentEn),
+                pad2Bn(rr.assistedBn),
+                pad2Bn(rr.assistedEn),
+                pad2Bn(rr.unableBn),
+                pad2Bn(rr.unableEn)
+            )
+            var cx = x
+            vals.forEachIndexed { cIdx, txt ->
+                cell(ctx, c, txt, cx, ry, colW[cIdx], rowH, 6.0f, bold = cIdx == 0, bnFont = bnFont, enFont = enFont)
+                cx += colW[cIdx]
+            }
+        }
+        c.drawRect(x, y, x + w, y + h, thickBorderPaint)
+    }
+
+    private fun drawLastExamResultTable(
+        ctx: Context?,
+        c: Canvas,
+        rows: List<MonthlyReturnLastExamRow>,
+        x: Float,
+        y: Float,
+        w: Float,
+        h: Float,
+        bnFont: String,
+        enFont: String
+    ) {
+        val titleH = 14f
+        cell(ctx, c, "গত চূড়ান্ত মূল্যায়নের ফলাফল", x, y, w, titleH, 7.1f, bold = true, fill = true, bnFont = bnFont, enFont = enFont)
+
+        val hy = y + titleH
+        val hh = 34f
+        val r1H = 21f
+        val r2H = hh - r1H
+        val c0 = 36f
+        val subW = (w - c0) / 8f
+
+        cell(ctx, c, "শ্রেণি", x, hy, c0, hh, 5.7f, bold = true, fill = true, bnFont = bnFont, enFont = enFont)
+        val groups = listOf("মোট ভর্তিকৃত", "পরীক্ষায়\nঅংশগ্রহণকারী", "উত্তীর্ণ", "অনুত্তীর্ণ")
+        var gx = x + c0
+        groups.forEach { g ->
+            cell(ctx, c, g, gx, hy, subW * 2f, r1H, 5.3f, bold = true, fill = true, bnFont = bnFont, enFont = enFont)
+            cell(ctx, c, "মোট", gx, hy + r1H, subW, r2H, 5.2f, bold = true, fill = true, bnFont = bnFont, enFont = enFont)
+            cell(ctx, c, "ছাত্রী", gx + subW, hy + r1H, subW, r2H, 5.2f, bold = true, fill = true, bnFont = bnFont, enFont = enFont)
+            gx += subW * 2f
+        }
+
+        val bodyY = hy + hh
+        val rowCount = rows.size + 1
+        val rowH = ((y + h) - bodyY) / rowCount.toFloat()
+
+        rows.forEachIndexed { idx, er ->
+            val ry = bodyY + idx * rowH
+            val vals = listOf(
+                er.classLabel,
+                formatIntReturnBn(er.admittedTotal, true),
+                formatIntReturnBn(er.admittedGirls, true),
+                formatIntReturnBn(er.appearedTotal, true),
+                formatIntReturnBn(er.appearedGirls, true),
+                formatIntReturnBn(er.passedTotal, true),
+                formatIntReturnBn(er.passedGirls, true),
+                formatIntReturnBn(er.failedTotal, true),
+                formatIntReturnBn(er.failedGirls, true)
+            )
+            var cx = x
+            vals.forEachIndexed { cIdx, txt ->
+                val cw = if (cIdx == 0) c0 else subW
+                cell(ctx, c, txt, cx, ry, cw, rowH, 5.8f, bold = cIdx == 0, bnFont = bnFont, enFont = enFont)
+                cx += cw
+            }
+        }
+
+        // Total row
+        val ty = bodyY + rows.size * rowH
+        val totVals = listOf(
+            "মোট",
+            formatIntReturnBn(rows.sumOf { it.admittedTotal }, true),
+            formatIntReturnBn(rows.sumOf { it.admittedGirls }, true),
+            formatIntReturnBn(rows.sumOf { it.appearedTotal }, true),
+            formatIntReturnBn(rows.sumOf { it.appearedGirls }, true),
+            formatIntReturnBn(rows.sumOf { it.passedTotal }, true),
+            formatIntReturnBn(rows.sumOf { it.passedGirls }, true),
+            formatIntReturnBn(rows.sumOf { it.failedTotal }, true),
+            formatIntReturnBn(rows.sumOf { it.failedGirls }, true)
+        )
+        var tx = x
+        totVals.forEachIndexed { cIdx, txt ->
+            val cw = if (cIdx == 0) c0 else subW
+            cell(ctx, c, txt, tx, ty, cw, rowH, 5.8f, bold = true, fill = true, fillPaint = fillTotalPaint, bnFont = bnFont, enFont = enFont)
+            tx += cw
+        }
+        c.drawRect(x, y, x + w, y + h, thickBorderPaint)
+    }
+
+    private fun drawBaselineSurveyTable(
+        ctx: Context?,
+        c: Canvas,
+        rows: List<MonthlyReturnBaselineClassRow>,
+        x: Float,
+        y: Float,
+        w: Float,
+        h: Float,
+        bnFont: String,
+        enFont: String
+    ) {
+        val titleH = 14f
+        cell(ctx, c, "বেস লাইন সার্ভে বিবরণী", x, y, w, titleH, 7.1f, bold = true, fill = true, bnFont = bnFont, enFont = enFont)
+
+        val hy = y + titleH
+        val hh = 28f
+        val colW = floatArrayOf(26f, 34f, 36f, 44f, 32f, 40f, 44f, 44f)
+        val headers = listOf(
+            "শ্রেণি",
+            "ভর্তিকৃত\nশিক্ষার্থী",
+            "বিষয়",
+            "বেসলাইন\nসম্পূর্ণকারী",
+            "উত্তম",
+            "চলতিমান",
+            "চলতিমানের\nনিচে",
+            "বেসলাইন\nবহির্ভূত"
+        )
+        var hx = x
+        headers.forEachIndexed { idx, hdr ->
+            cell(ctx, c, hdr, hx, hy, colW[idx], hh, 5.2f, bold = true, fill = true, bnFont = bnFont, enFont = enFont)
+            hx += colW[idx]
+        }
+
+        val bodyY = hy + hh
+        val totalSubRows = rows.sumOf { max(1, it.subjects.size) }.coerceAtLeast(1)
+        val subH = ((y + h) - bodyY) / totalSubRows.toFloat()
+
+        var curY = bodyY
+        rows.forEach { br ->
+            val subs = br.subjects.ifEmpty { defaultBaselineRows().first().subjects }
+            val clsSpanH = subH * subs.size
+            cell(ctx, c, br.classLabel, x, curY, colW[0], clsSpanH, 6.0f, bold = true, bnFont = bnFont, enFont = enFont)
+            cell(ctx, c, formatIntReturnBn(br.admittedCount, true), x + colW[0], curY, colW[1], clsSpanH, 6.0f, bnFont = bnFont, enFont = enFont)
+
+            subs.forEachIndexed { sIdx, sub ->
+                val sy = curY + sIdx * subH
+                var sx = x + colW[0] + colW[1]
+                val vals = listOf(
+                    sub.subjectLabel,
+                    bn(sub.completed),
+                    bn(sub.good),
+                    bn(sub.average),
+                    bn(sub.belowAverage),
+                    bn(sub.excluded)
+                )
+                vals.forEachIndexed { vIdx, v ->
+                    cell(ctx, c, v, sx, sy, colW[vIdx + 2], subH, 5.6f, bold = vIdx == 0, bnFont = bnFont, enFont = enFont)
+                    sx += colW[vIdx + 2]
+                }
+            }
+            curY += clsSpanH
+        }
+        c.drawRect(x, y, x + w, y + h, thickBorderPaint)
+    }
+
+    private fun drawPage2Attestation(
+        ctx: Context?,
+        c: Canvas,
+        attestationBody: String,
+        x: Float,
+        y: Float,
+        w: Float,
+        h: Float,
+        bnFont: String,
+        enFont: String
+    ) {
+        val dpHead = PdfGen.dualPaint(ctx, 6.2f, true, bnFont, enFont, INK)
+        val dpBody = PdfGen.dualPaint(ctx, 5.7f, false, bnFont, enFont, INK)
+        var curY = y + 8f
+        PdfGen.drawMixedText(c, "এই মর্মে প্রত্যয়ন করছি যে,", x + 2f, curY, dpHead, Paint.Align.LEFT)
+        curY += 9f
+        val lines = wrapMixedText(attestationBody, dpBody, w - 4f)
+        lines.forEach { line ->
+            if (curY <= y + h) {
+                PdfGen.drawMixedText(c, line, x + 2f, curY, dpBody, Paint.Align.LEFT)
+            }
+            curY += 8.6f
+        }
+    }
+
+    // ==================== TEXT & CELL HELPERS ====================
+
+    private fun cell(
+        ctx: Context?,
+        c: Canvas,
+        text: String,
+        l: Float,
+        top: Float,
+        w: Float,
+        h: Float,
+        size: Float = 6.0f,
+        bold: Boolean = false,
+        fill: Boolean = false,
+        fillPaint: Paint = fillHeaderPaint,
+        align: Paint.Align = Paint.Align.CENTER,
+        bnFont: String = "noto_serif",
+        enFont: String = "times_new_roman"
+    ) {
+        if (fill) c.drawRect(l, top, l + w, top + h, fillPaint)
+        c.drawRect(l, top, l + w, top + h, borderPaint)
+        if (text.isBlank()) return
+        drawWrappedOrShrunkCell(ctx, c, text, l, top, w, h, size, bold, align, bnFont, enFont, padX = 2.0f)
+    }
+
+    private fun drawCellTextOnly(
+        ctx: Context?,
+        c: Canvas,
+        text: String,
+        l: Float,
+        top: Float,
+        w: Float,
+        h: Float,
+        size: Float,
+        bold: Boolean,
+        align: Paint.Align = Paint.Align.CENTER,
+        bnFont: String,
+        enFont: String
+    ) {
+        if (text.isBlank()) return
+        drawWrappedOrShrunkCell(ctx, c, text, l, top, w, h, size, bold, align, bnFont, enFont, padX = 2.0f)
+    }
+
+    private fun drawWrappedOrShrunkCell(
+        ctx: Context?,
+        c: Canvas,
+        text: String,
+        l: Float,
+        top: Float,
+        w: Float,
+        h: Float,
+        size: Float,
+        bold: Boolean,
+        align: Paint.Align,
+        bnFont: String,
+        enFont: String,
+        padX: Float
+    ) {
+        val availW = (w - padX * 2f).coerceAtLeast(4f)
+        val availH = (h - 2f).coerceAtLeast(4f)
+        val dp = PdfGen.dualPaint(ctx, size, bold, bnFont, enFont, INK)
+
+        val explicitLines = text.split("\n").map { it.trimEnd() }
+        var lines = if (explicitLines.size > 1) {
+            explicitLines
+        } else {
+            val singleW = PdfGen.measureMixedText(text, dp)
+            if (singleW <= availW || !text.contains(" ") || h < 14f) {
+                listOf(text)
+            } else {
+                wrapMixedText(text, dp, availW)
+            }
+        }
+
+        // Shrink until both width & height fit cleanly
+        while (dp.textSize > 4.0f) {
+            val maxLineW = lines.maxOfOrNull { PdfGen.measureMixedText(it, dp) } ?: 0f
+            val totalH = lines.size * dp.textSize * 1.15f
+            if (maxLineW <= availW && totalH <= availH) break
+            dp.textSize = max(4.0f, dp.textSize - 0.25f)
+            if (explicitLines.size == 1 && h >= 14f && text.contains(" ")) {
+                lines = wrapMixedText(text, dp, availW)
+            }
+        }
+
+        val lh = dp.textSize * 1.15f
+        var curY = top + (h - lh * lines.size) / 2f + dp.textSize * 0.86f
+        val xPos = when (align) {
+            Paint.Align.LEFT -> l + padX
+            Paint.Align.CENTER -> l + w / 2f
+            Paint.Align.RIGHT -> l + w - padX
+        }
+        c.save()
+        c.clipRect(RectF(l + 0.3f, top + 0.3f, l + w - 0.3f, top + h - 0.3f))
+        lines.forEach { ln ->
+            PdfGen.drawMixedText(c, ln, xPos, curY, dp, align)
+            curY += lh
+        }
+        c.restore()
+    }
+
+    private fun wrapMixedText(text: String, dp: PdfGen.DualPaint, maxW: Float): List<String> {
+        val out = mutableListOf<String>()
+        text.split("\n").forEach { para ->
+            val words = para.split(" ")
+            var cur = ""
+            words.forEach { word ->
+                val candidate = if (cur.isEmpty()) word else "$cur $word"
+                if (PdfGen.measureMixedText(candidate, dp) <= maxW || cur.isEmpty()) {
+                    cur = candidate
+                } else {
+                    out += cur
+                    cur = word
+                }
+            }
+            if (cur.isNotEmpty() || para.isEmpty()) out += cur
+        }
+        return out
+    }
+}

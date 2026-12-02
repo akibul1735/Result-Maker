@@ -1,0 +1,433 @@
+@file:OptIn(ExperimentalLayoutApi::class)
+
+package com.kgps.result.ui.screens
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AccountBalance
+import androidx.compose.material.icons.rounded.Assessment
+import androidx.compose.material.icons.rounded.Badge
+import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.EventBusy
+import androidx.compose.material.icons.rounded.FactCheck
+import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.HowToReg
+import androidx.compose.material.icons.rounded.MenuBook
+import androidx.compose.material.icons.rounded.Park
+import androidx.compose.material.icons.rounded.PersonOff
+import androidx.compose.material.icons.rounded.QueryStats
+import androidx.compose.material.icons.rounded.School
+import androidx.compose.material.icons.rounded.SupervisorAccount
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.kgps.result.ResolvedMonthlyReturn
+import com.kgps.result.bn
+import com.kgps.result.fromBn
+import com.kgps.result.pad2Bn
+import com.kgps.result.ui.theme.AmberNotice
+import com.kgps.result.ui.theme.EmeraldGrade
+import com.kgps.result.ui.theme.RoseDanger
+import com.kgps.result.ui.theme.SlateBg
+import com.kgps.result.ui.theme.SlateMuted
+import com.kgps.result.ui.theme.SlateOutline
+import com.kgps.result.ui.theme.SlateText
+import com.kgps.result.ui.theme.TealContainer
+import com.kgps.result.ui.theme.TealDark
+import com.kgps.result.ui.theme.TealPrimary
+import com.kgps.result.ui.theme.TealSoft
+
+enum class MonthlyReturnGroupId(
+    val titleBn: String,
+    val subtitleHint: String,
+    val icon: ImageVector,
+    val tint: Color,
+    val keywords: String
+) {
+    THIS_MONTH(
+        titleBn = "এ মাসের তথ্য",
+        subtitleHint = "মাস, সাল, কার্যদিবস ও পাঠদিবস",
+        icon = Icons.Rounded.CalendarMonth,
+        tint = TealPrimary,
+        keywords = "মাস সাল কার্যদিবস পাঠদিবস কর্মদিবস দূরত্ব বিদ্যালয় নং"
+    ),
+    HOLIDAY_LEAVE(
+        titleBn = "ছুটির হিসাব",
+        subtitleHint = "সাপ্তাহিক (শুক্র-শনি), সরকারি ও ব্যক্তিগত ছুটি",
+        icon = Icons.Rounded.EventBusy,
+        tint = AmberNotice,
+        keywords = "ছুটি সাপ্তাহিক শুক্র শনি সরকারি নৈমিত্তিক ব্যক্তিগত ক্যালেন্ডার"
+    ),
+    TEACHER_ATTENDANCE_11_10(
+        titleBn = "শিক্ষক হাজিরা (১১–১০ তারিখ)",
+        subtitleHint = "১১ থেকে পরের মাসের ১০ তারিখ পর্যন্ত আগমন ও প্রস্থান",
+        icon = Icons.Rounded.HowToReg,
+        tint = EmeraldGrade,
+        keywords = "হাজিরা উপস্থিতি আগমন প্রস্থান ১১ ১০ শিক্ষক স্বাক্ষর সময়সূচি"
+    ),
+    TEACHERS_INFO(
+        titleBn = "শিক্ষকের তথ্য",
+        subtitleHint = "শিক্ষক তালিকা, পদবী, যোগদান, ব্যাংক, বেতন ও নৈমিত্তিক ছুটি",
+        icon = Icons.Rounded.Badge,
+        tint = Color(0xFF0369A1),
+        keywords = "শিক্ষক নাম পদবী মোবাইল ব্যাংক জন্ম যোগদান বেতন প্রশিক্ষণ শূন্যপদ অনুমোদিত"
+    ),
+    STUDENTS_ATTENDANCE(
+        titleBn = "ছাত্র-ছাত্রীর তথ্য ও গড় উপস্থিতি",
+        subtitleHint = "শ্রেণিভিত্তিক শিক্ষার্থী, হিন্দু/বিশেষ ও স্বয়ংক্রিয় গড় উপস্থিতি",
+        icon = Icons.Rounded.Groups,
+        tint = TealDark,
+        keywords = "ছাত্র ছাত্রী শিক্ষার্থী হিন্দু বিশেষ চাহিদা গড় উপস্থিতি হার শ্রেণি"
+    ),
+    SCHOOL_PROFILE(
+        titleBn = "বিদ্যালয়ের পরিচয় ও ব্যাংক",
+        subtitleHint = "ঠিকানা, EMIS, কোড, গ্রেড, স্থাপিত সন ও হিসাব নম্বর",
+        icon = Icons.Rounded.AccountBalance,
+        tint = Color(0xFF4338CA),
+        keywords = "গ্রাম ডাকঘর ইউনিয়ন ওয়ার্ড উপজেলা জেলা ইমেইল EMIS কোড গ্রেড স্থাপিত নির্মাণ স্লিপ হিসাব"
+    ),
+    OFFICERS_INSPECTION(
+        titleBn = "কর্তা/পরিদর্শক, সভা ও বৃত্তি",
+        subtitleHint = "ক্লাস্টার, UAPEO, SMC/স্টাফ সভা, পরিদর্শন ও বৃত্তি ফলাফল",
+        icon = Icons.Rounded.SupervisorAccount,
+        tint = Color(0xFF0F766E),
+        keywords = "ক্লাস্টার UAPEO কর্মকর্তা পরিদর্শক পরিদর্শন SMC স্টাফ সভা বৃত্তি ট্যালেন্ট"
+    ),
+    SCHOOL_FACILITIES(
+        titleBn = "বিদ্যালয়ের তথ্যাবলী (৩৯টি বিবরণ)",
+        subtitleHint = "ভবন, কক্ষ, বেঞ্চ, ল্যাপটপ, ওয়াশব্লক, কাব, সমাবেশ ও অন্যান্য",
+        icon = Icons.Rounded.School,
+        tint = Color(0xFF0E7490),
+        keywords = "জাতীয়করণ ভবন কক্ষ বেঞ্চ টেবিল চেয়ার আলমারি মাল্টিমিডিয়া ল্যাপটপ টয়লেট ফ্যান শহীদ মিনার কাব স্কাউট সমাবেশ পিটিএ"
+    ),
+    LAND_TREE_TUBEWELL(
+        titleBn = "জমি, বৃক্ষ ও নলকূপ",
+        subtitleHint = "দলিল/খতিয়ান/দাগ/নামজারী, ফলজ-বনজ-ঔষধি বৃক্ষ ও নলকূপ",
+        icon = Icons.Rounded.Park,
+        tint = Color(0xFF15803D),
+        keywords = "জমি দলিল খতিয়ান দাগ নামজারী বৃক্ষ গাছ ফলজ বনজ ঔষধি নলকূপ সাবমার্সিবল"
+    ),
+    SURVEY_INFO(
+        titleBn = "জরিপ তথ্য",
+        subtitleHint = "৪+ থেকে ১০+ বয়সভিত্তিক শিশু জরিপ ও ভর্তি তথ্য",
+        icon = Icons.Rounded.FactCheck,
+        tint = Color(0xFF7C3AED),
+        keywords = "জরিপ শিশু বয়স ৪+ ৫+ ভর্তি অভর্তি ঝরে আগত"
+    ),
+    DROPOUT_INFO(
+        titleBn = "ঝরে পড়ার তথ্য",
+        subtitleHint = "৫ বছর আগে ১ম শ্রেণিতে ভর্তি, পুনরাবৃত্তি ও ঝরে পড়ার হার",
+        icon = Icons.Rounded.PersonOff,
+        tint = RoseDanger,
+        keywords = "ঝরে পড়া পুনরাবৃত্তি গমনকৃত হার ৫ বছর"
+    ),
+    READING_FLUENCY(
+        titleBn = "পঠন দক্ষতা সংক্রান্ত তথ্য",
+        subtitleHint = "১ম–৫ম শ্রেণির বাংলা ও ইংরেজি পঠন দক্ষতা",
+        icon = Icons.Rounded.MenuBook,
+        tint = Color(0xFFB45309),
+        keywords = "পঠন দক্ষতা সাবলীল সহায়তা পড়তে পারে না বাংলা ইংরেজি"
+    ),
+    LAST_FINAL_EXAM(
+        titleBn = "গত চূড়ান্ত মূল্যায়নের ফলাফল",
+        subtitleHint = "প্রাক ৪+ থেকে ৫ম শ্রেণির ভর্তিকৃত, অংশগ্রহণ, উত্তীর্ণ ও অনুত্তীর্ণ",
+        icon = Icons.Rounded.Assessment,
+        tint = Color(0xFF047857),
+        keywords = "চূড়ান্ত মূল্যায়ন পরীক্ষা ফলাফল উত্তীর্ণ অনুত্তীর্ণ ছাত্রী"
+    ),
+    BASELINE_SURVEY(
+        titleBn = "বেস লাইন সার্ভে বিবরণী",
+        subtitleHint = "৩য়–৫ম শ্রেণির বাংলা, গণিত ও ইংরেজি বেসলাইন বিবরণী",
+        icon = Icons.Rounded.QueryStats,
+        tint = Color(0xFF1D4ED8),
+        keywords = "বেসলাইন বেস লাইন সার্ভে উত্তম চলতিমান বহির্ভূত বাংলা গণিত ইংরেজি"
+    ),
+    MISC_SETTINGS(
+        titleBn = "বিবিধ, প্রত্যয়ন ও PDF সেটিংস",
+        subtitleHint = "প্রত্যয়ন বক্তব্য, ফাঁকা শিক্ষক কলাম, সময়সূচি ও PDF ফন্ট",
+        icon = Icons.Rounded.Tune,
+        tint = SlateMuted,
+        keywords = "বিবিধ প্রত্যয়ন ফন্ট সময়সূচি ফাঁকা কলাম সেটিংস"
+    );
+
+    fun liveSummaryBn(resolved: ResolvedMonthlyReturn): String {
+        val r = resolved.report
+        val m = r.meta
+        return when (this) {
+            THIS_MONTH -> "${r.monthTitleBn} · কার্যদিবস ${pad2Bn(resolved.workingDayStats.effectiveWorkingDays)} · পাঠদিবস ${pad2Bn(resolved.workingDayStats.effectiveTeachingDays)}"
+            HOLIDAY_LEAVE -> "শুক্র-শনি ${pad2Bn(resolved.workingDayStats.weeklyHolidayDays)} দিন · সরকারি ছুটি ${pad2Bn(resolved.workingDayStats.totalGovtHolidayDays)} দিন"
+            TEACHER_ATTENDANCE_11_10 -> "${resolved.cycleStartDateBn} – ${resolved.cycleEndDateBn} (${bn(resolved.displayTeacherSlots.toString())} স্লট)"
+            TEACHERS_INFO -> "কর্মরত ${pad2Bn(r.teachers.size)}/${pad2Bn(m.sanctionedTeacherPosts)} জন · মোট CL ${pad2Bn(resolved.teacherSummaries.sumOf { it.casualLeaveCurrentMonth })} দিন"
+            STUDENTS_ATTENDANCE -> "মোট ${bn(resolved.studentGrandTotal.total.toString())} জন · গড় উপস্থিতি ${bn(resolved.studentGrandTotal.avgTotal.toString())} (${resolved.studentGrandTotal.rateTotalPct?.let { "${bn(it.toString())}%" } ?: "—"})"
+            SCHOOL_PROFILE -> m.schoolName.ifBlank { "বিদ্যালয়ের নাম দিন" }
+            OFFICERS_INSPECTION -> if (m.uapeoName.isNotBlank()) "UAPEO: ${m.uapeoName}" else "পরিদর্শন ও সভার তথ্য"
+            SCHOOL_FACILITIES -> {
+                val filled = m.schoolInfoItems.count { it.value.isNotBlank() }
+                "পূরণকৃত ${bn(filled.toString())}/${bn(m.schoolInfoItems.size.toString())} টি আইটেম"
+            }
+            LAND_TREE_TUBEWELL -> "জমি ${m.landAmount.ifBlank { "—" }} · বৃক্ষ ${bn((m.treesFruit + m.treesTimber + m.treesMedicinal + m.treesOrnamental).toString())} · নলকূপ ${bn((m.tubewellWorking + m.tubewellBroken + m.tubewellDeepSafe + m.tubewellSubmersible).toString())}"
+            SURVEY_INFO -> "মোট জরিপকৃত শিশু: ${bn(r.surveyRows.sumOf { it.surveyedBoys + it.surveyedGirls }.toString())} জন"
+            DROPOUT_INFO -> "১ম শ্রেণিতে ৫ বছর আগে: ${bn((r.dropoutSummary.enrolled5YearsAgoBoys + r.dropoutSummary.enrolled5YearsAgoGirls).toString())} জন"
+            READING_FLUENCY -> "মোট মূল্যায়িত: ${bn(r.readingRows.sumOf { it.studentCount }.toString())} জন"
+            LAST_FINAL_EXAM -> "উত্তীর্ণ: ${bn(r.lastExamRows.sumOf { it.passedTotal }.toString())} / অংশগ্রহণ ${bn(r.lastExamRows.sumOf { it.appearedTotal }.toString())}"
+            BASELINE_SURVEY -> "৩য়–৫ম শ্রেণি (${bn(r.baselineRows.sumOf { it.admittedCount }.toString())} জন)"
+            MISC_SETTINGS -> if (m.trimEmptyTeacherSlots) "ফাঁকা শিক্ষক স্লট লুকানো" else "ন্যূনতম ${bn(m.minTeacherSlots.toString())} শিক্ষক স্লট"
+        }
+    }
+}
+
+@Composable
+fun ReturnSectionCard(
+    title: String,
+    subtitle: String? = null,
+    modifier: Modifier = Modifier,
+    trailing: (@Composable () -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, SlateOutline),
+        shape = RoundedCornerShape(14.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.5.dp)
+    ) {
+        Column(
+            modifier = Modifier.padding(13.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = title,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp,
+                        color = SlateText
+                    )
+                    if (!subtitle.isNullOrBlank()) {
+                        Text(
+                            text = subtitle,
+                            fontSize = 11.sp,
+                            color = SlateMuted,
+                            modifier = Modifier.padding(top = 2.dp)
+                        )
+                    }
+                }
+                if (trailing != null) {
+                    Spacer(Modifier.width(8.dp))
+                    trailing()
+                }
+            }
+            content()
+        }
+    }
+}
+
+@Composable
+fun ReturnTextField(
+    label: String,
+    value: String,
+    onValueChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    singleLine: Boolean = true,
+    placeholder: String? = null,
+    keyboardType: KeyboardType = KeyboardType.Text
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        label = { Text(label, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        placeholder = placeholder?.let { { Text(it, fontSize = 11.5.sp, color = SlateMuted.copy(alpha = 0.7f)) } },
+        singleLine = singleLine,
+        keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+        shape = RoundedCornerShape(10.dp),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = TealPrimary,
+            unfocusedBorderColor = SlateOutline,
+            focusedContainerColor = Color.White,
+            unfocusedContainerColor = SlateBg.copy(alpha = 0.6f)
+        ),
+        modifier = modifier.fillMaxWidth()
+    )
+}
+
+@Composable
+fun ReturnIntField(
+    label: String,
+    value: Int,
+    onValueChange: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    allowEmptyZero: Boolean = true
+) {
+    val display = if (value == 0 && allowEmptyZero) "" else value.toString()
+    OutlinedTextField(
+        value = display,
+        onValueChange = { raw ->
+            val ascii = fromBn(raw).filter { it.isDigit() }
+            onValueChange(ascii.toIntOrNull()?.coerceAtLeast(0) ?: 0)
+        },
+        label = { Text(label, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        placeholder = { Text("০", fontSize = 11.5.sp, color = SlateMuted.copy(alpha = 0.65f)) },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        shape = RoundedCornerShape(10.dp),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = TealPrimary,
+            unfocusedBorderColor = SlateOutline,
+            focusedContainerColor = Color.White,
+            unfocusedContainerColor = SlateBg.copy(alpha = 0.6f)
+        ),
+        modifier = modifier
+    )
+}
+
+@Composable
+fun ReturnQuickChipSelector(
+    label: String,
+    value: String,
+    options: List<String>,
+    onSelect: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(label, fontSize = 11.5.sp, fontWeight = FontWeight.Medium, color = SlateMuted)
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            options.forEach { opt ->
+                val sel = value.trim() == opt
+                FilterChip(
+                    selected = sel,
+                    onClick = { onSelect(opt) },
+                    label = { Text(opt, fontSize = 11.5.sp) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = TealContainer,
+                        selectedLabelColor = TealDark
+                    ),
+                    modifier = Modifier.defaultMinSize(minHeight = 36.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun ReturnSummaryStatPill(
+    label: String,
+    value: String,
+    tint: Color = TealPrimary,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        color = tint.copy(alpha = 0.09f),
+        border = BorderStroke(1.dp, tint.copy(alpha = 0.25f)),
+        shape = RoundedCornerShape(10.dp),
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(label, fontSize = 10.sp, color = SlateMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(value, fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = tint, maxLines = 1)
+        }
+    }
+}
+
+@Composable
+fun ReturnGroupTileCard(
+    group: MonthlyReturnGroupId,
+    resolved: ResolvedMonthlyReturn,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        onClick = onClick,
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, SlateOutline),
+        shape = RoundedCornerShape(14.dp),
+        shadowElevation = 0.5.dp,
+        modifier = modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 62.dp)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(11.dp)
+        ) {
+            Surface(
+                color = group.tint.copy(alpha = 0.12f),
+                shape = RoundedCornerShape(11.dp)
+            ) {
+                Icon(
+                    imageVector = group.icon,
+                    contentDescription = group.titleBn,
+                    tint = group.tint,
+                    modifier = Modifier.padding(9.dp).size(20.dp)
+                )
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = group.titleBn,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.5.sp,
+                    color = SlateText,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = group.liveSummaryBn(resolved),
+                    fontSize = 11.5.sp,
+                    color = group.tint,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = group.subtitleHint,
+                    fontSize = 10.5.sp,
+                    color = SlateMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}

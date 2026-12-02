@@ -1,0 +1,712 @@
+package com.kgps.result
+
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.util.Calendar
+
+data class SavedMonthlyReturnSummary(
+    val year: Int,
+    val month: Int,
+    val monthKey: String,
+    val schoolName: String,
+    val teacherCount: Int,
+    val totalStudents: Int,
+    val updatedAtMs: Long
+)
+
+object MonthlyReturnLocalStore {
+    private const val DIR_NAME = "monthly_returns"
+    private const val PREFS_NAME = "monthly_return_prefs_v1"
+    private const val KEY_ACTIVE_YEAR = "active_year"
+    private const val KEY_ACTIVE_MONTH = "active_month"
+
+    private fun dir(ctx: Context): File =
+        File(ctx.applicationContext.filesDir, DIR_NAME).apply {
+            if (!exists()) mkdirs()
+        }
+
+    private fun monthFile(ctx: Context, year: Int, month: Int): File =
+        File(dir(ctx), "return_${returnMonthKey(year, month)}.json")
+
+    fun loadActiveYearMonth(ctx: Context): Pair<Int, Int> {
+        val prefs = ctx.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val cal = Calendar.getInstance()
+        val defY = cal.get(Calendar.YEAR)
+        val defM = cal.get(Calendar.MONTH) + 1
+        val y = prefs.getInt(KEY_ACTIVE_YEAR, defY).coerceIn(2020, 2050)
+        val m = prefs.getInt(KEY_ACTIVE_MONTH, defM).coerceIn(1, 12)
+        return y to m
+    }
+
+    fun saveActiveYearMonth(ctx: Context, year: Int, month: Int) {
+        ctx.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putInt(KEY_ACTIVE_YEAR, year.coerceIn(2020, 2050))
+            .putInt(KEY_ACTIVE_MONTH, month.coerceIn(1, 12))
+            .apply()
+    }
+
+    fun listSavedMonths(ctx: Context): List<SavedMonthlyReturnSummary> {
+        val files = dir(ctx).listFiles { _, name ->
+            name.startsWith("return_") && name.endsWith(".json")
+        } ?: return emptyList()
+        return files.mapNotNull { file ->
+            runCatching {
+                val r = decodeReportJson(file.readText(Charsets.UTF_8))
+                SavedMonthlyReturnSummary(
+                    year = r.year,
+                    month = r.month,
+                    monthKey = r.monthKey,
+                    schoolName = r.meta.schoolName,
+                    teacherCount = r.teachers.size,
+                    totalStudents = r.studentRows.sumOf { it.totalStudents },
+                    updatedAtMs = r.updatedAtMs
+                )
+            }.getOrNull()
+        }.sortedWith(compareByDescending<SavedMonthlyReturnSummary> { it.year }.thenByDescending { it.month })
+    }
+
+    fun hasSavedMonth(ctx: Context, year: Int, month: Int): Boolean =
+        monthFile(ctx, year, month).exists()
+
+    fun loadOrNull(ctx: Context, year: Int, month: Int): MonthlyReturnReport? {
+        val f = monthFile(ctx, year, month)
+        if (!f.exists()) return null
+        return runCatching { decodeReportJson(f.readText(Charsets.UTF_8)) }.getOrNull()
+    }
+
+    fun loadSameYearEarlierMonths(ctx: Context, year: Int, month: Int): List<MonthlyReturnReport> {
+        if (month <= 1) return emptyList()
+        return (1 until month).mapNotNull { m -> loadOrNull(ctx, year, m) }
+    }
+
+    /**
+     * নির্দিষ্ট মাস লোড করে; না থাকলে পূর্ববর্তী সংরক্ষিত মাস থেকে স্থায়ী তথ্য কপি করে
+     * অথবা নতুন ডিফল্ট রিটার্ন তৈরি করে।
+     */
+    fun loadOrInitializeMonth(
+        ctx: Context,
+        year: Int,
+        month: Int,
+        fallbackSettings: Settings
+    ): MonthlyReturnReport {
+        loadOrNull(ctx, year, month)?.let { return it }
+
+        val saved = listSavedMonths(ctx)
+        val templateSource = saved.firstOrNull()?.let { loadOrNull(ctx, it.year, it.month) }
+        val fresh = if (templateSource != null) {
+            createMonthFromExisting(
+                targetYear = year,
+                targetMonth = month,
+                source = templateSource,
+                keepMonthlyCounts = true
+            )
+        } else {
+            MonthlyReturnReport(
+                year = year,
+                month = month,
+                meta = MonthlyReturnSchoolMeta(
+                    schoolName = fallbackSettings.school,
+                    bnFontId = fallbackSettings.pdfFont.ifBlank { "noto_serif" },
+                    enFontId = fallbackSettings.pdfEnglishFont.ifBlank { "times_new_roman" }
+                )
+            )
+        }
+        saveMonth(ctx, fresh)
+        return fresh
+    }
+
+    fun createMonthFromExisting(
+        targetYear: Int,
+        targetMonth: Int,
+        source: MonthlyReturnReport,
+        keepMonthlyCounts: Boolean = true
+    ): MonthlyReturnReport {
+        // পূর্বের মাসের স্থায়ী স্কুল/শিক্ষক/জরিপ/বেসলাইন রাখা হয়;
+        // ছুটির দিন ও ১১-১০ হাজিরা নতুন মাসের ক্যালেন্ডার অনুযায়ী নতুনভাবে শুরু হয়।
+        val cleanTeachers = source.teachers.map { t ->
+            t.copy(
+                personalLeaveDates = emptySet(),
+                attendanceOverrides = emptyMap()
+            )
+        }
+        val nextStudents = if (keepMonthlyCounts) {
+            source.studentRows
+        } else {
+            source.studentRows.map {
+                it.copy(
+                    monthlyPresentBoysSum = 0,
+                    monthlyPresentGirlsSum = 0,
+                    manualAvgBoys = 0,
+                    manualAvgGirls = 0
+                )
+            }
+        }
+        return source.copy(
+            year = targetYear,
+            month = targetMonth,
+            manualWorkingDays = null,
+            manualTeachingDays = null,
+            govtHolidays = emptyList(),
+            teachers = cleanTeachers,
+            studentRows = nextStudents,
+            updatedAtMs = System.currentTimeMillis()
+        )
+    }
+
+    fun saveMonth(ctx: Context, report: MonthlyReturnReport) {
+        val target = monthFile(ctx, report.year, report.month)
+        val tmp = File(dir(ctx), "return_${report.monthKey}.tmp")
+        tmp.writeText(encodeReportJson(report).toString(), Charsets.UTF_8)
+        if (!tmp.renameTo(target)) {
+            tmp.copyTo(target, overwrite = true)
+            tmp.delete()
+        }
+    }
+
+    fun deleteMonth(ctx: Context, year: Int, month: Int): Boolean {
+        val f = monthFile(ctx, year, month)
+        return if (f.exists()) f.delete() else false
+    }
+
+    fun encodeReportJson(r: MonthlyReturnReport): JSONObject = JSONObject().apply {
+        put("schemaVersion", 1)
+        put("year", r.year)
+        put("month", r.month)
+        put("manualWorkingDays", r.manualWorkingDays ?: JSONObject.NULL)
+        put("manualTeachingDays", r.manualTeachingDays ?: JSONObject.NULL)
+        put("updatedAtMs", r.updatedAtMs)
+        put("attestationText", r.attestationText)
+
+        put("govtHolidays", JSONArray().apply {
+            r.govtHolidays.forEach { h ->
+                put(JSONObject().apply {
+                    put("dateIso", h.dateIso)
+                    put("title", h.title)
+                })
+            }
+        })
+
+        put("meta", JSONObject().apply {
+            val m = r.meta
+            put("schoolName", m.schoolName)
+            put("schoolNumber", m.schoolNumber)
+            put("distanceFromUpazila", m.distanceFromUpazila)
+            put("village", m.village)
+            put("postOffice", m.postOffice)
+            put("unionOrPourashava", m.unionOrPourashava)
+            put("wardNo", m.wardNo)
+            put("upazila", m.upazila)
+            put("district", m.district)
+            put("email", m.email)
+            put("cluster", m.cluster)
+            put("uapeoName", m.uapeoName)
+            put("uapeoMobile", m.uapeoMobile)
+            put("establishedYear", m.establishedYear)
+            put("constructionYears", m.constructionYears)
+            put("reconstructionYears", m.reconstructionYears)
+            put("emisCode", m.emisCode)
+            put("schoolCode", m.schoolCode)
+            put("schoolGrade", m.schoolGrade)
+            put("smcApprovalDate", m.smcApprovalDate)
+            put("smcLastMeetingDate", m.smcLastMeetingDate)
+            put("staffLastMeetingDate", m.staffLastMeetingDate)
+            put("slipAccountNo", m.slipAccountNo)
+            put("schoolAccountNo", m.schoolAccountNo)
+            put("headTeacherAccountNo", m.headTeacherAccountNo)
+            put("lastInspectionDate", m.lastInspectionDate)
+            put("inspectorName", m.inspectorName)
+            put("inspectorDesignation", m.inspectorDesignation)
+            put("scholarship", JSONObject().apply {
+                put("drCount", m.scholarship.drCount)
+                put("appearedCount", m.scholarship.appearedCount)
+                put("passedCount", m.scholarship.passedCount)
+                put("talentCount", m.scholarship.talentCount)
+                put("generalCount", m.scholarship.generalCount)
+                put("supplementaryCount", m.scholarship.supplementaryCount)
+            })
+            put("sanctionedTeacherPosts", m.sanctionedTeacherPosts)
+            put("vacantHeadTeacher", m.vacantHeadTeacher)
+            put("vacantAssistantTeacher", m.vacantAssistantTeacher)
+            put("landAmount", m.landAmount)
+            put("deedNo", m.deedNo)
+            put("khatianNo", m.khatianNo)
+            put("dagNo", m.dagNo)
+            put("mutationDone", m.mutationDone)
+            put("treesFruit", m.treesFruit)
+            put("treesTimber", m.treesTimber)
+            put("treesMedicinal", m.treesMedicinal)
+            put("treesOrnamental", m.treesOrnamental)
+            put("tubewellWorking", m.tubewellWorking)
+            put("tubewellBroken", m.tubewellBroken)
+            put("tubewellDeepSafe", m.tubewellDeepSafe)
+            put("tubewellSubmersible", m.tubewellSubmersible)
+            put("schoolInfoItems", JSONArray().apply {
+                m.schoolInfoItems.forEach { item ->
+                    put(JSONObject().apply {
+                        put("key", item.key)
+                        put("label", item.label)
+                        put("value", item.value)
+                    })
+                }
+            })
+            put("scheduleCode", m.scheduleCode)
+            put("defaultInTime", m.defaultInTime)
+            put("defaultOutTime", m.defaultOutTime)
+            put("minTeacherSlots", m.minTeacherSlots)
+            put("trimEmptyTeacherSlots", m.trimEmptyTeacherSlots)
+            put("showEnglishMonthInAttendanceCorner", m.showEnglishMonthInAttendanceCorner)
+            put("bnFontId", m.bnFontId)
+            put("enFontId", m.enFontId)
+        })
+
+        put("teachers", JSONArray().apply {
+            r.teachers.forEach { t ->
+                put(JSONObject().apply {
+                    put("id", t.id)
+                    put("nameAndMobile", t.nameAndMobile)
+                    put("designation", t.designation)
+                    put("bankAccount", t.bankAccount)
+                    put("qualificationAndTraining", t.qualificationAndTraining)
+                    put("birthDate", t.birthDate)
+                    put("priorCasualLeaveOffset", t.priorCasualLeaveOffset)
+                    put("firstJoiningDate", t.firstJoiningDate)
+                    put("govtJoiningDate", t.govtJoiningDate)
+                    put("currentSchoolJoiningDate", t.currentSchoolJoiningDate)
+                    put("currentPostJoiningDate", t.currentPostJoiningDate)
+                    put("basicPay", t.basicPay)
+                    put("subjectTraining", t.subjectTraining)
+                    put("personalLeaveDates", JSONArray(t.personalLeaveDates.sorted()))
+                    put("attendanceOverrides", JSONObject().apply {
+                        t.attendanceOverrides.forEach { (dateIso, ov) ->
+                            put(dateIso, JSONObject().apply {
+                                put("status", ov.status.id)
+                                put("inTime", ov.inTime)
+                                put("outTime", ov.outTime)
+                                put("note", ov.note)
+                            })
+                        }
+                    })
+                })
+            }
+        })
+
+        put("studentRows", JSONArray().apply {
+            r.studentRows.forEach { s ->
+                put(JSONObject().apply {
+                    put("classId", s.classId)
+                    put("classLabel", s.classLabel)
+                    put("boys", s.boys)
+                    put("girls", s.girls)
+                    put("hinduBoys", s.hinduBoys)
+                    put("hinduGirls", s.hinduGirls)
+                    put("specialBoys", s.specialBoys)
+                    put("specialGirls", s.specialGirls)
+                    put("monthlyPresentBoysSum", s.monthlyPresentBoysSum)
+                    put("monthlyPresentGirlsSum", s.monthlyPresentGirlsSum)
+                    put("classTeachingDaysOverride", s.classTeachingDaysOverride ?: JSONObject.NULL)
+                    put("useManualAverage", s.useManualAverage)
+                    put("manualAvgBoys", s.manualAvgBoys)
+                    put("manualAvgGirls", s.manualAvgGirls)
+                })
+            }
+        })
+
+        put("surveyRows", JSONArray().apply {
+            r.surveyRows.forEach { sv ->
+                put(JSONObject().apply {
+                    put("ageLabel", sv.ageLabel)
+                    put("surveyedBoys", sv.surveyedBoys)
+                    put("surveyedGirls", sv.surveyedGirls)
+                    put("admittedOwnBoys", sv.admittedOwnBoys)
+                    put("admittedOwnGirls", sv.admittedOwnGirls)
+                    put("admittedOtherBoys", sv.admittedOtherBoys)
+                    put("admittedOtherGirls", sv.admittedOtherGirls)
+                    put("unadmittedBoys", sv.unadmittedBoys)
+                    put("unadmittedGirls", sv.unadmittedGirls)
+                    put("dropoutBoys", sv.dropoutBoys)
+                    put("dropoutGirls", sv.dropoutGirls)
+                    put("outsideIncomingBoys", sv.outsideIncomingBoys)
+                    put("outsideIncomingGirls", sv.outsideIncomingGirls)
+                })
+            }
+        })
+
+        put("dropoutSummary", JSONObject().apply {
+            val d = r.dropoutSummary
+            put("enrolled5YearsAgoBoys", d.enrolled5YearsAgoBoys)
+            put("enrolled5YearsAgoGirls", d.enrolled5YearsAgoGirls)
+            put("lastYearFinalExamBoys", d.lastYearFinalExamBoys)
+            put("lastYearFinalExamGirls", d.lastYearFinalExamGirls)
+            put("repeaterBoys", d.repeaterBoys)
+            put("repeaterGirls", d.repeaterGirls)
+            put("transferredOut5YearsBoys", d.transferredOut5YearsBoys)
+            put("transferredOut5YearsGirls", d.transferredOut5YearsGirls)
+            put("dropoutCountBoys", d.dropoutCountBoys)
+            put("dropoutCountGirls", d.dropoutCountGirls)
+            put("dropoutRateBoys", d.dropoutRateBoys)
+            put("dropoutRateGirls", d.dropoutRateGirls)
+            put("dropoutRateTotal", d.dropoutRateTotal)
+        })
+
+        put("readingRows", JSONArray().apply {
+            r.readingRows.forEach { rr ->
+                put(JSONObject().apply {
+                    put("classLabel", rr.classLabel)
+                    put("studentCount", rr.studentCount)
+                    put("fluentBn", rr.fluentBn)
+                    put("fluentEn", rr.fluentEn)
+                    put("assistedBn", rr.assistedBn)
+                    put("assistedEn", rr.assistedEn)
+                    put("unableBn", rr.unableBn)
+                    put("unableEn", rr.unableEn)
+                })
+            }
+        })
+
+        put("lastExamRows", JSONArray().apply {
+            r.lastExamRows.forEach { er ->
+                put(JSONObject().apply {
+                    put("classId", er.classId)
+                    put("classLabel", er.classLabel)
+                    put("admittedTotal", er.admittedTotal)
+                    put("admittedGirls", er.admittedGirls)
+                    put("appearedTotal", er.appearedTotal)
+                    put("appearedGirls", er.appearedGirls)
+                    put("passedTotal", er.passedTotal)
+                    put("passedGirls", er.passedGirls)
+                    put("failedTotal", er.failedTotal)
+                    put("failedGirls", er.failedGirls)
+                })
+            }
+        })
+
+        put("baselineRows", JSONArray().apply {
+            r.baselineRows.forEach { br ->
+                put(JSONObject().apply {
+                    put("classLabel", br.classLabel)
+                    put("admittedCount", br.admittedCount)
+                    put("subjects", JSONArray().apply {
+                        br.subjects.forEach { sub ->
+                            put(JSONObject().apply {
+                                put("subjectLabel", sub.subjectLabel)
+                                put("completed", sub.completed)
+                                put("good", sub.good)
+                                put("average", sub.average)
+                                put("belowAverage", sub.belowAverage)
+                                put("excluded", sub.excluded)
+                            })
+                        }
+                    })
+                })
+            }
+        })
+    }
+
+    fun decodeReportJson(raw: String): MonthlyReturnReport {
+        val o = JSONObject(raw)
+        val year = o.optInt("year", 2026).coerceIn(2020, 2050)
+        val month = o.optInt("month", 1).coerceIn(1, 12)
+
+        val holidays = buildList {
+            val arr = o.optJSONArray("govtHolidays") ?: JSONArray()
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val d = obj.optString("dateIso").trim()
+                if (d.isNotEmpty()) add(MonthlyReturnGovtHoliday(d, obj.optString("title", "সরকারি ছুটি")))
+            }
+        }
+
+        val mo = o.optJSONObject("meta") ?: JSONObject()
+        val sc = mo.optJSONObject("scholarship") ?: JSONObject()
+        val rawInfoArr = mo.optJSONArray("schoolInfoItems")
+        val savedItemsByKey = mutableMapOf<String, String>()
+        if (rawInfoArr != null) {
+            for (i in 0 until rawInfoArr.length()) {
+                val itemObj = rawInfoArr.optJSONObject(i) ?: continue
+                val k = itemObj.optString("key")
+                if (k.isNotBlank()) savedItemsByKey[k] = itemObj.optString("value")
+            }
+        }
+        val mergedItems = defaultSchoolInfoItems().map { def ->
+            def.copy(value = savedItemsByKey[def.key] ?: def.value)
+        }
+
+        val meta = MonthlyReturnSchoolMeta(
+            schoolName = mo.optString("schoolName"),
+            schoolNumber = mo.optString("schoolNumber"),
+            distanceFromUpazila = mo.optString("distanceFromUpazila"),
+            village = mo.optString("village"),
+            postOffice = mo.optString("postOffice"),
+            unionOrPourashava = mo.optString("unionOrPourashava"),
+            wardNo = mo.optString("wardNo"),
+            upazila = mo.optString("upazila", DEFAULT_UPAZILA),
+            district = mo.optString("district", DEFAULT_DISTRICT),
+            email = mo.optString("email"),
+            cluster = mo.optString("cluster"),
+            uapeoName = mo.optString("uapeoName"),
+            uapeoMobile = mo.optString("uapeoMobile"),
+            establishedYear = mo.optString("establishedYear"),
+            constructionYears = mo.optString("constructionYears"),
+            reconstructionYears = mo.optString("reconstructionYears"),
+            emisCode = mo.optString("emisCode"),
+            schoolCode = mo.optString("schoolCode"),
+            schoolGrade = mo.optString("schoolGrade", "\"এ\""),
+            smcApprovalDate = mo.optString("smcApprovalDate"),
+            smcLastMeetingDate = mo.optString("smcLastMeetingDate"),
+            staffLastMeetingDate = mo.optString("staffLastMeetingDate"),
+            slipAccountNo = mo.optString("slipAccountNo"),
+            schoolAccountNo = mo.optString("schoolAccountNo"),
+            headTeacherAccountNo = mo.optString("headTeacherAccountNo"),
+            lastInspectionDate = mo.optString("lastInspectionDate"),
+            inspectorName = mo.optString("inspectorName"),
+            inspectorDesignation = mo.optString("inspectorDesignation", "UAPEO"),
+            scholarship = MonthlyReturnScholarshipStats(
+                drCount = sc.optString("drCount", "-"),
+                appearedCount = sc.optString("appearedCount", "-"),
+                passedCount = sc.optString("passedCount", "-"),
+                talentCount = sc.optString("talentCount", "-"),
+                generalCount = sc.optString("generalCount", "-"),
+                supplementaryCount = sc.optString("supplementaryCount", "-")
+            ),
+            sanctionedTeacherPosts = mo.optInt("sanctionedTeacherPosts", 7).coerceAtLeast(0),
+            vacantHeadTeacher = mo.optInt("vacantHeadTeacher", 0).coerceAtLeast(0),
+            vacantAssistantTeacher = mo.optInt("vacantAssistantTeacher", 0).coerceAtLeast(0),
+            landAmount = mo.optString("landAmount"),
+            deedNo = mo.optString("deedNo"),
+            khatianNo = mo.optString("khatianNo"),
+            dagNo = mo.optString("dagNo"),
+            mutationDone = mo.optString("mutationDone", "হ্যাঁ"),
+            treesFruit = mo.optInt("treesFruit", 0).coerceAtLeast(0),
+            treesTimber = mo.optInt("treesTimber", 0).coerceAtLeast(0),
+            treesMedicinal = mo.optInt("treesMedicinal", 0).coerceAtLeast(0),
+            treesOrnamental = mo.optInt("treesOrnamental", 0).coerceAtLeast(0),
+            tubewellWorking = mo.optInt("tubewellWorking", 0).coerceAtLeast(0),
+            tubewellBroken = mo.optInt("tubewellBroken", 0).coerceAtLeast(0),
+            tubewellDeepSafe = mo.optInt("tubewellDeepSafe", 0).coerceAtLeast(0),
+            tubewellSubmersible = mo.optInt("tubewellSubmersible", 0).coerceAtLeast(0),
+            schoolInfoItems = mergedItems,
+            scheduleCode = mo.optString("scheduleCode", "০২"),
+            defaultInTime = mo.optString("defaultInTime", "০৯"),
+            defaultOutTime = mo.optString("defaultOutTime", "০৪"),
+            minTeacherSlots = mo.optInt("minTeacherSlots", 7).coerceIn(1, 20),
+            trimEmptyTeacherSlots = mo.optBoolean("trimEmptyTeacherSlots", false),
+            showEnglishMonthInAttendanceCorner = mo.optBoolean("showEnglishMonthInAttendanceCorner", true),
+            bnFontId = mo.optString("bnFontId", "noto_serif").ifBlank { "noto_serif" },
+            enFontId = mo.optString("enFontId", "times_new_roman").ifBlank { "times_new_roman" }
+        )
+
+        val teachers = buildList {
+            val arr = o.optJSONArray("teachers") ?: JSONArray()
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val leaveArr = obj.optJSONArray("personalLeaveDates") ?: JSONArray()
+                val leaves = buildSet {
+                    for (j in 0 until leaveArr.length()) {
+                        leaveArr.optString(j).trim().takeIf { it.isNotEmpty() }?.let(::add)
+                    }
+                }
+                val ovObj = obj.optJSONObject("attendanceOverrides") ?: JSONObject()
+                val overrides = buildMap {
+                    ovObj.keys().forEach { dateIso ->
+                        val cell = ovObj.optJSONObject(dateIso) ?: return@forEach
+                        put(
+                            dateIso,
+                            MonthlyReturnTeacherDayOverride(
+                                status = AttendanceDayStatus.fromId(cell.optString("status")),
+                                inTime = cell.optString("inTime"),
+                                outTime = cell.optString("outTime"),
+                                note = cell.optString("note")
+                            )
+                        )
+                    }
+                }
+                add(
+                    MonthlyReturnTeacher(
+                        id = obj.optString("id").ifBlank { "t-$i" },
+                        nameAndMobile = obj.optString("nameAndMobile"),
+                        designation = obj.optString("designation", "সহ. শি."),
+                        bankAccount = obj.optString("bankAccount"),
+                        qualificationAndTraining = obj.optString("qualificationAndTraining"),
+                        birthDate = obj.optString("birthDate"),
+                        priorCasualLeaveOffset = obj.optInt("priorCasualLeaveOffset", 0).coerceAtLeast(0),
+                        firstJoiningDate = obj.optString("firstJoiningDate"),
+                        govtJoiningDate = obj.optString("govtJoiningDate"),
+                        currentSchoolJoiningDate = obj.optString("currentSchoolJoiningDate"),
+                        currentPostJoiningDate = obj.optString("currentPostJoiningDate"),
+                        basicPay = obj.optString("basicPay"),
+                        subjectTraining = obj.optString("subjectTraining"),
+                        personalLeaveDates = leaves,
+                        attendanceOverrides = overrides
+                    )
+                )
+            }
+        }
+
+        val stArr = o.optJSONArray("studentRows")
+        val stById = mutableMapOf<String, JSONObject>()
+        if (stArr != null) {
+            for (i in 0 until stArr.length()) {
+                val s = stArr.optJSONObject(i) ?: continue
+                stById[s.optString("classId")] = s
+            }
+        }
+        val studentRows = defaultStudentRows().map { def ->
+            val s = stById[def.classId] ?: return@map def
+            def.copy(
+                boys = s.optInt("boys", 0).coerceAtLeast(0),
+                girls = s.optInt("girls", 0).coerceAtLeast(0),
+                hinduBoys = s.optInt("hinduBoys", 0).coerceAtLeast(0),
+                hinduGirls = s.optInt("hinduGirls", 0).coerceAtLeast(0),
+                specialBoys = s.optInt("specialBoys", 0).coerceAtLeast(0),
+                specialGirls = s.optInt("specialGirls", 0).coerceAtLeast(0),
+                monthlyPresentBoysSum = s.optInt("monthlyPresentBoysSum", 0).coerceAtLeast(0),
+                monthlyPresentGirlsSum = s.optInt("monthlyPresentGirlsSum", 0).coerceAtLeast(0),
+                classTeachingDaysOverride = if (s.has("classTeachingDaysOverride") && !s.isNull("classTeachingDaysOverride")) s.optInt("classTeachingDaysOverride").coerceAtLeast(0) else null,
+                useManualAverage = s.optBoolean("useManualAverage", false),
+                manualAvgBoys = s.optInt("manualAvgBoys", 0).coerceAtLeast(0),
+                manualAvgGirls = s.optInt("manualAvgGirls", 0).coerceAtLeast(0)
+            )
+        }
+
+        val svArr = o.optJSONArray("surveyRows")
+        val svByAge = mutableMapOf<String, JSONObject>()
+        if (svArr != null) {
+            for (i in 0 until svArr.length()) {
+                val sv = svArr.optJSONObject(i) ?: continue
+                svByAge[sv.optString("ageLabel")] = sv
+            }
+        }
+        val surveyRows = defaultSurveyRows().map { def ->
+            val sv = svByAge[def.ageLabel] ?: return@map def
+            def.copy(
+                surveyedBoys = sv.optInt("surveyedBoys", 0).coerceAtLeast(0),
+                surveyedGirls = sv.optInt("surveyedGirls", 0).coerceAtLeast(0),
+                admittedOwnBoys = sv.optInt("admittedOwnBoys", 0).coerceAtLeast(0),
+                admittedOwnGirls = sv.optInt("admittedOwnGirls", 0).coerceAtLeast(0),
+                admittedOtherBoys = sv.optInt("admittedOtherBoys", 0).coerceAtLeast(0),
+                admittedOtherGirls = sv.optInt("admittedOtherGirls", 0).coerceAtLeast(0),
+                unadmittedBoys = sv.optInt("unadmittedBoys", 0).coerceAtLeast(0),
+                unadmittedGirls = sv.optInt("unadmittedGirls", 0).coerceAtLeast(0),
+                dropoutBoys = sv.optInt("dropoutBoys", 0).coerceAtLeast(0),
+                dropoutGirls = sv.optInt("dropoutGirls", 0).coerceAtLeast(0),
+                outsideIncomingBoys = sv.optInt("outsideIncomingBoys", 0).coerceAtLeast(0),
+                outsideIncomingGirls = sv.optInt("outsideIncomingGirls", 0).coerceAtLeast(0)
+            )
+        }
+
+        val dobj = o.optJSONObject("dropoutSummary") ?: JSONObject()
+        val dropoutSummary = MonthlyReturnDropoutSummary(
+            enrolled5YearsAgoBoys = dobj.optInt("enrolled5YearsAgoBoys", 0).coerceAtLeast(0),
+            enrolled5YearsAgoGirls = dobj.optInt("enrolled5YearsAgoGirls", 0).coerceAtLeast(0),
+            lastYearFinalExamBoys = dobj.optInt("lastYearFinalExamBoys", 0).coerceAtLeast(0),
+            lastYearFinalExamGirls = dobj.optInt("lastYearFinalExamGirls", 0).coerceAtLeast(0),
+            repeaterBoys = dobj.optInt("repeaterBoys", 0).coerceAtLeast(0),
+            repeaterGirls = dobj.optInt("repeaterGirls", 0).coerceAtLeast(0),
+            transferredOut5YearsBoys = dobj.optInt("transferredOut5YearsBoys", 0).coerceAtLeast(0),
+            transferredOut5YearsGirls = dobj.optInt("transferredOut5YearsGirls", 0).coerceAtLeast(0),
+            dropoutCountBoys = dobj.optInt("dropoutCountBoys", 0).coerceAtLeast(0),
+            dropoutCountGirls = dobj.optInt("dropoutCountGirls", 0).coerceAtLeast(0),
+            dropoutRateBoys = dobj.optString("dropoutRateBoys"),
+            dropoutRateGirls = dobj.optString("dropoutRateGirls"),
+            dropoutRateTotal = dobj.optString("dropoutRateTotal")
+        )
+
+        val rrArr = o.optJSONArray("readingRows")
+        val rrByCls = mutableMapOf<String, JSONObject>()
+        if (rrArr != null) {
+            for (i in 0 until rrArr.length()) {
+                val r = rrArr.optJSONObject(i) ?: continue
+                rrByCls[r.optString("classLabel")] = r
+            }
+        }
+        val readingRows = defaultReadingRows().map { def ->
+            val r = rrByCls[def.classLabel] ?: return@map def
+            def.copy(
+                studentCount = r.optInt("studentCount", 0).coerceAtLeast(0),
+                fluentBn = r.optInt("fluentBn", 0).coerceAtLeast(0),
+                fluentEn = r.optInt("fluentEn", 0).coerceAtLeast(0),
+                assistedBn = r.optInt("assistedBn", 0).coerceAtLeast(0),
+                assistedEn = r.optInt("assistedEn", 0).coerceAtLeast(0),
+                unableBn = r.optInt("unableBn", 0).coerceAtLeast(0),
+                unableEn = r.optInt("unableEn", 0).coerceAtLeast(0)
+            )
+        }
+
+        val erArr = o.optJSONArray("lastExamRows")
+        val erById = mutableMapOf<String, JSONObject>()
+        if (erArr != null) {
+            for (i in 0 until erArr.length()) {
+                val r = erArr.optJSONObject(i) ?: continue
+                erById[r.optString("classId")] = r
+            }
+        }
+        val lastExamRows = defaultLastExamRows().map { def ->
+            val r = erById[def.classId] ?: return@map def
+            def.copy(
+                admittedTotal = r.optInt("admittedTotal", 0).coerceAtLeast(0),
+                admittedGirls = r.optInt("admittedGirls", 0).coerceAtLeast(0),
+                appearedTotal = r.optInt("appearedTotal", 0).coerceAtLeast(0),
+                appearedGirls = r.optInt("appearedGirls", 0).coerceAtLeast(0),
+                passedTotal = r.optInt("passedTotal", 0).coerceAtLeast(0),
+                passedGirls = r.optInt("passedGirls", 0).coerceAtLeast(0),
+                failedTotal = r.optInt("failedTotal", 0).coerceAtLeast(0),
+                failedGirls = r.optInt("failedGirls", 0).coerceAtLeast(0)
+            )
+        }
+
+        val brArr = o.optJSONArray("baselineRows")
+        val brByCls = mutableMapOf<String, JSONObject>()
+        if (brArr != null) {
+            for (i in 0 until brArr.length()) {
+                val b = brArr.optJSONObject(i) ?: continue
+                brByCls[b.optString("classLabel")] = b
+            }
+        }
+        val baselineRows = defaultBaselineRows().map { def ->
+            val b = brByCls[def.classLabel] ?: return@map def
+            val subArr = b.optJSONArray("subjects")
+            val subMap = mutableMapOf<String, JSONObject>()
+            if (subArr != null) {
+                for (j in 0 until subArr.length()) {
+                    val s = subArr.optJSONObject(j) ?: continue
+                    subMap[s.optString("subjectLabel")] = s
+                }
+            }
+            def.copy(
+                admittedCount = b.optInt("admittedCount", 0).coerceAtLeast(0),
+                subjects = def.subjects.map { ds ->
+                    val s = subMap[ds.subjectLabel] ?: return@map ds
+                    ds.copy(
+                        completed = s.optString("completed"),
+                        good = s.optString("good"),
+                        average = s.optString("average"),
+                        belowAverage = s.optString("belowAverage"),
+                        excluded = s.optString("excluded")
+                    )
+                }
+            )
+        }
+
+        return MonthlyReturnReport(
+            year = year,
+            month = month,
+            manualWorkingDays = if (o.has("manualWorkingDays") && !o.isNull("manualWorkingDays")) o.optInt("manualWorkingDays") else null,
+            manualTeachingDays = if (o.has("manualTeachingDays") && !o.isNull("manualTeachingDays")) o.optInt("manualTeachingDays") else null,
+            govtHolidays = holidays,
+            meta = meta,
+            teachers = teachers,
+            studentRows = studentRows,
+            surveyRows = surveyRows,
+            dropoutSummary = dropoutSummary,
+            readingRows = readingRows,
+            lastExamRows = lastExamRows,
+            baselineRows = baselineRows,
+            attestationText = o.optString("attestationText", DEFAULT_MONTHLY_RETURN_ATTESTATION)
+                .ifBlank { DEFAULT_MONTHLY_RETURN_ATTESTATION },
+            updatedAtMs = o.optLong("updatedAtMs", System.currentTimeMillis())
+        )
+    }
+}

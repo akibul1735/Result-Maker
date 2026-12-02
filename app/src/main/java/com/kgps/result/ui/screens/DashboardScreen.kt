@@ -134,6 +134,7 @@ fun DashboardScreen(
     onOpenTabulationPdf: () -> Unit = {},
     onOpenAdmitCardPdf: () -> Unit = {},
     onOpenTestimonialPdf: () -> Unit = {},
+    onOpenMonthlyReturnPdf: () -> Unit = {},
     onPrintBatch: (List<Student>, String) -> Unit,
     onExportBatchPdf: (List<Student>, String) -> Unit,
     onBackupNowAll: () -> Unit,
@@ -203,7 +204,8 @@ fun DashboardScreen(
         onOpenSeatPlanPdf,
         onOpenTabulationPdf,
         onOpenAdmitCardPdf,
-        onOpenTestimonialPdf
+        onOpenTestimonialPdf,
+        onOpenMonthlyReturnPdf
     ) {
         buildList {
             if (permissions.canExportPdf) {
@@ -293,6 +295,18 @@ fun DashboardScreen(
                         tint = Color(0xFF0F766E),
                         testTag = "dash_testimonial_pdf_btn",
                         onClick = onOpenTestimonialPdf
+                    )
+                )
+                add(
+                    QuickToolSpec(
+                        id = DashboardQuickToolId.MONTHLY_RETURN_PDF,
+                        icon = Icons.Rounded.Description,
+                        shortTitle = "মাসিক রিটার্ন",
+                        title = "মাসিক রিটার্ন",
+                        subtitle = "বিদ্যালয়ের বিবরণী PDF",
+                        tint = Color(0xFF1D4ED8),
+                        testTag = "dash_monthly_return_pdf_btn",
+                        onClick = onOpenMonthlyReturnPdf
                     )
                 )
             }

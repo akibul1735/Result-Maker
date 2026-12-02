@@ -89,6 +89,7 @@ enum class NavSection(val route: String, val labelBn: String) {
     TABULATION("tabulation", "ফলাফল টেবিল PDF"),
     ADMIT_CARD("admit_card", "প্রবেশপত্র PDF"),
     TESTIMONIAL("testimonial", "প্রশংসাপত্র মেকার"),
+    MONTHLY_RETURN("monthly_return", "মাসিক রিটার্ন"),
     ASSISTANT("assistant", "AI সহায়ক"),
     SETTINGS("settings", "সেটিংস")
 }
@@ -1070,6 +1071,15 @@ class ResultMakerViewModel(
         }
         _editingStudent.value = null
         _currentSection.value = NavSection.TESTIMONIAL
+    }
+
+    fun openMonthlyReturnPdf() {
+        if (!activePermissions.value.canExportPdf) {
+            showMessage("PDF তৈরি করার অনুমতি আপনার নেই")
+            return
+        }
+        _editingStudent.value = null
+        _currentSection.value = NavSection.MONTHLY_RETURN
     }
 
     fun saveTestimonialStudentProfiles(

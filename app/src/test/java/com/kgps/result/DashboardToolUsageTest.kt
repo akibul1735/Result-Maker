@@ -27,7 +27,8 @@ class DashboardToolUsageTest {
                 DashboardQuickToolId.TESTIMONIAL_PDF,
                 DashboardQuickToolId.BATCH_EDIT,
                 DashboardQuickToolId.DATA_IMPORT,
-                DashboardQuickToolId.BIRTH_CERT_SCAN
+                DashboardQuickToolId.BIRTH_CERT_SCAN,
+                DashboardQuickToolId.MONTHLY_RETURN_PDF
             ),
             more
         )

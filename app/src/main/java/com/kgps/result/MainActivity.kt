@@ -148,6 +148,7 @@ import com.kgps.result.ui.screens.formatBackupShortTime
 import com.kgps.result.ui.screens.StudentEditorScreen
 import com.kgps.result.ui.screens.TabulationPdfScreen
 import com.kgps.result.ui.screens.TestimonialPdfScreen
+import com.kgps.result.ui.screens.MonthlyReturnScreen
 import androidx.compose.foundation.layout.widthIn
 import com.kgps.result.ui.theme.AmberNotice
 import com.kgps.result.ui.theme.EmeraldGrade
@@ -757,6 +758,30 @@ fun ResultMakerWorkspace(
             }
         }
     }
+    var pendingMonthlyReturnPdf by remember { mutableStateOf<ResolvedMonthlyReturn?>(null) }
+    val monthlyReturnPdfLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
+        val payload = pendingMonthlyReturnPdf
+        if (uri != null && payload != null) {
+            workspaceScope.launch {
+                val result = runCatching {
+                    withContext(Dispatchers.IO) {
+                        ctx.contentResolver.openOutputStream(uri)?.use { out ->
+                            MonthlyReturnPdfGen.write(
+                                ctx = ctx,
+                                resolved = payload,
+                                out = out
+                            )
+                        }
+                    }
+                }
+                result.onSuccess {
+                    vm.showMessage("মাসিক রিটার্ন PDF সংরক্ষিত হয়েছে (২ পৃষ্ঠা Legal)")
+                }.onFailure { e ->
+                    vm.showMessage("PDF তৈরি করা যায়নি: ${e.message ?: "ত্রুটি"}")
+                }
+            }
+        }
+    }
     val pdfLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
         val listToWrite = pendingPdfStudents
         if (uri != null && listToWrite.isNotEmpty()) {
@@ -818,6 +843,7 @@ fun ResultMakerWorkspace(
     val isTabulation = section == NavSection.TABULATION
     val isAdmitCard = section == NavSection.ADMIT_CARD
     val isTestimonial = section == NavSection.TESTIMONIAL
+    val isMonthlyReturn = section == NavSection.MONTHLY_RETURN
     val secondaryTitle = when {
         isSettings -> "সেটিংস, সদস্য ও ব্যাকআপ"
         isBlankSheet -> "ফাঁকা ফর্ম / শিট PDF"
@@ -825,6 +851,7 @@ fun ResultMakerWorkspace(
         isTabulation -> "ফলাফল টেবিল (ট্যাবুলেশন)"
         isAdmitCard -> "প্রবেশপত্র (Admit Card)"
         isTestimonial -> "প্রশংসাপত্র / প্রত্যয়নপত্র মেকার"
+        isMonthlyReturn -> "বিদ্যালয়ের মাসিক বিবরণী (রিটার্ন)"
         else -> null
     }
     val showPrimaryChrome = !isEditing && secondaryTitle == null
@@ -837,7 +864,7 @@ fun ResultMakerWorkspace(
         }
     }
 
-    BackHandler(enabled = !isEditing && (section == NavSection.ROSTER || section == NavSection.SHEET || section == NavSection.ASSISTANT || section == NavSection.BLANK_SHEET || section == NavSection.SEAT_PLAN || section == NavSection.TABULATION || section == NavSection.ADMIT_CARD || section == NavSection.TESTIMONIAL)) {
+    BackHandler(enabled = !isEditing && (section == NavSection.ROSTER || section == NavSection.SHEET || section == NavSection.ASSISTANT || section == NavSection.BLANK_SHEET || section == NavSection.SEAT_PLAN || section == NavSection.TABULATION || section == NavSection.ADMIT_CARD || section == NavSection.TESTIMONIAL || section == NavSection.MONTHLY_RETURN)) {
         vm.navigate(NavSection.DASHBOARD)
     }
 
@@ -867,6 +894,7 @@ fun ResultMakerWorkspace(
                             isTabulation -> "tabulation_back_btn"
                             isAdmitCard -> "admit_card_back_btn"
                             isTestimonial -> "testimonial_back_btn"
+                            isMonthlyReturn -> "monthly_return_back_btn"
                             else -> "settings_back_btn"
                         },
                         onBackFromSecondary = { vm.navigate(NavSection.DASHBOARD) },
@@ -1060,6 +1088,7 @@ fun ResultMakerWorkspace(
                                     onOpenTabulationPdf = vm::openTabulationPdf,
                                     onOpenAdmitCardPdf = vm::openAdmitCardPdf,
                                     onOpenTestimonialPdf = vm::openTestimonialPdf,
+                                    onOpenMonthlyReturnPdf = vm::openMonthlyReturnPdf,
                                     onPrintBatch = { batchList, jobName ->
                                         if (!permissions.canExportPdf) {
                                             vm.showMessage("প্রিন্ট করার অনুমতি আপনার নেই")
@@ -1570,6 +1599,66 @@ fun ResultMakerWorkspace(
                                                     )
                                                     vm.showMessage("${classNameBn(clsId, settings)} শ্রেণির শিক্ষক সংরক্ষিত হয়েছে")
                                                 },
+                                                onBack = { vm.navigate(NavSection.DASHBOARD) },
+                                                modifier = Modifier.fillMaxSize()
+                                            )
+                                        }
+                                    }
+                                }
+
+                                NavSection.MONTHLY_RETURN -> if (!permissions.canExportPdf) {
+                                    Column(
+                                        Modifier.fillMaxSize().padding(24.dp),
+                                        verticalArrangement = Arrangement.Center,
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
+                                        Icon(Icons.Rounded.Lock, contentDescription = null, tint = AmberNotice, modifier = Modifier.size(36.dp))
+                                        Text(
+                                            "মাসিক রিটার্ন PDF তৈরির অনুমতি আপনার নেই",
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 15.sp,
+                                            color = SlateText,
+                                            modifier = Modifier.padding(top = 10.dp)
+                                        )
+                                        Text(
+                                            "অ্যাডমিন আপনার জন্য PDF অনুমতি চালু করলে এখান থেকে বিদ্যালয়ের মাসিক বিবরণী তৈরি ও প্রিন্ট করতে পারবেন।",
+                                            fontSize = 12.sp,
+                                            color = SlateMuted,
+                                            modifier = Modifier.padding(top = 4.dp, bottom = 12.dp)
+                                        )
+                                        Button(onClick = { vm.navigate(NavSection.DASHBOARD) }) {
+                                            Text("ড্যাশবোর্ডে ফিরুন")
+                                        }
+                                    }
+                                } else {
+                                    Column(
+                                        modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
+                                        Box(Modifier.widthIn(max = 960.dp).fillMaxSize()) {
+                                            MonthlyReturnScreen(
+                                                students = students,
+                                                settings = settings,
+                                                onExportPdf = { resolved, fileName ->
+                                                    if (!permissions.canExportPdf) {
+                                                        vm.showMessage("PDF তৈরি করার অনুমতি আপনার নেই")
+                                                    } else {
+                                                        pendingMonthlyReturnPdf = resolved
+                                                        monthlyReturnPdfLauncher.launch(fileName)
+                                                    }
+                                                },
+                                                onPrint = { resolved, jobName ->
+                                                    if (!permissions.canExportPdf) {
+                                                        vm.showMessage("প্রিন্ট করার অনুমতি আপনার নেই")
+                                                    } else {
+                                                        MonthlyReturnPdfGen.print(
+                                                            ctx = ctx,
+                                                            resolved = resolved,
+                                                            jobName = jobName
+                                                        )
+                                                    }
+                                                },
+                                                onShowMessage = vm::showMessage,
                                                 onBack = { vm.navigate(NavSection.DASHBOARD) },
                                                 modifier = Modifier.fillMaxSize()
                                             )

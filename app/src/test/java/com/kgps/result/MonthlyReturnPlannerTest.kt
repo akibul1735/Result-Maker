@@ -1,0 +1,213 @@
+package com.kgps.result
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class MonthlyReturnPlannerTest {
+
+    @Test
+    fun attendanceCycleBuilds11To10AcrossMonthAndYearBoundaries() {
+        val octCycle = MonthlyReturnPlanner.buildAttendanceCycleDays(2026, 10)
+        assertEquals(31, octCycle.size) // Oct has 31 days: 11..31 (21) + Nov 1..10 (10)
+        assertEquals("2026-10-11", octCycle.first().dateIso)
+        assertEquals("2026-11-10", octCycle.last().dateIso)
+
+        val decCycle = MonthlyReturnPlanner.buildAttendanceCycleDays(2026, 12)
+        assertEquals(31, decCycle.size)
+        assertEquals("2026-12-11", decCycle.first().dateIso)
+        assertEquals("2027-01-10", decCycle.last().dateIso)
+
+        val febLeapCycle = MonthlyReturnPlanner.buildAttendanceCycleDays(2024, 2)
+        assertEquals(29, febLeapCycle.size) // 11..29 (19) + Mar 1..10 (10)
+        assertEquals("2024-02-29", febLeapCycle[18].dateIso)
+        assertEquals("2024-03-01", febLeapCycle[19].dateIso)
+    }
+
+    @Test
+    fun workingDaysAndWeeklyHolidaysComputeAccurately() {
+        // October 2026: 31 days. Fridays: 2,9,16,23,30 (5); Saturdays: 3,10,17,24,31 (5) => 10 weekly holidays
+        val report = MonthlyReturnReport(
+            year = 2026,
+            month = 10,
+            govtHolidays = listOf(
+                MonthlyReturnGovtHoliday("2026-10-18", "দুর্গাপূজা"),
+                MonthlyReturnGovtHoliday("2026-10-19", "দুর্গাপূজা"),
+                MonthlyReturnGovtHoliday("2026-10-23", "শুক্রবারে ছুটির দিন") // overlaps Friday
+            )
+        )
+        val resolved = MonthlyReturnPlanner.resolve(report)
+        assertEquals(31, resolved.workingDayStats.totalDaysInMonth)
+        assertEquals(10, resolved.workingDayStats.weeklyHolidayDays)
+        assertEquals(2, resolved.workingDayStats.govtHolidayOnWorkingDays)
+        assertEquals(19, resolved.workingDayStats.autoWorkingDays)
+        assertEquals(19, resolved.workingDayStats.effectiveWorkingDays)
+        assertEquals(19, resolved.workingDayStats.effectiveTeachingDays)
+    }
+
+    @Test
+    fun casualLeaveCalculatesCurrentMonth1To31AndAccumulatesYtd() {
+        val earlierSept = MonthlyReturnReport(
+            year = 2026,
+            month = 9,
+            teachers = listOf(
+                MonthlyReturnTeacher(
+                    id = "t1",
+                    nameAndMobile = "শাহনাজ পারভীন",
+                    personalLeaveDates = setOf("2026-09-07", "2026-09-08") // Mon & Tue
+                )
+            )
+        )
+        val octReport = MonthlyReturnReport(
+            year = 2026,
+            month = 10,
+            teachers = listOf(
+                MonthlyReturnTeacher(
+                    id = "t1",
+                    nameAndMobile = "শাহনাজ পারভীন",
+                    priorCasualLeaveOffset = 3,
+                    personalLeaveDates = setOf(
+                        "2026-10-04", // Sun (working)
+                        "2026-10-02", // Fri (weekly holiday - shouldn't count as CL!)
+                        "2026-11-03"  // Nov 3 (belongs to Nov 1..31, NOT Oct 1..31 CL!)
+                    )
+                )
+            )
+        )
+        val resolved = MonthlyReturnPlanner.resolve(octReport, listOf(earlierSept))
+        val summary = resolved.teacherSummaries.first()
+        assertEquals(1, summary.casualLeaveCurrentMonth)
+        // 3 (prior offset) + 2 (Sept) + 1 (Oct) = 6
+        assertEquals(6, summary.casualLeaveYtd)
+
+        // Check Page 2 11..10 attendance grid: Nov 3 personal leave should leave Nov 3 blank
+        val nov3Cell = resolved.teacherGrid["t1"]?.get("2026-11-03")
+        assertEquals(AttendanceDayStatus.PERSONAL_LEAVE, nov3Cell?.status)
+        assertEquals("", nov3Cell?.inTime)
+
+        val oct12Cell = resolved.teacherGrid["t1"]?.get("2026-10-12")
+        assertEquals(AttendanceDayStatus.PRESENT, oct12Cell?.status)
+        assertEquals("০৯", oct12Cell?.inTime)
+        assertEquals("০৪", oct12Cell?.outTime)
+    }
+
+    @Test
+    fun studentAttendanceAutoCalculatesAveragesAndPercentages() {
+        val rows = defaultStudentRows().map { row ->
+            when (row.classId) {
+                "1" -> row.copy(
+                    boys = 20,
+                    girls = 20,
+                    monthlyPresentBoysSum = 320, // 320 / 20 = 16 -> 80%
+                    monthlyPresentGirlsSum = 360 // 360 / 20 = 18 -> 90%
+                )
+                else -> row
+            }
+        }
+        val report = MonthlyReturnReport(
+            year = 2026,
+            month = 10,
+            manualWorkingDays = 20,
+            manualTeachingDays = 20,
+            studentRows = rows
+        )
+        val resolved = MonthlyReturnPlanner.resolve(report)
+        val class1 = resolved.studentStats.first { it.row.classId == "1" }
+        assertEquals(40, class1.totalStudents)
+        assertEquals(16, class1.avgBoys)
+        assertEquals(18, class1.avgGirls)
+        assertEquals(34, class1.avgTotal)
+        assertEquals(80, class1.rateBoysPct)
+        assertEquals(90, class1.rateGirlsPct)
+        assertEquals(85, class1.rateTotalPct)
+
+        assertEquals(40, resolved.studentGrandTotal.total)
+        assertEquals(34, resolved.studentGrandTotal.avgTotal)
+        assertEquals(85, resolved.studentGrandTotal.rateTotalPct)
+    }
+
+    @Test
+    fun teacherSlotPaddingRespectsDefault7AndTrimSetting() {
+        val threeTeachers = (1..3).map {
+            MonthlyReturnTeacher(id = "t$it", nameAndMobile = "শিক্ষক $it")
+        }
+        val padded = MonthlyReturnPlanner.resolve(
+            MonthlyReturnReport(2026, 10, teachers = threeTeachers)
+        )
+        assertEquals(7, padded.displayTeacherSlots)
+
+        val trimmed = MonthlyReturnPlanner.resolve(
+            MonthlyReturnReport(
+                2026,
+                10,
+                teachers = threeTeachers,
+                meta = MonthlyReturnSchoolMeta(trimEmptyTeacherSlots = true)
+            )
+        )
+        assertEquals(3, trimmed.displayTeacherSlots)
+    }
+
+    @Test
+    fun jsonEncodeDecodeRoundTripPreservesAllFields() {
+        val original = MonthlyReturnReport(
+            year = 2026,
+            month = 10,
+            manualWorkingDays = 15,
+            manualTeachingDays = 15,
+            govtHolidays = listOf(MonthlyReturnGovtHoliday("2026-10-20", "পূজা")),
+            meta = MonthlyReturnSchoolMeta(
+                schoolName = "৩৮ নং কটুরাকান্দি সরকারি প্রাথমিক বিদ্যালয়",
+                schoolNumber = "৩৮",
+                trimEmptyTeacherSlots = true
+            ),
+            teachers = listOf(
+                MonthlyReturnTeacher(
+                    id = "t-1",
+                    nameAndMobile = "শাহনাজ পারভীন\n০১৭১৮২৯০৮৭৮",
+                    designation = "প্র. শি.",
+                    personalLeaveDates = setOf("2026-10-05")
+                )
+            )
+        )
+        val json = MonthlyReturnLocalStore.encodeReportJson(original).toString()
+        val decoded = MonthlyReturnLocalStore.decodeReportJson(json)
+        assertEquals(original.year, decoded.year)
+        assertEquals(original.month, decoded.month)
+        assertEquals(original.manualWorkingDays, decoded.manualWorkingDays)
+        assertEquals(original.govtHolidays, decoded.govtHolidays)
+        assertEquals(original.meta.schoolName, decoded.meta.schoolName)
+        assertTrue(decoded.meta.trimEmptyTeacherSlots)
+        assertEquals(original.teachers, decoded.teachers)
+    }
+
+    @Test
+    fun readOnlyAppImporterPopulatesReturnWithoutMutatingSource() {
+        val settings = DEFAULT_SETTINGS.copy(school = "টেস্ট সরকারি প্রাথমিক বিদ্যালয়")
+        val st1 = SAMPLE_STUDENTS.first().copy(
+            cls = 1,
+            religion = "হিন্দু",
+            x = mapOf("GENDER" to "ছাত্রী")
+        )
+        val st2 = SAMPLE_STUDENTS.first().copy(
+            id = "s2",
+            cls = 1,
+            religion = "ইসলাম",
+            x = mapOf("GENDER" to "ছাত্র")
+        )
+        val base = MonthlyReturnReport(2026, 10)
+        val imported = MonthlyReturnPlanner.importFromAppReadOnly(
+            current = base,
+            settings = settings,
+            students = listOf(st1, st2),
+            options = MonthlyReturnImportOptions()
+        )
+        assertEquals("টেস্ট সরকারি প্রাথমিক বিদ্যালয়", imported.meta.schoolName)
+        assertEquals(5, imported.teachers.size)
+        val cls1 = imported.studentRows.first { it.classId == "1" }
+        assertEquals(1, cls1.boys)
+        assertEquals(1, cls1.girls)
+        assertEquals(1, cls1.hinduGirls)
+        assertFalse(base.meta.schoolName == imported.meta.schoolName)
+    }
+}
