@@ -1,6 +1,7 @@
 package com.kgps.result.cloud
 
 import android.content.Context
+import com.google.firebase.Timestamp
 import com.kgps.result.BlankSheetQrMeta
 import com.kgps.result.DEFAULT_DISTRICT
 import com.kgps.result.DEFAULT_SETTINGS
@@ -11,12 +12,15 @@ import com.kgps.result.SAMPLE_STUDENTS
 import com.kgps.result.Settings
 import com.kgps.result.SheetQrCodec
 import com.kgps.result.Student
+import com.kgps.result.X_KEY_ADMISSION_AT
+import com.kgps.result.X_KEY_EDITED_AT
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.util.Date
 import java.util.UUID
 
 /**
@@ -77,6 +81,18 @@ class LocalPreviewSchoolGateway(
     private val schoolsFlow = MutableStateFlow(listOf(initialSchool))
     private val studentsBySchoolFlow = MutableStateFlow(
         mapOf(PREVIEW_SCHOOL_ID to initialPair.first.sortedWith(compareBy({ it.cls }, { it.roll })))
+    )
+    private val metaByStudentFlow = MutableStateFlow(
+        initialPair.first.associate { st ->
+            val createdMs = st.x[X_KEY_ADMISSION_AT]?.toLongOrNull()
+            val updatedMs = st.x[X_KEY_EDITED_AT]?.toLongOrNull() ?: createdMs
+            st.id to StudentSyncMeta(
+                updatedByUid = PREVIEW_UID,
+                updatedByName = PREVIEW_NAME,
+                createdAt = createdMs?.let { Timestamp(Date(it)) },
+                updatedAt = updatedMs?.let { Timestamp(Date(it)) }
+            )
+        }
     )
 
     init {
@@ -228,8 +244,19 @@ class LocalPreviewSchoolGateway(
     ): Flow<Pair<List<Student>, Map<String, StudentSyncMeta>>> =
         studentsBySchoolFlow.map { bySchool ->
             val list = bySchool[schoolId].orEmpty()
+            val cachedMeta = metaByStudentFlow.value
             val meta = list.associate { st ->
-                st.id to StudentSyncMeta(updatedByUid = PREVIEW_UID, updatedByName = PREVIEW_NAME)
+                val existing = cachedMeta[st.id]
+                val createdMs = st.x[X_KEY_ADMISSION_AT]?.toLongOrNull()
+                val updatedMs = st.x[X_KEY_EDITED_AT]?.toLongOrNull()
+                val createdAt = existing?.createdAt ?: createdMs?.let { Timestamp(Date(it)) }
+                val updatedAt = updatedMs?.let { Timestamp(Date(it)) } ?: existing?.updatedAt
+                st.id to StudentSyncMeta(
+                    updatedByUid = PREVIEW_UID,
+                    updatedByName = PREVIEW_NAME,
+                    createdAt = createdAt,
+                    updatedAt = updatedAt
+                )
             }
             list to meta
         }
@@ -240,6 +267,21 @@ class LocalPreviewSchoolGateway(
         existing: Student?
     ): Result<Unit> = mutex.withLock {
         val current = studentsBySchoolFlow.value[schoolId].orEmpty()
+        val prev = existing ?: current.find { it.id == student.id }
+        val nowTs = Timestamp(Date())
+        val prevMeta = metaByStudentFlow.value[student.id]
+        val createdAt = prevMeta?.createdAt
+            ?: student.x[X_KEY_ADMISSION_AT]?.toLongOrNull()?.let { Timestamp(Date(it)) }
+            ?: if (prev == null) nowTs else null
+        val updatedAt = if (prev == null || prev != student) nowTs else prevMeta?.updatedAt
+        metaByStudentFlow.value = metaByStudentFlow.value + (
+            student.id to StudentSyncMeta(
+                updatedByUid = PREVIEW_UID,
+                updatedByName = PREVIEW_NAME,
+                createdAt = createdAt,
+                updatedAt = updatedAt
+            )
+            )
         val updated = (current.filterNot { it.id == student.id } + student)
             .sortedWith(compareBy({ it.cls }, { it.roll }))
         studentsBySchoolFlow.value = studentsBySchoolFlow.value + (schoolId to updated)
@@ -254,9 +296,19 @@ class LocalPreviewSchoolGateway(
         value: Any?
     ): Result<Unit> = mutex.withLock {
         val current = studentsBySchoolFlow.value[schoolId].orEmpty()
+        val nowTs = Timestamp(Date())
         val updated = current.map { st ->
             if (st.id != studentId) st else applyFieldPatch(st, fieldPath, value)
         }
+        val prevMeta = metaByStudentFlow.value[studentId]
+        metaByStudentFlow.value = metaByStudentFlow.value + (
+            studentId to StudentSyncMeta(
+                updatedByUid = PREVIEW_UID,
+                updatedByName = PREVIEW_NAME,
+                createdAt = prevMeta?.createdAt,
+                updatedAt = nowTs
+            )
+            )
         studentsBySchoolFlow.value = studentsBySchoolFlow.value + (schoolId to updated)
         persistActiveLocked(schoolId)
         Result.success(Unit)
@@ -324,6 +376,18 @@ class LocalPreviewSchoolGateway(
                 st.copy(x = nextX)
             }
         }
+        val nowTs = Timestamp(Date())
+        val nextMeta = metaByStudentFlow.value.toMutableMap()
+        idSet.forEach { sid ->
+            val prevMeta = nextMeta[sid]
+            nextMeta[sid] = StudentSyncMeta(
+                updatedByUid = PREVIEW_UID,
+                updatedByName = PREVIEW_NAME,
+                createdAt = prevMeta?.createdAt,
+                updatedAt = nowTs
+            )
+        }
+        metaByStudentFlow.value = nextMeta
         studentsBySchoolFlow.value = studentsBySchoolFlow.value + (schoolId to updated)
         persistActiveLocked(schoolId)
         Result.success(Unit)
@@ -346,6 +410,18 @@ class LocalPreviewSchoolGateway(
                 st.copy(x = nextX)
             }
         }
+        val nowTs = Timestamp(Date())
+        val nextMeta = metaByStudentFlow.value.toMutableMap()
+        valuesByStudentId.keys.forEach { sid ->
+            val prevMeta = nextMeta[sid]
+            nextMeta[sid] = StudentSyncMeta(
+                updatedByUid = PREVIEW_UID,
+                updatedByName = PREVIEW_NAME,
+                createdAt = prevMeta?.createdAt,
+                updatedAt = nowTs
+            )
+        }
+        metaByStudentFlow.value = nextMeta
         studentsBySchoolFlow.value = studentsBySchoolFlow.value + (schoolId to updated)
         persistActiveLocked(schoolId)
         Result.success(Unit)
@@ -354,6 +430,7 @@ class LocalPreviewSchoolGateway(
     override suspend fun deleteStudent(schoolId: String, studentId: String): Result<Unit> = mutex.withLock {
         val current = studentsBySchoolFlow.value[schoolId].orEmpty()
         val updated = current.filterNot { it.id == studentId }
+        metaByStudentFlow.value = metaByStudentFlow.value - studentId
         studentsBySchoolFlow.value = studentsBySchoolFlow.value + (schoolId to updated)
         persistActiveLocked(schoolId)
         Result.success(Unit)
@@ -366,6 +443,7 @@ class LocalPreviewSchoolGateway(
         val removeSet = studentIds.toSet()
         val current = studentsBySchoolFlow.value[schoolId].orEmpty()
         val updated = if (removeSet.isEmpty()) emptyList() else current.filterNot { it.id in removeSet }
+        metaByStudentFlow.value = if (removeSet.isEmpty()) emptyMap() else metaByStudentFlow.value - removeSet
         studentsBySchoolFlow.value = studentsBySchoolFlow.value + (schoolId to updated)
         persistActiveLocked(schoolId)
         Result.success(Unit)
@@ -377,6 +455,29 @@ class LocalPreviewSchoolGateway(
         nextList: List<Student>,
         deleteRemoved: Boolean
     ): Result<Unit> = mutex.withLock {
+        val prevById = previousList.associateBy { it.id }
+        val nowTs = Timestamp(Date())
+        val nextMeta = metaByStudentFlow.value.toMutableMap()
+        nextList.forEach { st ->
+            val prev = prevById[st.id]
+            val existingMeta = nextMeta[st.id]
+            if (prev == null) {
+                val createdAt = st.x[X_KEY_ADMISSION_AT]?.toLongOrNull()?.let { Timestamp(Date(it)) } ?: nowTs
+                nextMeta[st.id] = StudentSyncMeta(
+                    updatedByUid = PREVIEW_UID,
+                    updatedByName = PREVIEW_NAME,
+                    createdAt = existingMeta?.createdAt ?: createdAt,
+                    updatedAt = existingMeta?.updatedAt ?: nowTs
+                )
+            } else if (prev != st) {
+                nextMeta[st.id] = StudentSyncMeta(
+                    updatedByUid = PREVIEW_UID,
+                    updatedByName = PREVIEW_NAME,
+                    createdAt = existingMeta?.createdAt ?: st.x[X_KEY_ADMISSION_AT]?.toLongOrNull()?.let { Timestamp(Date(it)) },
+                    updatedAt = nowTs
+                )
+            }
+        }
         val merged = if (deleteRemoved) {
             nextList
         } else {
@@ -386,6 +487,7 @@ class LocalPreviewSchoolGateway(
             kept + nextList
         }
         val sorted = merged.sortedWith(compareBy({ it.cls }, { it.roll }))
+        metaByStudentFlow.value = nextMeta
         studentsBySchoolFlow.value = studentsBySchoolFlow.value + (schoolId to sorted)
         persistActiveLocked(schoolId)
         Result.success(Unit)

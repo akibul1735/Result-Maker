@@ -42,6 +42,8 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.FormatListNumbered
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.LocationOn
@@ -85,10 +87,12 @@ import com.kgps.result.RankedStudentResult
 import com.kgps.result.ResultRulesEngine
 import com.kgps.result.Settings
 import com.kgps.result.Student
+import com.kgps.result.StudentAuditHelper
 import com.kgps.result.activeClassIds
 import com.kgps.result.bn
 import com.kgps.result.classNameBn
 import com.kgps.result.classShortBn
+import com.kgps.result.cloud.StudentSyncMeta
 import com.kgps.result.cloud.TeacherPermissions
 import com.kgps.result.fmt
 import com.kgps.result.fromBn
@@ -126,11 +130,13 @@ fun RosterScreen(
     settings: Settings,
     cls: Int,
     permissions: TeacherPermissions,
+    syncMeta: Map<String, StudentSyncMeta> = emptyMap(),
     onSelectClass: (Int) -> Unit,
     onOpenStudent: (Student) -> Unit,
     onNewStudentInClass: (Int) -> Unit,
     onDeleteStudent: ((String) -> Unit)? = null,
-    onPreviewStudent: ((Student) -> Unit)? = null
+    onPreviewStudent: ((Student) -> Unit)? = null,
+    onSaveClassRolls: ((Int, Map<String, Int>, () -> Unit) -> Unit)? = null
 ) {
     val availableClassIds = remember(settings.customClasses) { activeClassIds(settings) }
     val visibleClasses = remember(permissions, availableClassIds) {
@@ -149,6 +155,7 @@ fun RosterScreen(
     }
     var expandedStudentIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var pendingDeleteStudent by remember { mutableStateOf<Student?>(null) }
+    var rollManagerTargetClass by remember { mutableStateOf<Int?>(null) }
 
     val listState = rememberLazyListState()
     val coroutineScope = rememberCoroutineScope()
@@ -337,11 +344,18 @@ fun RosterScreen(
                         }
 
                         val teacherName = settings.teachers[c].orEmpty().ifBlank { "অনির্ধারিত" }
+                        val rolllessCount = remember(allInClass) { allInClass.count { it.roll <= 0 } }
                         val isExpanded = if (q.isNotEmpty()) matching.isNotEmpty() else (expandedClass == c)
 
                         TreeGroupCard(
                             title = if (c <= 0) "অনির্ধারিত শ্রেণি" else "${classNameBn(c, settings)} শ্রেণি",
-                            subtitle = if (c <= 0) "জন্ম নিবন্ধন স্ক্যান / শ্রেণিহীন শিক্ষার্থী" else "শ্রেণি শিক্ষক: $teacherName",
+                            subtitle = if (c <= 0) {
+                                "জন্ম নিবন্ধন স্ক্যান / শ্রেণিহীন শিক্ষার্থী"
+                            } else if (rolllessCount > 0) {
+                                "শ্রেণি শিক্ষক: $teacherName · রোলহীন ${bn(rolllessCount.toString())} জন"
+                            } else {
+                                "শ্রেণি শিক্ষক: $teacherName"
+                            },
                             badgeText = "${bn(allInClass.size.toString())} জন",
                             badgeColor = TealPrimary,
                             badgeContainerColor = TealSoft,
@@ -354,23 +368,66 @@ fun RosterScreen(
                             }
                         ) {
                         if (permissions.canManageStudents && c > 0) {
-                            OutlinedButton(
-                                onClick = { onNewStudentInClass(c) },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 48.dp)
-                                    .testTag("roster_class_add_$c"),
-                                shape = RoundedCornerShape(8.dp),
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 7.dp),
-                                border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.45f))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Icon(Icons.Rounded.Add, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(16.dp))
-                                Text(
-                                    " এই শ্রেণিতে নতুন শিক্ষার্থী যোগ করুন",
-                                    fontSize = 11.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = TealPrimary
-                                )
+                                OutlinedButton(
+                                    onClick = { onNewStudentInClass(c) },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 48.dp)
+                                        .testTag("roster_class_add_$c"),
+                                    shape = RoundedCornerShape(8.dp),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 7.dp),
+                                    border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.45f))
+                                ) {
+                                    Icon(Icons.Rounded.Add, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(
+                                        "নতুন শিক্ষার্থী",
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = TealPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                if (onSaveClassRolls != null && allInClass.isNotEmpty()) {
+                                    OutlinedButton(
+                                        onClick = { rollManagerTargetClass = c },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 48.dp)
+                                            .testTag("roster_class_rolls_$c"),
+                                        shape = RoundedCornerShape(8.dp),
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 7.dp),
+                                        border = BorderStroke(
+                                            1.dp,
+                                            if (rolllessCount > 0) AmberNotice.copy(alpha = 0.65f) else TealPrimary.copy(alpha = 0.45f)
+                                        )
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.FormatListNumbered,
+                                            contentDescription = null,
+                                            tint = if (rolllessCount > 0) AmberNotice else TealPrimary,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(
+                                            text = if (rolllessCount > 0) {
+                                                "রোল দিন (${bn(rolllessCount.toString())})"
+                                            } else {
+                                                "রোল পরিবর্তন"
+                                            },
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = if (rolllessCount > 0) AmberNotice else TealDark,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
                             }
                         }
 
@@ -421,6 +478,7 @@ fun RosterScreen(
                                     StudentDeckCard(
                                         student = s,
                                         settings = settings,
+                                        syncMeta = syncMeta[s.id],
                                         ranked = ranked,
                                         expanded = isDeckExpanded,
                                         canManage = permissions.canManageStudents && permissions.canAccessClass(s.cls),
@@ -492,12 +550,31 @@ fun RosterScreen(
             }
         )
     }
+
+    rollManagerTargetClass?.let { targetCls ->
+        val classStudents = students.filter { it.cls == targetCls }
+        BulkRollManagerDialog(
+            cls = targetCls,
+            classStudents = classStudents,
+            settings = settings,
+            syncMeta = syncMeta,
+            onDismiss = { rollManagerTargetClass = null },
+            onSave = { draftRolls, onDone ->
+                if (onSaveClassRolls != null) {
+                    onSaveClassRolls(targetCls, draftRolls, onDone)
+                } else {
+                    onDone()
+                }
+            }
+        )
+    }
 }
 
 @Composable
 private fun StudentDeckCard(
     student: Student,
     settings: Settings,
+    syncMeta: StudentSyncMeta?,
     ranked: RankedStudentResult?,
     expanded: Boolean,
     canManage: Boolean,
@@ -823,6 +900,7 @@ private fun StudentDeckCard(
                     StudentDeckExpandedDetail(
                         student = student,
                         settings = settings,
+                        syncMeta = syncMeta,
                         eval = eval,
                         canManage = canManage,
                         canExportPdf = canExportPdf,
@@ -889,6 +967,7 @@ private fun DeckMetricChip(
 private fun StudentDeckExpandedDetail(
     student: Student,
     settings: Settings,
+    syncMeta: StudentSyncMeta?,
     eval: com.kgps.result.StudentEvalSummary?,
     canManage: Boolean,
     canExportPdf: Boolean,
@@ -1070,6 +1149,87 @@ private fun StudentDeckExpandedDetail(
                             color = TealDark,
                             fontWeight = FontWeight.Medium,
                             lineHeight = 15.sp
+                        )
+                    }
+                }
+            }
+        }
+
+        // Hidden-by-default Others Info (Admission Date, Admission Timestamp & Edit Timestamp)
+        var showOthersInfo by remember(student.id) { mutableStateOf(false) }
+        val audit = remember(student, syncMeta) {
+            StudentAuditHelper.resolveDisplay(student, syncMeta)
+        }
+        Surface(
+            color = SlateBg,
+            border = BorderStroke(0.8.dp, SlateOutline),
+            shape = RoundedCornerShape(8.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("roster_deck_other_info_${student.id}")
+                .clickable { showOthersInfo = !showOthersInfo }
+        ) {
+            Column(
+                modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Info,
+                            contentDescription = null,
+                            tint = SlateMuted,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = "অন্যান্য তথ্য",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = SlateText
+                        )
+                    }
+                    Icon(
+                        imageVector = if (showOthersInfo) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                        contentDescription = if (showOthersInfo) "অন্যান্য তথ্য লুকান" else "অন্যান্য তথ্য দেখুন",
+                        tint = SlateMuted,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+                AnimatedVisibility(visible = showOthersInfo) {
+                    Column(
+                        modifier = Modifier.padding(top = 4.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Text(
+                            text = "ভর্তির তারিখ: ${audit.admissionDateBn.ifBlank { "রেকর্ড নেই" }}",
+                            fontSize = 10.5.sp,
+                            color = SlateText
+                        )
+                        Text(
+                            text = "ভর্তির টাইমস্ট্যাম্প: ${audit.admissionTimestampBn.ifBlank { "রেকর্ড নেই" }}",
+                            fontSize = 10.5.sp,
+                            color = SlateMuted
+                        )
+                        val editLine = if (audit.editTimestampBn.isNotBlank()) {
+                            if (audit.lastEditorName.isNotBlank()) {
+                                "${audit.editTimestampBn} (${audit.lastEditorName})"
+                            } else {
+                                audit.editTimestampBn
+                            }
+                        } else {
+                            "এখনো এডিট করা হয়নি"
+                        }
+                        Text(
+                            text = "সর্বশেষ এডিট: $editLine",
+                            fontSize = 10.5.sp,
+                            color = if (audit.editTimestampBn.isNotBlank()) TealDark else SlateMuted
                         )
                     }
                 }

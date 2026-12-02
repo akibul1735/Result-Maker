@@ -1093,6 +1093,7 @@ fun ResultMakerWorkspace(
                                     settings = settings,
                                     cls = cls,
                                     permissions = permissions,
+                                    syncMeta = syncMeta,
                                     onSelectClass = vm::selectClass,
                                     onOpenStudent = { vm.openEditor(it, NavSection.ROSTER) },
                                     onNewStudentInClass = { targetCls ->
@@ -1100,7 +1101,8 @@ fun ResultMakerWorkspace(
                                         vm.openNewStudentEditor(NavSection.ROSTER)
                                     },
                                     onDeleteStudent = vm::deleteStudent,
-                                    onPreviewStudent = { vm.openStudio(it.id) }
+                                    onPreviewStudent = { vm.openStudio(it.id) },
+                                    onSaveClassRolls = vm::saveClassRollAssignments
                                 )
 
                                 NavSection.SHEET -> BulkSheetScreen(

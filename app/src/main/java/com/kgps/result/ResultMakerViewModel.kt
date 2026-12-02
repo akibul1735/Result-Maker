@@ -1296,7 +1296,12 @@ class ResultMakerViewModel(
                     else -> true
                 }
             }
-            return student.copy(m = filteredM, x = filteredX)
+            val sanitizedNew = student.copy(m = filteredM, x = filteredX)
+            return StudentAuditHelper.stampForSave(
+                candidate = sanitizedNew,
+                existing = null,
+                canManageStudents = perm.canManageStudents
+            )
         }
 
         if (!perm.canAccessClass(existing.cls)) return null
@@ -1343,11 +1348,16 @@ class ResultMakerViewModel(
             }
         }
 
-        return if (perm.canManageStudents && perm.canAccessClass(student.cls)) {
+        val sanitized = if (perm.canManageStudents && perm.canAccessClass(student.cls)) {
             student.copy(m = nextM, x = nextX)
         } else {
             existing.copy(m = nextM, x = nextX)
         }
+        return StudentAuditHelper.stampForSave(
+            candidate = sanitized,
+            existing = existing,
+            canManageStudents = perm.canManageStudents
+        )
     }
 
     fun upsertStudent(student: Student) {
@@ -1813,7 +1823,15 @@ class ResultMakerViewModel(
         val prevList = students.value
         val existingById = prevList.associateBy { it.id }
         val safeStudents = if (isUserAdmin) {
-            summary.students
+            val nowMs = System.currentTimeMillis()
+            summary.students.map { candidate ->
+                StudentAuditHelper.stampForSave(
+                    candidate = candidate,
+                    existing = existingById[candidate.id],
+                    canManageStudents = true,
+                    nowMillis = nowMs
+                )
+            }
         } else {
             summary.students.mapNotNull { candidate ->
                 sanitizeStudentForPermissions(candidate, existingById[candidate.id], perm)
@@ -3503,7 +3521,11 @@ class ResultMakerViewModel(
                 base.copy(m = nextM, x = nextX)
             }
             val safe = if (school.isAdmin(currentUserId)) {
-                candidate
+                StudentAuditHelper.stampForSave(
+                    candidate = candidate,
+                    existing = if (pos >= 0) base else null,
+                    canManageStudents = true
+                )
             } else {
                 sanitizeStudentForPermissions(candidate, if (pos >= 0) base else null, perm)
             }
@@ -4051,6 +4073,52 @@ class ResultMakerViewModel(
                     val errMsg = friendlyFirestoreErrorMessage(e)
                     _birthCertScanState.update { it.copy(saving = false, error = errMsg) }
                     showMessage(errMsg)
+                }
+        }
+    }
+
+    fun saveClassRollAssignments(
+        cls: Int,
+        draftRolls: Map<String, Int>,
+        onComplete: () -> Unit = {}
+    ) {
+        val school = activeSchool.value ?: run {
+            onComplete()
+            return
+        }
+        val perm = school.permissionsFor(currentUserId)
+        if (!perm.canManageStudents || !perm.canAccessClass(cls) || cls <= 0) {
+            showMessage("এই শ্রেণির রোল পরিবর্তনের অনুমতি আপনার নেই")
+            onComplete()
+            return
+        }
+        val prevList = students.value
+        val classStudents = prevList.filter { it.cls == cls }
+        val dupRolls = RollAssignmentPlanner.findDuplicateRolls(classStudents, draftRolls)
+        if (dupRolls.isNotEmpty()) {
+            showMessage("একই শ্রেণিতে ডুপ্লিকেট রোল দেওয়া যাবে না")
+            onComplete()
+            return
+        }
+        val (updatedList, changedCount) = RollAssignmentPlanner.applyRollUpdates(
+            allStudents = prevList,
+            cls = cls,
+            draftRolls = draftRolls
+        )
+        if (changedCount <= 0) {
+            showMessage("রোল নম্বরে কোনো পরিবর্তন নেই")
+            onComplete()
+            return
+        }
+        viewModelScope.launch {
+            cloudRepo.syncBatchStudents(school.id, prevList, updatedList, deleteRemoved = false)
+                .onSuccess {
+                    showMessage("${classNameBn(cls, settings.value)} শ্রেণির ${bn(changedCount.toString())} জন শিক্ষার্থীর রোল সংরক্ষিত হয়েছে")
+                    onComplete()
+                }
+                .onFailure { e ->
+                    showMessage(friendlyFirestoreErrorMessage(e))
+                    onComplete()
                 }
         }
     }

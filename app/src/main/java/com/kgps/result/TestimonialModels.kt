@@ -474,7 +474,7 @@ object TestimonialPlanner {
     }
 
     fun formatRoll(roll: Int?, cfg: TestimonialConfig): String {
-        if (roll == null) return ""
+        if (roll == null || roll <= 0) return ""
         val base = if (cfg.padRollTwoDigits) roll.toString().padStart(2, '0') else roll.toString()
         return formatDigits(base, cfg.numeralMode)
     }
@@ -717,7 +717,7 @@ object TestimonialPlanner {
         val result = when (cfg.serialMode) {
             TestimonialSerialMode.BLANK -> ""
             TestimonialSerialMode.SESSION_CLASS_ROLL -> {
-                if (roll == null) {
+                if (roll == null || roll <= 0) {
                     ""
                 } else {
                     val yrDigits = fromBn(sessionYear.trim()).filter { it.isDigit() }.ifBlank { "2026" }
@@ -738,7 +738,7 @@ object TestimonialPlanner {
             }
             TestimonialSerialMode.BASE_PLUS_ROLL -> {
                 val prefix = rawBase.ifBlank { "20265" }
-                if (roll == null) {
+                if (roll == null || roll <= 0) {
                     ""
                 } else {
                     val rStr = if (cfg.padRollTwoDigits) roll.toString().padStart(2, '0') else roll.toString()

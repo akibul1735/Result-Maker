@@ -111,8 +111,8 @@ object SeatPlanPlanner {
     }
 
     fun formatRoll(roll: Int?, config: SeatPlanConfig): String {
-        if (roll == null) return ".........."
-        val base = if (config.padRollTwoDigits && roll in 0..9) {
+        if (roll == null || roll <= 0) return ".........."
+        val base = if (config.padRollTwoDigits && roll in 1..9) {
             roll.toString().padStart(2, '0')
         } else {
             roll.toString()

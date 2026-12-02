@@ -30,6 +30,7 @@ import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.EventAvailable
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Visibility
@@ -70,7 +71,9 @@ import com.kgps.result.RELIGIONS
 import com.kgps.result.ResultRulesEngine
 import com.kgps.result.Settings
 import com.kgps.result.Student
+import com.kgps.result.StudentAuditHelper
 import com.kgps.result.TeacherRemarkEngine
+import com.kgps.result.X_KEY_ADMISSION_DATE
 import com.kgps.result.X_KEY_SPECIAL_NEEDS
 import com.kgps.result.absKey
 import com.kgps.result.activeClassIds
@@ -89,6 +92,7 @@ import com.kgps.result.isAbsentXKey
 import com.kgps.result.isCompAbsent
 import com.kgps.result.isSpecialNeeds
 import com.kgps.result.isSubFullyAbsent
+import com.kgps.result.isSystemAuditXKey
 import com.kgps.result.mk
 import com.kgps.result.subs
 import com.kgps.result.termNameBn
@@ -252,8 +256,6 @@ fun StudentEditorScreen(
                         append(if (s.cls <= 0) "শ্রেণি অনির্ধারিত" else "শ্রেণি ${bn(s.cls.toString())}")
                         append(" · ")
                         append(if (s.roll <= 0) "রোল বিহীন" else "রোল ${bn(s.roll.toString())}")
-                        val by = syncMeta?.updatedByName?.trim()
-                        if (!by.isNullOrBlank()) append(" · সর্বশেষ: $by")
                     }
                     Text(
                         editorSub,
@@ -511,6 +513,7 @@ fun StudentEditorScreen(
                                     k !in registeredCustomKeys &&
                                     k !in textKeySet &&
                                     k != X_KEY_SPECIAL_NEEDS &&
+                                    !isSystemAuditXKey(k) &&
                                     !isAbsentXKey(k)
                             }
                             .sortedBy { it.key }
@@ -556,6 +559,63 @@ fun StudentEditorScreen(
                                     }
                                     orphanCustomEntries.forEach { (k, v) ->
                                         EditorTextField(k, v, enabled = canEditProfile) { setX(k, it) }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Collapsed-by-default Others Info (Admission date & edit timestamps hidden here)
+                        val audit = remember(s, syncMeta) {
+                            StudentAuditHelper.resolveDisplay(s, syncMeta)
+                        }
+                        TreeGroupCard(
+                            title = "অন্যান্য তথ্য",
+                            subtitle = "ভর্তির তারিখ ও টাইমস্ট্যাম্প",
+                            icon = Icons.Rounded.Info,
+                            expanded = infoExpandedGroup == "others",
+                            headerTestTag = "editor_group_others",
+                            onToggle = { infoExpandedGroup = if (infoExpandedGroup == "others") "" else "others" }
+                        ) {
+                            TreeBranchItem(isLast = true) {
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    EditorTextField(
+                                        label = "ভর্তির তারিখ (যেমন: ০২/১২/২০২৬)",
+                                        value = s.x[X_KEY_ADMISSION_DATE] ?: audit.admissionDateBn,
+                                        enabled = canEditProfile
+                                    ) { newDate ->
+                                        setX(X_KEY_ADMISSION_DATE, newDate)
+                                    }
+                                    Surface(
+                                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                                        border = BorderStroke(1.dp, SlateOutline.copy(alpha = 0.55f)),
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(10.dp),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Text(
+                                                text = "ভর্তির টাইমস্ট্যাম্প: ${audit.admissionTimestampBn.ifBlank { "সংরক্ষণের পর যুক্ত হবে" }}",
+                                                fontSize = 11.5.sp,
+                                                color = SlateText
+                                            )
+                                            val editDisplay = if (audit.editTimestampBn.isNotBlank()) {
+                                                if (audit.lastEditorName.isNotBlank()) {
+                                                    "${audit.editTimestampBn} (${audit.lastEditorName})"
+                                                } else {
+                                                    audit.editTimestampBn
+                                                }
+                                            } else {
+                                                "এখনো এডিট করা হয়নি"
+                                            }
+                                            Text(
+                                                text = "সর্বশেষ এডিট টাইমস্ট্যাম্প: $editDisplay",
+                                                fontSize = 11.5.sp,
+                                                color = if (audit.editTimestampBn.isNotBlank()) TealPrimary else SlateMuted,
+                                                fontWeight = if (audit.editTimestampBn.isNotBlank()) FontWeight.Medium else FontWeight.Normal
+                                            )
+                                        }
                                     }
                                 }
                             }
