@@ -455,6 +455,8 @@ class TestimonialPlannerTest {
         assertEquals(false, completionCfg.showTopMetaRow)
         assertEquals(true, completionCfg.showClassTeacherSignature)
         assertEquals(true, completionCfg.showSignatureDateLine)
+        assertEquals(false, completionCfg.showSchoolNameInSignature)
+        assertEquals(false, completionCfg.showSchoolAddressInSignature)
         assertEquals(false, completionCfg.showSchoolInSignature)
         assertEquals("প্রধান শিক্ষক", completionCfg.headTeacherTitle)
         assertEquals("শ্রেণি শিক্ষক", completionCfg.classTeacherTitle)
@@ -582,18 +584,20 @@ class TestimonialPlannerTest {
         val cfgFromSettings = TestimonialConfig(
             showClassTeacherSignature = true,
             showSignatureDateLine = true,
-            showSchoolInSignature = true,
+            showSchoolNameInSignature = true,
+            showSchoolAddressInSignature = true,
             classTeacherName = "",
             headTeacherName = "মোঃ আব্দুর রহমান"
         )
         assertEquals(
-            listOf("স্বাক্ষর ও তারিখ", "শ্রেণি শিক্ষক: নওরিন আলম শোভা"),
+            listOf("স্বাক্ষর ও তারিখ", "শ্রেণি শিক্ষক", "নওরিন আলম শোভা"),
             TestimonialPlanner.resolveClassTeacherFooterLines(cfgFromSettings, settingsWithTeacher, itemCls = 6)
         )
         assertEquals(
             listOf(
                 "স্বাক্ষর ও তারিখ",
-                "প্রধান শিক্ষক: মোঃ আব্দুর রহমান",
+                "প্রধান শিক্ষক",
+                "মোঃ আব্দুর রহমান",
                 "৩৮ নং কটুরাকান্দি সরকারি প্রাথমিক বিদ্যালয়",
                 "আলফাডাঙ্গা, ফরিদপুর।"
             ),
@@ -604,14 +608,51 @@ class TestimonialPlannerTest {
             )
         )
 
+        val cfgOnlySchoolName = cfgFromSettings.copy(
+            showSchoolNameInSignature = true,
+            showSchoolAddressInSignature = false
+        )
+        assertEquals(
+            listOf(
+                "স্বাক্ষর ও তারিখ",
+                "প্রধান শিক্ষক",
+                "মোঃ আব্দুর রহমান",
+                "৩৮ নং কটুরাকান্দি সরকারি প্রাথমিক বিদ্যালয়"
+            ),
+            TestimonialPlanner.resolveHeadTeacherFooterLines(
+                cfg = cfgOnlySchoolName,
+                schoolName = "৩৮ নং কটুরাকান্দি সরকারি প্রাথমিক বিদ্যালয়",
+                signPlace = "আলফাডাঙ্গা, ফরিদপুর।"
+            )
+        )
+
+        val cfgOnlySchoolAddr = cfgFromSettings.copy(
+            showSchoolNameInSignature = false,
+            showSchoolAddressInSignature = true
+        )
+        assertEquals(
+            listOf(
+                "স্বাক্ষর ও তারিখ",
+                "প্রধান শিক্ষক",
+                "মোঃ আব্দুর রহমান",
+                "আলফাডাঙ্গা, ফরিদপুর।"
+            ),
+            TestimonialPlanner.resolveHeadTeacherFooterLines(
+                cfg = cfgOnlySchoolAddr,
+                schoolName = "৩৮ নং কটুরাকান্দি সরকারি প্রাথমিক বিদ্যালয়",
+                signPlace = "আলফাডাঙ্গা, ফরিদপুর।"
+            )
+        )
+
         val cfgOverrideAndNoDate = cfgFromSettings.copy(
             classTeacherName = "মোছাঃ সালমা খাতুন",
             headTeacherName = "",
             showSignatureDateLine = false,
-            showSchoolInSignature = false
+            showSchoolNameInSignature = false,
+            showSchoolAddressInSignature = false
         )
         assertEquals(
-            listOf("শ্রেণি শিক্ষক: মোছাঃ সালমা খাতুন"),
+            listOf("শ্রেণি শিক্ষক", "মোছাঃ সালমা খাতুন"),
             TestimonialPlanner.resolveClassTeacherFooterLines(cfgOverrideAndNoDate, settingsWithTeacher, itemCls = 6)
         )
         assertEquals(

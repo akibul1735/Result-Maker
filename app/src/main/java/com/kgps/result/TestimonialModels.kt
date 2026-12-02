@@ -292,11 +292,14 @@ data class TestimonialConfig(
     val classTeacherName: String = "",
     val classTeacherTitle: String = "শ্রেণি শিক্ষক",
     val showSignatureDateLine: Boolean = false,
-    val showSchoolInSignature: Boolean = true,
+    val showSchoolNameInSignature: Boolean = true,
+    val showSchoolAddressInSignature: Boolean = true,
     val motherFieldKeyHint: String = "",
     val guardianFieldKeyHint: String = "",
     val dobFieldKeyHint: String = ""
 ) {
+    val showSchoolInSignature: Boolean
+        get() = showSchoolNameInSignature || showSchoolAddressInSignature
     val isCompletionMode: Boolean
         get() = testimonialType == TestimonialType.PRE_PRIMARY_COMPLETION
 
@@ -408,7 +411,8 @@ object TestimonialPlanner {
             classTeacherTitle = "শ্রেণি শিক্ষক",
             headTeacherTitle = "প্রধান শিক্ষক",
             showSignatureDateLine = true,
-            showSchoolInSignature = false,
+            showSchoolNameInSignature = false,
+            showSchoolAddressInSignature = false,
             bodyTopGapPt = 36f,
             marginInches = 0.25f,
             useBindingMargin = false,
@@ -430,12 +434,14 @@ object TestimonialPlanner {
         if (!cfg.showClassTeacherSignature) return emptyList()
         val ctName = resolveClassTeacherDisplayName(cfg, settings, itemCls)
         val ctRole = cfg.classTeacherTitle.trim().ifBlank { "শ্রেণি শিক্ষক" }
-        val roleLine = if (ctName.isNotEmpty()) "$ctRole: $ctName" else ctRole
         return buildList {
             if (cfg.showSignatureDateLine) {
                 add("স্বাক্ষর ও তারিখ")
             }
-            add(roleLine)
+            add(ctRole)
+            if (ctName.isNotEmpty()) {
+                add(ctName)
+            }
         }
     }
 
@@ -446,15 +452,19 @@ object TestimonialPlanner {
     ): List<String> {
         val htName = cfg.headTeacherName.trim()
         val htRole = cfg.headTeacherTitle.trim().ifBlank { "প্রধান শিক্ষক" }
-        val roleLine = if (htName.isNotEmpty()) "$htRole: $htName" else htRole
         return buildList {
             if (cfg.showSignatureDateLine) {
                 add("স্বাক্ষর ও তারিখ")
             }
-            add(roleLine)
-            if (cfg.showSchoolInSignature) {
+            add(htRole)
+            if (htName.isNotEmpty()) {
+                add(htName)
+            }
+            if (cfg.showSchoolNameInSignature && schoolName.isNotBlank()) {
                 add(schoolName)
-                if (signPlace.isNotBlank()) add(signPlace)
+            }
+            if (cfg.showSchoolAddressInSignature && signPlace.isNotBlank()) {
+                add(signPlace)
             }
         }
     }

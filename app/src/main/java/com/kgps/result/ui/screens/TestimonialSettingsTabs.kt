@@ -1051,7 +1051,7 @@ internal fun TestimonialSchoolAndSignTab(
             )
         }
         AdmitCompactTextInput(
-            label = "স্বাক্ষরের নিচে স্থান (ঐচ্ছিক)",
+            label = "নিচের স্কুলের ঠিকানা / স্থান (ঐচ্ছিক)",
             value = config.customSignPlace,
             onValueChange = { onUpdateConfig(config.copy(customSignPlace = it)) },
             placeholder = "উপজেলা, জেলা।",
@@ -1324,32 +1324,6 @@ internal fun TestimonialSchoolAndSignTab(
                     testTag = "testimonial_sig_date_line_toggle"
                 )
                 AdmitCompactTogglePill(
-                    label = "বিদ্যালয় ও স্থান",
-                    checked = config.showSchoolInSignature,
-                    onCheckedChange = { onUpdateConfig(config.copy(showSchoolInSignature = it)) },
-                    modifier = Modifier.weight(1f),
-                    testTag = "testimonial_sig_school_toggle"
-                )
-            }
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                AdmitCompactTogglePill(
-                    label = "শ্রেণি শিক্ষকের স্বাক্ষর",
-                    checked = config.showClassTeacherSignature,
-                    onCheckedChange = { enabled ->
-                        onUpdateConfig(
-                            config.copy(
-                                showClassTeacherSignature = enabled,
-                                showSignatureDateLine = if (enabled) true else config.showSignatureDateLine
-                            )
-                        )
-                    },
-                    modifier = Modifier.weight(1f),
-                    testTag = "testimonial_class_teacher_sig_toggle"
-                )
-                AdmitCompactTogglePill(
                     label = "স্বাক্ষরের লেখা বোল্ড",
                     checked = config.boldSignatureText,
                     onCheckedChange = { onUpdateConfig(config.copy(boldSignatureText = it)) },
@@ -1357,6 +1331,39 @@ internal fun TestimonialSchoolAndSignTab(
                     testTag = "testimonial_sig_bold_toggle"
                 )
             }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                AdmitCompactTogglePill(
+                    label = "নিচের স্কুলের নাম",
+                    checked = config.showSchoolNameInSignature,
+                    onCheckedChange = { onUpdateConfig(config.copy(showSchoolNameInSignature = it)) },
+                    modifier = Modifier.weight(1f),
+                    testTag = "testimonial_sig_school_name_toggle"
+                )
+                AdmitCompactTogglePill(
+                    label = "নিচের স্কুলের ঠিকানা",
+                    checked = config.showSchoolAddressInSignature,
+                    onCheckedChange = { onUpdateConfig(config.copy(showSchoolAddressInSignature = it)) },
+                    modifier = Modifier.weight(1f),
+                    testTag = "testimonial_sig_school_addr_toggle"
+                )
+            }
+            AdmitCompactTogglePill(
+                label = "শ্রেণি শিক্ষকের স্বাক্ষর",
+                checked = config.showClassTeacherSignature,
+                onCheckedChange = { enabled ->
+                    onUpdateConfig(
+                        config.copy(
+                            showClassTeacherSignature = enabled,
+                            showSignatureDateLine = if (enabled) true else config.showSignatureDateLine
+                        )
+                    )
+                },
+                modifier = Modifier.fillMaxWidth(0.5f),
+                testTag = "testimonial_class_teacher_sig_toggle"
+            )
         }
         if (config.showClassTeacherSignature) {
             val settingsTeacherName = settings.teachers[config.selectedClass]?.trim().orEmpty()

@@ -118,6 +118,8 @@ object TestimonialLocalStore {
         put("classTeacherName", cfg.classTeacherName)
         put("classTeacherTitle", cfg.classTeacherTitle)
         put("showSignatureDateLine", cfg.showSignatureDateLine)
+        put("showSchoolNameInSignature", cfg.showSchoolNameInSignature)
+        put("showSchoolAddressInSignature", cfg.showSchoolAddressInSignature)
         put("showSchoolInSignature", cfg.showSchoolInSignature)
         put("motherFieldKeyHint", cfg.motherFieldKeyHint)
         put("guardianFieldKeyHint", cfg.guardianFieldKeyHint)
@@ -184,6 +186,17 @@ object TestimonialLocalStore {
                 "শ্রেণি শিক্ষক"
             } else {
                 rawClassTitle
+            }
+            val legacyShowSchool = o.optBoolean("showSchoolInSignature", fallback.showSchoolNameInSignature)
+            val showSchoolNameInSig = if (o.has("showSchoolNameInSignature")) {
+                o.optBoolean("showSchoolNameInSignature", fallback.showSchoolNameInSignature)
+            } else {
+                legacyShowSchool
+            }
+            val showSchoolAddressInSig = if (o.has("showSchoolAddressInSignature")) {
+                o.optBoolean("showSchoolAddressInSignature", fallback.showSchoolAddressInSignature)
+            } else {
+                legacyShowSchool
             }
 
             TestimonialConfig(
@@ -287,7 +300,8 @@ object TestimonialLocalStore {
                 classTeacherName = o.optString("classTeacherName", fallback.classTeacherName),
                 classTeacherTitle = migratedClassTitle,
                 showSignatureDateLine = o.optBoolean("showSignatureDateLine", fallback.showSignatureDateLine),
-                showSchoolInSignature = o.optBoolean("showSchoolInSignature", fallback.showSchoolInSignature),
+                showSchoolNameInSignature = showSchoolNameInSig,
+                showSchoolAddressInSignature = showSchoolAddressInSig,
                 motherFieldKeyHint = o.optString("motherFieldKeyHint", fallback.motherFieldKeyHint),
                 guardianFieldKeyHint = o.optString("guardianFieldKeyHint", fallback.guardianFieldKeyHint),
                 dobFieldKeyHint = o.optString("dobFieldKeyHint", fallback.dobFieldKeyHint)
@@ -397,8 +411,9 @@ object TestimonialLocalStore {
                 classTeacherName = currentCfg.classTeacherName,
                 classTeacherTitle = currentCfg.classTeacherTitle,
                 headTeacherTitle = currentCfg.headTeacherTitle,
-                showSignatureDateLine = true,
-                showSchoolInSignature = false,
+                showSignatureDateLine = currentCfg.showSignatureDateLine,
+                showSchoolNameInSignature = currentCfg.showSchoolNameInSignature,
+                showSchoolAddressInSignature = currentCfg.showSchoolAddressInSignature,
                 bodyTopGapPt = 36f,
                 marginInches = 0.25f,
                 useBindingMargin = false,
@@ -440,6 +455,12 @@ object TestimonialLocalStore {
                 customSignPlace = currentCfg.customSignPlace,
                 headTeacherName = currentCfg.headTeacherName,
                 headTeacherTitle = if (isCompletion) currentCfg.headTeacherTitle else effectiveFallback.headTeacherTitle,
+                showClassTeacherSignature = currentCfg.showClassTeacherSignature,
+                classTeacherName = currentCfg.classTeacherName,
+                classTeacherTitle = currentCfg.classTeacherTitle,
+                showSignatureDateLine = currentCfg.showSignatureDateLine,
+                showSchoolNameInSignature = currentCfg.showSchoolNameInSignature,
+                showSchoolAddressInSignature = currentCfg.showSchoolAddressInSignature,
                 showSignatureImage = currentCfg.showSignatureImage,
                 signatureScale = currentCfg.signatureScale,
                 showSignatureLine = currentCfg.showSignatureLine,
