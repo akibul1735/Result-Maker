@@ -190,6 +190,7 @@ fun activeClassIds(settings: Settings? = null): List<Int> =
     activeSchoolClasses(settings).map { it.id }
 
 fun classNameBn(cls: Int, settings: Settings? = null): String {
+    if (cls <= 0) return "অনির্ধারিত"
     val found = if (settings != null) {
         SchoolClassRegistry.findClass(cls, settings.customClasses)
     } else {
@@ -199,6 +200,7 @@ fun classNameBn(cls: Int, settings: Settings? = null): String {
 }
 
 fun classShortBn(cls: Int, settings: Settings? = null): String {
+    if (cls <= 0) return "অনির্ধারিত"
     val found = if (settings != null) {
         SchoolClassRegistry.findClass(cls, settings.customClasses)
     } else {
@@ -329,13 +331,17 @@ fun Student.overallPct(): Double {
     return overallPct(active)
 }
 
-fun createEmptyStudent(cls: Int, roll: Int, religion: String = "ইসলাম"): Student = Student(
-    id = java.util.UUID.randomUUID().toString(),
-    cls = cls.coerceIn(1, 20),
-    roll = roll.coerceAtLeast(1),
-    name = "",
-    religion = religion
-)
+fun createEmptyStudent(cls: Int, roll: Int, religion: String = "ইসলাম"): Student {
+    val safeCls = cls.coerceIn(0, 20)
+    val safeRoll = if (safeCls == 0) 0 else roll.coerceIn(0, 9999)
+    return Student(
+        id = java.util.UUID.randomUUID().toString(),
+        cls = safeCls,
+        roll = safeRoll,
+        name = "",
+        religion = religion
+    )
+}
 
 enum class ReportSummaryColumn(
     val id: String,

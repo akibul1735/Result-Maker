@@ -282,8 +282,14 @@ class LocalPreviewSchoolGateway(
         }
         val text = (value as? String).orEmpty()
         return when (fieldPath) {
-            "cls" -> st.copy(cls = (value as? Number)?.toInt()?.coerceIn(1, 20) ?: st.cls)
-            "roll" -> st.copy(roll = (value as? Number)?.toInt()?.coerceAtLeast(1) ?: st.roll)
+            "cls" -> {
+                val nextCls = (value as? Number)?.toInt()?.coerceIn(0, 20) ?: st.cls
+                st.copy(cls = nextCls, roll = if (nextCls == 0) 0 else st.roll)
+            }
+            "roll" -> {
+                val rawRoll = (value as? Number)?.toInt()?.coerceIn(0, 9999) ?: st.roll
+                st.copy(roll = if (st.cls <= 0) 0 else rawRoll)
+            }
             "name" -> st.copy(name = text)
             "guardian" -> st.copy(guardian = text)
             "village" -> st.copy(village = text)

@@ -530,6 +530,11 @@ interface AiRepository {
         studentSummary: String,
         term: Int
     ): AiDraftRemarkResult
+
+    suspend fun analyzeBirthCertificateImage(
+        bitmap: Bitmap,
+        hintNote: String = ""
+    ): ExtractedBirthCertificate
 }
 
 internal fun stripJsonFences(raw: String): String {
@@ -1307,6 +1312,9 @@ class DirectGeminiAiRepository(
     private val remarkCache = object : LinkedHashMap<String, AiDraftRemarkResult>(16, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, AiDraftRemarkResult>?): Boolean = size > 16
     }
+    private val birthCertCache = object : LinkedHashMap<String, ExtractedBirthCertificate>(12, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ExtractedBirthCertificate>?): Boolean = size > 12
+    }
 
     private fun syncApiKeyChange(apiKey: String) {
         val prev = lastSeenApiKey
@@ -1845,10 +1853,64 @@ class DirectGeminiAiRepository(
         }
     }
 
+    override suspend fun analyzeBirthCertificateImage(
+        bitmap: Bitmap,
+        hintNote: String
+    ): ExtractedBirthCertificate {
+        val apiKey = requireApiKey()
+        val modelId = resolveModelId(AiModelMode.FAST)
+        val cleanNote = hintNote.trim()
+        val (encoded, isDark, hints) = withContext(Dispatchers.Default) {
+            val dark = BirthCertPreprocessor.isDarkThemeImage(bitmap)
+            val barcodeHints = BirthCertPreprocessor.extractBarcodeAndQrHints(bitmap)
+            val scaled = VisionImageOptimizer.scaleDownIfNeeded(bitmap, 1440)
+            val prepared = VisionImageOptimizer.prepareForVisionUpload(scaled, documentEnhance = !dark)
+            if (scaled !== bitmap) scaled.recycle()
+            Triple(prepared, dark, barcodeHints)
+        }
+
+        val cacheKey = "bc|$modelId|${encoded.sha256Hex}|$isDark|${hints.barcodeBrn17}|${hints.qrVerifyUrl}|$cleanNote"
+        synchronized(cacheLock) {
+            birthCertCache[cacheKey]?.let { return it }
+        }
+
+        val prompt = BirthCertPostProcessor.buildGeminiVisionPrompt(cleanNote)
+        val payload = buildVisionJsonPayload(
+            imageBase64 = encoded.base64,
+            prompt = prompt,
+            maxOutputTokens = 950,
+            temperature = 0.05
+        )
+        val (raw, usedModel) = callGenerateContentResilient(apiKey, modelId, payload)
+        return try {
+            val parsed = BirthCertPostProcessor.parseFromJson(
+                rawText = raw,
+                hints = hints,
+                darkThemeDetected = isDark
+            )
+            val finalRes = if (usedModel != modelId) {
+                parsed.copy(
+                    confidenceNotes = parsed.confidenceNotes +
+                        "মূল মডেল ($modelId) ব্যস্ত থাকায় বিকল্প মডেল ($usedModel) দিয়ে স্ক্যান সম্পন্ন হয়েছে।"
+                )
+            } else parsed
+            synchronized(cacheLock) { birthCertCache[cacheKey] = finalRes }
+            finalRes
+        } catch (e: IllegalStateException) {
+            throw e
+        } catch (e: Exception) {
+            throw IllegalStateException(
+                "জন্ম নিবন্ধন সনদ থেকে তথ্য পড়া যায়নি ($usedModel)। আরও স্পষ্ট ছবি তুলে আবার চেষ্টা করুন।",
+                e
+            )
+        }
+    }
+
     private fun buildVisionJsonPayload(
         imageBase64: String,
         prompt: String,
-        maxOutputTokens: Int = 2048
+        maxOutputTokens: Int = 2048,
+        temperature: Double = 0.1
     ): JSONObject =
         JSONObject().apply {
             put("contents", JSONArray().apply {
@@ -1866,7 +1928,7 @@ class DirectGeminiAiRepository(
                 })
             })
             put("generationConfig", JSONObject().apply {
-                put("temperature", 0.1)
+                put("temperature", temperature)
                 put("maxOutputTokens", maxOutputTokens)
                 put("responseMimeType", "application/json")
             })
@@ -2737,6 +2799,35 @@ class PlaceholderAiRepository : AiRepository {
         return AiDraftRemarkResult(
             remark = "${termNameBn(term)}ের মূল্যায়নে শিক্ষার্থীর অংশগ্রহণ ভালো।",
             isPlaceholder = true
+        )
+    }
+
+    override suspend fun analyzeBirthCertificateImage(
+        bitmap: Bitmap,
+        hintNote: String
+    ): ExtractedBirthCertificate {
+        delay(400)
+        return ExtractedBirthCertificate(
+            format = BirthCertFormat.BDRIS_DIGITAL_RULE_9_10,
+            birthRegNo = "20181915450001234",
+            dob = "১০/০৫/২০১৮",
+            dobWords = "Ten May Two Thousand Eighteen",
+            sex = "নারী",
+            nameBn = "তাসনিম তাবাসসুম (নমুনা)",
+            nameEn = "Tasnim Tabassum",
+            fatherBn = "মোঃ কামরুল ইসলাম",
+            fatherEn = "Md Kamrul Islam",
+            motherBn = "আফরোজা বেগম",
+            motherEn = "Afroza Begum",
+            birthPlaceBn = "আলফাডাঙ্গা, ফরিদপুর",
+            birthPlaceEn = "Alfadanga, Faridpur",
+            village = "বানা",
+            post = "বানা",
+            union = "বানা",
+            upazila = "আলফাডাঙ্গা",
+            district = "ফরিদপুর",
+            confidenceNotes = listOf("নমুনা মোড: বাস্তব স্ক্যানের জন্য সেটিংসে Gemini API Key যুক্ত করুন"),
+            isSample = true
         )
     }
 }

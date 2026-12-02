@@ -1,0 +1,1150 @@
+package com.kgps.result.ui.screens
+
+import android.content.Context
+import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Badge
+import androidx.compose.material.icons.rounded.CameraAlt
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentPaste
+import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material.icons.rounded.QrCodeScanner
+import androidx.compose.material.icons.rounded.RotateRight
+import androidx.compose.material.icons.rounded.Save
+import androidx.compose.material.icons.rounded.Translate
+import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.core.content.FileProvider
+import com.kgps.result.BirthCertScanModalState
+import com.kgps.result.RELIGIONS
+import com.kgps.result.Settings
+import com.kgps.result.Student
+import com.kgps.result.activeClassIds
+import com.kgps.result.ai.BirthCertFormat
+import com.kgps.result.ai.BirthCertPostProcessor
+import com.kgps.result.ai.ExtractedBirthCertificate
+import com.kgps.result.bn
+import com.kgps.result.classNameBn
+import com.kgps.result.cloud.TeacherPermissions
+import com.kgps.result.fromBn
+import com.kgps.result.ui.theme.AmberBg
+import com.kgps.result.ui.theme.AmberBorder
+import com.kgps.result.ui.theme.AmberNotice
+import com.kgps.result.ui.theme.EmeraldGrade
+import com.kgps.result.ui.theme.RoseBg
+import com.kgps.result.ui.theme.RoseDanger
+import com.kgps.result.ui.theme.SlateBg
+import com.kgps.result.ui.theme.SlateMuted
+import com.kgps.result.ui.theme.SlateOutline
+import com.kgps.result.ui.theme.SlateSurfaceVariant
+import com.kgps.result.ui.theme.SlateText
+import com.kgps.result.ui.theme.TealContainer
+import com.kgps.result.ui.theme.TealDark
+import com.kgps.result.ui.theme.TealPrimary
+import com.kgps.result.ui.theme.TealSoft
+import com.kgps.result.ui.theme.appFilterChipBorder
+import com.kgps.result.ui.theme.appFilterChipColors
+import java.io.File
+
+private fun createTempBirthCertUri(context: Context): Uri {
+    val imgFile = File(context.cacheDir, "birth_cert_${System.currentTimeMillis()}.jpg")
+    return FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", imgFile)
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun BirthCertScanDialog(
+    state: BirthCertScanModalState,
+    students: List<Student>,
+    settings: Settings,
+    permissions: TeacherPermissions,
+    isGeminiConfigured: Boolean,
+    onDismiss: () -> Unit,
+    onOpenAiSettings: () -> Unit,
+    onPickImageUri: (Uri) -> Unit,
+    onRotateImage: () -> Unit,
+    onClearImage: () -> Unit,
+    onScanWithAi: (String) -> Unit,
+    onParseOfflineText: (String) -> Unit,
+    onClearError: () -> Unit,
+    onSaveStudent: (
+        edited: ExtractedBirthCertificate,
+        cls: Int,
+        roll: Int,
+        religion: String,
+        mobile: String,
+        updateExistingStudentId: String?
+    ) -> Unit
+) {
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+
+    var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
+    var showPasteTextBox by remember { mutableStateOf(false) }
+    var pasteTextInput by remember { mutableStateOf("") }
+    var showAddressSection by remember { mutableStateOf(false) }
+
+    // Editable fields synced with latest extracted scan
+    var nameBn by remember { mutableStateOf("") }
+    var fatherBn by remember { mutableStateOf("") }
+    var motherBn by remember { mutableStateOf("") }
+    var birthRegNo by remember { mutableStateOf("") }
+    var dob by remember { mutableStateOf("") }
+    var sex by remember { mutableStateOf("") }
+    var birthPlaceBn by remember { mutableStateOf("") }
+
+    // Auto-saved English fields
+    var nameEn by remember { mutableStateOf("") }
+    var fatherEn by remember { mutableStateOf("") }
+    var motherEn by remember { mutableStateOf("") }
+    var birthPlaceEn by remember { mutableStateOf("") }
+
+    // Address fields
+    var village by remember { mutableStateOf("") }
+    var post by remember { mutableStateOf("") }
+    var union by remember { mutableStateOf("") }
+    var upazila by remember { mutableStateOf("") }
+    var district by remember { mutableStateOf("") }
+
+    // Admission & contact fields (শ্রেণি, রোল, ধর্ম, মোবাইল — সব ঐচ্ছিক, শুধু রোল নিষিদ্ধ)
+    var selectedCls by remember { mutableIntStateOf(0) } // 0 = শ্রেণি অনির্ধারিত
+    var rollText by remember { mutableStateOf("") }
+    var selectedReligion by remember { mutableStateOf(RELIGIONS.first()) }
+    var mobileText by remember { mutableStateOf("") }
+    var updateMatchedExisting by remember { mutableStateOf(true) }
+
+    LaunchedEffect(state.extracted) {
+        val ext = state.extracted ?: return@LaunchedEffect
+        nameBn = ext.nameBn
+        fatherBn = ext.fatherBn
+        motherBn = ext.motherBn
+        birthRegNo = ext.birthRegNo
+        dob = ext.dob
+        sex = ext.sex
+        birthPlaceBn = ext.birthPlaceBn
+        nameEn = ext.nameEn
+        fatherEn = ext.fatherEn
+        motherEn = ext.motherEn
+        birthPlaceEn = ext.birthPlaceEn
+        village = ext.village
+        post = ext.post
+        union = ext.union
+        upazila = ext.upazila
+        district = ext.district
+        if (ext.village.isNotBlank() || ext.union.isNotBlank() || ext.upazila.isNotBlank() || ext.district.isNotBlank()) {
+            showAddressSection = true
+        }
+    }
+
+    val currentEdited = remember(
+        state.extracted,
+        nameBn, nameEn, fatherBn, fatherEn, motherBn, motherEn,
+        birthRegNo, dob, sex, birthPlaceBn, birthPlaceEn,
+        village, post, union, upazila, district
+    ) {
+        (state.extracted ?: ExtractedBirthCertificate()).copy(
+            birthRegNo = birthRegNo.trim(),
+            dob = dob.trim(),
+            sex = sex.trim(),
+            nameBn = nameBn.trim(),
+            nameEn = nameEn.trim(),
+            fatherBn = fatherBn.trim(),
+            fatherEn = fatherEn.trim(),
+            motherBn = motherBn.trim(),
+            motherEn = motherEn.trim(),
+            birthPlaceBn = birthPlaceBn.trim(),
+            birthPlaceEn = birthPlaceEn.trim(),
+            village = village.trim(),
+            post = post.trim(),
+            union = union.trim(),
+            upazila = upazila.trim(),
+            district = district.trim()
+        )
+    }
+
+    val duplicateMatch = remember(currentEdited, students, settings) {
+        if (!currentEdited.hasAnyCoreData) null
+        else BirthCertPostProcessor.findDuplicateStudent(currentEdited, students, settings)
+    }
+
+    LaunchedEffect(duplicateMatch?.id) {
+        val dup = duplicateMatch
+        if (dup != null) {
+            updateMatchedExisting = true
+            if (selectedCls == 0 && dup.cls > 0 && permissions.canAccessClass(dup.cls)) {
+                selectedCls = dup.cls
+            }
+            if (rollText.isBlank() && dup.roll > 0 && selectedCls > 0) {
+                rollText = dup.roll.toString()
+            }
+            if (mobileText.isBlank() && dup.mobile.isNotBlank()) {
+                mobileText = dup.mobile
+            }
+            if (dup.religion in RELIGIONS) {
+                selectedReligion = dup.religion
+            }
+        }
+    }
+
+    val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { success ->
+        val uri = pendingCameraUri
+        pendingCameraUri = null
+        if (success && uri != null) {
+            onPickImageUri(uri)
+        }
+    }
+
+    val galleryLauncher = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) {
+            onPickImageUri(uri)
+        }
+    }
+
+    val docImageLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            onPickImageUri(uri)
+        }
+    }
+
+    val activeAllowedClasses = remember(settings.customClasses, permissions) {
+        permissions.effectiveClasses(activeClassIds(settings))
+    }
+
+    val rollInt = fromBn(rollText).filter { it.isDigit() }.toIntOrNull()?.coerceIn(0, 9999) ?: 0
+    val classRollError = BirthCertPostProcessor.validateClassRollRule(selectedCls, rollInt)
+    val canSave = (nameBn.isNotBlank() || nameEn.isNotBlank()) &&
+        classRollError == null &&
+        !state.scanning &&
+        !state.loadingImage &&
+        !state.saving
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        BackHandler(enabled = !state.saving) { onDismiss() }
+
+        Surface(
+            modifier = Modifier
+                .widthIn(max = 680.dp)
+                .fillMaxWidth(0.96f)
+                .heightIn(max = 820.dp),
+            shape = RoundedCornerShape(20.dp),
+            color = SlateBg,
+            shadowElevation = 8.dp
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                // Header
+                Surface(
+                    color = TealDark,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Surface(
+                            color = Color.White.copy(alpha = 0.16f),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Icon(
+                                Icons.Rounded.QrCodeScanner,
+                                contentDescription = "জন্ম নিবন্ধন স্ক্যান",
+                                tint = Color.White,
+                                modifier = Modifier.padding(8.dp).size(20.dp)
+                            )
+                        }
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                "জন্ম নিবন্ধন স্ক্যান",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 15.5.sp,
+                                color = Color.White
+                            )
+                            Text(
+                                "ডিজিটাল BDRIS, জমনি ফরম-৩, পুরোনো সনদ ও everify স্ক্রিনশট",
+                                fontSize = 10.5.sp,
+                                color = Color.White.copy(alpha = 0.85f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        IconButton(
+                            onClick = onDismiss,
+                            enabled = !state.saving,
+                            modifier = Modifier
+                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                .testTag("birth_cert_close_btn")
+                        ) {
+                            Icon(Icons.Rounded.Close, contentDescription = "বন্ধ করুন", tint = Color.White)
+                        }
+                    }
+                }
+
+                // Body
+                Column(
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    // Gemini API notice if not configured
+                    if (!isGeminiConfigured) {
+                        Surface(
+                            color = AmberBg,
+                            border = BorderStroke(1.dp, AmberBorder),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = AmberNotice, modifier = Modifier.size(18.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        "Gemini API Key সেট করা নেই",
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.sp,
+                                        color = AmberNotice
+                                    )
+                                    Text(
+                                        "ছবি থেকে স্ক্যানের জন্য সেটিংসে API Key যুক্ত করুন, অথবা নিচের 'টেক্সট পেস্ট' দিয়ে ফ্রি অফলাইনে তথ্য নিন।",
+                                        fontSize = 11.sp,
+                                        color = SlateText
+                                    )
+                                }
+                                TextButton(onClick = {
+                                    onDismiss()
+                                    onOpenAiSettings()
+                                }) {
+                                    Text("সেটিংস", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+                        }
+                    }
+
+                    // Source actions card
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = Color.White),
+                        border = BorderStroke(1.dp, SlateOutline.copy(alpha = 0.85f)),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = {
+                                        onClearError()
+                                        runCatching { createTempBirthCertUri(context) }
+                                            .onSuccess { uri ->
+                                                pendingCameraUri = uri
+                                                cameraLauncher.launch(uri)
+                                            }
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .testTag("birth_cert_camera_btn")
+                                ) {
+                                    Icon(Icons.Rounded.CameraAlt, contentDescription = null, modifier = Modifier.size(17.dp))
+                                    Spacer(Modifier.width(5.dp))
+                                    Text("ক্যামেরা", fontSize = 12.sp, maxLines = 1)
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        onClearError()
+                                        runCatching {
+                                            galleryLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                        }.onFailure {
+                                            docImageLauncher.launch(arrayOf("image/*"))
+                                        }
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .testTag("birth_cert_gallery_btn")
+                                ) {
+                                    Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, modifier = Modifier.size(17.dp))
+                                    Spacer(Modifier.width(5.dp))
+                                    Text("গ্যালারি", fontSize = 12.sp, maxLines = 1)
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        onClearError()
+                                        val clip = clipboard.getText()?.text.orEmpty()
+                                        if (clip.isNotBlank() && pasteTextInput.isBlank()) {
+                                            pasteTextInput = clip
+                                        }
+                                        showPasteTextBox = !showPasteTextBox
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .testTag("birth_cert_paste_btn")
+                                ) {
+                                    Icon(Icons.Rounded.ContentPaste, contentDescription = null, modifier = Modifier.size(17.dp))
+                                    Spacer(Modifier.width(5.dp))
+                                    Text("পেস্ট (ফ্রি)", fontSize = 11.5.sp, maxLines = 1)
+                                }
+                            }
+
+                            AnimatedVisibility(visible = showPasteTextBox) {
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    OutlinedTextField(
+                                        value = pasteTextInput,
+                                        onValueChange = { pasteTextInput = it },
+                                        label = { Text("everify বা জন্ম নিবন্ধন টেক্সট পেস্ট করুন", fontSize = 11.5.sp) },
+                                        minLines = 3,
+                                        maxLines = 5,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
+                                    ) {
+                                        TextButton(onClick = { showPasteTextBox = false }) {
+                                            Text("বন্ধ", fontSize = 12.sp)
+                                        }
+                                        Button(
+                                            onClick = {
+                                                onParseOfflineText(pasteTextInput)
+                                                showPasteTextBox = false
+                                            },
+                                            shape = RoundedCornerShape(9.dp),
+                                            modifier = Modifier.testTag("birth_cert_parse_text_btn")
+                                        ) {
+                                            Text("তথ্য আলাদা করুন (০ API)", fontSize = 12.sp)
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (state.loadingImage) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                                    horizontalArrangement = Arrangement.Center,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = TealPrimary)
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("ছবি প্রস্তুত হচ্ছে...", fontSize = 12.sp, color = SlateMuted)
+                                }
+                            }
+
+                            state.selectedBitmap?.let { bmp ->
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(max = 200.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(if (state.isDarkThemeDetected) Color(0xFF182224) else SlateSurfaceVariant)
+                                ) {
+                                    Image(
+                                        bitmap = bmp.asImageBitmap(),
+                                        contentDescription = "নির্বাচিত জন্ম নিবন্ধন সনদ",
+                                        contentScale = ContentScale.Fit,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(180.dp)
+                                            .padding(4.dp)
+                                    )
+                                    if (state.isDarkThemeDetected) {
+                                        Surface(
+                                            color = Color(0xCC0F172A),
+                                            shape = RoundedCornerShape(50),
+                                            modifier = Modifier
+                                                .align(Alignment.TopStart)
+                                                .padding(8.dp)
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                Icon(Icons.Rounded.DarkMode, contentDescription = null, tint = Color.White, modifier = Modifier.size(12.dp))
+                                                Text("ডার্ক স্ক্রিনশট মোড", fontSize = 10.sp, color = Color.White)
+                                            }
+                                        }
+                                    }
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    OutlinedButton(
+                                        onClick = onRotateImage,
+                                        enabled = !state.scanning && !state.saving,
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                        shape = RoundedCornerShape(9.dp),
+                                        modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.RotateRight, contentDescription = "ঘোরান", modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("ঘোরান", fontSize = 11.5.sp)
+                                    }
+                                    IconButton(
+                                        onClick = onClearImage,
+                                        enabled = !state.scanning && !state.saving,
+                                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.DeleteOutline, contentDescription = "ছবি মুছুন", tint = RoseDanger)
+                                    }
+                                    Spacer(Modifier.weight(1f))
+                                    Button(
+                                        onClick = { onScanWithAi("") },
+                                        enabled = isGeminiConfigured && !state.scanning && !state.saving,
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier
+                                            .defaultMinSize(minHeight = 48.dp)
+                                            .testTag("birth_cert_scan_btn")
+                                    ) {
+                                        if (state.scanning) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(16.dp),
+                                                strokeWidth = 2.dp,
+                                                color = Color.White
+                                            )
+                                            Spacer(Modifier.width(6.dp))
+                                            Text("স্ক্যান হচ্ছে...", fontSize = 12.sp)
+                                        } else {
+                                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(6.dp))
+                                            Text("AI দিয়ে স্ক্যান করুন", fontSize = 12.sp)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Error banner
+                    state.error?.let { err ->
+                        Surface(
+                            color = RoseBg,
+                            border = BorderStroke(1.dp, RoseDanger.copy(alpha = 0.35f)),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = RoseDanger, modifier = Modifier.size(18.dp))
+                                Text(err, fontSize = 11.5.sp, color = RoseDanger, modifier = Modifier.weight(1f))
+                            }
+                        }
+                    }
+
+                    // Format & verification badges after extraction
+                    state.extracted?.let { ext ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (ext.format != BirthCertFormat.UNKNOWN) {
+                                Surface(
+                                    color = TealSoft,
+                                    border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.3f)),
+                                    shape = RoundedCornerShape(50)
+                                ) {
+                                    Text(
+                                        ext.format.labelBn,
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = TealDark,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+                            if (ext.verifiedByBarcodeBrn.isNotBlank()) {
+                                Surface(
+                                    color = Color(0xFFE8F5E9),
+                                    border = BorderStroke(1.dp, EmeraldGrade.copy(alpha = 0.4f)),
+                                    shape = RoundedCornerShape(50)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = EmeraldGrade, modifier = Modifier.size(13.dp))
+                                        Text(
+                                            "QR/Barcode যাচাইকৃত",
+                                            fontSize = 10.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = EmeraldGrade
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        if (ext.confidenceNotes.isNotEmpty()) {
+                            Surface(
+                                color = AmberBg,
+                                border = BorderStroke(1.dp, AmberBorder),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(9.dp),
+                                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    ext.confidenceNotes.forEach { note ->
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalAlignment = Alignment.Top
+                                        ) {
+                                            Icon(Icons.Rounded.Info, contentDescription = null, tint = AmberNotice, modifier = Modifier.size(14.dp).padding(top = 2.dp))
+                                            Text(note, fontSize = 11.sp, color = SlateText)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Duplicate match banner
+                    duplicateMatch?.let { dup ->
+                        Surface(
+                            color = TealSoft,
+                            border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.45f)),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    val dupClsLabel = if (dup.cls <= 0) "অনির্ধারিত শ্রেণি" else "${classNameBn(dup.cls, settings)} শ্রেণি"
+                                    val dupRollLabel = if (dup.roll <= 0) "রোল বিহীন" else "রোল ${bn(dup.roll.toString())}"
+                                    Text(
+                                        "মিলে যাওয়া শিক্ষার্থী: ${dup.name} ($dupClsLabel · $dupRollLabel)",
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.sp,
+                                        color = TealDark
+                                    )
+                                    Text(
+                                        if (updateMatchedExisting) "সংরক্ষণ করলে বিদ্যমান প্রোফাইলে তথ্য আপডেট হবে"
+                                        else "নতুন শিক্ষার্থী হিসেবে আলাদাভাবে যুক্ত হবে",
+                                        fontSize = 10.5.sp,
+                                        color = SlateText
+                                    )
+                                }
+                                Switch(
+                                    checked = updateMatchedExisting,
+                                    onCheckedChange = { updateMatchedExisting = it }
+                                )
+                            }
+                        }
+                    }
+
+                    // Bengali Primary Info Card
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = Color.White),
+                        border = BorderStroke(1.dp, SlateOutline.copy(alpha = 0.85f)),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(11.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(Icons.Rounded.Badge, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(17.dp))
+                                Text("সনদের মূল তথ্য (বাংলা)", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = SlateText)
+                            }
+                            OutlinedTextField(
+                                value = nameBn,
+                                onValueChange = { nameBn = it },
+                                label = { Text("শিক্ষার্থীর নাম (বাংলা) *", fontSize = 11.5.sp) },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth().testTag("birth_cert_name_bn_input")
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedTextField(
+                                    value = fatherBn,
+                                    onValueChange = { fatherBn = it },
+                                    label = { Text("পিতার নাম", fontSize = 11.5.sp) },
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                OutlinedTextField(
+                                    value = motherBn,
+                                    onValueChange = { motherBn = it },
+                                    label = { Text("মাতার নাম", fontSize = 11.5.sp) },
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedTextField(
+                                    value = birthRegNo,
+                                    onValueChange = { birthRegNo = fromBn(it).filter { ch -> ch.isDigit() }.take(17) },
+                                    label = { Text("জন্ম নিবন্ধন নম্বর (১৭ অঙ্ক)", fontSize = 11.sp) },
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    modifier = Modifier.weight(1.35f)
+                                )
+                                OutlinedTextField(
+                                    value = dob,
+                                    onValueChange = { dob = it },
+                                    label = { Text("জন্মতারিখ", fontSize = 11.sp) },
+                                    placeholder = { Text("০১/০১/২০১৯", fontSize = 11.sp) },
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text("লিঙ্গ:", fontSize = 11.5.sp, color = SlateMuted, fontWeight = FontWeight.Medium)
+                                listOf("পুরুষ", "নারী", "অন্যান্য").forEach { option ->
+                                    val selected = sex == option
+                                    FilterChip(
+                                        selected = selected,
+                                        onClick = { sex = if (selected) "" else option },
+                                        label = { Text(option, fontSize = 11.sp) },
+                                        colors = appFilterChipColors(),
+                                        border = appFilterChipBorder(selected)
+                                    )
+                                }
+                            }
+                            OutlinedTextField(
+                                value = birthPlaceBn,
+                                onValueChange = { birthPlaceBn = it },
+                                label = { Text("জন্মস্থান", fontSize = 11.5.sp) },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
+
+                    // Auto-saved English Fields Card
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = TealSoft.copy(alpha = 0.55f)),
+                        border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.35f)),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(11.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(Icons.Rounded.Translate, contentDescription = null, tint = TealDark, modifier = Modifier.size(16.dp))
+                                Text(
+                                    "ইংরেজি তথ্য (অটো-সেভ)",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp,
+                                    color = TealDark
+                                )
+                            }
+                            Text(
+                                "সনদে থাকা ইংরেজি নাম, পিতার নাম ও মাতার নাম শিক্ষার্থীর কাস্টম ফিল্ডে স্বয়ংক্রিয়ভাবে সংরক্ষিত হবে।",
+                                fontSize = 10.5.sp,
+                                color = SlateMuted
+                            )
+                            OutlinedTextField(
+                                value = nameEn,
+                                onValueChange = { nameEn = it },
+                                label = { Text("Name (English)", fontSize = 11.5.sp) },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth().testTag("birth_cert_name_en_input")
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedTextField(
+                                    value = fatherEn,
+                                    onValueChange = { fatherEn = it },
+                                    label = { Text("Father's Name (EN)", fontSize = 11.sp) },
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                OutlinedTextField(
+                                    value = motherEn,
+                                    onValueChange = { motherEn = it },
+                                    label = { Text("Mother's Name (EN)", fontSize = 11.sp) },
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                    }
+
+                    // Address Collapsible Card
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = Color.White),
+                        border = BorderStroke(1.dp, SlateOutline.copy(alpha = 0.85f)),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Column(modifier = Modifier.padding(11.dp)) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { showAddressSection = !showAddressSection }
+                                    .padding(vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    "ঠিকানার বিবরণ (ঐচ্ছিক)",
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 12.5.sp,
+                                    color = SlateText
+                                )
+                                Icon(
+                                    if (showAddressSection) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                    contentDescription = null,
+                                    tint = SlateMuted
+                                )
+                            }
+                            AnimatedVisibility(visible = showAddressSection) {
+                                Column(
+                                    modifier = Modifier.padding(top = 8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        OutlinedTextField(
+                                            value = village,
+                                            onValueChange = { village = it },
+                                            label = { Text("গ্রাম / মহল্লা", fontSize = 11.sp) },
+                                            singleLine = true,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        OutlinedTextField(
+                                            value = post,
+                                            onValueChange = { post = it },
+                                            label = { Text("ডাকঘর", fontSize = 11.sp) },
+                                            singleLine = true,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        OutlinedTextField(
+                                            value = union,
+                                            onValueChange = { union = it },
+                                            label = { Text("ইউনিয়ন / পৌরসভা", fontSize = 11.sp) },
+                                            singleLine = true,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        OutlinedTextField(
+                                            value = upazila,
+                                            onValueChange = { upazila = it },
+                                            label = { Text("উপজেলা / থানা", fontSize = 11.sp) },
+                                            singleLine = true,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                    OutlinedTextField(
+                                        value = district,
+                                        onValueChange = { district = it },
+                                        label = { Text("জেলা", fontSize = 11.sp) },
+                                        singleLine = true,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Class, Roll, Religion, Mobile Card
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = Color.White),
+                        border = BorderStroke(1.dp, SlateOutline.copy(alpha = 0.85f)),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(11.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                "শ্রেণি, রোল, ধর্ম ও মোবাইল (সব ঐচ্ছিক)",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp,
+                                color = SlateText
+                            )
+                            Text(
+                                "শ্রেণি না দিলে অনির্ধারিত হিসেবে যোগ হবে। শ্রেণি দিয়ে রোল ফাঁকা রাখলে রোল বিহীন যুক্ত হবে।",
+                                fontSize = 10.5.sp,
+                                color = SlateMuted
+                            )
+
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                val noneSelected = selectedCls == 0
+                                FilterChip(
+                                    selected = noneSelected,
+                                    onClick = {
+                                        selectedCls = 0
+                                        rollText = "" // শুধু রোল দেওয়া যাবে না
+                                    },
+                                    label = { Text("শ্রেণি ছাড়া", fontSize = 11.sp) },
+                                    colors = appFilterChipColors(),
+                                    border = appFilterChipBorder(noneSelected),
+                                    modifier = Modifier.testTag("birth_cert_cls_none_chip")
+                                )
+                                activeAllowedClasses.forEach { c ->
+                                    val isSel = selectedCls == c
+                                    FilterChip(
+                                        selected = isSel,
+                                        onClick = { selectedCls = c },
+                                        label = { Text(classNameBn(c, settings), fontSize = 11.sp) },
+                                        colors = appFilterChipColors(),
+                                        border = appFilterChipBorder(isSel),
+                                        modifier = Modifier.testTag("birth_cert_cls_${c}_chip")
+                                    )
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedTextField(
+                                    value = if (selectedCls <= 0) "" else rollText,
+                                    onValueChange = { raw ->
+                                        if (selectedCls > 0) {
+                                            rollText = fromBn(raw).filter { it.isDigit() }.take(4)
+                                        }
+                                    },
+                                    enabled = selectedCls > 0,
+                                    label = { Text("রোল (ঐচ্ছিক)", fontSize = 11.5.sp) },
+                                    placeholder = {
+                                        Text(
+                                            if (selectedCls <= 0) "আগে শ্রেণি বেছে নিন" else "ফাঁকা = রোল বিহীন",
+                                            fontSize = 11.sp
+                                        )
+                                    },
+                                    supportingText = {
+                                        Text(
+                                            when {
+                                                selectedCls <= 0 -> "শুধু রোল দেওয়া যাবে না"
+                                                rollText.isBlank() -> "রোল বিহীন যুক্ত হবে"
+                                                else -> "রোল ${bn(rollText)}"
+                                            },
+                                            fontSize = 10.sp
+                                        )
+                                    },
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    modifier = Modifier.weight(1f).testTag("birth_cert_roll_input")
+                                )
+                                OutlinedTextField(
+                                    value = mobileText,
+                                    onValueChange = { mobileText = fromBn(it).filter { ch -> ch.isDigit() || ch == '+' || ch == '-' }.take(16) },
+                                    label = { Text("মোবাইল (ঐচ্ছিক)", fontSize = 11.5.sp) },
+                                    placeholder = { Text("01XXXXXXXXX", fontSize = 11.sp) },
+                                    supportingText = { Text("না দিলেও যুক্ত হবে", fontSize = 10.sp) },
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                                    modifier = Modifier.weight(1.25f).testTag("birth_cert_mobile_input")
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text("ধর্ম:", fontSize = 11.5.sp, color = SlateMuted, fontWeight = FontWeight.Medium)
+                                RELIGIONS.forEach { rel ->
+                                    val isSel = selectedReligion == rel
+                                    FilterChip(
+                                        selected = isSel,
+                                        onClick = { selectedReligion = rel },
+                                        label = { Text(rel, fontSize = 11.sp) },
+                                        colors = appFilterChipColors(),
+                                        border = appFilterChipBorder(isSel)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = SlateOutline.copy(alpha = 0.7f))
+
+                // Footer action bar
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color.White)
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(
+                        onClick = onDismiss,
+                        enabled = !state.saving,
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                    ) {
+                        Text("বাতিল", fontSize = 13.sp)
+                    }
+                    Button(
+                        onClick = {
+                            onSaveStudent(
+                                currentEdited,
+                                selectedCls,
+                                rollInt,
+                                selectedReligion,
+                                mobileText,
+                                if (updateMatchedExisting) duplicateMatch?.id else null
+                            )
+                        },
+                        enabled = canSave,
+                        shape = RoundedCornerShape(11.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = TealPrimary),
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("birth_cert_save_btn")
+                    ) {
+                        if (state.saving) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp,
+                                color = Color.White
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text("সংরক্ষণ হচ্ছে...", fontSize = 13.sp)
+                        } else {
+                            Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(17.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                if (duplicateMatch != null && updateMatchedExisting) "আপডেট করুন" else "শিক্ষার্থী যোগ করুন",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

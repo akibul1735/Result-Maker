@@ -134,6 +134,7 @@ import com.kgps.result.ui.screens.AiAssistantScreen
 import com.kgps.result.ui.screens.AuthScreen
 import com.kgps.result.ui.screens.BasicStudentImportDialog
 import com.kgps.result.ui.screens.BatchStudentEditDialog
+import com.kgps.result.ui.screens.BirthCertScanDialog
 import com.kgps.result.ui.screens.BlankSheetPdfScreen
 import com.kgps.result.ui.screens.BulkSheetScreen
 import com.kgps.result.ui.screens.DashboardScreen
@@ -595,6 +596,7 @@ fun ResultMakerWorkspace(
     val studioStudentId by vm.studioStudentId.collectAsStateWithLifecycle()
     val csvImportState by vm.csvImportState.collectAsStateWithLifecycle()
     val basicStudentImportState by vm.basicStudentImportState.collectAsStateWithLifecycle()
+    val birthCertScanState by vm.birthCertScanState.collectAsStateWithLifecycle()
     val batchEditOpen by vm.batchEditOpen.collectAsStateWithLifecycle()
     val batchEditInitialClass by vm.batchEditInitialClass.collectAsStateWithLifecycle()
     val aiState by vm.aiState.collectAsStateWithLifecycle()
@@ -1043,6 +1045,7 @@ fun ResultMakerWorkspace(
                                     onOpenSettings = { vm.navigate(NavSection.SETTINGS) },
                                     onCsvImport = { vm.openCsvImport("") },
                                     onBasicStudentImport = { vm.openBasicStudentImport("") },
+                                    onOpenBirthCertScan = vm::openBirthCertScanner,
                                     onBatchEdit = { vm.openBatchEdit(null) },
                                     onAiScan = vm::openAiScanner,
                                     onAllPdf = {
@@ -1771,6 +1774,34 @@ fun ResultMakerWorkspace(
                 initialClassFilter = batchEditInitialClass,
                 onDismiss = vm::closeBatchEdit,
                 onApply = vm::batchUpdateStudents
+            )
+        }
+
+        if (birthCertScanState.isOpen) {
+            BirthCertScanDialog(
+                state = birthCertScanState,
+                students = students,
+                settings = settings,
+                permissions = permissions,
+                isGeminiConfigured = isGeminiConfigured,
+                onDismiss = vm::closeBirthCertScanner,
+                onOpenAiSettings = { vm.navigate(NavSection.SETTINGS) },
+                onPickImageUri = vm::loadBirthCertImage,
+                onRotateImage = vm::rotateBirthCertImage90,
+                onClearImage = vm::clearBirthCertImage,
+                onScanWithAi = vm::scanBirthCertWithAi,
+                onParseOfflineText = vm::parseBirthCertTextOffline,
+                onClearError = vm::clearBirthCertError,
+                onSaveStudent = { edited, targetCls, targetRoll, targetRel, targetMob, existingId ->
+                    vm.saveBirthCertStudent(
+                        edited = edited,
+                        cls = targetCls,
+                        roll = targetRoll,
+                        religion = targetRel,
+                        mobile = targetMob,
+                        updateExistingStudentId = existingId
+                    )
+                }
             )
         }
     }

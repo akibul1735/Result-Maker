@@ -249,7 +249,9 @@ fun StudentEditorScreen(
                         overflow = TextOverflow.Ellipsis
                     )
                     val editorSub = buildString {
-                        append("শ্রেণি ${bn(s.cls.toString())} · রোল ${bn(s.roll.toString())}")
+                        append(if (s.cls <= 0) "শ্রেণি অনির্ধারিত" else "শ্রেণি ${bn(s.cls.toString())}")
+                        append(" · ")
+                        append(if (s.roll <= 0) "রোল বিহীন" else "রোল ${bn(s.roll.toString())}")
                         val by = syncMeta?.updatedByName?.trim()
                         if (!by.isNullOrBlank()) append(" · সর্বশেষ: $by")
                     }
@@ -340,7 +342,7 @@ fun StudentEditorScreen(
                         // Tab 0: Tree-Grouped Personal Info
                         TreeGroupCard(
                             title = "পরিচিতি ও শ্রেণি",
-                            subtitle = "${s.name.ifBlank { "নাম লিখুন" }} · রোল ${bn(s.roll.toString())}",
+                            subtitle = "${s.name.ifBlank { "নাম লিখুন" }} · ${if (s.roll <= 0) "রোল বিহীন" else "রোল ${bn(s.roll.toString())}"}",
                             badgeText = s.religion,
                             icon = Icons.Rounded.Badge,
                             expanded = infoExpandedGroup == "identity",
@@ -357,11 +359,14 @@ fun StudentEditorScreen(
                                         }
                                         Box(Modifier.weight(0.8f)) {
                                             EditorTextField(
-                                                "রোল",
-                                                if (s.roll == 0) "" else s.roll.toString(),
+                                                label = if (s.cls <= 0) "রোল (প্রযোজ্য নয়)" else "রোল",
+                                                value = if (s.cls <= 0 || s.roll <= 0) "" else s.roll.toString(),
                                                 number = true,
-                                                enabled = canEditProfile
-                                            ) { s = s.copy(roll = fromBn(it).toIntOrNull() ?: 0) }
+                                                enabled = canEditProfile && s.cls > 0
+                                            ) {
+                                                val parsed = fromBn(it).toIntOrNull() ?: 0
+                                                s = s.copy(roll = if (s.cls <= 0) 0 else parsed.coerceIn(0, 9999))
+                                            }
                                         }
                                     }
                                     Text("শ্রেণি", style = MaterialTheme.typography.labelMedium, color = SlateMuted)
@@ -369,6 +374,18 @@ fun StudentEditorScreen(
                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                                         modifier = Modifier.horizontalScroll(rememberScrollState())
                                     ) {
+                                        if (canEditProfile || s.cls <= 0) {
+                                            val isUnassigned = s.cls <= 0
+                                            FilterChip(
+                                                selected = isUnassigned,
+                                                enabled = canEditProfile,
+                                                onClick = { if (canEditProfile) s = s.copy(cls = 0, roll = 0) },
+                                                colors = appFilterChipColors(),
+                                                border = appFilterChipBorder(isUnassigned, enabled = canEditProfile),
+                                                modifier = Modifier.height(32.dp),
+                                                label = { Text("অনির্ধারিত", fontSize = 11.5.sp, fontWeight = if (isUnassigned) FontWeight.Bold else FontWeight.Normal) }
+                                            )
+                                        }
                                         permissions.effectiveClasses(activeClassIds(settings)).forEach { c ->
                                             val isSel = s.cls == c
                                             FilterChip(
@@ -546,6 +563,10 @@ fun StudentEditorScreen(
                     }
 
                     1 -> {
+                        if (s.cls <= 0) {
+                            ReadOnlyPermissionBanner("এই শিক্ষার্থীর শ্রেণি এখনো নির্ধারিত নয় — নম্বর এন্ট্রির আগে 'তথ্য' ট্যাব থেকে শ্রেণি নির্বাচন করুন।")
+                            return@Column
+                        }
                         val visibleSubs = s.subs().filter { permissions.canViewSubject(it.key) }
                         if (visibleSubs.isEmpty()) {
                             ReadOnlyPermissionBanner("কোনো বিষয়ের নম্বর দেখা বা সম্পাদনার অনুমতি আপনার নেই।")

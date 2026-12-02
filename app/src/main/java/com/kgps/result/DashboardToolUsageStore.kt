@@ -14,7 +14,8 @@ enum class DashboardQuickToolId(
     SEAT_PLAN_PDF("seat_plan_pdf", 5),
     TESTIMONIAL_PDF("testimonial_pdf", 6),
     BATCH_EDIT("batch_edit", 7),
-    DATA_IMPORT("data_import", 8)
+    DATA_IMPORT("data_import", 8),
+    BIRTH_CERT_SCAN("birth_cert_scan", 9)
 }
 
 data class ToolUsageStat(

@@ -51,7 +51,8 @@ data class TeacherPermissions(
     val canManageStudents: Boolean = true,
     val canExportPdf: Boolean = true
 ) {
-    fun canAccessClass(cls: Int): Boolean = allClasses || cls in allowedClasses
+    fun canAccessClass(cls: Int): Boolean =
+        allClasses || cls in allowedClasses || (cls == 0 && canManageStudents)
 
     fun canEditSubject(subKey: String): Boolean = allSubjects || subKey in allowedSubjects
 

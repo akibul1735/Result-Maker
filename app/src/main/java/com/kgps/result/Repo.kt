@@ -222,8 +222,8 @@ object Repo {
             }?.toMap() ?: emptyMap()
             Student(
                 id = idVal,
-                cls = j.optInt("cls", 1).coerceIn(1, 20),
-                roll = j.optInt("roll", i + 1).coerceIn(1, 9999),
+                cls = j.optInt("cls", 1).coerceIn(0, 20),
+                roll = j.optInt("roll", i + 1).coerceIn(0, 9999),
                 name = j.optString("name"),
                 guardian = j.optString("guardian"),
                 village = j.optString("village"),

@@ -55,6 +55,7 @@ service cloud.firestore {
     function classAllowedInProfile(mp, cls) {
       return !('allClasses' in mp) ||
              mp.allClasses == true ||
+             (cls == 0 && canManageInProfile(mp)) ||
              ('allowedClasses' in mp && mp.allowedClasses is list && cls in mp.allowedClasses);
     }
 
@@ -304,8 +305,9 @@ service cloud.firestore {
     }
 
     function isValidStudent(data) {
-      return data.cls is int && data.cls >= 1 && data.cls <= 20 &&
-             data.roll is int && data.roll >= 1 && data.roll <= 9999 &&
+      return data.cls is int && data.cls >= 0 && data.cls <= 20 &&
+             data.roll is int && data.roll >= 0 && data.roll <= 9999 &&
+             (data.cls >= 1 || data.roll == 0) &&
              data.name is string && data.name.size() <= 120 &&
              data.guardian is string && data.guardian.size() <= 120 &&
              data.village is string && data.village.size() <= 120 &&

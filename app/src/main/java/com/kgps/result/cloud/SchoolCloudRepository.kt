@@ -1285,8 +1285,8 @@ class SchoolCloudRepository(
 
         val st = Student(
             id = doc.id,
-            cls = ((doc.get("cls") as? Number)?.toInt() ?: 1).coerceIn(1, 20),
-            roll = ((doc.get("roll") as? Number)?.toInt() ?: 1).coerceAtLeast(1),
+            cls = ((doc.get("cls") as? Number)?.toInt() ?: 1).coerceIn(0, 20),
+            roll = ((doc.get("roll") as? Number)?.toInt() ?: 0).coerceIn(0, 9999),
             name = doc.getString("name").orEmpty(),
             guardian = doc.getString("guardian").orEmpty(),
             village = doc.getString("village").orEmpty(),
@@ -1498,9 +1498,12 @@ object StudentSyncDiffHelper {
         userName: String,
         createdAtValue: Any,
         updatedAtValue: Any
-    ): Map<String, Any> = mapOf(
-        "cls" to s.cls.coerceIn(1, 20),
-        "roll" to s.roll.coerceIn(1, 9999),
+    ): Map<String, Any> {
+        val safeCls = s.cls.coerceIn(0, 20)
+        val safeRoll = if (safeCls == 0) 0 else s.roll.coerceIn(0, 9999)
+        return mapOf(
+            "cls" to safeCls,
+            "roll" to safeRoll,
         "name" to s.name.take(120),
         "guardian" to s.guardian.take(120),
         "village" to s.village.take(120),
@@ -1515,7 +1518,8 @@ object StudentSyncDiffHelper {
         "updatedByName" to userName.take(100),
         "createdAt" to createdAtValue,
         "updatedAt" to updatedAtValue
-    )
+        )
+    }
 
     fun buildUpdateDiff(
         prev: Student,
@@ -1527,12 +1531,12 @@ object StudentSyncDiffHelper {
     ): Map<String, Any>? {
         val updates = LinkedHashMap<String, Any>()
 
-        val prevCls = prev.cls.coerceIn(1, 20)
-        val nextCls = next.cls.coerceIn(1, 20)
+        val prevCls = prev.cls.coerceIn(0, 20)
+        val nextCls = next.cls.coerceIn(0, 20)
         if (prevCls != nextCls) updates["cls"] = nextCls
 
-        val prevRoll = prev.roll.coerceIn(1, 9999)
-        val nextRoll = next.roll.coerceIn(1, 9999)
+        val prevRoll = if (prevCls == 0) 0 else prev.roll.coerceIn(0, 9999)
+        val nextRoll = if (nextCls == 0) 0 else next.roll.coerceIn(0, 9999)
         if (prevRoll != nextRoll) updates["roll"] = nextRoll
 
         if (prev.name.take(120) != next.name.take(120)) updates["name"] = next.name.take(120)

@@ -26,7 +26,8 @@ class DashboardToolUsageTest {
                 DashboardQuickToolId.SEAT_PLAN_PDF,
                 DashboardQuickToolId.TESTIMONIAL_PDF,
                 DashboardQuickToolId.BATCH_EDIT,
-                DashboardQuickToolId.DATA_IMPORT
+                DashboardQuickToolId.DATA_IMPORT,
+                DashboardQuickToolId.BIRTH_CERT_SCAN
             ),
             more
         )

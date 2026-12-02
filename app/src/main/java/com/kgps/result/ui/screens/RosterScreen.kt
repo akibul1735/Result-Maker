@@ -136,10 +136,16 @@ fun RosterScreen(
     val visibleClasses = remember(permissions, availableClassIds) {
         permissions.effectiveClasses(availableClassIds)
     }
+    val hasUnassignedStudents = remember(students, permissions.canManageStudents) {
+        permissions.canManageStudents && students.any { it.cls <= 0 }
+    }
+    val rosterClasses = remember(visibleClasses, hasUnassignedStudents) {
+        if (hasUnassignedStudents) visibleClasses + 0 else visibleClasses
+    }
 
     var query by remember { mutableStateOf("") }
-    var expandedClass by remember(visibleClasses) {
-        mutableStateOf<Int?>(if (cls in visibleClasses) cls else visibleClasses.firstOrNull())
+    var expandedClass by remember(rosterClasses) {
+        mutableStateOf<Int?>(if (cls in rosterClasses) cls else rosterClasses.firstOrNull())
     }
     var expandedStudentIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var pendingDeleteStudent by remember { mutableStateOf<Student?>(null) }
@@ -150,28 +156,30 @@ fun RosterScreen(
     val q = query.trim().lowercase()
     val qDigits = fromBn(q)
 
-    val studentsByClass = remember(students, visibleClasses) {
-        visibleClasses.associateWith { c ->
-            students.filter { it.cls == c }.sortedBy { it.roll }
+    val studentsByClass = remember(students, rosterClasses) {
+        rosterClasses.associateWith { c ->
+            students
+                .filter { if (c == 0) it.cls <= 0 else it.cls == c }
+                .sortedWith(compareBy<Student> { it.roll <= 0 }.thenBy { it.roll }.thenBy { it.name })
         }
     }
     val matchingByClass = remember(studentsByClass, q, qDigits) {
         studentsByClass.mapValues { (_, list) ->
             if (q.isEmpty()) list
             else list.filter {
-                val rollStr = it.roll.toString()
+                val rollStr = if (it.roll <= 0) "" else it.roll.toString()
                 it.name.lowercase().contains(q) ||
-                    (qDigits.isNotEmpty() && rollStr.contains(qDigits)) ||
-                    bn(rollStr).contains(q) ||
+                    (qDigits.isNotEmpty() && rollStr.isNotEmpty() && rollStr.contains(qDigits)) ||
+                    (rollStr.isNotEmpty() && bn(rollStr).contains(q)) ||
                     it.guardian.lowercase().contains(q) ||
                     it.mobile.lowercase().contains(q) ||
                     it.village.lowercase().contains(q)
             }
         }
     }
-    val displayedClasses = remember(visibleClasses, matchingByClass, q) {
-        if (q.isEmpty()) visibleClasses
-        else visibleClasses.filter { matchingByClass[it].orEmpty().isNotEmpty() }
+    val displayedClasses = remember(rosterClasses, matchingByClass, q) {
+        if (q.isEmpty()) rosterClasses
+        else rosterClasses.filter { matchingByClass[it].orEmpty().isNotEmpty() }
     }
 
     Column(
@@ -241,7 +249,7 @@ fun RosterScreen(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 contentPadding = PaddingValues(horizontal = 2.dp)
             ) {
-                items(visibleClasses, key = { "chip_$it" }) { c ->
+                items(rosterClasses, key = { "chip_$it" }) { c ->
                     val cnt = studentsByClass[c]?.size ?: 0
                     val isSelected = q.isEmpty() && expandedClass == c
                     FilterChip(
@@ -250,8 +258,8 @@ fun RosterScreen(
                             if (q.isNotEmpty()) {
                                 query = ""
                                 expandedClass = c
-                                onSelectClass(c)
-                                val idx = visibleClasses.indexOf(c)
+                                if (c > 0) onSelectClass(c)
+                                val idx = rosterClasses.indexOf(c)
                                 if (idx >= 0) {
                                     coroutineScope.launch { listState.animateScrollToItem(idx) }
                                 }
@@ -259,8 +267,8 @@ fun RosterScreen(
                                 expandedClass = null
                             } else {
                                 expandedClass = c
-                                onSelectClass(c)
-                                val idx = visibleClasses.indexOf(c)
+                                if (c > 0) onSelectClass(c)
+                                val idx = rosterClasses.indexOf(c)
                                 if (idx >= 0) {
                                     coroutineScope.launch { listState.animateScrollToItem(idx) }
                                 }
@@ -332,8 +340,8 @@ fun RosterScreen(
                         val isExpanded = if (q.isNotEmpty()) matching.isNotEmpty() else (expandedClass == c)
 
                         TreeGroupCard(
-                            title = "${classNameBn(c, settings)} শ্রেণি",
-                            subtitle = "শ্রেণি শিক্ষক: $teacherName",
+                            title = if (c <= 0) "অনির্ধারিত শ্রেণি" else "${classNameBn(c, settings)} শ্রেণি",
+                            subtitle = if (c <= 0) "জন্ম নিবন্ধন স্ক্যান / শ্রেণিহীন শিক্ষার্থী" else "শ্রেণি শিক্ষক: $teacherName",
                             badgeText = "${bn(allInClass.size.toString())} জন",
                             badgeColor = TealPrimary,
                             badgeContainerColor = TealSoft,
@@ -341,11 +349,11 @@ fun RosterScreen(
                             expanded = isExpanded,
                             headerTestTag = "roster_class_node_$c",
                             onToggle = {
-                                onSelectClass(c)
+                                if (c > 0) onSelectClass(c)
                                 expandedClass = if (expandedClass == c) null else c
                             }
                         ) {
-                        if (permissions.canManageStudents) {
+                        if (permissions.canManageStudents && c > 0) {
                             OutlinedButton(
                                 onClick = { onNewStudentInClass(c) },
                                 modifier = Modifier
@@ -468,12 +476,13 @@ fun RosterScreen(
     }
 
     pendingDeleteStudent?.let { target ->
-        val displayName = target.name.ifBlank { "রোল ${bn(target.roll.toString())}" }
-        val clsName = classNameBn(target.cls, settings)
+        val rollLabel = if (target.roll <= 0) "রোল বিহীন" else "রোল ${bn(target.roll.toString())}"
+        val displayName = target.name.ifBlank { rollLabel }
+        val clsName = if (target.cls <= 0) "অনির্ধারিত শ্রেণি" else "${classNameBn(target.cls, settings)} শ্রেণি"
         BiometricDeleteConfirmDialog(
             title = "শিক্ষার্থী মুছবেন?",
-            description = "$clsName শ্রেণির \"$displayName\" (রোল ${bn(target.roll.toString())})-এর সমস্ত নম্বর, উপস্থিতি ও তথ্য স্থায়ীভাবে মুছে যাবে।",
-            warningDescription = "$clsName শ্রেণির $displayName-কে স্থায়ীভাবে মুছতে আপনার ফিঙ্গারপ্রিন্ট অনুমতি দিন।",
+            description = "$clsName-এর \"$displayName\" ($rollLabel)-এর সমস্ত নম্বর, উপস্থিতি ও তথ্য স্থায়ীভাবে মুছে যাবে।",
+            warningDescription = "$clsName-এর $displayName-কে স্থায়ীভাবে মুছতে আপনার ফিঙ্গারপ্রিন্ট অনুমতি দিন।",
             confirmActionLabel = "ফিঙ্গারপ্রিন্ট অনুমতি দিয়ে মুছুন",
             confirmButtonTestTag = "roster_confirm_delete_btn",
             onDismiss = { pendingDeleteStudent = null },
@@ -573,13 +582,13 @@ private fun StudentDeckCard(
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             Text(
-                                text = "রোল",
+                                text = if (student.roll <= 0) "রোলহীন" else "রোল",
                                 fontSize = 8.5.sp,
                                 color = if (hasData) TealDark else SlateMuted,
                                 fontWeight = FontWeight.Medium
                             )
                             Text(
-                                text = bn(student.roll.toString().padStart(2, '0')),
+                                text = if (student.roll <= 0) "—" else bn(student.roll.toString().padStart(2, '0')),
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 13.5.sp,
                                 color = if (hasData) TealDark else SlateText

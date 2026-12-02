@@ -42,6 +42,7 @@ import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.HourglassTop
 import androidx.compose.material.icons.rounded.LibraryBooks
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.TableChart
@@ -124,6 +125,7 @@ fun DashboardScreen(
     onOpenSettings: () -> Unit,
     onCsvImport: () -> Unit,
     onBasicStudentImport: () -> Unit = {},
+    onOpenBirthCertScan: () -> Unit = {},
     onBatchEdit: () -> Unit,
     onAiScan: () -> Unit,
     onAllPdf: () -> Unit,
@@ -196,6 +198,7 @@ fun DashboardScreen(
         canScanSheet,
         onBatchEdit,
         onAiScan,
+        onOpenBirthCertScan,
         onOpenBlankSheetPdf,
         onOpenSeatPlanPdf,
         onOpenTabulationPdf,
@@ -316,6 +319,18 @@ fun DashboardScreen(
                         tint = TealPrimary,
                         testTag = "dash_import_tools_btn",
                         onClick = { showImportChooserDialog = true }
+                    )
+                )
+                add(
+                    QuickToolSpec(
+                        id = DashboardQuickToolId.BIRTH_CERT_SCAN,
+                        icon = Icons.Rounded.QrCodeScanner,
+                        shortTitle = "জন্ম নিবন্ধন",
+                        title = "জন্ম নিবন্ধন স্ক্যান",
+                        subtitle = "সনদ থেকে শিক্ষার্থী যোগ",
+                        tint = Color(0xFF0E7490),
+                        testTag = "dash_birth_cert_scan_btn",
+                        onClick = onOpenBirthCertScan
                     )
                 )
             }

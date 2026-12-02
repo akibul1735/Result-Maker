@@ -13,10 +13,14 @@ import com.kgps.result.ai.AiChatMessage
 import com.kgps.result.ai.AiModelMode
 import com.kgps.result.ai.AiRepository
 import com.kgps.result.ai.AutoScanResult
+import com.kgps.result.ai.BirthCertOfflineTextParser
+import com.kgps.result.ai.BirthCertPostProcessor
+import com.kgps.result.ai.BirthCertPreprocessor
 import com.kgps.result.ai.ClassSheetImportScope
 import com.kgps.result.ai.ClassSheetKind
 import com.kgps.result.ai.DirectGeminiAiRepository
 import com.kgps.result.ai.DiscoveredGeminiModel
+import com.kgps.result.ai.ExtractedBirthCertificate
 import com.kgps.result.ai.ExtractedClassSheet
 import com.kgps.result.ai.ExtractedMarksheet
 import com.kgps.result.ai.GeminiApiConfig
@@ -92,6 +96,17 @@ enum class NavSection(val route: String, val labelBn: String) {
 data class CsvImportModalState(
     val isOpen: Boolean = false,
     val initialText: String = ""
+)
+
+data class BirthCertScanModalState(
+    val isOpen: Boolean = false,
+    val selectedBitmap: Bitmap? = null,
+    val loadingImage: Boolean = false,
+    val scanning: Boolean = false,
+    val saving: Boolean = false,
+    val error: String? = null,
+    val extracted: ExtractedBirthCertificate? = null,
+    val isDarkThemeDetected: Boolean = false
 )
 
 data class AiAssistantState(
@@ -390,6 +405,11 @@ class ResultMakerViewModel(
 
     private val _basicStudentImportState = MutableStateFlow(CsvImportModalState())
     val basicStudentImportState: StateFlow<CsvImportModalState> = _basicStudentImportState.asStateFlow()
+
+    private val _birthCertScanState = MutableStateFlow(BirthCertScanModalState())
+    val birthCertScanState: StateFlow<BirthCertScanModalState> = _birthCertScanState.asStateFlow()
+    private var birthCertLoadJob: Job? = null
+    private var birthCertScanJob: Job? = null
 
     private val _batchEditOpen = MutableStateFlow(false)
     val batchEditOpen: StateFlow<Boolean> = _batchEditOpen.asStateFlow()
@@ -982,7 +1002,11 @@ class ResultMakerViewModel(
             showMessage("এই শ্রেণিতে শিক্ষার্থী যোগ করার অনুমতি নেই")
             return
         }
-        val nextRoll = (students.value.filter { it.cls == cls }.maxOfOrNull { it.roll } ?: 0) + 1
+        val nextRoll = if (cls <= 0) {
+            0
+        } else {
+            (students.value.filter { it.cls == cls }.maxOfOrNull { it.roll } ?: 0) + 1
+        }
         _editReturnSection.value = returnTo
         _editingStudent.value = createEmptyStudent(cls, nextRoll)
     }
@@ -1515,7 +1539,9 @@ class ResultMakerViewModel(
         viewModelScope.launch {
             cloudRepo.deleteStudent(school.id, id)
                 .onSuccess {
-                    val label = target.name.ifBlank { "রোল ${bn(target.roll.toString())}" }
+                    val label = target.name.ifBlank {
+                        if (target.roll <= 0) "রোল বিহীন শিক্ষার্থী" else "রোল ${bn(target.roll.toString())}"
+                    }
                     showMessage("$label মুছে ফেলা হয়েছে")
                 }
                 .onFailure { e ->
@@ -3793,6 +3819,239 @@ class ResultMakerViewModel(
         val tid = templateId.trim().uppercase().takeIf { it.length >= 6 } ?: return null
         return cloudRepo.fetchSheetTemplate(schoolId, tid).getOrNull()?.also { fetched ->
             withContext(Dispatchers.IO) { sheetTemplateCache.put(fetched) }
+        }
+    }
+
+    // ---------- Birth Registration Certificate Scanner ----------
+
+    fun openBirthCertScanner() {
+        if (!activePermissions.value.canManageStudents) {
+            showMessage("নতুন শিক্ষার্থী যোগ বা স্ক্যান করার অনুমতি আপনার নেই")
+            return
+        }
+        _birthCertScanState.value = BirthCertScanModalState(isOpen = true)
+    }
+
+    fun closeBirthCertScanner() {
+        birthCertLoadJob?.cancel()
+        birthCertScanJob?.cancel()
+        _birthCertScanState.value = BirthCertScanModalState()
+    }
+
+    fun clearBirthCertError() {
+        _birthCertScanState.update { it.copy(error = null) }
+    }
+
+    fun clearBirthCertImage() {
+        birthCertLoadJob?.cancel()
+        birthCertScanJob?.cancel()
+        _birthCertScanState.update {
+            it.copy(
+                selectedBitmap = null,
+                loadingImage = false,
+                scanning = false,
+                error = null,
+                extracted = null,
+                isDarkThemeDetected = false
+            )
+        }
+    }
+
+    fun loadBirthCertImage(uri: Uri, autoScanAfterLoad: Boolean = false) {
+        birthCertLoadJob?.cancel()
+        birthCertScanJob?.cancel()
+        _birthCertScanState.update {
+            it.copy(
+                loadingImage = true,
+                scanning = false,
+                error = null,
+                extracted = null
+            )
+        }
+        birthCertLoadJob = viewModelScope.launch {
+            try {
+                val decoded = withContext(Dispatchers.IO) {
+                    VisionImageOptimizer.decodeUriBitmap(appContext, uri, 2200)
+                }
+                if (decoded == null) {
+                    _birthCertScanState.update {
+                        it.copy(
+                            loadingImage = false,
+                            error = "ছবিটি পড়া যায়নি — স্পষ্ট ছবি বা স্ক্রিনশট নির্বাচন করে আবার চেষ্টা করুন।"
+                        )
+                    }
+                    return@launch
+                }
+                val isDark = withContext(Dispatchers.Default) {
+                    BirthCertPreprocessor.isDarkThemeImage(decoded)
+                }
+                _birthCertScanState.update {
+                    it.copy(
+                        loadingImage = false,
+                        selectedBitmap = decoded,
+                        isDarkThemeDetected = isDark,
+                        error = null
+                    )
+                }
+                if (autoScanAfterLoad && isGeminiConfigured.value) {
+                    scanBirthCertWithAi()
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _birthCertScanState.update {
+                    it.copy(
+                        loadingImage = false,
+                        error = e.message ?: "ছবি লোড করা যায়নি"
+                    )
+                }
+            }
+        }
+    }
+
+    fun rotateBirthCertImage90() {
+        val current = _birthCertScanState.value.selectedBitmap ?: return
+        if (_birthCertScanState.value.loadingImage || _birthCertScanState.value.scanning) return
+        viewModelScope.launch {
+            val rotated = withContext(Dispatchers.Default) {
+                VisionImageOptimizer.rotate90Clockwise(current)
+            }
+            _birthCertScanState.update {
+                it.copy(selectedBitmap = rotated, error = null)
+            }
+        }
+    }
+
+    fun scanBirthCertWithAi(hintNote: String = "") {
+        val bmp = _birthCertScanState.value.selectedBitmap ?: run {
+            _birthCertScanState.update { it.copy(error = "আগে জন্ম নিবন্ধন সনদের ছবি তুলুন বা নির্বাচন করুন।") }
+            return
+        }
+        if (_birthCertScanState.value.scanning) return
+        birthCertScanJob?.cancel()
+        _birthCertScanState.update { it.copy(scanning = true, error = null) }
+        birthCertScanJob = viewModelScope.launch {
+            try {
+                val res = aiRepository.analyzeBirthCertificateImage(bmp, hintNote)
+                _birthCertScanState.update {
+                    it.copy(
+                        scanning = false,
+                        extracted = res,
+                        isDarkThemeDetected = it.isDarkThemeDetected || res.darkThemeDetected,
+                        error = if (!res.hasAnyCoreData) {
+                            "ছবি থেকে জন্ম নিবন্ধনের তথ্য স্পষ্টভাবে পড়া যায়নি। ছবি ঘুরিয়ে বা ক্রপ করে আবার চেষ্টা করুন।"
+                        } else null
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _birthCertScanState.update {
+                    it.copy(
+                        scanning = false,
+                        error = e.message ?: "জন্ম নিবন্ধন সনদ স্ক্যান করা যায়নি।"
+                    )
+                }
+            }
+        }
+    }
+
+    fun parseBirthCertTextOffline(rawText: String) {
+        val clean = rawText.trim()
+        if (clean.isEmpty()) {
+            _birthCertScanState.update { it.copy(error = "পেস্ট করার মতো কোনো টেক্সট পাওয়া যায়নি।") }
+            return
+        }
+        val parsed = BirthCertOfflineTextParser.parse(clean)
+        _birthCertScanState.update {
+            it.copy(
+                extracted = parsed,
+                error = if (!parsed.hasAnyCoreData) {
+                    "টেক্সট থেকে জন্ম নিবন্ধন তথ্য শনাক্ত হয়নি — নিচের ঘরে হাতে সম্পাদনা করতে পারেন।"
+                } else null
+            )
+        }
+    }
+
+    fun saveBirthCertStudent(
+        edited: ExtractedBirthCertificate,
+        cls: Int,
+        roll: Int,
+        religion: String,
+        mobile: String,
+        updateExistingStudentId: String?,
+        onSaved: () -> Unit = {}
+    ) {
+        val school = activeSchool.value ?: return
+        val perm = school.permissionsFor(currentUserId)
+        if (!perm.canManageStudents) {
+            showMessage("শিক্ষার্থী যোগ বা সম্পাদনার অনুমতি আপনার নেই")
+            return
+        }
+        BirthCertPostProcessor.validateClassRollRule(cls, roll)?.let { msg ->
+            _birthCertScanState.update { it.copy(error = msg) }
+            showMessage(msg)
+            return
+        }
+        if (!perm.canAccessClass(cls)) {
+            val msg = "নির্বাচিত শ্রেণিতে শিক্ষার্থী যোগ করার অনুমতি আপনার নেই"
+            _birthCertScanState.update { it.copy(error = msg) }
+            showMessage(msg)
+            return
+        }
+        if (edited.nameBn.isBlank() && edited.nameEn.isBlank()) {
+            val msg = "কমপক্ষে শিক্ষার্থীর নাম দিন"
+            _birthCertScanState.update { it.copy(error = msg) }
+            return
+        }
+
+        val existingTarget = updateExistingStudentId?.let { id ->
+            students.value.find { it.id == id }
+        }
+        val plan = BirthCertPostProcessor.buildStudentSavePlan(
+            extracted = edited,
+            cls = cls,
+            roll = roll,
+            religion = religion,
+            mobile = mobile,
+            existingTarget = existingTarget,
+            settings = settings.value,
+            isAdmin = school.isAdmin(currentUserId)
+        )
+        val safeStudent = sanitizeStudentForPermissions(plan.student, existingTarget, perm)
+        if (safeStudent == null) {
+            showMessage("এই শ্রেণিতে শিক্ষার্থী সংরক্ষণের অনুমতি আপনার নেই")
+            return
+        }
+
+        _birthCertScanState.update { it.copy(saving = true, error = null) }
+        viewModelScope.launch {
+            if (plan.settingsChanged && school.isAdmin(currentUserId)) {
+                cloudRepo.updateSchoolSettings(school, plan.updatedSettings).onFailure { e ->
+                    _birthCertScanState.update { it.copy(saving = false, error = friendlyFirestoreErrorMessage(e)) }
+                    return@launch
+                }
+            }
+            cloudRepo.upsertStudent(school.id, safeStudent, existingTarget)
+                .onSuccess {
+                    if (safeStudent.cls > 0 && perm.canAccessClass(safeStudent.cls)) {
+                        _selectedClass.value = safeStudent.cls
+                    }
+                    val enNote = if (plan.autoSavedEnglishLabels.isNotEmpty()) {
+                        " · ইংরেজি তথ্য অটো-সেভ"
+                    } else ""
+                    val clsLabel = if (safeStudent.cls <= 0) "শ্রেণি অনির্ধারিত" else "${classNameBn(safeStudent.cls, plan.updatedSettings)} শ্রেণি"
+                    val rollLabel = if (safeStudent.roll <= 0) "রোল বিহীন" else "রোল ${bn(safeStudent.roll.toString())}"
+                    val actionWord = if (existingTarget != null) "আপডেট" else "যুক্ত"
+                    showMessage("${safeStudent.name} ($clsLabel, $rollLabel) $actionWord হয়েছে$enNote")
+                    closeBirthCertScanner()
+                    onSaved()
+                }
+                .onFailure { e ->
+                    val errMsg = friendlyFirestoreErrorMessage(e)
+                    _birthCertScanState.update { it.copy(saving = false, error = errMsg) }
+                    showMessage(errMsg)
+                }
         }
     }
 }
