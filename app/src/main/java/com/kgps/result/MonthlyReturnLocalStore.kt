@@ -109,8 +109,8 @@ object MonthlyReturnLocalStore {
                 month = month,
                 meta = MonthlyReturnSchoolMeta(
                     schoolName = fallbackSettings.school,
-                    bnFontId = fallbackSettings.pdfFont.ifBlank { "noto_serif" },
-                    enFontId = fallbackSettings.pdfEnglishFont.ifBlank { "times_new_roman" }
+                    bnFontId = "nikosh",
+                    enFontId = "arimo"
                 )
             )
         }
@@ -172,7 +172,7 @@ object MonthlyReturnLocalStore {
     }
 
     fun encodeReportJson(r: MonthlyReturnReport): JSONObject = JSONObject().apply {
-        put("schemaVersion", 1)
+        put("schemaVersion", 2)
         put("year", r.year)
         put("month", r.month)
         put("manualWorkingDays", r.manualWorkingDays ?: JSONObject.NULL)
@@ -434,6 +434,12 @@ object MonthlyReturnLocalStore {
             def.copy(value = savedItemsByKey[def.key] ?: def.value)
         }
 
+        val schemaVersion = o.optInt("schemaVersion", 1)
+        val rawBnFont = mo.optString("bnFontId", "nikosh").ifBlank { "nikosh" }
+        val rawEnFont = mo.optString("enFontId", "arimo").ifBlank { "arimo" }
+        val resolvedBnFont = if (schemaVersion < 2 && rawBnFont == "noto_serif") "nikosh" else rawBnFont
+        val resolvedEnFont = if (schemaVersion < 2 && rawEnFont == "times_new_roman") "arimo" else rawEnFont
+
         val meta = MonthlyReturnSchoolMeta(
             schoolName = mo.optString("schoolName"),
             schoolNumber = mo.optString("schoolNumber"),
@@ -494,8 +500,8 @@ object MonthlyReturnLocalStore {
             minTeacherSlots = mo.optInt("minTeacherSlots", 7).coerceIn(1, 20),
             trimEmptyTeacherSlots = mo.optBoolean("trimEmptyTeacherSlots", false),
             showEnglishMonthInAttendanceCorner = mo.optBoolean("showEnglishMonthInAttendanceCorner", true),
-            bnFontId = mo.optString("bnFontId", "noto_serif").ifBlank { "noto_serif" },
-            enFontId = mo.optString("enFontId", "times_new_roman").ifBlank { "times_new_roman" }
+            bnFontId = resolvedBnFont,
+            enFontId = resolvedEnFont
         )
 
         val teachers = buildList {

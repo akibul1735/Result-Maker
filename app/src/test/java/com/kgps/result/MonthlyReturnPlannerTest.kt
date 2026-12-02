@@ -210,4 +210,31 @@ class MonthlyReturnPlannerTest {
         assertEquals(1, cls1.hinduGirls)
         assertFalse(base.meta.schoolName == imported.meta.schoolName)
     }
+
+    @Test
+    fun defaultReturnFontIsNikoshArimoAndUpgradesLegacyV1Only() {
+        val defaultMeta = MonthlyReturnSchoolMeta()
+        assertEquals("nikosh", defaultMeta.bnFontId)
+        assertEquals("arimo", defaultMeta.enFontId)
+
+        // Legacy schemaVersion 1 with old template default upgrades to nikosh + arimo
+        val legacyV1 = """
+            {"schemaVersion":1,"year":2026,"month":12,"meta":{"bnFontId":"noto_serif","enFontId":"times_new_roman"}}
+        """.trimIndent()
+        val upgraded = MonthlyReturnLocalStore.decodeReportJson(legacyV1)
+        assertEquals("nikosh", upgraded.meta.bnFontId)
+        assertEquals("arimo", upgraded.meta.enFontId)
+
+        // User-selected fonts in schemaVersion 2 stay preserved
+        val customV2 = MonthlyReturnReport(
+            year = 2026,
+            month = 12,
+            meta = MonthlyReturnSchoolMeta(bnFontId = "noto_serif", enFontId = "times_new_roman")
+        )
+        val decodedV2 = MonthlyReturnLocalStore.decodeReportJson(
+            MonthlyReturnLocalStore.encodeReportJson(customV2).toString()
+        )
+        assertEquals("noto_serif", decodedV2.meta.bnFontId)
+        assertEquals("times_new_roman", decodedV2.meta.enFontId)
+    }
 }

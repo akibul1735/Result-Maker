@@ -267,8 +267,8 @@ data class MonthlyReturnSchoolMeta(
     val minTeacherSlots: Int = 7,
     val trimEmptyTeacherSlots: Boolean = false,
     val showEnglishMonthInAttendanceCorner: Boolean = true,
-    val bnFontId: String = "noto_serif",
-    val enFontId: String = "times_new_roman"
+    val bnFontId: String = "nikosh",
+    val enFontId: String = "arimo"
 )
 
 data class MonthlyReturnReport(
