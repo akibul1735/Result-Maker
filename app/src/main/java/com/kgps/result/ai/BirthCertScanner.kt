@@ -82,6 +82,12 @@ data class ExtractedBirthCertificate(
 
     val hasAnyEnglishField: Boolean
         get() = nameEn.isNotBlank() || fatherEn.isNotBlank() || motherEn.isNotBlank()
+
+    val isBarcodeVerified: Boolean
+        get() = verifiedByBarcodeBrn.isNotBlank() && verifiedByBarcodeBrn == birthRegNo
+
+    val hasBarcodeMismatch: Boolean
+        get() = verifiedByBarcodeBrn.isNotBlank() && birthRegNo.isNotBlank() && verifiedByBarcodeBrn != birthRegNo
 }
 
 data class BirthCertSavePlan(
@@ -359,19 +365,59 @@ object BirthCertPostProcessor {
 
     fun normalizeDigitsToEn(raw: String): String = fromBn(raw).trim()
 
-    fun normalizeBrn17(rawBrn: String, barcodeBrn: String = ""): Pair<String, List<String>> {
+    fun normalizeBrn17(
+        rawBrn: String,
+        barcodeBrn: String = "",
+        dobYear: Int? = null
+    ): Pair<String, List<String>> {
         val notes = mutableListOf<String>()
         val barcodeDigits = fromBn(barcodeBrn).filter { it.isDigit() }
         val ocrDigits = fromBn(rawBrn).filter { it.isDigit() }
+
+        if (barcodeDigits.length == 17 && ocrDigits.length == 17) {
+            if (ocrDigits == barcodeDigits) {
+                return ocrDigits to notes
+            }
+            val ocrYear = ocrDigits.take(4).toIntOrNull()
+            val barYear = barcodeDigits.take(4).toIntOrNull()
+            val diffCount = ocrDigits.indices.count { ocrDigits[it] != barcodeDigits[it] }
+
+            return when {
+                dobYear != null && ocrYear == dobYear && barYear != dobYear -> {
+                    notes += "সতর্কতা: ছবির লিখিত জন্ম নিবন্ধন নম্বর ($ocrDigits) ও বারকোডের নম্বর ($barcodeDigits) ভিন্ন। জন্মসাল (${bn(dobYear.toString())}) অনুযায়ী লিখিত নম্বর রাখা হয়েছে — অনুগ্রহ করে সনদটি যাচাই করুন।"
+                    ocrDigits to notes
+                }
+                dobYear != null && barYear == dobYear && ocrYear != dobYear -> {
+                    notes += "সতর্কতা: লিখিত নম্বর ($ocrDigits) ও বারকোডের নম্বর ($barcodeDigits) ভিন্ন। জন্মসাল (${bn(dobYear.toString())}) অনুযায়ী বারকোডের নম্বর নেওয়া হয়েছে — অনুগ্রহ করে যাচাই করুন।"
+                    barcodeDigits to notes
+                }
+                ocrDigits.take(4) == barcodeDigits.take(4) && diffCount <= 2 -> {
+                    notes += "বারকোড/QR থেকে ১৭ সংখ্যার নিবন্ধন নম্বর ($barcodeDigits) নিশ্চিত করা হয়েছে (লিখিত পাঠে সামান্য পার্থক্য ছিল: $ocrDigits)।"
+                    barcodeDigits to notes
+                }
+                else -> {
+                    notes += "সতর্কতা: ছবির লিখিত জন্ম নিবন্ধন নম্বর ($ocrDigits) ও বারকোডের নম্বর ($barcodeDigits) মিলছে না — অনুগ্রহ করে মূল সনদ যাচাই করুন।"
+                    ocrDigits to notes
+                }
+            }
+        }
+
         if (barcodeDigits.length == 17) {
-            if (ocrDigits.length == 17 && ocrDigits != barcodeDigits) {
+            if (dobYear != null && barcodeDigits.take(4).toIntOrNull() != dobYear) {
+                notes += "সতর্কতা: বারকোডের নম্বর ($barcodeDigits) ও জন্মতারিখের সাল (${bn(dobYear.toString())}) মিলছে না — অনুগ্রহ করে যাচাই করুন।"
+            } else if (ocrDigits.isNotBlank() && ocrDigits != barcodeDigits) {
                 notes += "বারকোড/QR থেকে ১৭ সংখ্যার নিবন্ধন নম্বর স্বয়ংক্রিয়ভাবে নিশ্চিত করা হয়েছে।"
             }
             return barcodeDigits to notes
         }
+
         if (ocrDigits.length == 17) {
+            if (dobYear != null && ocrDigits.take(4).toIntOrNull() != dobYear) {
+                notes += "সতর্কতা: জন্ম নিবন্ধন নম্বরের প্রথম ৪ অঙ্ক (${ocrDigits.take(4)}) ও জন্মতারিখের সাল (${bn(dobYear.toString())}) ভিন্ন — অনুগ্রহ করে যাচাই করুন।"
+            }
             return ocrDigits to notes
         }
+
         if (ocrDigits.isNotBlank()) {
             notes += "জন্ম নিবন্ধন নম্বর ১৭ সংখ্যার কম বা বেশি (${bn(ocrDigits.length.toString())} অঙ্ক) — অনুগ্রহ করে যাচাই করুন।"
         }
@@ -789,9 +835,14 @@ object BirthCertPostProcessor {
         val fmt = BirthCertFormat.fromWire(rawFmt).let { parsed ->
             if (parsed == BirthCertFormat.UNKNOWN && darkThemeDetected) BirthCertFormat.EVERIFY_WEB_SCREENSHOT else parsed
         }
-        val (brn, brnNotes) = normalizeBrn17(clean("brn").ifBlank { clean("birthRegNo") }, hints.barcodeBrn17)
         val dobWords = clean("dobWords")
         val (dob, dobNotes) = normalizeDob(clean("dob"), dobWords)
+        val dobYear = Regex("(\\d{4})\\s*$").find(fromBn(dob))?.groupValues?.getOrNull(1)?.toIntOrNull()
+        val (brn, brnNotes) = normalizeBrn17(
+            rawBrn = clean("brn").ifBlank { clean("birthRegNo") },
+            barcodeBrn = hints.barcodeBrn17,
+            dobYear = dobYear
+        )
         val sex = normalizeSex(clean("sex"))
         val addressBn = clean("addressBn").ifBlank { clean("permanentAddress") }
         val addressEn = clean("addressEn")

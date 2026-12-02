@@ -260,4 +260,27 @@ class BirthCertScannerTest {
         )
         assertEquals("st_existing", byNameFather?.id)
     }
+
+    @Test
+    fun `conflicting barcode BRN does not overwrite DOB-matching printed BRN and flags mismatch warning`() {
+        val json = """
+            {
+              "fmt": "BDRIS_DIGITAL_RULE_9_10",
+              "brn": "19891915450001694",
+              "dob": "01/01/1989",
+              "sex": "Male",
+              "nameBn": "মোঃ দেলোয়ার হোসেন"
+            }
+        """.trimIndent()
+
+        val extracted = BirthCertPostProcessor.parseFromJson(
+            rawText = json,
+            hints = BirthCertBarcodeHints(barcodeBrn17 = "20026112358134941")
+        )
+
+        assertEquals("19891915450001694", extracted.birthRegNo)
+        assertFalse(extracted.isBarcodeVerified)
+        assertTrue(extracted.hasBarcodeMismatch)
+        assertTrue(extracted.confidenceNotes.any { it.startsWith("সতর্কতা:") && it.contains("20026112358134941") })
+    }
 }

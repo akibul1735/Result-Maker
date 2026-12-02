@@ -655,7 +655,7 @@ fun BirthCertScanDialog(
                                     )
                                 }
                             }
-                            if (ext.verifiedByBarcodeBrn.isNotBlank()) {
+                            if (ext.isBarcodeVerified) {
                                 Surface(
                                     color = Color(0xFFE8F5E9),
                                     border = BorderStroke(1.dp, EmeraldGrade.copy(alpha = 0.4f)),
@@ -675,27 +675,61 @@ fun BirthCertScanDialog(
                                         )
                                     }
                                 }
+                            } else if (ext.hasBarcodeMismatch) {
+                                Surface(
+                                    color = RoseBg,
+                                    border = BorderStroke(1.dp, RoseDanger.copy(alpha = 0.45f)),
+                                    shape = RoundedCornerShape(50),
+                                    modifier = Modifier.testTag("birth_cert_barcode_mismatch_badge")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = RoseDanger, modifier = Modifier.size(13.dp))
+                                        Text(
+                                            "বারকোড অমিল",
+                                            fontSize = 10.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = RoseDanger
+                                        )
+                                    }
+                                }
                             }
                         }
 
                         if (ext.confidenceNotes.isNotEmpty()) {
+                            val hasCriticalWarning = ext.hasBarcodeMismatch ||
+                                ext.confidenceNotes.any { it.startsWith("সতর্কতা") }
                             Surface(
-                                color = AmberBg,
-                                border = BorderStroke(1.dp, AmberBorder),
+                                color = if (hasCriticalWarning) RoseBg else AmberBg,
+                                border = BorderStroke(1.dp, if (hasCriticalWarning) RoseDanger.copy(alpha = 0.45f) else AmberBorder),
                                 shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = Modifier.fillMaxWidth().testTag("birth_cert_notes_banner")
                             ) {
                                 Column(
                                     modifier = Modifier.padding(9.dp),
-                                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
                                     ext.confidenceNotes.forEach { note ->
+                                        val isWarn = note.startsWith("সতর্কতা")
                                         Row(
                                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                                             verticalAlignment = Alignment.Top
                                         ) {
-                                            Icon(Icons.Rounded.Info, contentDescription = null, tint = AmberNotice, modifier = Modifier.size(14.dp).padding(top = 2.dp))
-                                            Text(note, fontSize = 11.sp, color = SlateText)
+                                            Icon(
+                                                imageVector = if (isWarn) Icons.Rounded.WarningAmber else Icons.Rounded.Info,
+                                                contentDescription = null,
+                                                tint = if (isWarn) RoseDanger else AmberNotice,
+                                                modifier = Modifier.size(15.dp).padding(top = 2.dp)
+                                            )
+                                            Text(
+                                                text = note,
+                                                fontSize = 11.sp,
+                                                color = if (isWarn) RoseDanger else SlateText,
+                                                fontWeight = if (isWarn) FontWeight.SemiBold else FontWeight.Normal
+                                            )
                                         }
                                     }
                                 }
