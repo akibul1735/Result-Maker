@@ -105,6 +105,7 @@ import com.kgps.result.ResolvedMonthlyReturn
 import com.kgps.result.Settings
 import com.kgps.result.Student
 import com.kgps.result.bn
+import com.kgps.result.fiscalYearLabelBn
 import com.kgps.result.returnMonthNameBn
 import com.kgps.result.ui.theme.SlateBg
 import com.kgps.result.ui.theme.SlateMuted
@@ -157,6 +158,7 @@ fun MonthlyReturnScreen(
     val scope = rememberCoroutineScope()
 
     var activeYm by remember { mutableStateOf(MonthlyReturnLocalStore.loadActiveYearMonth(ctx)) }
+    var fiscalStartMonth by remember { mutableIntStateOf(MonthlyReturnLocalStore.loadFiscalYearStartMonth(ctx)) }
     var report by remember {
         mutableStateOf(
             MonthlyReturnLocalStore.loadOrInitializeMonth(ctx, activeYm.first, activeYm.second, settings)
@@ -164,11 +166,13 @@ fun MonthlyReturnScreen(
     }
     var savedMonths by remember { mutableStateOf(MonthlyReturnLocalStore.listSavedMonths(ctx)) }
     var earlierMonths by remember {
-        mutableStateOf(MonthlyReturnLocalStore.loadSameYearEarlierMonths(ctx, activeYm.first, activeYm.second))
+        mutableStateOf(
+            MonthlyReturnLocalStore.loadSameYearEarlierMonths(ctx, activeYm.first, activeYm.second, fiscalStartMonth)
+        )
     }
 
-    val resolved = remember(report, earlierMonths) {
-        MonthlyReturnPlanner.resolve(report, earlierMonths)
+    val resolved = remember(report, earlierMonths, fiscalStartMonth) {
+        MonthlyReturnPlanner.resolve(report, earlierMonths, fiscalStartMonth)
     }
 
     // null = full preview only; 0 = তথ্যাবলী overlay; 1 = সেটিংস ও ফন্ট overlay
@@ -201,6 +205,13 @@ fun MonthlyReturnScreen(
         savedMonths = MonthlyReturnLocalStore.listSavedMonths(ctx)
     }
 
+    fun updateFiscalStartMonth(startMonth: Int) {
+        val valid = com.kgps.result.normalizeFiscalYearStartMonth(startMonth)
+        MonthlyReturnLocalStore.saveFiscalYearStartMonth(ctx, valid)
+        fiscalStartMonth = valid
+        earlierMonths = MonthlyReturnLocalStore.loadSameYearEarlierMonths(ctx, report.year, report.month, valid)
+    }
+
     fun switchMonth(targetYear: Int, targetMonth: Int, copyCurrentBaseline: Boolean = true) {
         MonthlyReturnLocalStore.saveActiveYearMonth(ctx, targetYear, targetMonth)
         activeYm = targetYear to targetMonth
@@ -216,7 +227,7 @@ fun MonthlyReturnScreen(
                 MonthlyReturnLocalStore.loadOrInitializeMonth(ctx, targetYear, targetMonth, settings)
             }
         report = loaded
-        earlierMonths = MonthlyReturnLocalStore.loadSameYearEarlierMonths(ctx, targetYear, targetMonth)
+        earlierMonths = MonthlyReturnLocalStore.loadSameYearEarlierMonths(ctx, targetYear, targetMonth, fiscalStartMonth)
         savedMonths = MonthlyReturnLocalStore.listSavedMonths(ctx)
     }
 
@@ -291,9 +302,9 @@ fun MonthlyReturnScreen(
                             )
                             Column(Modifier.weight(1f)) {
                                 Text(
-                                    text = report.monthTitleBn,
+                                    text = "${report.monthTitleBn} · ${fiscalYearLabelBn(report.year, report.month, fiscalStartMonth)}",
                                     fontWeight = FontWeight.Bold,
-                                    fontSize = 12.sp,
+                                    fontSize = 11.5.sp,
                                     color = TealDark,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -742,6 +753,8 @@ fun MonthlyReturnScreen(
                                     } else {
                                         MiscAndPdfSettingsGroupEditor(
                                             resolved = resolved,
+                                            fiscalStartMonth = fiscalStartMonth,
+                                            onUpdateFiscalStartMonth = ::updateFiscalStartMonth,
                                             onUpdateReport = ::updateReport,
                                             onRequestFullReset = { showHiddenResetDialog = true }
                                         )
@@ -823,7 +836,11 @@ fun MonthlyReturnScreen(
         MonthlyReturnMonthManagerDialog(
             currentYear = report.year,
             currentMonth = report.month,
+            fiscalStartMonth = fiscalStartMonth,
             savedMonths = savedMonths,
+            onUpdateFiscalStartMonth = { m ->
+                updateFiscalStartMonth(m)
+            },
             onSwitchMonth = { y, m, copyCurrent ->
                 switchMonth(y, m, copyCurrent)
                 showMonthManagerDialog = false
@@ -837,6 +854,7 @@ fun MonthlyReturnScreen(
                     report = fresh
                     savedMonths = MonthlyReturnLocalStore.listSavedMonths(ctx)
                 }
+                earlierMonths = MonthlyReturnLocalStore.loadSameYearEarlierMonths(ctx, report.year, report.month, fiscalStartMonth)
                 onShowMessage("সংরক্ষিত মাস মুছে ফেলা হয়েছে")
             },
             onDismiss = { showMonthManagerDialog = false }
@@ -1048,6 +1066,9 @@ private fun RenderReturnGroupEditor(
         MonthlyReturnGroupId.READING_FLUENCY -> ReadingFluencyGroupEditor(resolved, onUpdateReport)
         MonthlyReturnGroupId.LAST_FINAL_EXAM -> LastFinalExamGroupEditor(resolved, onUpdateReport)
         MonthlyReturnGroupId.BASELINE_SURVEY -> BaselineSurveyGroupEditor(resolved, onUpdateReport)
-        MonthlyReturnGroupId.MISC_SETTINGS -> MiscAndPdfSettingsGroupEditor(resolved, onUpdateReport)
+        MonthlyReturnGroupId.MISC_SETTINGS -> MiscAndPdfSettingsGroupEditor(
+            resolved = resolved,
+            onUpdateReport = onUpdateReport
+        )
     }
 }

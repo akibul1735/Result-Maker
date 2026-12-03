@@ -8,6 +8,7 @@ import org.w3c.dom.Element
 import org.w3c.dom.Node
 import java.io.ByteArrayInputStream
 import java.math.BigDecimal
+import java.util.Locale
 import java.util.zip.ZipInputStream
 import javax.xml.XMLConstants
 import javax.xml.parsers.DocumentBuilderFactory
@@ -15,6 +16,18 @@ import javax.xml.parsers.DocumentBuilderFactory
 object XlsxImporter {
 
     private const val MAX_ENTRY_BYTES = 20 * 1024 * 1024 // 20 MB per XML entry
+
+    private val SUMMARY_SHEET_KEYS = setOf(
+        XlsxExporter.SHEET_SCHOOL_SUMMARY,
+        XlsxExporter.SHEET_RESULT_STATS,
+        XlsxExporter.SHEET_MONTHLY_RETURN
+    ).map(::normalizeSheetTitleKey).toSet()
+
+    private fun normalizeSheetTitleKey(raw: String): String =
+        raw.trim().replace(Regex("\\s+"), " ").lowercase(Locale.ROOT)
+
+    fun isSummarySheetName(sheetName: String): Boolean =
+        normalizeSheetTitleKey(sheetName) in SUMMARY_SHEET_KEYS
 
     data class ImportedSheet(
         val name: String,
@@ -83,7 +96,8 @@ object XlsxImporter {
 
     fun importWorkbookAsCsvText(bytes: ByteArray, defaultCls: Int? = null): String {
         val sheets = parseWorkbookSheets(bytes).filter { s ->
-            s.rows.any { row -> row.any { it.isNotBlank() } }
+            !isSummarySheetName(s.name) &&
+                s.rows.any { row -> row.any { it.isNotBlank() } }
         }
         if (sheets.isEmpty()) return ""
 
@@ -131,6 +145,12 @@ object XlsxImporter {
                 contextSubjectKey = parsed.detectedSubjectKey,
                 contextTerm = parsed.detectedTerm
             )
+            val hasRollOrName = detectedCols.any {
+                it.targetType == "standard" && (it.targetKey == "roll" || it.targetKey == "name")
+            }
+            val hasMarkCol = detectedCols.any { it.targetType == "mark" }
+            if (!hasRollOrName && !hasMarkCol) continue
+
             val clsColIdx = detectedCols.indexOfFirst { it.targetType == "standard" && it.targetKey == "cls" }
             val inferredClsText = inferSheetClassText(sheet.name, parsed.detectedCls, defaultCls)
 

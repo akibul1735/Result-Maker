@@ -22,6 +22,78 @@ fun returnMonthNameEn(month: Int): String =
 fun returnMonthKey(year: Int, month: Int): String =
     "%04d-%02d".format(year.coerceIn(2000, 2100), month.coerceIn(1, 12))
 
+const val DEFAULT_FISCAL_YEAR_START_MONTH = 7 // সরকারি বছর: জুলাই–জুন
+
+fun normalizeFiscalYearStartMonth(startMonth: Int): Int = startMonth.coerceIn(1, 12)
+
+fun fiscalYearEndMonth(startMonth: Int = DEFAULT_FISCAL_YEAR_START_MONTH): Int {
+    val s = normalizeFiscalYearStartMonth(startMonth)
+    return if (s == 1) 12 else s - 1
+}
+
+fun fiscalYearStartYear(
+    year: Int,
+    month: Int,
+    startMonth: Int = DEFAULT_FISCAL_YEAR_START_MONTH
+): Int {
+    val s = normalizeFiscalYearStartMonth(startMonth)
+    val m = month.coerceIn(1, 12)
+    return if (s == 1 || m >= s) year else year - 1
+}
+
+fun fiscalYearEndYear(
+    year: Int,
+    month: Int,
+    startMonth: Int = DEFAULT_FISCAL_YEAR_START_MONTH
+): Int {
+    val s = normalizeFiscalYearStartMonth(startMonth)
+    val startY = fiscalYearStartYear(year, month, s)
+    return if (s == 1) startY else startY + 1
+}
+
+fun fiscalYearKey(
+    year: Int,
+    month: Int,
+    startMonth: Int = DEFAULT_FISCAL_YEAR_START_MONTH
+): String {
+    val s = normalizeFiscalYearStartMonth(startMonth)
+    val startY = fiscalYearStartYear(year, month, s)
+    val endY = fiscalYearEndYear(year, month, s)
+    return if (s == 1) "%04d".format(startY) else "%04d-%04d".format(startY, endY)
+}
+
+fun fiscalYearRangeLabelBn(startMonth: Int = DEFAULT_FISCAL_YEAR_START_MONTH): String {
+    val s = normalizeFiscalYearStartMonth(startMonth)
+    val e = fiscalYearEndMonth(s)
+    return "${returnMonthNameBn(s)} – ${returnMonthNameBn(e)}"
+}
+
+fun fiscalYearLabelBn(
+    year: Int,
+    month: Int,
+    startMonth: Int = DEFAULT_FISCAL_YEAR_START_MONTH
+): String {
+    val s = normalizeFiscalYearStartMonth(startMonth)
+    val startY = fiscalYearStartYear(year, month, s)
+    val endY = fiscalYearEndYear(year, month, s)
+    val yearSpan = if (startY == endY) bn(startY.toString()) else "${bn(startY.toString())}–${bn(endY.toString())}"
+    return "$yearSpan (${fiscalYearRangeLabelBn(s)})"
+}
+
+fun isMonthEarlierInSameFiscalYear(
+    candidateYear: Int,
+    candidateMonth: Int,
+    targetYear: Int,
+    targetMonth: Int,
+    startMonth: Int = DEFAULT_FISCAL_YEAR_START_MONTH
+): Boolean {
+    val s = normalizeFiscalYearStartMonth(startMonth)
+    if (fiscalYearStartYear(candidateYear, candidateMonth, s) != fiscalYearStartYear(targetYear, targetMonth, s)) {
+        return false
+    }
+    return (candidateYear * 12 + candidateMonth.coerceIn(1, 12)) < (targetYear * 12 + targetMonth.coerceIn(1, 12))
+}
+
 fun daysInGregorianMonth(year: Int, month: Int): Int {
     val cal = GregorianCalendar(year, (month - 1).coerceIn(0, 11), 1)
     return cal.getActualMaximum(Calendar.DAY_OF_MONTH)

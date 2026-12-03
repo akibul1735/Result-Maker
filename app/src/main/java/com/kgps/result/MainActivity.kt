@@ -115,12 +115,11 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
-import com.google.firebase.firestore.FirebaseFirestore
 import com.kgps.result.backup.AutoBackupManager
 import com.kgps.result.backup.AutoBackupStatus
 import com.kgps.result.cloud.CloudSessionState
 import com.kgps.result.cloud.LocalPreviewSchoolGateway
-import com.kgps.result.cloud.SchoolCloudRepository
+import com.kgps.result.cloud.LocalUserSchoolGateway
 import com.kgps.result.cloud.SchoolWorkspace
 import com.kgps.result.cloud.TeacherPermissions
 import com.kgps.result.cloud.attemptAutoSignIn
@@ -183,6 +182,12 @@ class MainActivity : FragmentActivity() {
             val rootContext = LocalContext.current
             var appFontId by remember { mutableStateOf(Repo.loadAppFont(rootContext)) }
             var appEnglishFontId by remember { mutableStateOf(Repo.loadAppEnglishFont(rootContext)) }
+            val onRefreshAppFonts = remember(rootContext) {
+                {
+                    appFontId = Repo.loadAppFont(rootContext)
+                    appEnglishFontId = Repo.loadAppEnglishFont(rootContext)
+                }
+            }
             ResultMakerTheme(
                 appFontId = appFontId,
                 appEnglishFontId = appEnglishFontId
@@ -197,7 +202,8 @@ class MainActivity : FragmentActivity() {
                     onSelectAppEnglishFont = { nextFont ->
                         appEnglishFontId = nextFont
                         Repo.saveAppEnglishFont(rootContext, nextFont)
-                    }
+                    },
+                    onRefreshAppFonts = onRefreshAppFonts
                 )
             }
         }
@@ -251,7 +257,8 @@ private fun AppRoot(
     appFontId: String,
     appEnglishFontId: String,
     onSelectAppFont: (String) -> Unit,
-    onSelectAppEnglishFont: (String) -> Unit
+    onSelectAppEnglishFont: (String) -> Unit,
+    onRefreshAppFonts: () -> Unit
 ) {
     val context = LocalContext.current
     val previewEmulator = remember { isPreviewEmulator() }
@@ -274,7 +281,8 @@ private fun AppRoot(
                         currentUserDisplayName = LocalPreviewSchoolGateway.PREVIEW_NAME,
                         currentUserEmail = LocalPreviewSchoolGateway.PREVIEW_EMAIL,
                         initialLocalSnapshot = localSeed,
-                        isLocalPreviewMode = true
+                        isLocalPreviewMode = true,
+                        onUiFontsChanged = onRefreshAppFonts
                     )
                 }
             }
@@ -371,21 +379,26 @@ private fun AppRoot(
             key = user.uid,
             factory = viewModelFactory {
                 initializer {
-                    val dbId = appContext.getString(R.string.firestore_database_id).trim()
-                    val db = FirebaseFirestore.getInstance(dbId)
-                    val cloudRepo = SchoolCloudRepository(db)
+                    val localGateway = LocalUserSchoolGateway(
+                        appContext = appContext,
+                        userId = user.uid,
+                        userDisplayName = user.displayName.orEmpty(),
+                        userEmail = user.email.orEmpty()
+                    )
                     val autoBackupManager = AutoBackupManager(appContext, user.uid)
                     val localSeed = Repo.load(appContext)
                     ResultMakerViewModel(
                         appContext = appContext,
-                        cloudRepo = cloudRepo,
+                        cloudRepo = localGateway,
                         autoBackupManager = autoBackupManager,
                         contentResolver = appContext.contentResolver,
                         currentUserId = user.uid,
                         currentUserDisplayName = user.displayName.orEmpty(),
                         currentUserEmail = user.email.orEmpty(),
                         initialLocalSnapshot = localSeed,
-                        isLocalPreviewMode = false
+                        isLocalPreviewMode = false,
+                        isBlankSeedInstall = localGateway.isBlankSeedInstall,
+                        onUiFontsChanged = onRefreshAppFonts
                     )
                 }
             }
@@ -449,6 +462,19 @@ private fun AuthenticatedWorkspaceHost(
         val sender = pendingDriveConsent ?: return@LaunchedEffect
         driveConsentLauncher.launch(IntentSenderRequest.Builder(sender).build())
     }
+
+    val pendingSecondaryDriveConsent by vm.pendingSecondaryDriveConsent.collectAsStateWithLifecycle()
+    val secondaryDriveConsentLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        vm.handleSecondaryDriveConsentIntentResult(result.resultCode, result.data)
+    }
+    LaunchedEffect(pendingSecondaryDriveConsent) {
+        val sender = pendingSecondaryDriveConsent ?: return@LaunchedEffect
+        secondaryDriveConsentLauncher.launch(IntentSenderRequest.Builder(sender).build())
+    }
+
+    val startupDriveRestorePrompt by vm.startupDriveRestorePrompt.collectAsStateWithLifecycle()
 
     Box(Modifier.fillMaxSize()) {
         when (val state = sessionState) {
@@ -545,6 +571,112 @@ private fun AuthenticatedWorkspaceHost(
             ) {
                 ResultMakerSnackbarHost(snackbarHostState)
             }
+        }
+
+        startupDriveRestorePrompt?.let { prompt ->
+            BackHandler(enabled = !prompt.busy) {
+                vm.dismissStartupRestoreAndKeepCurrent()
+            }
+            AlertDialog(
+                onDismissRequest = {
+                    if (!prompt.busy) vm.dismissStartupRestoreAndKeepCurrent()
+                },
+                modifier = Modifier.testTag("startup_drive_restore_dialog"),
+                title = {
+                    Text(
+                        text = if (prompt.needsDriveConsentFirst) {
+                            "Google Drive ব্যাকআপ যাচাই করুন"
+                        } else {
+                            "Google Drive-এ পূর্বের ব্যাকআপ পাওয়া গেছে"
+                        },
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 16.sp
+                    )
+                },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (prompt.needsDriveConsentFirst) {
+                            Text(
+                                text = "নতুন ডিভাইস বা নতুন ইনস্টল শনাক্ত হয়েছে। আপনার Google Drive-এ আগের বিদ্যালয়ের ডেটা বা ব্যাকআপ আছে কি না তা খুঁজতে অনুমতি দিন।",
+                                fontSize = 13.sp,
+                                color = SlateText
+                            )
+                        } else {
+                            val discovery = prompt.discovery
+                            if (discovery != null) {
+                                Text(
+                                    text = buildString {
+                                        if (discovery.schoolName.isNotBlank()) {
+                                            append("বিদ্যালয়: ${discovery.schoolName}\n")
+                                        }
+                                        if (discovery.schoolYear.isNotBlank()) {
+                                            append("শিক্ষাবর্ষ: ${bn(discovery.schoolYear)} · ")
+                                        }
+                                        if (discovery.studentCount > 0) {
+                                            append("শিক্ষার্থী: ${bn(discovery.studentCount.toString())} জন\n")
+                                        }
+                                        if (discovery.hasModularSync) {
+                                            append("মডুলার সিঙ্ক ফাইল: ${bn(discovery.chunkCount.toString())}টি\n")
+                                        }
+                                        discovery.latestFullBackupFile?.let { f ->
+                                            append("সর্বশেষ পূর্ণ ব্যাকআপ: ${f.name}")
+                                        }
+                                    }.trim(),
+                                    fontSize = 12.5.sp,
+                                    color = SlateText
+                                )
+                            }
+                            Text(
+                                text = "আগের তথ্য ফিরিয়ে আনতে \"রিস্টোর করুন\" চাপুন। ডিভাইস পরিবর্তন করলেও পুরোনো ডিভাইসের কোনো ব্যাকআপ মুছে ফেলা হবে না।",
+                                fontSize = 12.sp,
+                                color = SlateMuted
+                            )
+                        }
+                        if (!prompt.error.isNullOrBlank()) {
+                            Text(
+                                text = prompt.error,
+                                fontSize = 11.5.sp,
+                                color = RoseDanger
+                            )
+                        }
+                        if (prompt.busy) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = TealPrimary)
+                                Text("Google Drive যাচাই ও রিস্টোর হচ্ছে...", fontSize = 12.sp, color = TealDark)
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            if (prompt.needsDriveConsentFirst) {
+                                vm.confirmStartupDriveConsentCheck()
+                            } else {
+                                vm.restoreAllFromDriveNow()
+                            }
+                        },
+                        enabled = !prompt.busy,
+                        modifier = Modifier.testTag("startup_drive_restore_confirm_btn")
+                    ) {
+                        Text(
+                            if (prompt.needsDriveConsentFirst) "Drive খুঁজুন" else "রিস্টোর করুন"
+                        )
+                    }
+                },
+                dismissButton = {
+                    TextButton(
+                        onClick = { vm.dismissStartupRestoreAndKeepCurrent() },
+                        enabled = !prompt.busy,
+                        modifier = Modifier.testTag("startup_drive_restore_dismiss_btn")
+                    ) {
+                        Text("পরে করব")
+                    }
+                }
+            )
         }
     }
 }
@@ -1775,7 +1907,13 @@ fun ResultMakerWorkspace(
                                     onLeaveSchool = vm::leaveActiveSchool,
                                     onToggleLocalAutoBackup = vm::toggleLocalAutoBackup,
                                     onSetLocalBackupFolder = vm::setLocalBackupFolder,
+                                    onToggleDriveSync = vm::toggleDriveSync,
+                                    onSyncDriveNow = vm::syncDriveNow,
+                                    onRestoreAllFromDrive = vm::restoreAllFromDriveNow,
                                     onToggleDriveAutoBackup = vm::toggleDriveAutoBackup,
+                                    onToggleSecondaryDriveBackup = vm::toggleSecondaryDriveBackup,
+                                    onSelectSecondaryDriveAccount = vm::setSecondaryDriveAccount,
+                                    onBackupSecondaryDriveNow = { vm.backupSecondaryDriveNow(enableOnSuccess = false) },
                                     onToggleCsvAutoBackup = vm::toggleCsvAutoBackup,
                                     onSetCsvBackupFolder = vm::setCsvBackupFolder,
                                     onSelectCsvHeaderStyle = vm::setCsvHeaderStyle,
@@ -2112,7 +2250,7 @@ private fun ResultMakerTopBar(
                                 text = if (isLocalPreviewMode) {
                                     "● প্রিভিউ (অফলাইন)"
                                 } else {
-                                    "● লাইভ · ${bn(activeSchool.memberUids.size.toString())} জন"
+                                    "● লোকাল + Drive"
                                 },
                                 fontSize = 9.5.sp,
                                 fontWeight = FontWeight.SemiBold,

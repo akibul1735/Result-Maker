@@ -1,5 +1,7 @@
 package com.kgps.result.ui.screens
 
+import android.accounts.AccountManager
+import android.app.Activity
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
@@ -108,15 +110,19 @@ import com.kgps.result.BENGALI_PDF_FONT_LIST
 import com.kgps.result.CsvHeaderStyle
 import com.kgps.result.CustomClassDef
 import com.kgps.result.CustomFieldDef
+import com.kgps.result.DEFAULT_FISCAL_YEAR_START_MONTH
 import com.kgps.result.DPE_LOGO_LIST
 import com.kgps.result.ENGLISH_APP_FONT_LIST
 import com.kgps.result.ENGLISH_PDF_FONT_LIST
+import com.kgps.result.MonthlyReturnLocalStore
 import com.kgps.result.PdfGen
+import com.kgps.result.RETURN_MONTH_NAMES_BN
 import com.kgps.result.Repo
 import com.kgps.result.Settings
 import com.kgps.result.Student
 import com.kgps.result.activeClassIds
 import com.kgps.result.activeSchoolClasses
+import com.kgps.result.fiscalYearRangeLabelBn
 import com.kgps.result.ai.DiscoveredGeminiModel
 import com.kgps.result.backup.AutoBackupStatus
 import com.kgps.result.backup.BackupFileRetentionMode
@@ -222,7 +228,13 @@ fun SettingsScreen(
     onLeaveSchool: () -> Unit,
     onToggleLocalAutoBackup: (Boolean) -> Unit,
     onSetLocalBackupFolder: (Uri?) -> Unit,
+    onToggleDriveSync: (Boolean) -> Unit = {},
+    onSyncDriveNow: () -> Unit = {},
+    onRestoreAllFromDrive: () -> Unit = {},
     onToggleDriveAutoBackup: (Boolean) -> Unit,
+    onToggleSecondaryDriveBackup: (Boolean) -> Unit = {},
+    onSelectSecondaryDriveAccount: (String) -> Unit = {},
+    onBackupSecondaryDriveNow: () -> Unit = {},
     onToggleCsvAutoBackup: (Boolean) -> Unit,
     onSetCsvBackupFolder: (Uri?) -> Unit,
     onSelectCsvHeaderStyle: (CsvHeaderStyle) -> Unit,
@@ -288,6 +300,18 @@ fun SettingsScreen(
 
     var pendingCsvExportCls by remember { mutableStateOf<Int?>(null) }
     var pendingCsvTemplateCls by remember { mutableStateOf(1) }
+    var fiscalStartMonth by remember { mutableIntStateOf(MonthlyReturnLocalStore.loadFiscalYearStartMonth(ctx)) }
+
+    val secondaryDriveAccountLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val email = result.data?.getStringExtra(AccountManager.KEY_ACCOUNT_NAME)?.trim().orEmpty()
+            if (email.isNotBlank()) {
+                onSelectSecondaryDriveAccount(email)
+            }
+        }
+    }
 
     val csvExportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
         if (uri != null) {
@@ -345,7 +369,10 @@ fun SettingsScreen(
                     students = students.filter { it.cls in allowed },
                     customFields = settings.customFields,
                     style = backupStatus.csvHeaderStyle,
-                    classes = allowed
+                    classes = allowed,
+                    settings = settings,
+                    monthlyReturns = MonthlyReturnLocalStore.loadAllSavedReports(ctx),
+                    fiscalStartMonth = MonthlyReturnLocalStore.loadFiscalYearStartMonth(ctx)
                 )
                 ctx.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
                 onShowMessage("প্রতিটি শ্রেণি আলাদা ট্যাবে Excel (.xlsx) সংরক্ষিত হয়েছে")
@@ -385,11 +412,13 @@ fun SettingsScreen(
     val jsonExportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri != null) {
             try {
-                val fullJson = onBuildBackupJson?.invoke() ?: Repo.toJson(
+                val fullJson = onBuildBackupJson?.invoke() ?: Repo.toFullJson(
+                    ctx = ctx,
                     list = students,
                     st = settings,
                     reportPrefs = Repo.loadReportBackupPrefs(ctx),
-                    sheetTemplates = SheetTemplateCache(ctx).getAll()
+                    sheetTemplates = SheetTemplateCache(ctx).getAll(),
+                    includeBinaryAssets = true
                 )
                 ctx.contentResolver.openOutputStream(uri)?.use {
                     it.write(fullJson.toByteArray(Charsets.UTF_8))
@@ -643,6 +672,72 @@ fun SettingsScreen(
                                 modifier = Modifier.fillMaxWidth().testTag("settings_save_school_btn")
                             ) {
                                 Text("বিদ্যালয়ের তথ্য সংরক্ষণ করুন")
+                            }
+                        }
+
+                        Spacer(Modifier.height(4.dp))
+                        Surface(
+                            color = TealSoft,
+                            border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.25f)),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            "মাসিক রিটার্নের সরকারি অর্থবছর",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = TealDark
+                                        )
+                                        Text(
+                                            "বর্তমান হিসাব: ${fiscalYearRangeLabelBn(fiscalStartMonth)} (নৈমিত্তিক ছুটি ও বছর হিসাব)",
+                                            fontSize = 10.5.sp,
+                                            color = SlateMuted
+                                        )
+                                    }
+                                    if (fiscalStartMonth != DEFAULT_FISCAL_YEAR_START_MONTH) {
+                                        TextButton(
+                                            onClick = {
+                                                fiscalStartMonth = DEFAULT_FISCAL_YEAR_START_MONTH
+                                                MonthlyReturnLocalStore.saveFiscalYearStartMonth(ctx, DEFAULT_FISCAL_YEAR_START_MONTH)
+                                                onShowMessage("সরকারি বছর নির্ধারিত হয়েছে: ${fiscalYearRangeLabelBn(DEFAULT_FISCAL_YEAR_START_MONTH)}")
+                                            },
+                                            modifier = Modifier.testTag("settings_fiscal_reset_july_btn")
+                                        ) {
+                                            Text("জুলাই–জুন", fontSize = 11.sp)
+                                        }
+                                    }
+                                }
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    RETURN_MONTH_NAMES_BN.forEachIndexed { idx, monthName ->
+                                        val monthNum = idx + 1
+                                        val selected = fiscalStartMonth == monthNum
+                                        FilterChip(
+                                            selected = selected,
+                                            onClick = {
+                                                fiscalStartMonth = monthNum
+                                                MonthlyReturnLocalStore.saveFiscalYearStartMonth(ctx, monthNum)
+                                                onShowMessage("অর্থবছরের শুরু মাস: ${fiscalYearRangeLabelBn(monthNum)}")
+                                            },
+                                            label = { Text(monthName, fontSize = 10.5.sp) },
+                                            colors = appFilterChipColors(),
+                                            border = appFilterChipBorder(selected),
+                                            modifier = Modifier.testTag("settings_fiscal_month_$monthNum")
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -1451,12 +1546,16 @@ fun SettingsScreen(
             // Category 3: Data, Backup & Import/Export
             SettingsCategoryHeader(title = "ব্যাকআপ, ইমপোর্ট ও ডাটা", icon = Icons.Rounded.Backup)
 
-            val autoBackupActive = backupStatus.localEnabled || backupStatus.driveEnabled || backupStatus.csvEnabled
+            val autoBackupActive = backupStatus.localEnabled ||
+                backupStatus.driveSyncEnabled ||
+                backupStatus.driveEnabled ||
+                backupStatus.secondaryDriveEnabled ||
+                backupStatus.csvEnabled
             val thirdFmt = if (backupStatus.csvBackupFormat == CsvBackupFormat.CSV) "CSV" else "Excel"
             SettingsTrackedGroup(
                 groupKey = "backup",
-                title = "অটো ব্যাকআপ (লোকাল · Drive · $thirdFmt)",
-                subtitle = "লোকাল: ${if (backupStatus.localEnabled) "চালু" else "বন্ধ"} · Drive: ${if (backupStatus.driveEnabled) "চালু" else "বন্ধ"} · $thirdFmt: ${if (backupStatus.csvEnabled) "চালু" else "বন্ধ"}",
+                title = "অটো ব্যাকআপ ও সিঙ্ক (লোকাল · Drive · $thirdFmt)",
+                subtitle = "সিঙ্ক: ${if (backupStatus.driveSyncEnabled) "চালু" else "বন্ধ"} · Drive পূর্ণ: ${if (backupStatus.driveEnabled) "চালু" else "বন্ধ"} · সেকেন্ডারি: ${if (backupStatus.secondaryDriveEnabled) "চালু" else "বন্ধ"}",
                 badgeText = if (autoBackupActive) "চালু" else "বন্ধ",
                 badgeColor = if (autoBackupActive) EmeraldGrade else SlateMuted,
                 badgeContainerColor = if (autoBackupActive) TealSoft else MaterialTheme.colorScheme.surfaceVariant,
@@ -1467,7 +1566,26 @@ fun SettingsScreen(
                     backupStatus = backupStatus,
                     onBackupNowAll = onBackupNowAll,
                     onBackupLocalNow = onBackupLocalNow,
+                    onToggleDriveSync = onToggleDriveSync,
+                    onSyncDriveNow = onSyncDriveNow,
+                    onRestoreAllFromDrive = onRestoreAllFromDrive,
                     onBackupDriveNow = onBackupDriveNow,
+                    onToggleSecondaryDriveBackup = onToggleSecondaryDriveBackup,
+                    onPickSecondaryDriveEmail = {
+                        @Suppress("DEPRECATION")
+                        val intent = AccountManager.newChooseAccountIntent(
+                            null,
+                            null,
+                            arrayOf("com.google"),
+                            null,
+                            null,
+                            null,
+                            null
+                        )
+                        secondaryDriveAccountLauncher.launch(intent)
+                    },
+                    onClearSecondaryDriveEmail = { onSelectSecondaryDriveAccount("") },
+                    onBackupSecondaryDriveNow = onBackupSecondaryDriveNow,
                     onBackupCsvNow = { showInstantExportDialog = true },
                     onToggleLocalAutoBackup = onToggleLocalAutoBackup,
                     onPickLocalFolder = { folderPickerLauncher.launch(null) },

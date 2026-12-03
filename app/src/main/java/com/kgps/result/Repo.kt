@@ -52,7 +52,13 @@ data class BackupBundle(
     val students: List<Student>,
     val settings: Settings,
     val reportPrefs: ReportBackupPrefs? = null,
-    val sheetTemplates: List<BlankSheetQrMeta> = emptyList()
+    val sheetTemplates: List<BlankSheetQrMeta> = emptyList(),
+    val monthlyReturnsJson: String? = null,
+    val admitCardJson: String? = null,
+    val seatPlanJson: String? = null,
+    val testimonialJson: String? = null,
+    val blankSheetJson: String? = null,
+    val appPrefsJson: String? = null
 )
 
 object Repo {
@@ -85,10 +91,24 @@ object Repo {
         list: List<Student>,
         st: Settings,
         reportPrefs: ReportBackupPrefs? = null,
-        sheetTemplates: List<BlankSheetQrMeta> = emptyList()
+        sheetTemplates: List<BlankSheetQrMeta> = emptyList(),
+        monthlyReturnsJson: String? = null,
+        admitCardJson: String? = null,
+        seatPlanJson: String? = null,
+        testimonialJson: String? = null,
+        blankSheetJson: String? = null,
+        appPrefsJson: String? = null
     ): String {
+        val hasV3Sections = listOf(
+            monthlyReturnsJson,
+            admitCardJson,
+            seatPlanJson,
+            testimonialJson,
+            blankSheetJson,
+            appPrefsJson
+        ).any { !it.isNullOrBlank() }
         val o = JSONObject()
-        o.put("version", 2)
+        o.put("version", if (hasV3Sections) 3 else 2)
         o.put("school", st.school)
         o.put("schoolAddress", st.schoolAddress)
         o.put("year", st.year)
@@ -114,12 +134,7 @@ object Repo {
             }
         })
         if (reportPrefs != null) {
-            o.put("reportPrefs", JSONObject().apply {
-                put("includeClassHighest", reportPrefs.includeClassHighest)
-                put("includeSummaryTable", reportPrefs.includeSummaryTable)
-                put("summaryTableColumns", ReportSummaryColumn.serializeList(reportPrefs.summaryTableColumns))
-                put("showCoverAddress", reportPrefs.showCoverAddress)
-            })
+            o.put("reportPrefs", reportBackupPrefsToJson(reportPrefs))
         }
         if (sheetTemplates.isNotEmpty()) {
             o.put("sheetTemplates", JSONArray().also { arr ->
@@ -127,6 +142,24 @@ object Repo {
                     arr.put(com.kgps.result.cloud.SheetTemplateJson.serialize(tmpl))
                 }
             })
+        }
+        monthlyReturnsJson?.takeIf { it.isNotBlank() }?.let { raw ->
+            runCatching { o.put("monthlyReturns", JSONObject(raw)) }
+        }
+        admitCardJson?.takeIf { it.isNotBlank() }?.let { raw ->
+            runCatching { o.put("admitCard", JSONObject(raw)) }
+        }
+        seatPlanJson?.takeIf { it.isNotBlank() }?.let { raw ->
+            runCatching { o.put("seatPlan", JSONObject(raw)) }
+        }
+        testimonialJson?.takeIf { it.isNotBlank() }?.let { raw ->
+            runCatching { o.put("testimonial", JSONObject(raw)) }
+        }
+        blankSheetJson?.takeIf { it.isNotBlank() }?.let { raw ->
+            runCatching { o.put("blankSheet", JSONObject(raw)) }
+        }
+        appPrefsJson?.takeIf { it.isNotBlank() }?.let { raw ->
+            runCatching { o.put("appPrefs", JSONObject(raw)) }
         }
         val a = JSONArray()
         list.forEach { s ->
@@ -141,6 +174,44 @@ object Repo {
         }
         o.put("students", a)
         return o.toString()
+    }
+
+    fun toFullJson(
+        ctx: Context,
+        list: List<Student>,
+        st: Settings,
+        reportPrefs: ReportBackupPrefs? = loadReportBackupPrefs(ctx),
+        sheetTemplates: List<BlankSheetQrMeta> = emptyList(),
+        includeBinaryAssets: Boolean = true
+    ): String {
+        val monthlyJson = runCatching { MonthlyReturnLocalStore.exportBackupJson(ctx).toString() }.getOrNull()
+        val admitJson = runCatching { AdmitCardLocalStore.exportAllJson(ctx, includeSignatureBase64 = includeBinaryAssets).toString() }.getOrNull()
+        val seatJson = runCatching { SeatPlanLocalStore.exportAllJson(ctx).toString() }.getOrNull()
+        val testimonialJson = runCatching { TestimonialLocalStore.exportAllJson(ctx, includeAssetsBase64 = includeBinaryAssets).toString() }.getOrNull()
+        val blankJson = runCatching { BlankSheetLocalStore.exportAllJson(ctx).toString() }.getOrNull()
+        val appPrefsJson = runCatching {
+            JSONObject().apply {
+                val ui = exportAppUiPrefsJson(ctx)
+                val keys = ui.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    put(k, ui.get(k))
+                }
+                put("toolUsage", DashboardToolUsageStore.exportAllJson(ctx))
+            }.toString()
+        }.getOrNull()
+        return toJson(
+            list = list,
+            st = st,
+            reportPrefs = reportPrefs,
+            sheetTemplates = sheetTemplates,
+            monthlyReturnsJson = monthlyJson,
+            admitCardJson = admitJson,
+            seatPlanJson = seatJson,
+            testimonialJson = testimonialJson,
+            blankSheetJson = blankJson,
+            appPrefsJson = appPrefsJson
+        )
     }
 
     private fun intMap(j: JSONObject?): Map<Int, String> =
@@ -241,7 +312,13 @@ object Repo {
             students = list,
             settings = st,
             reportPrefs = reportPrefs,
-            sheetTemplates = sheetTemplates
+            sheetTemplates = sheetTemplates,
+            monthlyReturnsJson = o.optJSONObject("monthlyReturns")?.toString(),
+            admitCardJson = o.optJSONObject("admitCard")?.toString(),
+            seatPlanJson = o.optJSONObject("seatPlan")?.toString(),
+            testimonialJson = o.optJSONObject("testimonial")?.toString(),
+            blankSheetJson = o.optJSONObject("blankSheet")?.toString(),
+            appPrefsJson = o.optJSONObject("appPrefs")?.toString()
         )
     }
 
@@ -273,7 +350,51 @@ object Repo {
         )
     }
 
-    fun saveReportBackupPrefs(ctx: Context, prefs: ReportBackupPrefs) {
+    private const val KEY_REPORT_PREFS_UPDATED_AT_MS = "report_prefs_updated_at_ms"
+
+    fun reportBackupPrefsToJson(prefs: ReportBackupPrefs): JSONObject = JSONObject().apply {
+        val cleanedCols = prefs.summaryTableColumns.distinct().ifEmpty { ReportSummaryColumn.DEFAULT_SELECTED }
+        put("includeClassHighest", prefs.includeClassHighest)
+        put("includeSummaryTable", prefs.includeSummaryTable)
+        put("summaryTableColumns", ReportSummaryColumn.serializeList(cleanedCols))
+        put("showCoverAddress", prefs.showCoverAddress)
+    }
+
+    fun exportReportBackupPrefsJson(ctx: Context): JSONObject {
+        val rp = ctx.applicationContext.getSharedPreferences("kgps_report_prefs", Context.MODE_PRIVATE)
+        return reportBackupPrefsToJson(loadReportBackupPrefs(ctx)).apply {
+            put("updatedAtMs", rp.getLong(KEY_REPORT_PREFS_UPDATED_AT_MS, 0L))
+        }
+    }
+
+    fun importReportBackupPrefsJson(ctx: Context, obj: JSONObject?, onlyIfNewer: Boolean = false): ReportBackupPrefs? {
+        if (obj == null) return null
+        val rp = ctx.applicationContext.getSharedPreferences("kgps_report_prefs", Context.MODE_PRIVATE)
+        val localUpdated = rp.getLong(KEY_REPORT_PREFS_UPDATED_AT_MS, 0L)
+        val remoteUpdated = obj.optLong("updatedAtMs", 0L)
+        if (onlyIfNewer && localUpdated > 0L && remoteUpdated in 1L until localUpdated) return null
+
+        val parsed = ReportBackupPrefs(
+            includeClassHighest = obj.optBoolean("includeClassHighest", false),
+            includeSummaryTable = obj.optBoolean("includeSummaryTable", false),
+            summaryTableColumns = ReportSummaryColumn.deserializeList(obj.optString("summaryTableColumns", "")),
+            showCoverAddress = obj.optBoolean("showCoverAddress", true)
+        )
+        LocalDataChangeBus.runWithoutEmitting {
+            saveReportBackupPrefs(
+                ctx = ctx,
+                prefs = parsed,
+                updatedAtMs = if (remoteUpdated > 0L) remoteUpdated else System.currentTimeMillis()
+            )
+        }
+        return parsed
+    }
+
+    fun saveReportBackupPrefs(
+        ctx: Context,
+        prefs: ReportBackupPrefs,
+        updatedAtMs: Long = System.currentTimeMillis()
+    ) {
         val cleanedCols = prefs.summaryTableColumns.distinct().ifEmpty { ReportSummaryColumn.DEFAULT_SELECTED }
         ctx.applicationContext.getSharedPreferences("kgps_report_prefs", Context.MODE_PRIVATE)
             .edit()
@@ -281,7 +402,9 @@ object Repo {
             .putBoolean("include_summary_table", prefs.includeSummaryTable)
             .putString("summary_table_columns", ReportSummaryColumn.serializeList(cleanedCols))
             .putBoolean("show_cover_address", prefs.showCoverAddress)
+            .putLong(KEY_REPORT_PREFS_UPDATED_AT_MS, updatedAtMs)
             .apply()
+        LocalDataChangeBus.emitAreaChanged(LocalDataArea.REPORT_PREFS)
     }
 
     // ---------- CSV ----------
@@ -1585,6 +1708,7 @@ object Repo {
     private const val KEY_PDF_FONT_OVERRIDE = "pdf_font_override"
     private const val KEY_PDF_ENGLISH_FONT_OVERRIDE = "pdf_english_font_override"
     private const val KEY_SCHOOL_ADDRESS_OVERRIDE = "school_address_override"
+    private const val KEY_UI_PREFS_UPDATED_AT_MS = "ui_prefs_updated_at_ms"
 
     fun loadAppFont(ctx: Context): String {
         val saved = ctx.getSharedPreferences(APP_UI_PREFS, Context.MODE_PRIVATE)
@@ -1599,7 +1723,9 @@ object Repo {
         ctx.getSharedPreferences(APP_UI_PREFS, Context.MODE_PRIVATE)
             .edit()
             .putString(KEY_APP_UI_FONT, valid)
+            .putLong(KEY_UI_PREFS_UPDATED_AT_MS, System.currentTimeMillis())
             .apply()
+        LocalDataChangeBus.emitAreaChanged(LocalDataArea.APP_UI_PREFS)
     }
 
     fun loadAppEnglishFont(ctx: Context): String {
@@ -1618,7 +1744,9 @@ object Repo {
         ctx.getSharedPreferences(APP_UI_PREFS, Context.MODE_PRIVATE)
             .edit()
             .putString(KEY_APP_UI_ENGLISH_FONT, valid)
+            .putLong(KEY_UI_PREFS_UPDATED_AT_MS, System.currentTimeMillis())
             .apply()
+        LocalDataChangeBus.emitAreaChanged(LocalDataArea.APP_UI_PREFS)
     }
 
     fun loadPdfFontOverride(ctx: Context): String? {
@@ -1635,7 +1763,9 @@ object Repo {
         ctx.getSharedPreferences(APP_UI_PREFS, Context.MODE_PRIVATE)
             .edit()
             .putString(KEY_PDF_FONT_OVERRIDE, valid)
+            .putLong(KEY_UI_PREFS_UPDATED_AT_MS, System.currentTimeMillis())
             .apply()
+        LocalDataChangeBus.emitAreaChanged(LocalDataArea.APP_UI_PREFS)
     }
 
     fun loadPdfEnglishFontOverride(ctx: Context): String? {
@@ -1655,7 +1785,9 @@ object Repo {
         ctx.getSharedPreferences(APP_UI_PREFS, Context.MODE_PRIVATE)
             .edit()
             .putString(KEY_PDF_ENGLISH_FONT_OVERRIDE, valid)
+            .putLong(KEY_UI_PREFS_UPDATED_AT_MS, System.currentTimeMillis())
             .apply()
+        LocalDataChangeBus.emitAreaChanged(LocalDataArea.APP_UI_PREFS)
     }
 
     fun loadSchoolAddressOverride(ctx: Context): String? {
@@ -1671,6 +1803,86 @@ object Repo {
         } else {
             editor.putString(KEY_SCHOOL_ADDRESS_OVERRIDE, address.trim().take(240))
         }
+        editor.putLong(KEY_UI_PREFS_UPDATED_AT_MS, System.currentTimeMillis())
         editor.apply()
+        LocalDataChangeBus.emitAreaChanged(LocalDataArea.APP_UI_PREFS)
+    }
+
+    fun exportAppUiPrefsJson(ctx: Context): JSONObject {
+        val prefs = ctx.getSharedPreferences(APP_UI_PREFS, Context.MODE_PRIVATE)
+        return JSONObject().apply {
+            put("appFontId", loadAppFont(ctx))
+            put("appEnglishFontId", loadAppEnglishFont(ctx))
+            loadPdfFontOverride(ctx)?.let { put("pdfFontOverride", it) }
+            loadPdfEnglishFontOverride(ctx)?.let { put("pdfEnglishFontOverride", it) }
+            loadSchoolAddressOverride(ctx)?.let { put("schoolAddressOverride", it) }
+            put("updatedAtMs", prefs.getLong(KEY_UI_PREFS_UPDATED_AT_MS, 0L))
+        }
+    }
+
+    fun importAppUiPrefsJson(
+        ctx: Context,
+        obj: JSONObject?,
+        onlyIfNewer: Boolean = false
+    ): Boolean {
+        if (obj == null) return false
+        val prefs = ctx.getSharedPreferences(APP_UI_PREFS, Context.MODE_PRIVATE)
+        val localUpdated = prefs.getLong(KEY_UI_PREFS_UPDATED_AT_MS, 0L)
+        val remoteUpdated = obj.optLong("updatedAtMs", 0L)
+        if (onlyIfNewer && localUpdated > 0L && remoteUpdated in 1L until localUpdated) return false
+
+        LocalDataChangeBus.runWithoutEmitting {
+            val editor = prefs.edit()
+            obj.optString("appFontId").takeIf { it.isNotBlank() && BENGALI_APP_FONT_LIST.any { f -> f.id == it } }?.let {
+                editor.putString(KEY_APP_UI_FONT, it)
+            }
+            obj.optString("appEnglishFontId").takeIf { it.isNotBlank() && ENGLISH_APP_FONT_LIST.any { f -> f.id == it } }?.let {
+                editor.putString(KEY_APP_UI_ENGLISH_FONT, it)
+            }
+            obj.optString("pdfFontOverride").takeIf { it.isNotBlank() && BENGALI_PDF_FONT_LIST.any { f -> f.id == it } }?.let {
+                editor.putString(KEY_PDF_FONT_OVERRIDE, it)
+            }
+            obj.optString("pdfEnglishFontOverride").takeIf { it.isNotBlank() && ENGLISH_PDF_FONT_LIST.any { f -> f.id == it } }?.let {
+                editor.putString(KEY_PDF_ENGLISH_FONT_OVERRIDE, it)
+            }
+            if (obj.has("schoolAddressOverride") && !obj.isNull("schoolAddressOverride")) {
+                editor.putString(KEY_SCHOOL_ADDRESS_OVERRIDE, obj.optString("schoolAddressOverride").trim().take(240))
+            }
+            editor.putLong(KEY_UI_PREFS_UPDATED_AT_MS, if (remoteUpdated > 0L) remoteUpdated else System.currentTimeMillis())
+            editor.apply()
+        }
+        return true
+    }
+
+    fun restoreExtraBackupSections(ctx: Context, bundle: BackupBundle, replaceToolUsage: Boolean = true) {
+        LocalDataChangeBus.runWithoutEmitting {
+            bundle.reportPrefs?.let { rp ->
+                saveReportBackupPrefs(ctx, rp)
+            }
+            bundle.monthlyReturnsJson?.takeIf { it.isNotBlank() }?.let { raw ->
+                runCatching { MonthlyReturnLocalStore.restoreFromBackupJson(ctx, JSONObject(raw)) }
+            }
+            bundle.admitCardJson?.takeIf { it.isNotBlank() }?.let { raw ->
+                runCatching { AdmitCardLocalStore.importAllJson(ctx, JSONObject(raw), onlyIfNewer = false) }
+            }
+            bundle.seatPlanJson?.takeIf { it.isNotBlank() }?.let { raw ->
+                runCatching { SeatPlanLocalStore.importAllJson(ctx, JSONObject(raw), onlyIfNewer = false) }
+            }
+            bundle.testimonialJson?.takeIf { it.isNotBlank() }?.let { raw ->
+                runCatching { TestimonialLocalStore.importAllJson(ctx, JSONObject(raw), onlyIfNewer = false) }
+            }
+            bundle.blankSheetJson?.takeIf { it.isNotBlank() }?.let { raw ->
+                runCatching { BlankSheetLocalStore.importAllJson(ctx, JSONObject(raw), onlyIfNewer = false) }
+            }
+            bundle.appPrefsJson?.takeIf { it.isNotBlank() }?.let { raw ->
+                runCatching {
+                    val obj = JSONObject(raw)
+                    importAppUiPrefsJson(ctx, obj, onlyIfNewer = false)
+                    obj.optJSONObject("toolUsage")?.let { usageObj ->
+                        DashboardToolUsageStore.importAllJson(ctx, usageObj, replaceExisting = replaceToolUsage)
+                    }
+                }
+            }
+        }
     }
 }

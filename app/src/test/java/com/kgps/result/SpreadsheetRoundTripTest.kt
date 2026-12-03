@@ -230,4 +230,56 @@ class SpreadsheetRoundTripTest {
         assertFalse(s.m.containsKey("SOC_1_TOTAL"))
         assertEquals(88.0, s.m["ART_1_TOTAL"]!!, 0.001)
     }
+
+    @Test
+    fun enrichedExcelIncludesSummarySheetsAndImportSkipsThemEvenWithOneStudentClass() {
+        val settings = DEFAULT_SETTINGS.copy(
+            school = "এনরিচড টেস্ট স্কুল",
+            year = "২০২৬",
+            teachers = mapOf(1 to "জনাব করিম")
+        )
+        val st1 = SAMPLE_STUDENTS.first().copy(id = "en-1", cls = 1, roll = 1)
+        val returnReport = MonthlyReturnReport(
+            year = 2026,
+            month = 8,
+            studentRows = defaultStudentRows().map { row ->
+                if (row.classId == "1") row.copy(boys = 15, girls = 17) else row
+            }
+        )
+
+        val xlsxBytes = XlsxExporter.exportAllClassesWorkbook(
+            students = listOf(st1),
+            customFields = settings.customFields,
+            style = CsvHeaderStyle.FRIENDLY_BN,
+            classes = listOf(1),
+            settings = settings,
+            monthlyReturns = listOf(returnReport),
+            fiscalStartMonth = 7
+        )
+
+        val parsedSheets = XlsxImporter.parseWorkbookSheets(xlsxBytes)
+        val sheetNames = parsedSheets.map { it.name }
+        assertTrue(XlsxExporter.SHEET_SCHOOL_SUMMARY in sheetNames)
+        assertTrue(XlsxExporter.SHEET_RESULT_STATS in sheetNames)
+        assertTrue(XlsxExporter.SHEET_MONTHLY_RETURN in sheetNames)
+
+        val schoolSheet = parsedSheets.first { it.name == XlsxExporter.SHEET_SCHOOL_SUMMARY }
+        assertTrue(schoolSheet.rows.flatten().any { it.contains("এনরিচড টেস্ট স্কুল") })
+
+        val returnSheet = parsedSheets.first { it.name == XlsxExporter.SHEET_MONTHLY_RETURN }
+        assertTrue(returnSheet.rows.flatten().any { it == "2026-2027" })
+
+        val reimportedCsv = XlsxImporter.importWorkbookAsCsvText(xlsxBytes)
+        val parsed = Repo.parseSmartCsvSheet(reimportedCsv)
+        val cols = Repo.detectCsvColumns(parsed.rows, settings.customFields)
+        val summary = Repo.applyMappedCsvImport(
+            rows = parsed.rows,
+            columns = cols,
+            existingStudents = emptyList(),
+            existingSettings = settings
+        )
+        assertEquals(1, summary.students.size)
+        assertEquals(st1.name, summary.students.single().name)
+        assertEquals(1, summary.students.single().cls)
+    }
 }

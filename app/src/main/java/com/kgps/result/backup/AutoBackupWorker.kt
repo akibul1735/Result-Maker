@@ -93,6 +93,31 @@ class AutoBackupWorker(
                     )
                 }
             }
+            BackupSystemKind.SECONDARY_DRIVE -> {
+                if (st.secondaryDriveEnabled &&
+                    st.secondaryDriveEmail.isNotBlank() &&
+                    st.secondaryDriveSchedule.mode != BackupScheduleMode.ON_CHANGE
+                ) {
+                    manager.runSecondaryDriveBackupIfNeeded(
+                        schoolCode = schoolCode,
+                        students = students,
+                        settings = settings,
+                        force = false,
+                        enableAutoOnSuccess = false,
+                        reportPrefs = effectiveReportPrefs,
+                        sheetTemplates = effectiveTemplates
+                    )
+                    BackupWorkScheduler.scheduleKind(
+                        context = applicationContext,
+                        kind = kind,
+                        userId = userId,
+                        schoolId = schoolId,
+                        schoolCode = schoolCode,
+                        enabled = st.secondaryDriveEnabled && st.secondaryDriveEmail.isNotBlank(),
+                        schedule = st.secondaryDriveSchedule
+                    )
+                }
+            }
             BackupSystemKind.CSV -> {
                 if (st.csvEnabled && st.csvSchedule.mode != BackupScheduleMode.ON_CHANGE) {
                     manager.runCsvBackupIfNeeded(
@@ -161,6 +186,15 @@ object BackupWorkScheduler {
         saveActiveMeta(context, userId, schoolId, schoolCode)
         scheduleKind(context, BackupSystemKind.LOCAL, userId, schoolId, schoolCode, status.localEnabled, status.localSchedule)
         scheduleKind(context, BackupSystemKind.DRIVE, userId, schoolId, schoolCode, status.driveEnabled, status.driveSchedule)
+        scheduleKind(
+            context,
+            BackupSystemKind.SECONDARY_DRIVE,
+            userId,
+            schoolId,
+            schoolCode,
+            status.secondaryDriveEnabled && status.secondaryDriveEmail.isNotBlank(),
+            status.secondaryDriveSchedule
+        )
         scheduleKind(context, BackupSystemKind.CSV, userId, schoolId, schoolCode, status.csvEnabled, status.csvSchedule)
     }
 
@@ -193,7 +227,7 @@ object BackupWorkScheduler {
                 .build()
 
             val constraintsBuilder = Constraints.Builder()
-            if (kind == BackupSystemKind.DRIVE) {
+            if (kind == BackupSystemKind.DRIVE || kind == BackupSystemKind.SECONDARY_DRIVE) {
                 constraintsBuilder.setRequiredNetworkType(NetworkType.CONNECTED)
             }
 

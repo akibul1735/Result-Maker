@@ -1,6 +1,7 @@
 package com.kgps.result
 
 import android.content.Context
+import org.json.JSONObject
 
 enum class DashboardQuickToolId(
     val key: String,
@@ -41,6 +42,7 @@ object DashboardToolUsageStore {
     private const val PREFS_NAME = "kgps_dashboard_tool_usage"
     private const val KEY_COUNT_PREFIX = "count_"
     private const val KEY_LAST_PREFIX = "last_"
+    private const val KEY_UPDATED_AT_MS = "usage_updated_at_ms"
 
     @Volatile
     private var sessionSnapshot: Map<DashboardQuickToolId, ToolUsageStat>? = null
@@ -106,7 +108,62 @@ object DashboardToolUsageStore {
         prefs.edit()
             .putInt(KEY_COUNT_PREFIX + toolId.key, nextCount)
             .putLong(KEY_LAST_PREFIX + toolId.key, nowMs)
+            .putLong(KEY_UPDATED_AT_MS, nowMs)
             .apply()
+        LocalDataChangeBus.emitAreaChanged(LocalDataArea.TOOL_USAGE)
+    }
+
+    fun exportAllJson(context: Context): JSONObject {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val stats = loadFromPrefs(context)
+        val itemsObj = JSONObject()
+        stats.forEach { (id, st) ->
+            if (st.count > 0 || st.lastUsedMs > 0L) {
+                itemsObj.put(
+                    id.key,
+                    JSONObject().apply {
+                        put("count", st.count)
+                        put("lastUsedMs", st.lastUsedMs)
+                    }
+                )
+            }
+        }
+        return JSONObject().apply {
+            put("items", itemsObj)
+            put("updatedAtMs", prefs.getLong(KEY_UPDATED_AT_MS, 0L))
+        }
+    }
+
+    fun importAllJson(context: Context, obj: JSONObject?, replaceExisting: Boolean = false) {
+        if (obj == null) return
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val itemsObj = obj.optJSONObject("items") ?: obj
+        LocalDataChangeBus.runWithoutEmitting {
+            val editor = prefs.edit()
+            if (replaceExisting) {
+                DashboardQuickToolId.entries.forEach { id ->
+                    editor.remove(KEY_COUNT_PREFIX + id.key)
+                    editor.remove(KEY_LAST_PREFIX + id.key)
+                }
+            }
+            DashboardQuickToolId.entries.forEach { id ->
+                val item = itemsObj.optJSONObject(id.key) ?: return@forEach
+                val remoteCount = item.optInt("count", 0).coerceAtLeast(0)
+                val remoteLast = item.optLong("lastUsedMs", 0L).coerceAtLeast(0L)
+                val localCount = if (replaceExisting) 0 else prefs.getInt(KEY_COUNT_PREFIX + id.key, 0).coerceAtLeast(0)
+                val localLast = if (replaceExisting) 0L else prefs.getLong(KEY_LAST_PREFIX + id.key, 0L).coerceAtLeast(0L)
+                val finalCount = if (replaceExisting) remoteCount else maxOf(localCount, remoteCount)
+                val finalLast = if (replaceExisting) remoteLast else maxOf(localLast, remoteLast)
+                if (finalCount > 0 || finalLast > 0L) {
+                    editor.putInt(KEY_COUNT_PREFIX + id.key, finalCount)
+                    editor.putLong(KEY_LAST_PREFIX + id.key, finalLast)
+                }
+            }
+            val remoteUpdated = obj.optLong("updatedAtMs", System.currentTimeMillis())
+            editor.putLong(KEY_UPDATED_AT_MS, remoteUpdated)
+            editor.apply()
+            sessionSnapshot = null
+        }
     }
 
     internal fun resetSessionSnapshotForTest() {

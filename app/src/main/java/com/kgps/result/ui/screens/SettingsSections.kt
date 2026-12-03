@@ -29,6 +29,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -37,6 +38,7 @@ import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.SdStorage
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.TableChart
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -283,6 +285,7 @@ private fun BackupScheduleControl(
     schedule: BackupScheduleConfig,
     enabled: Boolean,
     segmentBackgroundColor: Color,
+    allowedModes: List<BackupScheduleMode> = BackupScheduleMode.entries,
     onUpdateSchedule: (BackupScheduleConfig) -> Unit
 ) {
     var showTimePicker by remember { mutableStateOf(false) }
@@ -352,7 +355,7 @@ private fun BackupScheduleControl(
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                BackupScheduleMode.entries.forEach { mode ->
+                allowedModes.forEach { mode ->
                     val selected = schedule.mode == mode
                     val segWeight = when (mode) {
                         BackupScheduleMode.ON_CHANGE -> 1.24f
@@ -641,7 +644,14 @@ internal fun SettingsAutoBackupContent(
     backupStatus: AutoBackupStatus,
     onBackupNowAll: () -> Unit,
     onBackupLocalNow: () -> Unit,
+    onToggleDriveSync: (Boolean) -> Unit = {},
+    onSyncDriveNow: () -> Unit = {},
+    onRestoreAllFromDrive: () -> Unit = {},
     onBackupDriveNow: () -> Unit,
+    onToggleSecondaryDriveBackup: (Boolean) -> Unit = {},
+    onPickSecondaryDriveEmail: () -> Unit = {},
+    onClearSecondaryDriveEmail: () -> Unit = {},
+    onBackupSecondaryDriveNow: () -> Unit = {},
     onBackupCsvNow: () -> Unit,
     onToggleLocalAutoBackup: (Boolean) -> Unit,
     onPickLocalFolder: () -> Unit,
@@ -657,18 +667,19 @@ internal fun SettingsAutoBackupContent(
     onUpdateBackupRetentionMode: (BackupSystemKind, BackupFileRetentionMode) -> Unit = { _, _ -> },
     formatTime: (Long) -> String
 ) {
+    val anyDriveBusy = backupStatus.driveBusy || backupStatus.driveSyncBusy || backupStatus.secondaryDriveBusy
     TreeBranchItem(isLast = false) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Button(
                 onClick = onBackupNowAll,
-                enabled = !backupStatus.driveBusy,
+                enabled = !anyDriveBusy,
                 shape = RoundedCornerShape(8.dp),
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("settings_backup_both_now_btn")
             ) {
-                if (backupStatus.driveBusy) {
+                if (anyDriveBusy) {
                     CircularProgressIndicator(
                         color = MaterialTheme.colorScheme.onPrimary,
                         strokeWidth = 2.dp,
@@ -680,7 +691,7 @@ internal fun SettingsAutoBackupContent(
                     Spacer(Modifier.size(6.dp))
                 }
                 Text(
-                    text = "এখনই ৩টি সিস্টেমে ব্যাকআপ (লোকাল · Drive · ${backupStatus.csvBackupFormat.shortBn})",
+                    text = "এখনই সব ব্যাকআপ ও সিঙ্ক (লোকাল · Drive · ${backupStatus.csvBackupFormat.shortBn})",
                     fontSize = 11.5.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -786,11 +797,100 @@ internal fun SettingsAutoBackupContent(
         }
     }
 
-    // 2. Google Drive Auto Backup
+    // 2A. Primary Google Drive Modular Incremental Sync (small chunks only)
     TreeBranchItem(isLast = false) {
         Surface(
             color = TealSoft,
-            border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.3f)),
+            border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.35f)),
+            shape = RoundedCornerShape(10.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(Icons.Rounded.Sync, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(19.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("২ক. প্রাইমারি Google Drive মডুলার সিঙ্ক", fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp, color = TealDark)
+                        Text(
+                            "শুধু পরিবর্তিত অংশ (প্রোফাইল, শ্রেণির ছাত্র, প্রান্তিকের নম্বর, রিটার্ন ও টুলস) সাথে সাথে সিঙ্ক হয়",
+                            fontSize = 10.sp,
+                            color = SlateMuted,
+                            lineHeight = 13.sp
+                        )
+                    }
+                    Switch(
+                        checked = backupStatus.driveSyncEnabled,
+                        enabled = !backupStatus.driveSyncBusy,
+                        onCheckedChange = onToggleDriveSync,
+                        modifier = Modifier.testTag("settings_drive_sync_switch")
+                    )
+                }
+
+                if (backupStatus.lastDriveSyncMs > 0L) {
+                    Text(
+                        "সর্বশেষ সিঙ্ক: ${formatTime(backupStatus.lastDriveSyncMs)}" +
+                            if (backupStatus.lastDriveSyncSummary.isNotBlank()) " · ${backupStatus.lastDriveSyncSummary}" else "",
+                        fontSize = 10.sp,
+                        color = EmeraldGrade,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (!backupStatus.lastDriveSyncError.isNullOrBlank()) {
+                    Surface(
+                        color = RoseBg,
+                        border = BorderStroke(1.dp, RoseDanger.copy(alpha = 0.25f)),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            backupStatus.lastDriveSyncError,
+                            fontSize = 10.sp,
+                            color = RoseDanger,
+                            modifier = Modifier.padding(6.dp)
+                        )
+                    }
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(
+                        onClick = onSyncDriveNow,
+                        enabled = !backupStatus.driveSyncBusy && !backupStatus.driveBusy,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.weight(1f).testTag("settings_sync_drive_now_btn")
+                    ) {
+                        Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.size(4.dp))
+                        Text(
+                            if (backupStatus.driveSyncBusy) "সিঙ্ক হচ্ছে..." else "এখনই সিঙ্ক",
+                            fontSize = 10.5.sp,
+                            maxLines = 1
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = onRestoreAllFromDrive,
+                        enabled = !backupStatus.driveSyncBusy && !backupStatus.driveBusy,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.weight(1.1f).testTag("settings_restore_drive_all_btn")
+                    ) {
+                        Icon(Icons.Rounded.CloudDownload, contentDescription = null, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.size(4.dp))
+                        Text("Drive থেকে সব রিস্টোর", fontSize = 10.5.sp, maxLines = 1)
+                    }
+                }
+            }
+        }
+    }
+
+    // 2B. Primary Google Drive Periodic Full-File Backup (pure backup, NOT sync)
+    TreeBranchItem(isLast = false) {
+        Surface(
+            color = SlateBg,
+            border = BorderStroke(1.dp, SlateOutline),
             shape = RoundedCornerShape(10.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
@@ -801,8 +901,14 @@ internal fun SettingsAutoBackupContent(
                 ) {
                     Icon(Icons.Rounded.CloudDone, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(19.dp))
                     Column(Modifier.weight(1f)) {
-                        Text("২. Google Drive অটো ব্যাকআপ", fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp, color = TealDark)
-                        Text("Google Drive → \"Result Maker Backups\" ফোল্ডার", fontSize = 10.sp, color = SlateMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("২খ. প্রাইমারি পূর্ণ এক-ফাইল ব্যাকআপ", fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp, color = TealDark)
+                        Text(
+                            "নির্দিষ্ট সময় পরপর সবকিছু ১টি পূর্ণাঙ্গ JSON ফাইলে ব্যাকআপ (এটি sync নয়)",
+                            fontSize = 10.sp,
+                            color = SlateMuted,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                     Switch(
                         checked = backupStatus.driveEnabled,
@@ -839,10 +945,16 @@ internal fun SettingsAutoBackupContent(
 
                 BackupScheduleControl(
                     kind = BackupSystemKind.DRIVE,
-                    titleBn = "Google Drive ব্যাকআপ",
+                    titleBn = "প্রাইমারি পূর্ণ এক-ফাইল ব্যাকআপ",
                     schedule = backupStatus.driveSchedule,
                     enabled = backupStatus.driveEnabled,
                     segmentBackgroundColor = Color.White,
+                    allowedModes = listOf(
+                        BackupScheduleMode.EVERY_6_HOURS,
+                        BackupScheduleMode.EVERY_12_HOURS,
+                        BackupScheduleMode.DAILY,
+                        BackupScheduleMode.WEEKLY
+                    ),
                     onUpdateSchedule = { cfg -> onUpdateBackupSchedule(BackupSystemKind.DRIVE, cfg) }
                 )
 
@@ -876,6 +988,153 @@ internal fun SettingsAutoBackupContent(
                         Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(14.dp))
                         Spacer(Modifier.size(2.dp))
                         Text("এখনই", fontSize = 10.5.sp, maxLines = 1)
+                    }
+                }
+            }
+        }
+    }
+
+    // 2C. Secondary Email Periodic Full-File Backup ONLY (NOT sync)
+    TreeBranchItem(isLast = false) {
+        Surface(
+            color = SlateBg,
+            border = BorderStroke(1.dp, SlateOutline),
+            shape = RoundedCornerShape(10.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(Icons.Rounded.Email, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(19.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("২গ. সেকেন্ডারি ইমেইল পূর্ণ ব্যাকআপ", fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp, color = TealDark)
+                        Text(
+                            "নির্দিষ্ট সময় পরপর আরেকটি আলাদা Gmail Drive-এ ১ ফাইল পূর্ণ ব্যাকআপ (শুধু ব্যাকআপ, sync নয়)",
+                            fontSize = 10.sp,
+                            color = SlateMuted,
+                            lineHeight = 13.sp
+                        )
+                    }
+                    Switch(
+                        checked = backupStatus.secondaryDriveEnabled,
+                        enabled = !backupStatus.secondaryDriveBusy,
+                        onCheckedChange = onToggleSecondaryDriveBackup,
+                        modifier = Modifier.testTag("settings_secondary_drive_switch")
+                    )
+                }
+
+                Surface(
+                    color = Color.White,
+                    border = BorderStroke(1.dp, SlateOutline.copy(alpha = 0.8f)),
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("নির্বাচিত সেকেন্ডারি Gmail", fontSize = 10.sp, color = SlateMuted)
+                            Text(
+                                text = backupStatus.secondaryDriveEmail.ifBlank { "কোনো সেকেন্ডারি Gmail নির্বাচিত নয়" },
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (backupStatus.secondaryDriveEmail.isNotBlank()) TealDark else SlateMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        if (backupStatus.secondaryDriveEmail.isNotBlank()) {
+                            IconButton(
+                                onClick = onClearSecondaryDriveEmail,
+                                modifier = Modifier.minimumInteractiveComponentSize()
+                            ) {
+                                Icon(Icons.Rounded.Close, contentDescription = "সেকেন্ডারি ইমেইল সরান", tint = SlateMuted)
+                            }
+                        }
+                    }
+                }
+
+                if (backupStatus.secondaryDriveNeedsConsent) {
+                    Text(
+                        text = "এই ইমেইলের Google Drive অনুমতি এখনও দেওয়া হয়নি — \"এখনই ব্যাকআপ\" বা সুইচ চালু করলে লগইন/অনুমতির পর্দা খুলবে।",
+                        fontSize = 10.sp,
+                        color = AmberNotice
+                    )
+                }
+                if (backupStatus.lastSecondaryDriveBackupMs > 0L) {
+                    Text(
+                        "সর্বশেষ: ${formatTime(backupStatus.lastSecondaryDriveBackupMs)} (${backupStatus.lastSecondaryDriveFileName})",
+                        fontSize = 10.sp,
+                        color = EmeraldGrade,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (!backupStatus.lastSecondaryDriveError.isNullOrBlank()) {
+                    Surface(
+                        color = RoseBg,
+                        border = BorderStroke(1.dp, RoseDanger.copy(alpha = 0.25f)),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            backupStatus.lastSecondaryDriveError,
+                            fontSize = 10.sp,
+                            color = RoseDanger,
+                            modifier = Modifier.padding(6.dp)
+                        )
+                    }
+                }
+
+                BackupScheduleControl(
+                    kind = BackupSystemKind.SECONDARY_DRIVE,
+                    titleBn = "সেকেন্ডারি ইমেইল পূর্ণ ব্যাকআপ",
+                    schedule = backupStatus.secondaryDriveSchedule,
+                    enabled = backupStatus.secondaryDriveEnabled,
+                    segmentBackgroundColor = Color.White,
+                    allowedModes = listOf(
+                        BackupScheduleMode.EVERY_6_HOURS,
+                        BackupScheduleMode.EVERY_12_HOURS,
+                        BackupScheduleMode.DAILY,
+                        BackupScheduleMode.WEEKLY
+                    ),
+                    onUpdateSchedule = { cfg -> onUpdateBackupSchedule(BackupSystemKind.SECONDARY_DRIVE, cfg) }
+                )
+
+                BackupRetentionModeSelector(
+                    kind = BackupSystemKind.SECONDARY_DRIVE,
+                    selectedMode = backupStatus.secondaryDriveRetentionMode,
+                    enabled = backupStatus.secondaryDriveEnabled,
+                    segmentBackgroundColor = Color.White,
+                    onSelectMode = { mode -> onUpdateBackupRetentionMode(BackupSystemKind.SECONDARY_DRIVE, mode) }
+                )
+
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(
+                        onClick = onPickSecondaryDriveEmail,
+                        enabled = !backupStatus.secondaryDriveBusy,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.weight(1.25f).testTag("settings_pick_secondary_email_btn")
+                    ) {
+                        Icon(Icons.Rounded.Email, contentDescription = null, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.size(4.dp))
+                        Text("Gmail বাছুন / নতুন যোগ করুন", fontSize = 10.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    OutlinedButton(
+                        onClick = onBackupSecondaryDriveNow,
+                        enabled = !backupStatus.secondaryDriveBusy && backupStatus.secondaryDriveEmail.isNotBlank(),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.weight(0.85f).testTag("settings_backup_secondary_now_btn")
+                    ) {
+                        Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.size(2.dp))
+                        Text("এখনই ব্যাকআপ", fontSize = 10.5.sp, maxLines = 1)
                     }
                 }
             }

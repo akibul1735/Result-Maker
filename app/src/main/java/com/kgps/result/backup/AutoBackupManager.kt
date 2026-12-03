@@ -35,6 +35,7 @@ import java.util.Locale
 enum class BackupSystemKind {
     LOCAL,
     DRIVE,
+    SECONDARY_DRIVE,
     CSV
 }
 
@@ -78,6 +79,18 @@ object BackupFileNaming {
         return when (mode) {
             BackupFileRetentionMode.SINGLE_LATEST -> "ResultMaker_${safeCode}_latest$normalizedExt"
             BackupFileRetentionMode.DAILY_HISTORY -> "ResultMaker_${safeCode}_${formatDateTag(nowMs)}$normalizedExt"
+        }
+    }
+
+    fun resolveFullBackupFileName(
+        schoolCode: String,
+        mode: BackupFileRetentionMode,
+        nowMs: Long = System.currentTimeMillis()
+    ): String {
+        val safeCode = sanitizeSchoolCode(schoolCode)
+        return when (mode) {
+            BackupFileRetentionMode.SINGLE_LATEST -> "ResultMaker_${safeCode}_full_latest.json"
+            BackupFileRetentionMode.DAILY_HISTORY -> "ResultMaker_${safeCode}_full_${formatDateTag(nowMs)}.json"
         }
     }
 }
@@ -297,12 +310,20 @@ data class AutoBackupStatus(
     val lastLocalError: String? = null,
     val localSnapshots: List<LocalBackupEntry> = emptyList(),
 
-    // 2. Google Drive Auto Backup
-    val driveEnabled: Boolean = false,
+    // 2. Primary Google Drive: Modular Chunk Sync ("ছোট ছোট যা হবে তা sync") + Periodic Full-File Backup
+    val driveSyncEnabled: Boolean = true,
+    val driveSyncBusy: Boolean = false,
+    val driveSyncNeedsConsent: Boolean = false,
+    val lastDriveSyncMs: Long = 0L,
+    val lastDriveSyncSummary: String = "",
+    val lastDriveSyncError: String? = null,
+    val restoreGuardPending: Boolean = false,
+
+    val driveEnabled: Boolean = true,
     val driveNeedsConsent: Boolean = false,
     val driveBusy: Boolean = false,
     val driveSchedule: BackupScheduleConfig = BackupScheduleConfig(
-        mode = BackupScheduleMode.DAILY,
+        mode = BackupScheduleMode.WEEKLY,
         hour = 22,
         minute = 0,
         dayOfWeek = Calendar.FRIDAY
@@ -311,6 +332,22 @@ data class AutoBackupStatus(
     val lastDriveBackupMs: Long = 0L,
     val lastDriveFileName: String = "",
     val lastDriveError: String? = null,
+
+    // 2B. Secondary Email Google Drive: Periodic Single-File Full Backup ONLY (NOT sync)
+    val secondaryDriveEnabled: Boolean = false,
+    val secondaryDriveEmail: String = "",
+    val secondaryDriveNeedsConsent: Boolean = false,
+    val secondaryDriveBusy: Boolean = false,
+    val secondaryDriveSchedule: BackupScheduleConfig = BackupScheduleConfig(
+        mode = BackupScheduleMode.WEEKLY,
+        hour = 22,
+        minute = 30,
+        dayOfWeek = Calendar.FRIDAY
+    ),
+    val secondaryDriveRetentionMode: BackupFileRetentionMode = BackupFileRetentionMode.SINGLE_LATEST,
+    val lastSecondaryDriveBackupMs: Long = 0L,
+    val lastSecondaryDriveFileName: String = "",
+    val lastSecondaryDriveError: String? = null,
 
     // 3. CSV / Excel Auto Backup
     val csvEnabled: Boolean = true,
@@ -340,6 +377,7 @@ class AutoBackupManager(
     private val localMutex = Mutex()
     private val csvMutex = Mutex()
     private val driveMutex = Mutex()
+    private val secondaryDriveMutex = Mutex()
 
     private val _status = MutableStateFlow(loadInitialStatus())
     val status: StateFlow<AutoBackupStatus> = _status.asStateFlow()
@@ -374,6 +412,7 @@ class AutoBackupManager(
 
         val localRetentionMode = BackupFileRetentionMode.fromId(prefs.getString(KEY_LOCAL_RETENTION_MODE, null))
         val driveRetentionMode = BackupFileRetentionMode.fromId(prefs.getString(KEY_DRIVE_RETENTION_MODE, null))
+        val secDriveRetentionMode = BackupFileRetentionMode.fromId(prefs.getString(KEY_SEC_DRIVE_RETENTION_MODE, null))
         val csvRetentionMode = BackupFileRetentionMode.fromId(prefs.getString(KEY_CSV_RETENTION_MODE, null))
 
         return AutoBackupStatus(
@@ -385,11 +424,23 @@ class AutoBackupManager(
             lastLocalBackupMs = prefs.getLong(KEY_LAST_LOCAL_MS, 0L),
             lastLocalFileName = prefs.getString(KEY_LAST_LOCAL_NAME, "").orEmpty(),
 
-            driveEnabled = prefs.getBoolean(KEY_DRIVE_ENABLED, false),
-            driveSchedule = loadSchedule(KEY_DRIVE_SCHED_PREFIX, BackupScheduleMode.DAILY, 22, 0),
+            driveSyncEnabled = prefs.getBoolean(KEY_DRIVE_SYNC_ENABLED, true),
+            lastDriveSyncMs = prefs.getLong(KEY_LAST_DRIVE_SYNC_MS, 0L),
+            lastDriveSyncSummary = prefs.getString(KEY_LAST_DRIVE_SYNC_SUMMARY, "").orEmpty(),
+            restoreGuardPending = false,
+
+            driveEnabled = prefs.getBoolean(KEY_DRIVE_ENABLED, true),
+            driveSchedule = loadSchedule(KEY_DRIVE_SCHED_PREFIX, BackupScheduleMode.WEEKLY, 22, 0),
             driveRetentionMode = driveRetentionMode,
             lastDriveBackupMs = prefs.getLong(KEY_LAST_DRIVE_MS, 0L),
             lastDriveFileName = prefs.getString(KEY_LAST_DRIVE_NAME, "").orEmpty(),
+
+            secondaryDriveEnabled = prefs.getBoolean(KEY_SEC_DRIVE_ENABLED, false),
+            secondaryDriveEmail = prefs.getString(KEY_SEC_DRIVE_EMAIL, "").orEmpty(),
+            secondaryDriveSchedule = loadSchedule(KEY_SEC_DRIVE_SCHED_PREFIX, BackupScheduleMode.WEEKLY, 22, 30),
+            secondaryDriveRetentionMode = secDriveRetentionMode,
+            lastSecondaryDriveBackupMs = prefs.getLong(KEY_LAST_SEC_DRIVE_MS, 0L),
+            lastSecondaryDriveFileName = prefs.getString(KEY_LAST_SEC_DRIVE_NAME, "").orEmpty(),
 
             csvEnabled = prefs.getBoolean(KEY_CSV_ENABLED, true),
             csvFolderUri = csvFolderUri,
@@ -452,6 +503,20 @@ class AutoBackupManager(
         }
     }
 
+    fun setDriveSyncEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_DRIVE_SYNC_ENABLED, enabled).apply()
+        _status.update {
+            it.copy(
+                driveSyncEnabled = enabled,
+                lastDriveSyncError = if (!enabled) null else it.lastDriveSyncError
+            )
+        }
+    }
+
+    fun setRestoreGuardPending(pending: Boolean) {
+        _status.update { it.copy(restoreGuardPending = pending) }
+    }
+
     fun setDriveAutoBackupEnabled(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_DRIVE_ENABLED, enabled).apply()
         _status.update {
@@ -470,6 +535,44 @@ class AutoBackupManager(
     fun setDriveRetentionMode(mode: BackupFileRetentionMode) {
         prefs.edit().putString(KEY_DRIVE_RETENTION_MODE, mode.id).apply()
         _status.update { it.copy(driveRetentionMode = mode) }
+    }
+
+    fun setSecondaryDriveEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_SEC_DRIVE_ENABLED, enabled).apply()
+        _status.update {
+            it.copy(
+                secondaryDriveEnabled = enabled,
+                lastSecondaryDriveError = if (!enabled) null else it.lastSecondaryDriveError
+            )
+        }
+    }
+
+    fun setSecondaryDriveAccount(email: String) {
+        val clean = email.trim()
+        prefs.edit().apply {
+            putString(KEY_SEC_DRIVE_EMAIL, clean)
+            if (clean.isBlank()) {
+                putBoolean(KEY_SEC_DRIVE_ENABLED, false)
+            }
+        }.apply()
+        _status.update {
+            it.copy(
+                secondaryDriveEmail = clean,
+                secondaryDriveEnabled = if (clean.isBlank()) false else it.secondaryDriveEnabled,
+                secondaryDriveNeedsConsent = false,
+                lastSecondaryDriveError = null
+            )
+        }
+    }
+
+    fun setSecondaryDriveSchedule(config: BackupScheduleConfig) {
+        saveSchedule(KEY_SEC_DRIVE_SCHED_PREFIX, config)
+        _status.update { it.copy(secondaryDriveSchedule = config) }
+    }
+
+    fun setSecondaryDriveRetentionMode(mode: BackupFileRetentionMode) {
+        prefs.edit().putString(KEY_SEC_DRIVE_RETENTION_MODE, mode.id).apply()
+        _status.update { it.copy(secondaryDriveRetentionMode = mode) }
     }
 
     fun setCsvAutoBackupEnabled(enabled: Boolean) {
@@ -561,11 +664,13 @@ class AutoBackupManager(
             if (!force && !st.localEnabled) {
                 return@withLock Result.success("skipped")
             }
-            val json = Repo.toJson(
+            val json = Repo.toFullJson(
+                ctx = appContext,
                 list = students,
                 st = settings,
                 reportPrefs = reportPrefs,
-                sheetTemplates = sheetTemplates
+                sheetTemplates = sheetTemplates,
+                includeBinaryAssets = true
             )
             val hash = sha256(json)
             val nowMs = System.currentTimeMillis()
@@ -667,7 +772,19 @@ class AutoBackupManager(
                 style = st.csvHeaderStyle,
                 targetCls = null
             )
-            val hash = sha256("${activeFormat.id}:${st.csvHeaderStyle.id}:$combinedCsv")
+            val fyStart = if (activeFormat == CsvBackupFormat.EXCEL) {
+                com.kgps.result.MonthlyReturnLocalStore.loadFiscalYearStartMonth(appContext)
+            } else {
+                com.kgps.result.DEFAULT_FISCAL_YEAR_START_MONTH
+            }
+            val monthlyReturns = if (activeFormat == CsvBackupFormat.EXCEL) {
+                com.kgps.result.MonthlyReturnLocalStore.loadAllSavedReports(appContext)
+            } else emptyList()
+            val extraExcelFingerprint = if (activeFormat == CsvBackupFormat.EXCEL) {
+                val returnsStamp = monthlyReturns.joinToString("|") { "${it.monthKey}:${it.updatedAtMs}" }
+                "|${settings.school}|${settings.year}|${settings.teachers.size}|$fyStart|$returnsStamp"
+            } else ""
+            val hash = sha256("${activeFormat.id}:${st.csvHeaderStyle.id}:$combinedCsv$extraExcelFingerprint")
             val nowMs = System.currentTimeMillis()
             if (!force) {
                 if (st.csvSchedule.mode == BackupScheduleMode.ON_CHANGE) {
@@ -731,7 +848,10 @@ class AutoBackupManager(
                             students = students,
                             customFields = settings.customFields,
                             style = st.csvHeaderStyle,
-                            classes = activeClasses
+                            classes = activeClasses,
+                            settings = settings,
+                            monthlyReturns = monthlyReturns,
+                            fiscalStartMonth = fyStart
                         )
                         val targetFileName = BackupFileNaming.resolveBackupFileName(
                             schoolCode = schoolCode,
@@ -789,6 +909,149 @@ class AutoBackupManager(
         runCatching { File(path).readText(Charsets.UTF_8) }
     }
 
+    suspend fun runModularDriveSyncIfNeeded(
+        schoolCode: String,
+        students: List<Student>,
+        settings: Settings,
+        force: Boolean = false,
+        enableOnSuccess: Boolean = false,
+        reportPrefs: ReportBackupPrefs = Repo.loadReportBackupPrefs(appContext),
+        sheetTemplates: List<BlankSheetQrMeta> = SheetTemplateCache(appContext).getAll()
+    ): DriveAuthOutcome = driveMutex.withLock {
+        val st = _status.value
+        if (!force && (!st.driveSyncEnabled || st.restoreGuardPending)) {
+            return@withLock DriveAuthOutcome.Failed("disabled")
+        }
+        val lastMs = prefs.getLong(KEY_LAST_DRIVE_SYNC_MS, 0L)
+        val nowMs = System.currentTimeMillis()
+        if (!force && (nowMs - lastMs) < MIN_AUTO_SYNC_INTERVAL_MS) {
+            return@withLock DriveAuthOutcome.Authorized("throttled")
+        }
+        _status.update { it.copy(driveSyncBusy = true, lastDriveSyncError = null) }
+        try {
+            when (val auth = GoogleDriveBackupClient.authorizeDrive(appContext)) {
+                is DriveAuthOutcome.NeedsConsent -> {
+                    _status.update { it.copy(driveSyncNeedsConsent = true, driveNeedsConsent = true) }
+                    auth
+                }
+                is DriveAuthOutcome.Failed -> {
+                    _status.update { it.copy(lastDriveSyncError = auth.message) }
+                    auth
+                }
+                is DriveAuthOutcome.Authorized -> {
+                    val syncRes = syncModularWithTokenLocked(
+                        accessToken = auth.accessToken,
+                        schoolCode = schoolCode,
+                        students = students,
+                        settings = settings,
+                        reportPrefs = reportPrefs,
+                        sheetTemplates = sheetTemplates,
+                        enableOnSuccess = enableOnSuccess,
+                        forceAll = force
+                    )
+                    if (syncRes.isSuccess) auth else DriveAuthOutcome.Failed(
+                        syncRes.exceptionOrNull()?.localizedMessage ?: "Google Drive সিঙ্ক ব্যর্থ হয়েছে"
+                    )
+                }
+            }
+        } finally {
+            withContext(NonCancellable) {
+                _status.update { it.copy(driveSyncBusy = false) }
+            }
+        }
+    }
+
+    suspend fun syncModularWithToken(
+        accessToken: String,
+        schoolCode: String,
+        students: List<Student>,
+        settings: Settings,
+        reportPrefs: ReportBackupPrefs = Repo.loadReportBackupPrefs(appContext),
+        sheetTemplates: List<BlankSheetQrMeta> = SheetTemplateCache(appContext).getAll(),
+        enableOnSuccess: Boolean = false,
+        forceAll: Boolean = false
+    ): Result<ModularSyncOutcome> = driveMutex.withLock {
+        _status.update {
+            it.copy(
+                driveSyncBusy = true,
+                driveSyncNeedsConsent = false,
+                driveNeedsConsent = false,
+                lastDriveSyncError = null
+            )
+        }
+        return@withLock try {
+            syncModularWithTokenLocked(
+                accessToken = accessToken,
+                schoolCode = schoolCode,
+                students = students,
+                settings = settings,
+                reportPrefs = reportPrefs,
+                sheetTemplates = sheetTemplates,
+                enableOnSuccess = enableOnSuccess,
+                forceAll = forceAll
+            )
+        } finally {
+            withContext(NonCancellable) {
+                _status.update { it.copy(driveSyncBusy = false) }
+            }
+        }
+    }
+
+    private suspend fun syncModularWithTokenLocked(
+        accessToken: String,
+        schoolCode: String,
+        students: List<Student>,
+        settings: Settings,
+        reportPrefs: ReportBackupPrefs,
+        sheetTemplates: List<BlankSheetQrMeta>,
+        enableOnSuccess: Boolean,
+        forceAll: Boolean
+    ): Result<ModularSyncOutcome> {
+        val result = ModularDriveSyncManager.syncChangedChunks(
+            ctx = appContext,
+            userId = userId,
+            accessToken = accessToken,
+            schoolCode = schoolCode,
+            students = students,
+            settings = settings,
+            reportPrefs = reportPrefs,
+            sheetTemplates = sheetTemplates,
+            forceAll = forceAll
+        )
+        result.onSuccess { outcome ->
+            val nowMs = System.currentTimeMillis()
+            val summary = if (outcome.uploadedFiles.isEmpty()) {
+                "সব অংশ সিঙ্ক অবস্থায় আছে (${bn(outcome.totalChunksTracked.toString())}টি অংশ)"
+            } else {
+                "${bn(outcome.uploadedFiles.size.toString())}টি পরিবর্তিত অংশ আপলোড হয়েছে"
+            }
+            withContext(NonCancellable) {
+                prefs.edit().apply {
+                    putLong(KEY_LAST_DRIVE_SYNC_MS, nowMs)
+                    putString(KEY_LAST_DRIVE_SYNC_SUMMARY, summary)
+                    if (enableOnSuccess) putBoolean(KEY_DRIVE_SYNC_ENABLED, true)
+                }.apply()
+                _status.update { cur ->
+                    cur.copy(
+                        driveSyncEnabled = if (enableOnSuccess) true else cur.driveSyncEnabled,
+                        driveSyncNeedsConsent = false,
+                        driveNeedsConsent = false,
+                        lastDriveSyncMs = nowMs,
+                        lastDriveSyncSummary = summary,
+                        lastDriveSyncError = null
+                    )
+                }
+            }
+        }.onFailure { err ->
+            withContext(NonCancellable) {
+                _status.update {
+                    it.copy(lastDriveSyncError = err.localizedMessage ?: "Google Drive সিঙ্ক ব্যর্থ হয়েছে")
+                }
+            }
+        }
+        return result
+    }
+
     suspend fun runDriveBackupIfNeeded(
         schoolCode: String,
         students: List<Student>,
@@ -799,14 +1062,16 @@ class AutoBackupManager(
         sheetTemplates: List<BlankSheetQrMeta> = SheetTemplateCache(appContext).getAll()
     ): DriveAuthOutcome = driveMutex.withLock {
         val st = _status.value
-        if (!force && !st.driveEnabled) {
+        if (!force && (!st.driveEnabled || st.restoreGuardPending)) {
             return@withLock DriveAuthOutcome.Failed("disabled")
         }
-        val json = Repo.toJson(
+        val json = Repo.toFullJson(
+            ctx = appContext,
             list = students,
             st = settings,
             reportPrefs = reportPrefs,
-            sheetTemplates = sheetTemplates
+            sheetTemplates = sheetTemplates,
+            includeBinaryAssets = true
         )
         val hash = sha256(json)
         val prevHash = prefs.getString(KEY_LAST_DRIVE_HASH, "")
@@ -899,9 +1164,8 @@ class AutoBackupManager(
         hash: String,
         enableAutoOnSuccess: Boolean
     ): Result<DriveBackupFile> {
-        val fileName = BackupFileNaming.resolveBackupFileName(
+        val fileName = BackupFileNaming.resolveFullBackupFileName(
             schoolCode = schoolCode,
-            extensionWithDot = ".json",
             mode = _status.value.driveRetentionMode,
             nowMs = System.currentTimeMillis()
         )
@@ -936,6 +1200,163 @@ class AutoBackupManager(
                     it.copy(
                         driveBusy = false,
                         lastDriveError = err.localizedMessage ?: "Google Drive ব্যাকআপ ব্যর্থ হয়েছে"
+                    )
+                }
+            }
+        }
+        return result
+    }
+
+    suspend fun runSecondaryDriveBackupIfNeeded(
+        schoolCode: String,
+        students: List<Student>,
+        settings: Settings,
+        force: Boolean = false,
+        enableAutoOnSuccess: Boolean = false,
+        reportPrefs: ReportBackupPrefs? = Repo.loadReportBackupPrefs(appContext),
+        sheetTemplates: List<BlankSheetQrMeta> = SheetTemplateCache(appContext).getAll()
+    ): DriveAuthOutcome = secondaryDriveMutex.withLock {
+        val st = _status.value
+        val secEmail = st.secondaryDriveEmail.trim()
+        if (secEmail.isBlank()) {
+            return@withLock DriveAuthOutcome.Failed("সেকেন্ডারি ইমেইল নির্বাচন করা হয়নি")
+        }
+        if (!force && (!st.secondaryDriveEnabled || st.restoreGuardPending)) {
+            return@withLock DriveAuthOutcome.Failed("disabled")
+        }
+
+        val json = Repo.toFullJson(
+            ctx = appContext,
+            list = students,
+            st = settings,
+            reportPrefs = reportPrefs,
+            sheetTemplates = sheetTemplates,
+            includeBinaryAssets = true
+        )
+        val hash = sha256(json)
+        val prevHash = prefs.getString(KEY_LAST_SEC_DRIVE_HASH, "")
+        val lastMs = prefs.getLong(KEY_LAST_SEC_DRIVE_MS, 0L)
+        val nowMs = System.currentTimeMillis()
+        val elapsedMs = nowMs - lastMs
+
+        if (!force) {
+            if (st.secondaryDriveSchedule.mode == BackupScheduleMode.ON_CHANGE) {
+                if (hash == prevHash) return@withLock DriveAuthOutcome.Authorized("unchanged")
+                if (elapsedMs < MIN_AUTO_DRIVE_INTERVAL_MS) return@withLock DriveAuthOutcome.Authorized("throttled")
+            } else {
+                val lastSlotMs = prefs.getLong(KEY_LAST_SEC_DRIVE_SLOT_MS, 0L)
+                if (!BackupScheduleCalculator.isScheduledDue(st.secondaryDriveSchedule, lastSlotMs, nowMs)) {
+                    return@withLock DriveAuthOutcome.Authorized("not_due")
+                }
+                if (hash == prevHash && lastMs > 0L) {
+                    prefs.edit().putLong(KEY_LAST_SEC_DRIVE_SLOT_MS, nowMs).apply()
+                    return@withLock DriveAuthOutcome.Authorized("unchanged")
+                }
+            }
+        }
+
+        _status.update { it.copy(secondaryDriveBusy = true, lastSecondaryDriveError = null) }
+        try {
+            when (val auth = GoogleDriveBackupClient.authorizeDrive(appContext, secEmail)) {
+                is DriveAuthOutcome.NeedsConsent -> {
+                    _status.update { it.copy(secondaryDriveNeedsConsent = true) }
+                    auth
+                }
+                is DriveAuthOutcome.Failed -> {
+                    _status.update { it.copy(lastSecondaryDriveError = auth.message) }
+                    auth
+                }
+                is DriveAuthOutcome.Authorized -> {
+                    val uploadRes = uploadSecondaryWithTokenLocked(
+                        accessToken = auth.accessToken,
+                        schoolCode = schoolCode,
+                        jsonContent = json,
+                        hash = hash,
+                        enableAutoOnSuccess = enableAutoOnSuccess
+                    )
+                    if (uploadRes.isSuccess) auth else DriveAuthOutcome.Failed(
+                        uploadRes.exceptionOrNull()?.localizedMessage ?: "সেকেন্ডারি ইমেইল ব্যাকআপ ব্যর্থ হয়েছে"
+                    )
+                }
+            }
+        } finally {
+            withContext(NonCancellable) {
+                _status.update { it.copy(secondaryDriveBusy = false) }
+            }
+        }
+    }
+
+    suspend fun uploadSecondaryWithToken(
+        accessToken: String,
+        schoolCode: String,
+        jsonContent: String,
+        hash: String = sha256(jsonContent),
+        enableAutoOnSuccess: Boolean = false
+    ): Result<DriveBackupFile> = secondaryDriveMutex.withLock {
+        _status.update {
+            it.copy(
+                secondaryDriveBusy = true,
+                secondaryDriveNeedsConsent = false,
+                lastSecondaryDriveError = null
+            )
+        }
+        return@withLock try {
+            uploadSecondaryWithTokenLocked(
+                accessToken = accessToken,
+                schoolCode = schoolCode,
+                jsonContent = jsonContent,
+                hash = hash,
+                enableAutoOnSuccess = enableAutoOnSuccess
+            )
+        } finally {
+            withContext(NonCancellable) {
+                _status.update { it.copy(secondaryDriveBusy = false) }
+            }
+        }
+    }
+
+    private suspend fun uploadSecondaryWithTokenLocked(
+        accessToken: String,
+        schoolCode: String,
+        jsonContent: String,
+        hash: String,
+        enableAutoOnSuccess: Boolean
+    ): Result<DriveBackupFile> {
+        val fileName = BackupFileNaming.resolveFullBackupFileName(
+            schoolCode = schoolCode,
+            mode = _status.value.secondaryDriveRetentionMode,
+            nowMs = System.currentTimeMillis()
+        )
+        val result = GoogleDriveBackupClient.uploadBackupJson(accessToken, fileName, jsonContent)
+        result.onSuccess { uploaded ->
+            val nowMs = System.currentTimeMillis()
+            withContext(NonCancellable) {
+                prefs.edit().apply {
+                    putString(KEY_LAST_SEC_DRIVE_HASH, hash)
+                    putLong(KEY_LAST_SEC_DRIVE_MS, nowMs)
+                    putLong(KEY_LAST_SEC_DRIVE_SLOT_MS, nowMs)
+                    putString(KEY_LAST_SEC_DRIVE_NAME, uploaded.name)
+                    if (enableAutoOnSuccess) {
+                        putBoolean(KEY_SEC_DRIVE_ENABLED, true)
+                    }
+                }.apply()
+                _status.update { cur ->
+                    cur.copy(
+                        secondaryDriveEnabled = if (enableAutoOnSuccess) true else cur.secondaryDriveEnabled,
+                        secondaryDriveBusy = false,
+                        secondaryDriveNeedsConsent = false,
+                        lastSecondaryDriveBackupMs = nowMs,
+                        lastSecondaryDriveFileName = uploaded.name,
+                        lastSecondaryDriveError = null
+                    )
+                }
+            }
+        }.onFailure { err ->
+            withContext(NonCancellable) {
+                _status.update {
+                    it.copy(
+                        secondaryDriveBusy = false,
+                        lastSecondaryDriveError = err.localizedMessage ?: "সেকেন্ডারি ইমেইল ব্যাকআপ ব্যর্থ হয়েছে"
                     )
                 }
             }
@@ -1040,6 +1461,10 @@ class AutoBackupManager(
         private const val KEY_LAST_LOCAL_SLOT_MS = "last_local_slot_ms"
         private const val KEY_LAST_LOCAL_NAME = "last_local_name"
 
+        private const val KEY_DRIVE_SYNC_ENABLED = "drive_sync_enabled"
+        private const val KEY_LAST_DRIVE_SYNC_MS = "last_drive_sync_ms"
+        private const val KEY_LAST_DRIVE_SYNC_SUMMARY = "last_drive_sync_summary"
+
         private const val KEY_DRIVE_ENABLED = "drive_enabled"
         private const val KEY_DRIVE_SCHED_PREFIX = "drive_sched"
         private const val KEY_DRIVE_RETENTION_MODE = "drive_retention_mode"
@@ -1047,6 +1472,15 @@ class AutoBackupManager(
         private const val KEY_LAST_DRIVE_MS = "last_drive_ms"
         private const val KEY_LAST_DRIVE_SLOT_MS = "last_drive_slot_ms"
         private const val KEY_LAST_DRIVE_NAME = "last_drive_name"
+
+        private const val KEY_SEC_DRIVE_ENABLED = "sec_drive_enabled"
+        private const val KEY_SEC_DRIVE_EMAIL = "sec_drive_email"
+        private const val KEY_SEC_DRIVE_SCHED_PREFIX = "sec_drive_sched"
+        private const val KEY_SEC_DRIVE_RETENTION_MODE = "sec_drive_retention_mode"
+        private const val KEY_LAST_SEC_DRIVE_HASH = "last_sec_drive_hash"
+        private const val KEY_LAST_SEC_DRIVE_MS = "last_sec_drive_ms"
+        private const val KEY_LAST_SEC_DRIVE_SLOT_MS = "last_sec_drive_slot_ms"
+        private const val KEY_LAST_SEC_DRIVE_NAME = "last_sec_drive_name"
 
         private const val KEY_CSV_ENABLED = "csv_enabled"
         private const val KEY_CSV_FOLDER_URI = "csv_folder_uri"
@@ -1060,5 +1494,6 @@ class AutoBackupManager(
         private const val KEY_LAST_CSV_NAME = "last_csv_name"
 
         private const val MIN_AUTO_DRIVE_INTERVAL_MS = 60_000L
+        private const val MIN_AUTO_SYNC_INTERVAL_MS = 10_000L
     }
 }

@@ -18,6 +18,7 @@ object AdmitCardLocalStore {
     private const val SIGNATURE_FILE = "admit_head_signature.png"
     private const val BASE_ROUTINES_KEY = "base_routines_v1"
     private const val CONFIG_KEY = "admit_card_config_v1"
+    private const val KEY_UPDATED_AT_MS = "admit_updated_at_ms"
 
     private fun parseRoutineArray(arr: JSONArray): List<ExamRoutineEntry> = buildList {
         for (i in 0 until arr.length()) {
@@ -80,7 +81,9 @@ object AdmitCardLocalStore {
         ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .putString("routine_cls_$cls", serializeRoutineArray(rows).toString())
+            .putLong(KEY_UPDATED_AT_MS, System.currentTimeMillis())
             .apply()
+        LocalDataChangeBus.emitAreaChanged(LocalDataArea.ADMIT_CARD)
     }
 
     fun loadExamTime(ctx: Context, cls: Int, settings: Settings): String {
@@ -94,7 +97,9 @@ object AdmitCardLocalStore {
         ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .putString("exam_time_cls_$cls", examTime)
+            .putLong(KEY_UPDATED_AT_MS, System.currentTimeMillis())
             .apply()
+        LocalDataChangeBus.emitAreaChanged(LocalDataArea.ADMIT_CARD)
     }
 
     fun saveConfig(ctx: Context, cfg: AdmitCardConfig) {
@@ -150,7 +155,9 @@ object AdmitCardLocalStore {
         ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .putString(CONFIG_KEY, obj.toString())
+            .putLong(KEY_UPDATED_AT_MS, System.currentTimeMillis())
             .apply()
+        LocalDataChangeBus.emitAreaChanged(LocalDataArea.ADMIT_CARD)
     }
 
     fun loadConfig(ctx: Context, fallback: AdmitCardConfig): AdmitCardConfig {
@@ -258,10 +265,131 @@ object AdmitCardLocalStore {
         ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .putString(BASE_ROUTINES_KEY, arr.toString())
+            .putLong(KEY_UPDATED_AT_MS, System.currentTimeMillis())
             .apply()
+        LocalDataChangeBus.emitAreaChanged(LocalDataArea.ADMIT_CARD)
+    }
+
+    fun loadUpdatedAtMs(ctx: Context): Long =
+        ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getLong(KEY_UPDATED_AT_MS, 0L)
+
+    fun exportAllJson(ctx: Context, includeSignatureBase64: Boolean = false): JSONObject {
+        val prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val allEntries = prefs.all
+        val routinesByClass = JSONObject()
+        val examTimesByClass = JSONObject()
+        allEntries.forEach { (k, v) ->
+            val strVal = v as? String ?: return@forEach
+            when {
+                k.startsWith("routine_cls_") -> {
+                    val clsKey = k.removePrefix("routine_cls_")
+                    runCatching { routinesByClass.put(clsKey, JSONArray(strVal)) }
+                }
+                k.startsWith("exam_time_cls_") -> {
+                    val clsKey = k.removePrefix("exam_time_cls_")
+                    examTimesByClass.put(clsKey, strVal)
+                }
+            }
+        }
+        return JSONObject().apply {
+            prefs.getString(CONFIG_KEY, null)?.takeIf { it.isNotBlank() }?.let { raw ->
+                runCatching { put("config", JSONObject(raw)) }
+            }
+            prefs.getString(BASE_ROUTINES_KEY, null)?.takeIf { it.isNotBlank() }?.let { raw ->
+                runCatching { put("baseRoutines", JSONArray(raw)) }
+            }
+            if (routinesByClass.length() > 0) put("routinesByClass", routinesByClass)
+            if (examTimesByClass.length() > 0) put("examTimesByClass", examTimesByClass)
+            prefs.getString("exam_time", null)?.takeIf { it.isNotBlank() }?.let {
+                put("examTimeFallback", it)
+            }
+            put("updatedAtMs", prefs.getLong(KEY_UPDATED_AT_MS, 0L))
+            if (includeSignatureBase64) {
+                val sigFile = signatureFile(ctx)
+                if (sigFile.exists() && sigFile.length() in 1L..524_288L) {
+                    runCatching {
+                        put("signaturePngBase64", FirestoreNativeCodec.encodeBase64(sigFile.readBytes()))
+                    }
+                }
+            }
+        }
+    }
+
+    fun importAllJson(
+        ctx: Context,
+        obj: JSONObject?,
+        onlyIfNewer: Boolean = false
+    ) {
+        if (obj == null) return
+        val prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val localUpdated = prefs.getLong(KEY_UPDATED_AT_MS, 0L)
+        val remoteUpdated = obj.optLong("updatedAtMs", 0L)
+        if (onlyIfNewer && localUpdated > 0L && remoteUpdated in 1L until localUpdated) return
+
+        LocalDataChangeBus.runWithoutEmitting {
+            val editor = prefs.edit()
+            obj.optJSONObject("config")?.let { editor.putString(CONFIG_KEY, it.toString()) }
+            obj.optJSONArray("baseRoutines")?.let { editor.putString(BASE_ROUTINES_KEY, it.toString()) }
+            obj.optJSONObject("routinesByClass")?.let { rObj ->
+                val keys = rObj.keys()
+                while (keys.hasNext()) {
+                    val clsKey = keys.next()
+                    val arr = rObj.optJSONArray(clsKey) ?: continue
+                    editor.putString("routine_cls_$clsKey", arr.toString())
+                }
+            }
+            obj.optJSONObject("examTimesByClass")?.let { tObj ->
+                val keys = tObj.keys()
+                while (keys.hasNext()) {
+                    val clsKey = keys.next()
+                    val tm = tObj.optString(clsKey)
+                    if (tm.isNotBlank()) editor.putString("exam_time_cls_$clsKey", tm)
+                }
+            }
+            obj.optString("examTimeFallback").takeIf { it.isNotBlank() }?.let {
+                editor.putString("exam_time", it)
+            }
+            editor.putLong(KEY_UPDATED_AT_MS, if (remoteUpdated > 0L) remoteUpdated else System.currentTimeMillis())
+            editor.apply()
+
+            val b64 = obj.optString("signaturePngBase64")
+            if (b64.isNotBlank()) {
+                val decoded = FirestoreNativeCodec.decodeBase64(b64)
+                if (decoded != null && decoded.isNotEmpty() && decoded.size <= 524_288) {
+                    runCatching { signatureFile(ctx).writeBytes(decoded) }
+                }
+            }
+        }
     }
 
     fun signatureFile(ctx: Context): File = File(ctx.filesDir, SIGNATURE_FILE)
+
+    fun hasSignatureFile(ctx: Context): Boolean {
+        val f = signatureFile(ctx)
+        return f.exists() && f.length() in 1L..524_288L
+    }
+
+    fun exportSignatureAssetJson(ctx: Context): JSONObject? {
+        val f = signatureFile(ctx)
+        if (!f.exists() || f.length() !in 1L..524_288L) return null
+        val b64 = runCatching { FirestoreNativeCodec.encodeBase64(f.readBytes()) }.getOrNull()
+            ?.takeIf { it.isNotBlank() } ?: return null
+        return JSONObject().apply {
+            put("updatedAtMs", loadUpdatedAtMs(ctx))
+            put("signaturePngBase64", b64)
+        }
+    }
+
+    fun importSignatureAssetJson(ctx: Context, obj: JSONObject?) {
+        if (obj == null) return
+        val b64 = obj.optString("signaturePngBase64")
+        if (b64.isBlank()) return
+        val decoded = FirestoreNativeCodec.decodeBase64(b64) ?: return
+        if (decoded.isEmpty() || decoded.size > 524_288) return
+        LocalDataChangeBus.runWithoutEmitting {
+            runCatching { signatureFile(ctx).writeBytes(decoded) }
+        }
+    }
 
     fun loadSignatureBitmap(ctx: Context): Bitmap? {
         val f = signatureFile(ctx)
@@ -274,9 +402,16 @@ object AdmitCardLocalStore {
     }
 
     fun clearSignature(ctx: Context) {
-        runCatching {
+        val deleted = runCatching {
             val f = signatureFile(ctx)
-            if (f.exists()) f.delete()
+            if (f.exists()) f.delete() else false
+        }.getOrDefault(false)
+        if (deleted) {
+            ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putLong(KEY_UPDATED_AT_MS, System.currentTimeMillis())
+                .apply()
+            LocalDataChangeBus.emitAreaChanged(LocalDataArea.ADMIT_CARD)
         }
     }
 
@@ -322,6 +457,11 @@ object AdmitCardLocalStore {
             FileOutputStream(signatureFile(ctx)).use { out ->
                 cleaned.compress(Bitmap.CompressFormat.PNG, 100, out)
             }
+            ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putLong(KEY_UPDATED_AT_MS, System.currentTimeMillis())
+                .apply()
+            LocalDataChangeBus.emitAreaChanged(LocalDataArea.ADMIT_CARD)
             cleaned
         } catch (_: Exception) {
             null

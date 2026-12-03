@@ -194,12 +194,14 @@ object MonthlyReturnPlanner {
     }
 
     /**
-     * @param sameYearEarlierMonths একই বছরের পূর্ববর্তী সংরক্ষিত মাসসমূহ (month < report.month),
+     * @param sameYearEarlierMonths একই অর্থবছর/সরকারি বছরের পূর্ববর্তী সংরক্ষিত মাসসমূহ,
      * থাকলে নৈমিত্তিক ছুটি "এ পর্যন্ত" স্বয়ংক্রিয়ভাবে যোগ হবে।
      */
+    @JvmOverloads
     fun resolve(
         report: MonthlyReturnReport,
-        sameYearEarlierMonths: List<MonthlyReturnReport> = emptyList()
+        sameYearEarlierMonths: List<MonthlyReturnReport> = emptyList(),
+        fiscalStartMonth: Int = DEFAULT_FISCAL_YEAR_START_MONTH
     ): ResolvedMonthlyReturn {
         val govtMap = report.govtHolidays.associate { it.dateIso to it.title.ifBlank { "সরকারি ছুটি" } }
         val monthDays = buildMonthCalendarDays(report.year, report.month, govtMap)
@@ -211,7 +213,15 @@ object MonthlyReturnPlanner {
 
         val priorMonthClByTeacherId = mutableMapOf<String, Int>()
         sameYearEarlierMonths
-            .filter { it.year == report.year && it.month in 1 until report.month }
+            .filter {
+                isMonthEarlierInSameFiscalYear(
+                    candidateYear = it.year,
+                    candidateMonth = it.month,
+                    targetYear = report.year,
+                    targetMonth = report.month,
+                    startMonth = fiscalStartMonth
+                )
+            }
             .forEach { prevReport ->
                 val prevGovt = prevReport.govtHolidays.associate { it.dateIso to it.title }
                 val prevDays = buildMonthCalendarDays(prevReport.year, prevReport.month, prevGovt)

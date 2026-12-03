@@ -391,7 +391,9 @@ internal fun MonthlyReturnFullscreenPreviewDialog(
 internal fun MonthlyReturnMonthManagerDialog(
     currentYear: Int,
     currentMonth: Int,
+    fiscalStartMonth: Int = com.kgps.result.DEFAULT_FISCAL_YEAR_START_MONTH,
     savedMonths: List<SavedMonthlyReturnSummary>,
+    onUpdateFiscalStartMonth: (Int) -> Unit = {},
     onSwitchMonth: (year: Int, month: Int, copyCurrentBaseline: Boolean) -> Unit,
     onDeleteMonth: (year: Int, month: Int) -> Unit,
     onDismiss: () -> Unit
@@ -399,12 +401,63 @@ internal fun MonthlyReturnMonthManagerDialog(
     var pickYear by remember { mutableIntStateOf(currentYear) }
     var pickMonth by remember { mutableIntStateOf(currentMonth) }
     var copyFromCurrent by remember { mutableStateOf(true) }
+    var showFiscalEditor by remember { mutableStateOf(false) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("মাস নির্বাচন ও সংরক্ষিত রিটার্ন", fontWeight = FontWeight.Bold, fontSize = 15.5.sp) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Surface(
+                    onClick = { showFiscalEditor = !showFiscalEditor },
+                    color = TealSoft,
+                    border = BorderStroke(1.dp, TealContainer),
+                    shape = RoundedCornerShape(9.dp),
+                    modifier = Modifier.fillMaxWidth().testTag("monthly_return_fiscal_year_toggle")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                text = "সরকারি/অর্থবছর: ${com.kgps.result.fiscalYearLabelBn(pickYear, pickMonth, fiscalStartMonth)}",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = TealDark
+                            )
+                            Text(
+                                text = "কোন মাস থেকে কোন মাস হিসাব হবে তা বদলাতে ট্যাপ করুন",
+                                fontSize = 9.5.sp,
+                                color = SlateMuted
+                            )
+                        }
+                        Text(
+                            text = if (showFiscalEditor) "বন্ধ" else "বদলান",
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = TealPrimary
+                        )
+                    }
+                }
+                if (showFiscalEditor) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        RETURN_MONTH_NAMES_BN.forEachIndexed { idx, name ->
+                            val m = idx + 1
+                            FilterChip(
+                                selected = fiscalStartMonth == m,
+                                onClick = { onUpdateFiscalStartMonth(m) },
+                                label = {
+                                    Text(
+                                        "$name→${returnMonthNameBn(com.kgps.result.fiscalYearEndMonth(m))}",
+                                        fontSize = 9.5.sp
+                                    )
+                                }
+                            )
+                        }
+                    }
+                }
                 Text("নতুন বা কাঙ্ক্ষিত মাস বেছে নিন:", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = SlateText)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     (2024..2028).forEach { y ->

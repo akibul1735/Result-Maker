@@ -22,6 +22,7 @@ object TestimonialLocalStore {
     private const val LAST_TEMPLATE_KEY = "testimonial_last_template_v1"
     private const val LAST_DOC_MODE_KEY = "testimonial_last_doc_mode_v1"
     private const val OVERRIDES_KEY = "testimonial_overrides_v1"
+    private const val KEY_UPDATED_AT_MS = "testimonial_updated_at_ms"
 
     private const val CURRENT_SCHEMA_VERSION = 9
 
@@ -334,7 +335,9 @@ object TestimonialLocalStore {
             .putString(LAST_TEMPLATE_KEY, cfg.layoutTemplate.name)
             .putString(LAST_DOC_MODE_KEY, if (cfg.isCompletionMode) "COMPLETION" else "REGULAR")
             .putString(bucketKeyFor(cfg.layoutTemplate, cfg.isCompletionMode), json)
+            .putLong(KEY_UPDATED_AT_MS, System.currentTimeMillis())
             .apply()
+        LocalDataChangeBus.emitAreaChanged(LocalDataArea.TESTIMONIAL)
     }
 
     fun loadActiveConfig(
@@ -596,7 +599,9 @@ object TestimonialLocalStore {
         ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .putString(OVERRIDES_KEY, root.toString())
+            .putLong(KEY_UPDATED_AT_MS, System.currentTimeMillis())
             .apply()
+        LocalDataChangeBus.emitAreaChanged(LocalDataArea.TESTIMONIAL)
     }
 
     fun loadOverrides(ctx: Context): Map<String, TestimonialStudentOverride> {
@@ -639,7 +644,10 @@ object TestimonialLocalStore {
         if (!isCompletion && activeTemplate.isClassic) {
             editor.remove(CONFIG_KEY)
         }
-        editor.apply()
+        editor
+            .putLong(KEY_UPDATED_AT_MS, System.currentTimeMillis())
+            .apply()
+        LocalDataChangeBus.emitAreaChanged(LocalDataArea.TESTIMONIAL)
     }
 
     fun clearConfig(ctx: Context) {
@@ -652,11 +660,128 @@ object TestimonialLocalStore {
             .remove(COMPLETION_CORNER_CONFIG_KEY)
             .remove(LAST_TEMPLATE_KEY)
             .remove(LAST_DOC_MODE_KEY)
+            .putLong(KEY_UPDATED_AT_MS, System.currentTimeMillis())
             .apply()
+        LocalDataChangeBus.emitAreaChanged(LocalDataArea.TESTIMONIAL)
+    }
+
+    fun exportAllJson(ctx: Context, includeAssetsBase64: Boolean = false): JSONObject {
+        val prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        fun putJsonObj(out: JSONObject, jsonKey: String, prefKey: String) {
+            prefs.getString(prefKey, null)?.takeIf { it.isNotBlank() }?.let { raw ->
+                runCatching { out.put(jsonKey, JSONObject(raw)) }
+            }
+        }
+        return JSONObject().apply {
+            prefs.getString(LAST_TEMPLATE_KEY, null)?.takeIf { it.isNotBlank() }?.let {
+                put("lastTemplate", it)
+            }
+            prefs.getString(LAST_DOC_MODE_KEY, null)?.takeIf { it.isNotBlank() }?.let {
+                put("lastDocMode", it)
+            }
+            putJsonObj(this, "configLegacy", CONFIG_KEY)
+            putJsonObj(this, "classic", CLASSIC_CONFIG_KEY)
+            putJsonObj(this, "corner", CORNER_CONFIG_KEY)
+            putJsonObj(this, "completionClassic", COMPLETION_CLASSIC_CONFIG_KEY)
+            putJsonObj(this, "completionCorner", COMPLETION_CORNER_CONFIG_KEY)
+            putJsonObj(this, "overrides", OVERRIDES_KEY)
+            put("updatedAtMs", prefs.getLong(KEY_UPDATED_AT_MS, 0L))
+            if (includeAssetsBase64) {
+                val assetsObj = JSONObject()
+                TestimonialAssetSlot.entries.forEach { slot ->
+                    val f = assetFile(ctx, slot)
+                    if (f.exists() && f.length() in 1L..524_288L) {
+                        runCatching {
+                            assetsObj.put(slot.name, FirestoreNativeCodec.encodeBase64(f.readBytes()))
+                        }
+                    }
+                }
+                if (assetsObj.length() > 0) {
+                    put("customAssetsBase64", assetsObj)
+                }
+            }
+        }
+    }
+
+    fun importAllJson(
+        ctx: Context,
+        obj: JSONObject?,
+        onlyIfNewer: Boolean = false
+    ) {
+        if (obj == null) return
+        val prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val localUpdated = prefs.getLong(KEY_UPDATED_AT_MS, 0L)
+        val remoteUpdated = obj.optLong("updatedAtMs", 0L)
+        if (onlyIfNewer && localUpdated > 0L && remoteUpdated in 1L until localUpdated) return
+
+        LocalDataChangeBus.runWithoutEmitting {
+            val editor = prefs.edit()
+            obj.optString("lastTemplate").takeIf { it.isNotBlank() }?.let { editor.putString(LAST_TEMPLATE_KEY, it) }
+            obj.optString("lastDocMode").takeIf { it.isNotBlank() }?.let { editor.putString(LAST_DOC_MODE_KEY, it) }
+            obj.optJSONObject("configLegacy")?.let { editor.putString(CONFIG_KEY, it.toString()) }
+            obj.optJSONObject("classic")?.let { editor.putString(CLASSIC_CONFIG_KEY, it.toString()) }
+            obj.optJSONObject("corner")?.let { editor.putString(CORNER_CONFIG_KEY, it.toString()) }
+            obj.optJSONObject("completionClassic")?.let { editor.putString(COMPLETION_CLASSIC_CONFIG_KEY, it.toString()) }
+            obj.optJSONObject("completionCorner")?.let { editor.putString(COMPLETION_CORNER_CONFIG_KEY, it.toString()) }
+            obj.optJSONObject("overrides")?.let { editor.putString(OVERRIDES_KEY, it.toString()) }
+            editor.putLong(KEY_UPDATED_AT_MS, if (remoteUpdated > 0L) remoteUpdated else System.currentTimeMillis())
+            editor.apply()
+
+            obj.optJSONObject("customAssetsBase64")?.let { assetsObj ->
+                TestimonialAssetSlot.entries.forEach { slot ->
+                    val b64 = assetsObj.optString(slot.name)
+                    if (b64.isNotBlank()) {
+                        val decoded = FirestoreNativeCodec.decodeBase64(b64)
+                        if (decoded != null && decoded.isNotEmpty() && decoded.size <= 524_288) {
+                            runCatching { assetFile(ctx, slot).writeBytes(decoded) }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     private fun assetFile(ctx: Context, slot: TestimonialAssetSlot): File =
         File(ctx.filesDir, slot.fileName)
+
+    fun hasAnyCustomAssets(ctx: Context): Boolean =
+        TestimonialAssetSlot.entries.any { slot ->
+            val f = assetFile(ctx, slot)
+            f.exists() && f.length() in 1L..524_288L
+        }
+
+    fun exportCustomLogosAssetJson(ctx: Context): JSONObject? {
+        val assetsObj = JSONObject()
+        TestimonialAssetSlot.entries.forEach { slot ->
+            val f = assetFile(ctx, slot)
+            if (f.exists() && f.length() in 1L..524_288L) {
+                runCatching {
+                    assetsObj.put(slot.name, FirestoreNativeCodec.encodeBase64(f.readBytes()))
+                }
+            }
+        }
+        if (assetsObj.length() == 0) return null
+        val prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return JSONObject().apply {
+            put("updatedAtMs", prefs.getLong(KEY_UPDATED_AT_MS, 0L))
+            put("customAssetsBase64", assetsObj)
+        }
+    }
+
+    fun importCustomLogosAssetJson(ctx: Context, obj: JSONObject?) {
+        val assetsObj = obj?.optJSONObject("customAssetsBase64") ?: return
+        LocalDataChangeBus.runWithoutEmitting {
+            TestimonialAssetSlot.entries.forEach { slot ->
+                val b64 = assetsObj.optString(slot.name)
+                if (b64.isNotBlank()) {
+                    val decoded = FirestoreNativeCodec.decodeBase64(b64)
+                    if (decoded != null && decoded.isNotEmpty() && decoded.size <= 524_288) {
+                        runCatching { assetFile(ctx, slot).writeBytes(decoded) }
+                    }
+                }
+            }
+        }
+    }
 
     fun loadCustomAssets(ctx: Context): TestimonialCustomAssets {
         return TestimonialCustomAssets(
@@ -678,9 +803,16 @@ object TestimonialLocalStore {
     }
 
     fun clearCustomAsset(ctx: Context, slot: TestimonialAssetSlot) {
-        runCatching {
+        val deleted = runCatching {
             val f = assetFile(ctx, slot)
-            if (f.exists()) f.delete()
+            if (f.exists()) f.delete() else false
+        }.getOrDefault(false)
+        if (deleted) {
+            ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putLong(KEY_UPDATED_AT_MS, System.currentTimeMillis())
+                .apply()
+            LocalDataChangeBus.emitAreaChanged(LocalDataArea.TESTIMONIAL)
         }
     }
 
@@ -726,6 +858,11 @@ object TestimonialLocalStore {
             FileOutputStream(assetFile(ctx, slot)).use { out ->
                 finalBmp.compress(Bitmap.CompressFormat.PNG, 100, out)
             }
+            ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putLong(KEY_UPDATED_AT_MS, System.currentTimeMillis())
+                .apply()
+            LocalDataChangeBus.emitAreaChanged(LocalDataArea.TESTIMONIAL)
             finalBmp
         } catch (_: Exception) {
             null

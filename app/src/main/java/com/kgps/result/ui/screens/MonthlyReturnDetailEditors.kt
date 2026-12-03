@@ -832,6 +832,8 @@ fun BaselineSurveyGroupEditor(
 @Composable
 fun MiscAndPdfSettingsGroupEditor(
     resolved: ResolvedMonthlyReturn,
+    fiscalStartMonth: Int = com.kgps.result.DEFAULT_FISCAL_YEAR_START_MONTH,
+    onUpdateFiscalStartMonth: (Int) -> Unit = {},
     onUpdateReport: (MonthlyReturnReport) -> Unit,
     onRequestFullReset: () -> Unit = {}
 ) {
@@ -855,6 +857,32 @@ fun MiscAndPdfSettingsGroupEditor(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        // 0. বাৎসরিক/সরকারি অর্থবছর (জুলাই–জুন ডিফল্ট, এডিটেবল)
+        ReturnSectionCard(
+            title = "বাৎসরিক রিটার্ন বছর (অর্থবছর)",
+            subtitle = "সক্রিয় বছর: ${com.kgps.result.fiscalYearLabelBn(r.year, r.month, fiscalStartMonth)} · নৈমিত্তিক ছুটি ও বার্ষিক ব্যাকআপ এই হিসেবে গণনা হয়"
+        ) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                com.kgps.result.RETURN_MONTH_NAMES_BN.forEachIndexed { idx, name ->
+                    val monthNum = idx + 1
+                    FilterChip(
+                        selected = fiscalStartMonth == monthNum,
+                        onClick = { onUpdateFiscalStartMonth(monthNum) },
+                        label = {
+                            Text(
+                                text = "$name–${com.kgps.result.returnMonthNameBn(com.kgps.result.fiscalYearEndMonth(monthNum))}",
+                                fontSize = 10.sp
+                            )
+                        },
+                        modifier = Modifier.testTag("return_fiscal_start_month_$monthNum")
+                    )
+                }
+            }
+        }
+
         // 1. Compact Font Family & Teacher Column Card
         ReturnSectionCard("ফন্ট ও শিক্ষক কলাম") {
             Row(

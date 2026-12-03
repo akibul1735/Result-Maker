@@ -43,8 +43,12 @@ import com.kgps.result.backup.CsvBackupFormat
 import com.kgps.result.backup.DriveAuthOutcome
 import com.kgps.result.backup.DriveBackupFile
 import com.kgps.result.backup.GoogleDriveBackupClient
+import com.kgps.result.backup.ModularDriveSyncManager
+import com.kgps.result.backup.RemoteDriveBackupDiscovery
+import com.kgps.result.backup.RestoredSchoolSnapshot
 import com.kgps.result.cloud.CloudSessionState
 import com.kgps.result.cloud.JoinRequestItem
+import com.kgps.result.cloud.LocalUserSchoolGateway
 import com.kgps.result.cloud.MemberRole
 import com.kgps.result.cloud.SchoolCodePreview
 import com.kgps.result.cloud.SchoolDataGateway
@@ -143,6 +147,13 @@ data class AiAssistantState(
     val savingClassSheet: Boolean = false
 )
 
+data class StartupDriveRestorePromptState(
+    val discovery: RemoteDriveBackupDiscovery? = null,
+    val needsDriveConsentFirst: Boolean = false,
+    val busy: Boolean = false,
+    val error: String? = null
+)
+
 @OptIn(ExperimentalCoroutinesApi::class, kotlinx.coroutines.FlowPreview::class)
 class ResultMakerViewModel(
     private val appContext: Context,
@@ -153,7 +164,9 @@ class ResultMakerViewModel(
     val currentUserDisplayName: String,
     val currentUserEmail: String,
     private val initialLocalSnapshot: Pair<List<Student>, Settings>? = null,
-    val isLocalPreviewMode: Boolean = false
+    val isLocalPreviewMode: Boolean = false,
+    private val isBlankSeedInstall: Boolean = false,
+    private val onUiFontsChanged: () -> Unit = {}
 ) : ViewModel() {
 
     private val directAiRepository = DirectGeminiAiRepository(appContext)
@@ -205,6 +218,9 @@ class ResultMakerViewModel(
     private sealed interface PendingDriveAction {
         data object UploadOnly : PendingDriveAction
         data object EnableAutoAndUpload : PendingDriveAction
+        data object ModularSyncNow : PendingDriveAction
+        data object CheckStartupRestore : PendingDriveAction
+        data object RestoreAllFromDrive : PendingDriveAction
         data object ListFiles : PendingDriveAction
         data class RestoreFile(val fileId: String) : PendingDriveAction
     }
@@ -213,6 +229,15 @@ class ResultMakerViewModel(
     val pendingDriveConsent: StateFlow<IntentSender?> = _pendingDriveConsent.asStateFlow()
     private val _pendingDriveAction = MutableStateFlow<PendingDriveAction?>(null)
     private var driveAutoBackupJob: Job? = null
+    private var modularDriveSyncJob: Job? = null
+    private var secondaryDriveAutoBackupJob: Job? = null
+
+    private val _pendingSecondaryDriveConsent = MutableStateFlow<IntentSender?>(null)
+    val pendingSecondaryDriveConsent: StateFlow<IntentSender?> = _pendingSecondaryDriveConsent.asStateFlow()
+    private var pendingSecondaryEnableOnConsent = false
+
+    private val _startupDriveRestorePrompt = MutableStateFlow<StartupDriveRestorePromptState?>(null)
+    val startupDriveRestorePrompt: StateFlow<StartupDriveRestorePromptState?> = _startupDriveRestorePrompt.asStateFlow()
 
     private val _driveFiles = MutableStateFlow<List<DriveBackupFile>>(emptyList())
     val driveFiles: StateFlow<List<DriveBackupFile>> = _driveFiles.asStateFlow()
@@ -641,7 +666,32 @@ class ResultMakerViewModel(
                         force = false
                     )
 
-                    if (autoBackupManager.status.value.driveEnabled && driveAutoBackupJob?.isActive != true) {
+                    if (!isLocalPreviewMode && autoBackupManager.status.value.driveSyncEnabled &&
+                        !autoBackupManager.status.value.restoreGuardPending &&
+                        modularDriveSyncJob?.isActive != true
+                    ) {
+                        val targetSchoolCode = school.joinCode
+                        modularDriveSyncJob = viewModelScope.launch {
+                            delay(1_200L)
+                            val latestSchool = activeSchool.value ?: return@launch
+                            val latestStream = studentsAndMetaFlow.value
+                            if (latestStream.hadError || latestStream.loadedSchoolId != latestSchool.id) return@launch
+                            autoBackupManager.runModularDriveSyncIfNeeded(
+                                schoolCode = latestSchool.joinCode.ifBlank { targetSchoolCode },
+                                students = latestStream.students,
+                                settings = settings.value,
+                                force = false,
+                                enableOnSuccess = false,
+                                reportPrefs = Repo.loadReportBackupPrefs(appContext),
+                                sheetTemplates = sheetTemplateCache.getAll()
+                            )
+                        }
+                    }
+
+                    if (!isLocalPreviewMode && autoBackupManager.status.value.driveEnabled &&
+                        !autoBackupManager.status.value.restoreGuardPending &&
+                        driveAutoBackupJob?.isActive != true
+                    ) {
                         val targetSchoolCode = school.joinCode
                         driveAutoBackupJob = viewModelScope.launch {
                             delay(4_000L)
@@ -658,6 +708,76 @@ class ResultMakerViewModel(
                                 sheetTemplates = sheetTemplateCache.getAll()
                             )
                         }
+                    }
+
+                    val secStatus = autoBackupManager.status.value
+                    if (!isLocalPreviewMode && secStatus.secondaryDriveEnabled &&
+                        secStatus.secondaryDriveEmail.isNotBlank() &&
+                        !secStatus.restoreGuardPending &&
+                        secondaryDriveAutoBackupJob?.isActive != true
+                    ) {
+                        val targetSchoolCode = school.joinCode
+                        secondaryDriveAutoBackupJob = viewModelScope.launch {
+                            delay(5_000L)
+                            val latestSchool = activeSchool.value ?: return@launch
+                            val latestStream = studentsAndMetaFlow.value
+                            if (latestStream.hadError || latestStream.loadedSchoolId != latestSchool.id) return@launch
+                            autoBackupManager.runSecondaryDriveBackupIfNeeded(
+                                schoolCode = latestSchool.joinCode.ifBlank { targetSchoolCode },
+                                students = latestStream.students,
+                                settings = settings.value,
+                                force = false,
+                                enableAutoOnSuccess = false,
+                                reportPrefs = Repo.loadReportBackupPrefs(appContext),
+                                sheetTemplates = sheetTemplateCache.getAll()
+                            )
+                        }
+                    }
+                }
+        }
+
+        // Watch local tool/return/preference mutations (Returns, Admit, Seat, Testimonial, BlankSheet, UI prefs)
+        // and immediately trigger modular Drive sync + local backup when data settles
+        viewModelScope.launch {
+            LocalDataChangeBus.events
+                .debounce(1_800L)
+                .collectLatest { evt ->
+                    if (evt is LocalDataEvent.AreaChanged && evt.area == LocalDataArea.APP_UI_PREFS) {
+                        onUiFontsChanged()
+                    }
+                    val school = activeSchool.value ?: return@collectLatest
+                    val streamState = studentsAndMetaFlow.value
+                    if (streamState.hadError || streamState.loadedSchoolId != school.id) return@collectLatest
+                    val studentList = streamState.students
+                    val st = settings.value
+                    if (studentList.isEmpty() && st == DEFAULT_SETTINGS) return@collectLatest
+
+                    (cloudRepo as? LocalUserSchoolGateway)?.markUserInitialized()
+                    val reportBackupPrefs = Repo.loadReportBackupPrefs(appContext)
+                    val cachedTemplates = sheetTemplateCache.getAll()
+
+                    autoBackupManager.runLocalBackupIfNeeded(
+                        schoolId = school.id,
+                        schoolCode = school.joinCode,
+                        students = studentList,
+                        settings = st,
+                        force = false,
+                        reportPrefs = reportBackupPrefs,
+                        sheetTemplates = cachedTemplates
+                    )
+                    if (!isLocalPreviewMode &&
+                        autoBackupManager.status.value.driveSyncEnabled &&
+                        !autoBackupManager.status.value.restoreGuardPending
+                    ) {
+                        autoBackupManager.runModularDriveSyncIfNeeded(
+                            schoolCode = school.joinCode,
+                            students = studentList,
+                            settings = st,
+                            force = false,
+                            enableOnSuccess = false,
+                            reportPrefs = reportBackupPrefs,
+                            sheetTemplates = cachedTemplates
+                        )
                     }
                 }
         }
@@ -692,17 +812,48 @@ class ResultMakerViewModel(
                     settings = st,
                     force = false
                 )
-                if (autoBackupManager.status.value.driveEnabled) {
-                    autoBackupManager.runDriveBackupIfNeeded(
-                        schoolCode = school.joinCode,
-                        students = studentList,
-                        settings = st,
-                        force = false,
-                        enableAutoOnSuccess = false,
-                        reportPrefs = reportBackupPrefs,
-                        sheetTemplates = cachedTemplates
-                    )
+                val curStatus = autoBackupManager.status.value
+                if (!isLocalPreviewMode && !curStatus.restoreGuardPending) {
+                    if (curStatus.driveSyncEnabled) {
+                        autoBackupManager.runModularDriveSyncIfNeeded(
+                            schoolCode = school.joinCode,
+                            students = studentList,
+                            settings = st,
+                            force = false,
+                            enableOnSuccess = false,
+                            reportPrefs = reportBackupPrefs,
+                            sheetTemplates = cachedTemplates
+                        )
+                    }
+                    if (curStatus.driveEnabled) {
+                        autoBackupManager.runDriveBackupIfNeeded(
+                            schoolCode = school.joinCode,
+                            students = studentList,
+                            settings = st,
+                            force = false,
+                            enableAutoOnSuccess = false,
+                            reportPrefs = reportBackupPrefs,
+                            sheetTemplates = cachedTemplates
+                        )
+                    }
+                    if (curStatus.secondaryDriveEnabled && curStatus.secondaryDriveEmail.isNotBlank()) {
+                        autoBackupManager.runSecondaryDriveBackupIfNeeded(
+                            schoolCode = school.joinCode,
+                            students = studentList,
+                            settings = st,
+                            force = false,
+                            enableAutoOnSuccess = false,
+                            reportPrefs = reportBackupPrefs,
+                            sheetTemplates = cachedTemplates
+                        )
+                    }
                 }
+            }
+        }
+
+        if (!isLocalPreviewMode) {
+            viewModelScope.launch {
+                checkStartupDriveRestoreIfNeeded()
             }
         }
 
@@ -1882,12 +2033,156 @@ class ResultMakerViewModel(
         }
     }
 
-    fun buildFullBackupJson(): String = Repo.toJson(
+    fun buildFullBackupJson(): String = Repo.toFullJson(
+        ctx = appContext,
         list = students.value,
         st = settings.value,
         reportPrefs = Repo.loadReportBackupPrefs(appContext),
-        sheetTemplates = sheetTemplateCache.getAll()
+        sheetTemplates = sheetTemplateCache.getAll(),
+        includeBinaryAssets = true
     )
+
+    private fun restoreCheckPrefs() = appContext.getSharedPreferences(
+        "rm_drive_restore_check_${currentUserId.replace(Regex("[^a-zA-Z0-9_\\-]"), "_").ifBlank { "user" }}",
+        Context.MODE_PRIVATE
+    )
+
+    private fun markStartupRestoreChecked() {
+        restoreCheckPrefs().edit().putBoolean("startup_checked", true).apply()
+        (cloudRepo as? LocalUserSchoolGateway)?.markUserInitialized()
+        autoBackupManager.setRestoreGuardPending(false)
+    }
+
+    private suspend fun checkStartupDriveRestoreIfNeeded() {
+        if (restoreCheckPrefs().getBoolean("startup_checked", false)) return
+        if (isBlankSeedInstall) {
+            autoBackupManager.setRestoreGuardPending(true)
+        }
+        when (val auth = GoogleDriveBackupClient.authorizeDrive(appContext)) {
+            is DriveAuthOutcome.Authorized -> {
+                ModularDriveSyncManager.discoverRemoteBackups(auth.accessToken)
+                    .onSuccess { discovery ->
+                        if (discovery.hasAnyBackup) {
+                            autoBackupManager.setRestoreGuardPending(true)
+                            _startupDriveRestorePrompt.value = StartupDriveRestorePromptState(
+                                discovery = discovery,
+                                needsDriveConsentFirst = false,
+                                busy = false,
+                                error = null
+                            )
+                        } else {
+                            markStartupRestoreChecked()
+                        }
+                    }
+                    .onFailure {
+                        autoBackupManager.setRestoreGuardPending(false)
+                    }
+            }
+            is DriveAuthOutcome.NeedsConsent -> {
+                if (isBlankSeedInstall) {
+                    autoBackupManager.setRestoreGuardPending(true)
+                    _startupDriveRestorePrompt.value = StartupDriveRestorePromptState(
+                        discovery = null,
+                        needsDriveConsentFirst = true,
+                        busy = false,
+                        error = null
+                    )
+                } else {
+                    markStartupRestoreChecked()
+                }
+            }
+            is DriveAuthOutcome.Failed -> {
+                autoBackupManager.setRestoreGuardPending(false)
+            }
+        }
+    }
+
+    fun confirmStartupDriveConsentCheck() {
+        _startupDriveRestorePrompt.update { it?.copy(busy = true, error = null) }
+        viewModelScope.launch {
+            when (val auth = GoogleDriveBackupClient.authorizeDrive(appContext)) {
+                is DriveAuthOutcome.Authorized -> {
+                    discoverDriveForStartupPromptWithToken(auth.accessToken)
+                }
+                is DriveAuthOutcome.NeedsConsent -> {
+                    _pendingDriveAction.value = PendingDriveAction.CheckStartupRestore
+                    _pendingDriveConsent.value = auth.intentSender
+                }
+                is DriveAuthOutcome.Failed -> {
+                    _startupDriveRestorePrompt.update {
+                        it?.copy(busy = false, error = auth.message)
+                    }
+                }
+            }
+        }
+    }
+
+    private suspend fun discoverDriveForStartupPromptWithToken(accessToken: String) {
+        ModularDriveSyncManager.discoverRemoteBackups(accessToken)
+            .onSuccess { discovery ->
+                if (discovery.hasAnyBackup) {
+                    _startupDriveRestorePrompt.value = StartupDriveRestorePromptState(
+                        discovery = discovery,
+                        needsDriveConsentFirst = false,
+                        busy = false,
+                        error = null
+                    )
+                } else {
+                    _startupDriveRestorePrompt.value = null
+                    markStartupRestoreChecked()
+                    showMessage("Google Drive-এ কোনো পূর্বের ব্যাকআপ পাওয়া যায়নি — নতুন করে শুরু করা হয়েছে")
+                }
+            }
+            .onFailure { err ->
+                _startupDriveRestorePrompt.update {
+                    it?.copy(busy = false, error = err.localizedMessage ?: "Google Drive পরীক্ষা করা যায়নি")
+                }
+            }
+    }
+
+    fun dismissStartupRestoreAndKeepCurrent() {
+        _startupDriveRestorePrompt.value = null
+        markStartupRestoreChecked()
+    }
+
+    private suspend fun applyRestoredSnapshot(snapshot: RestoredSchoolSnapshot): Result<Unit> {
+        val school = activeSchool.value ?: return Result.failure(IllegalStateException("সক্রিয় বিদ্যালয় পাওয়া যায়নি"))
+        val prevList = students.value
+        val settingsRes = cloudRepo.updateSchoolSettings(school, snapshot.settings)
+        if (settingsRes.isFailure) return settingsRes
+
+        Repo.saveSchoolAddressOverride(appContext, null)
+        _localSchoolAddressOverride.value = null
+        val decodedFonts = decodePdfFontPair(snapshot.settings.pdfFont, snapshot.settings.pdfEnglishFont)
+        Repo.savePdfFontOverride(appContext, decodedFonts.bengaliFontId)
+        _localPdfFontOverride.value = decodedFonts.bengaliFontId
+        Repo.savePdfEnglishFontOverride(appContext, decodedFonts.englishFontId)
+        _localPdfEnglishFontOverride.value = decodedFonts.englishFontId
+        _optimisticResultRules.value = null
+
+        snapshot.reportPrefs?.let { rp ->
+            setIncludeClassHighestInReport(rp.includeClassHighest)
+            setIncludeSummaryTableInReport(rp.includeSummaryTable)
+            setSummaryTableColumns(rp.summaryTableColumns)
+            setShowCoverAddressInReport(rp.showCoverAddress)
+        }
+
+        val batchRes = cloudRepo.syncBatchStudents(school.id, prevList, snapshot.students, deleteRemoved = true)
+        if (batchRes.isFailure) return batchRes
+
+        if (snapshot.sheetTemplates.isNotEmpty()) {
+            sheetTemplateCache.putAll(snapshot.sheetTemplates)
+            withContext(Dispatchers.IO) {
+                snapshot.sheetTemplates.forEach { meta ->
+                    cloudRepo.saveSheetTemplate(school.id, meta)
+                }
+            }
+        }
+        onUiFontsChanged()
+        markStartupRestoreChecked()
+        _startupDriveRestorePrompt.value = null
+        return Result.success(Unit)
+    }
 
     fun restoreBackupJson(rawText: String) {
         val school = activeSchool.value ?: return
@@ -1897,43 +2192,21 @@ class ResultMakerViewModel(
         }
         try {
             val bundle = Repo.fromBackupJson(rawText)
-            val prevList = students.value
             viewModelScope.launch {
-                val settingsRes = cloudRepo.updateSchoolSettings(school, bundle.settings)
-                if (settingsRes.isFailure) {
-                    showMessage(friendlyFirestoreErrorMessage(settingsRes.exceptionOrNull()!!))
-                    return@launch
+                withContext(Dispatchers.IO) {
+                    Repo.restoreExtraBackupSections(appContext, bundle, replaceToolUsage = true)
                 }
-
-                // Keep device font & cover address overrides aligned with the restored school backup
-                Repo.saveSchoolAddressOverride(appContext, null)
-                _localSchoolAddressOverride.value = null
-                val decodedFonts = decodePdfFontPair(bundle.settings.pdfFont, bundle.settings.pdfEnglishFont)
-                Repo.savePdfFontOverride(appContext, decodedFonts.bengaliFontId)
-                _localPdfFontOverride.value = decodedFonts.bengaliFontId
-                Repo.savePdfEnglishFontOverride(appContext, decodedFonts.englishFontId)
-                _localPdfEnglishFontOverride.value = decodedFonts.englishFontId
-
-                bundle.reportPrefs?.let { rp ->
-                    setIncludeClassHighestInReport(rp.includeClassHighest)
-                    setIncludeSummaryTableInReport(rp.includeSummaryTable)
-                    setSummaryTableColumns(rp.summaryTableColumns)
-                    setShowCoverAddressInReport(rp.showCoverAddress)
-                }
-
-                cloudRepo.syncBatchStudents(school.id, prevList, bundle.students, deleteRemoved = true)
+                val snap = RestoredSchoolSnapshot(
+                    students = bundle.students,
+                    settings = bundle.settings,
+                    reportPrefs = bundle.reportPrefs,
+                    sheetTemplates = bundle.sheetTemplates,
+                    sourceLabel = "JSON ব্যাকআপ"
+                )
+                applyRestoredSnapshot(snap)
                     .onSuccess {
-                        val restoredTemplates = bundle.sheetTemplates
-                        if (restoredTemplates.isNotEmpty()) {
-                            sheetTemplateCache.putAll(restoredTemplates)
-                            withContext(Dispatchers.IO) {
-                                restoredTemplates.forEach { meta ->
-                                    cloudRepo.saveSheetTemplate(school.id, meta)
-                                }
-                            }
-                        }
-                        val templateNote = if (restoredTemplates.isNotEmpty()) {
-                            " ও ${bn(restoredTemplates.size.toString())}টি টেমপ্লেট"
+                        val templateNote = if (bundle.sheetTemplates.isNotEmpty()) {
+                            " ও ${bn(bundle.sheetTemplates.size.toString())}টি টেমপ্লেট"
                         } else ""
                         showMessage("ব্যাকআপ রিস্টোর হয়েছে (${bn(bundle.students.size.toString())} জন শিক্ষার্থী$templateNote)")
                     }
@@ -2087,6 +2360,174 @@ class ResultMakerViewModel(
         }
     }
 
+    fun toggleDriveSync(enabled: Boolean) {
+        autoBackupManager.setDriveSyncEnabled(enabled)
+        if (!enabled) {
+            showMessage("Google Drive মডুলার সিঙ্ক বন্ধ হয়েছে")
+            return
+        }
+        syncDriveNow()
+    }
+
+    fun syncDriveNow() {
+        val school = activeSchool.value ?: return
+        viewModelScope.launch {
+            when (val outcome = autoBackupManager.runModularDriveSyncIfNeeded(
+                schoolCode = school.joinCode,
+                students = students.value,
+                settings = settings.value,
+                force = true,
+                enableOnSuccess = true,
+                reportPrefs = Repo.loadReportBackupPrefs(appContext),
+                sheetTemplates = sheetTemplateCache.getAll()
+            )) {
+                is DriveAuthOutcome.Authorized -> showMessage("Google Drive মডুলার সিঙ্ক সম্পন্ন হয়েছে")
+                is DriveAuthOutcome.NeedsConsent -> {
+                    _pendingDriveAction.value = PendingDriveAction.ModularSyncNow
+                    _pendingDriveConsent.value = outcome.intentSender
+                }
+                is DriveAuthOutcome.Failed -> showMessage(outcome.message)
+            }
+        }
+    }
+
+    fun restoreAllFromDriveNow() {
+        _startupDriveRestorePrompt.update { it?.copy(busy = true, error = null) }
+        viewModelScope.launch {
+            _driveFilesLoading.value = true
+            try {
+                when (val auth = GoogleDriveBackupClient.authorizeDrive(appContext)) {
+                    is DriveAuthOutcome.Authorized -> {
+                        executeRestoreAllFromDriveWithToken(auth.accessToken)
+                    }
+                    is DriveAuthOutcome.NeedsConsent -> {
+                        _pendingDriveAction.value = PendingDriveAction.RestoreAllFromDrive
+                        _pendingDriveConsent.value = auth.intentSender
+                    }
+                    is DriveAuthOutcome.Failed -> {
+                        _startupDriveRestorePrompt.update { it?.copy(busy = false, error = auth.message) }
+                        showMessage(auth.message)
+                    }
+                }
+            } finally {
+                _driveFilesLoading.value = false
+            }
+        }
+    }
+
+    private suspend fun executeRestoreAllFromDriveWithToken(accessToken: String) {
+        val res = withContext(Dispatchers.IO) {
+            ModularDriveSyncManager.restoreAllFromDrive(appContext, currentUserId, accessToken)
+        }
+        res.onSuccess { snapshot ->
+            applyRestoredSnapshot(snapshot)
+                .onSuccess {
+                    showMessage("রিস্টোর সম্পন্ন (${snapshot.sourceLabel} · ${bn(snapshot.students.size.toString())} জন শিক্ষার্থী)")
+                }
+                .onFailure { err ->
+                    val msg = friendlyFirestoreErrorMessage(err)
+                    _startupDriveRestorePrompt.update { it?.copy(busy = false, error = msg) }
+                    showMessage(msg)
+                }
+        }.onFailure { err ->
+            val msg = err.localizedMessage ?: "Google Drive থেকে রিস্টোর করা যায়নি"
+            _startupDriveRestorePrompt.update { it?.copy(busy = false, error = msg) }
+            showMessage(msg)
+        }
+    }
+
+    fun toggleSecondaryDriveBackup(enabled: Boolean) {
+        if (!enabled) {
+            autoBackupManager.setSecondaryDriveEnabled(false)
+            showMessage("সেকেন্ডারি ইমেইল পূর্ণ ব্যাকআপ বন্ধ হয়েছে")
+            return
+        }
+        val email = autoBackupManager.status.value.secondaryDriveEmail.trim()
+        if (email.isBlank()) {
+            showMessage("আগে একটি সেকেন্ডারি Gmail ঠিকানা নির্বাচন করুন")
+            return
+        }
+        autoBackupManager.setSecondaryDriveEnabled(true)
+        backupSecondaryDriveNow(enableOnSuccess = true)
+    }
+
+    fun setSecondaryDriveAccount(email: String) {
+        val clean = email.trim()
+        autoBackupManager.setSecondaryDriveAccount(clean)
+        if (clean.isBlank()) {
+            showMessage("সেকেন্ডারি Gmail অ্যাকাউন্ট সরানো হয়েছে")
+        } else {
+            autoBackupManager.setSecondaryDriveEnabled(true)
+            showMessage("সেকেন্ডারি Gmail সেট হয়েছে: $clean")
+            backupSecondaryDriveNow(enableOnSuccess = true)
+        }
+    }
+
+    fun backupSecondaryDriveNow(enableOnSuccess: Boolean = false) {
+        val school = activeSchool.value ?: return
+        val email = autoBackupManager.status.value.secondaryDriveEmail.trim()
+        if (email.isBlank()) {
+            showMessage("আগে একটি সেকেন্ডারি Gmail ঠিকানা নির্বাচন করুন")
+            return
+        }
+        viewModelScope.launch {
+            when (val outcome = autoBackupManager.runSecondaryDriveBackupIfNeeded(
+                schoolCode = school.joinCode,
+                students = students.value,
+                settings = settings.value,
+                force = true,
+                enableAutoOnSuccess = enableOnSuccess,
+                reportPrefs = Repo.loadReportBackupPrefs(appContext),
+                sheetTemplates = sheetTemplateCache.getAll()
+            )) {
+                is DriveAuthOutcome.Authorized -> showMessage("সেকেন্ডারি Gmail-এ পূর্ণ ব্যাকআপ সম্পন্ন হয়েছে")
+                is DriveAuthOutcome.NeedsConsent -> {
+                    pendingSecondaryEnableOnConsent = enableOnSuccess
+                    _pendingSecondaryDriveConsent.value = outcome.intentSender
+                }
+                is DriveAuthOutcome.Failed -> showMessage(outcome.message)
+            }
+        }
+    }
+
+    fun clearPendingSecondaryDriveConsent() {
+        _pendingSecondaryDriveConsent.value = null
+        pendingSecondaryEnableOnConsent = false
+    }
+
+    fun handleSecondaryDriveConsentIntentResult(resultCode: Int, data: Intent?) {
+        _pendingSecondaryDriveConsent.value = null
+        val enableAuto = pendingSecondaryEnableOnConsent
+        pendingSecondaryEnableOnConsent = false
+
+        if (resultCode != android.app.Activity.RESULT_OK) {
+            showMessage("সেকেন্ডারি Gmail Drive অনুমতি বাতিল করা হয়েছে")
+            return
+        }
+        val school = activeSchool.value ?: return
+        viewModelScope.launch {
+            when (val outcome = GoogleDriveBackupClient.handleConsentResult(appContext, data)) {
+                is DriveAuthOutcome.Authorized -> {
+                    val json = buildFullBackupJson()
+                    autoBackupManager.uploadSecondaryWithToken(
+                        accessToken = outcome.accessToken,
+                        schoolCode = school.joinCode,
+                        jsonContent = json,
+                        enableAutoOnSuccess = enableAuto
+                    )
+                        .onSuccess { uploaded ->
+                            showMessage("সেকেন্ডারি Gmail-এ পূর্ণ ব্যাকআপ সম্পন্ন: ${uploaded.name}")
+                        }
+                        .onFailure { err ->
+                            showMessage(err.localizedMessage ?: "সেকেন্ডারি ইমেইল ব্যাকআপ ব্যর্থ")
+                        }
+                }
+                is DriveAuthOutcome.Failed -> showMessage(outcome.message)
+                is DriveAuthOutcome.NeedsConsent -> showMessage("সেকেন্ডারি Gmail Drive অনুমতি সম্পন্ন হয়নি")
+            }
+        }
+    }
+
     fun toggleDriveAutoBackup(enabled: Boolean) {
         if (!enabled) {
             autoBackupManager.setDriveAutoBackupEnabled(false)
@@ -2182,6 +2623,7 @@ class ResultMakerViewModel(
         when (kind) {
             BackupSystemKind.LOCAL -> autoBackupManager.setLocalSchedule(config)
             BackupSystemKind.DRIVE -> autoBackupManager.setDriveSchedule(config)
+            BackupSystemKind.SECONDARY_DRIVE -> autoBackupManager.setSecondaryDriveSchedule(config)
             BackupSystemKind.CSV -> autoBackupManager.setCsvSchedule(config)
         }
         val school = activeSchool.value
@@ -2196,7 +2638,8 @@ class ResultMakerViewModel(
         }
         val kindLabel = when (kind) {
             BackupSystemKind.LOCAL -> "লোকাল JSON"
-            BackupSystemKind.DRIVE -> "Google Drive"
+            BackupSystemKind.DRIVE -> "প্রাইমারি Drive"
+            BackupSystemKind.SECONDARY_DRIVE -> "সেকেন্ডারি ইমেইল"
             BackupSystemKind.CSV -> "CSV"
         }
         val scheduleDesc = if (config.mode == BackupScheduleMode.ON_CHANGE) {
@@ -2211,11 +2654,13 @@ class ResultMakerViewModel(
         when (kind) {
             BackupSystemKind.LOCAL -> autoBackupManager.setLocalRetentionMode(mode)
             BackupSystemKind.DRIVE -> autoBackupManager.setDriveRetentionMode(mode)
+            BackupSystemKind.SECONDARY_DRIVE -> autoBackupManager.setSecondaryDriveRetentionMode(mode)
             BackupSystemKind.CSV -> autoBackupManager.setCsvRetentionMode(mode)
         }
         val kindLabel = when (kind) {
             BackupSystemKind.LOCAL -> "লোকাল JSON"
-            BackupSystemKind.DRIVE -> "Google Drive"
+            BackupSystemKind.DRIVE -> "প্রাইমারি Drive"
+            BackupSystemKind.SECONDARY_DRIVE -> "সেকেন্ডারি ইমেইল"
             BackupSystemKind.CSV -> if (autoBackupManager.status.value.csvBackupFormat == CsvBackupFormat.EXCEL) "Excel" else "CSV"
         }
         showMessage("$kindLabel ফাইল মোড: ${mode.shortBn}")
@@ -2250,7 +2695,7 @@ class ResultMakerViewModel(
                 reportPrefs = Repo.loadReportBackupPrefs(appContext),
                 sheetTemplates = sheetTemplateCache.getAll()
             )) {
-                is DriveAuthOutcome.Authorized -> showMessage("Google Drive ব্যাকআপ সম্পন্ন হয়েছে")
+                is DriveAuthOutcome.Authorized -> showMessage("Google Drive পূর্ণ ব্যাকআপ সম্পন্ন হয়েছে")
                 is DriveAuthOutcome.NeedsConsent -> {
                     _pendingDriveAction.value = PendingDriveAction.UploadOnly
                     _pendingDriveConsent.value = driveRes.intentSender
@@ -2304,6 +2749,30 @@ class ResultMakerViewModel(
                 settings = settings.value,
                 force = true
             )
+            if (autoBackupManager.status.value.driveSyncEnabled) {
+                autoBackupManager.runModularDriveSyncIfNeeded(
+                    schoolCode = school.joinCode,
+                    students = students.value,
+                    settings = settings.value,
+                    force = true,
+                    enableOnSuccess = false,
+                    reportPrefs = reportBackupPrefs,
+                    sheetTemplates = cachedTemplates
+                )
+            }
+            if (autoBackupManager.status.value.secondaryDriveEnabled &&
+                autoBackupManager.status.value.secondaryDriveEmail.isNotBlank()
+            ) {
+                autoBackupManager.runSecondaryDriveBackupIfNeeded(
+                    schoolCode = school.joinCode,
+                    students = students.value,
+                    settings = settings.value,
+                    force = true,
+                    enableAutoOnSuccess = false,
+                    reportPrefs = reportBackupPrefs,
+                    sheetTemplates = cachedTemplates
+                )
+            }
             when (val driveRes = autoBackupManager.runDriveBackupIfNeeded(
                 schoolCode = school.joinCode,
                 students = students.value,
@@ -2317,7 +2786,7 @@ class ResultMakerViewModel(
                     val localOk = localRes.isSuccess
                     val csvOk = csvRes.isSuccess
                     val msg = when {
-                        localOk && csvOk -> "লোকাল, Google Drive ও CSV — ৩টি ব্যাকআপ সম্পন্ন হয়েছে"
+                        localOk && csvOk -> "লোকাল, Google Drive (সিঙ্ক + পূর্ণ) ও CSV — সব ব্যাকআপ সম্পন্ন হয়েছে"
                         else -> "Drive সম্পন্ন (লোকাল: ${if (localOk) "সফল" else "ত্রুটি"}, CSV: ${if (csvOk) "সফল" else "ত্রুটি"})"
                     }
                     showMessage(msg)
@@ -2345,6 +2814,7 @@ class ResultMakerViewModel(
         _pendingDriveConsent.value = null
         _pendingDriveAction.value = null
         _driveFilesLoading.value = false
+        _startupDriveRestorePrompt.update { it?.copy(busy = false) }
     }
 
     fun handleDriveConsentIntentResult(resultCode: Int, data: Intent?) {
@@ -2354,18 +2824,47 @@ class ResultMakerViewModel(
 
         if (resultCode != android.app.Activity.RESULT_OK) {
             _driveFilesLoading.value = false
+            _startupDriveRestorePrompt.update { it?.copy(busy = false) }
             showMessage("Google Drive অনুমতি বাতিল করা হয়েছে")
             return
         }
 
         viewModelScope.launch {
-            if (pendingAction is PendingDriveAction.ListFiles || pendingAction is PendingDriveAction.RestoreFile) {
+            if (pendingAction is PendingDriveAction.ListFiles ||
+                pendingAction is PendingDriveAction.RestoreFile ||
+                pendingAction is PendingDriveAction.RestoreAllFromDrive
+            ) {
                 _driveFilesLoading.value = true
             }
             try {
                 when (val outcome = GoogleDriveBackupClient.handleConsentResult(appContext, data)) {
                     is DriveAuthOutcome.Authorized -> {
                         when (pendingAction) {
+                            is PendingDriveAction.CheckStartupRestore -> {
+                                discoverDriveForStartupPromptWithToken(outcome.accessToken)
+                            }
+                            is PendingDriveAction.RestoreAllFromDrive -> {
+                                executeRestoreAllFromDriveWithToken(outcome.accessToken)
+                            }
+                            is PendingDriveAction.ModularSyncNow -> {
+                                val school = activeSchool.value ?: return@launch
+                                autoBackupManager.syncModularWithToken(
+                                    accessToken = outcome.accessToken,
+                                    schoolCode = school.joinCode,
+                                    students = students.value,
+                                    settings = settings.value,
+                                    reportPrefs = Repo.loadReportBackupPrefs(appContext),
+                                    sheetTemplates = sheetTemplateCache.getAll(),
+                                    enableOnSuccess = true,
+                                    forceAll = true
+                                )
+                                    .onSuccess { res ->
+                                        showMessage("Google Drive মডুলার সিঙ্ক সম্পন্ন (${bn(res.uploadedFiles.size.toString())}টি আপলোড)")
+                                    }
+                                    .onFailure { err ->
+                                        showMessage(err.localizedMessage ?: "মডুলার সিঙ্ক ব্যর্থ")
+                                    }
+                            }
                             is PendingDriveAction.ListFiles -> {
                                 GoogleDriveBackupClient.listBackupFiles(outcome.accessToken)
                                     .onSuccess { files -> _driveFiles.value = files }
@@ -2401,8 +2900,14 @@ class ResultMakerViewModel(
                             }
                         }
                     }
-                    is DriveAuthOutcome.Failed -> showMessage(outcome.message)
-                    is DriveAuthOutcome.NeedsConsent -> showMessage("Google Drive অনুমতি সম্পন্ন হয়নি")
+                    is DriveAuthOutcome.Failed -> {
+                        _startupDriveRestorePrompt.update { it?.copy(busy = false, error = outcome.message) }
+                        showMessage(outcome.message)
+                    }
+                    is DriveAuthOutcome.NeedsConsent -> {
+                        _startupDriveRestorePrompt.update { it?.copy(busy = false) }
+                        showMessage("Google Drive অনুমতি সম্পন্ন হয়নি")
+                    }
                 }
             } finally {
                 _driveFilesLoading.value = false

@@ -2,15 +2,29 @@ package com.kgps.result.backup
 
 import com.kgps.result.CsvHeaderStyle
 import com.kgps.result.CustomFieldDef
+import com.kgps.result.DEFAULT_FISCAL_YEAR_START_MONTH
+import com.kgps.result.MonthlyReturnPlanner
+import com.kgps.result.MonthlyReturnReport
 import com.kgps.result.Repo
+import com.kgps.result.ResultEvaluationRules
+import com.kgps.result.ResultRulesEngine
+import com.kgps.result.Settings
 import com.kgps.result.Student
 import com.kgps.result.activeClassIds
 import com.kgps.result.classNameBn
+import com.kgps.result.fiscalYearKey
+import com.kgps.result.fiscalYearRangeLabelBn
+import com.kgps.result.returnMonthNameBn
 import java.io.ByteArrayOutputStream
+import java.util.Locale
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
 object XlsxExporter {
+
+    const val SHEET_SCHOOL_SUMMARY = "বিদ্যালয় ও শিক্ষক"
+    const val SHEET_RESULT_STATS = "ফলাফল পরিসংখ্যান"
+    const val SHEET_MONTHLY_RETURN = "মাসিক রিটার্ন"
 
     data class SheetData(
         val name: String,
@@ -22,11 +36,14 @@ object XlsxExporter {
         students: List<Student>,
         customFields: List<CustomFieldDef>,
         style: CsvHeaderStyle,
-        classes: List<Int> = activeClassIds()
+        classes: List<Int> = activeClassIds(),
+        settings: Settings? = null,
+        monthlyReturns: List<MonthlyReturnReport> = emptyList(),
+        fiscalStartMonth: Int = DEFAULT_FISCAL_YEAR_START_MONTH
     ): ByteArray {
         val sheets = classes.map { cls ->
             val tabName = when (style) {
-                CsvHeaderStyle.FRIENDLY_BN -> "${classNameBn(cls)} শ্রেণি"
+                CsvHeaderStyle.FRIENDLY_BN -> "${classNameBn(cls, settings)} শ্রেণি"
                 CsvHeaderStyle.FRIENDLY_EN -> "Class $cls"
                 CsvHeaderStyle.SYSTEM_KEYS -> "Class_$cls"
             }
@@ -37,8 +54,161 @@ object XlsxExporter {
                 targetCls = cls
             )
             SheetData(name = sanitizeSheetName(tabName), headers = headers, rows = rows)
+        }.toMutableList()
+
+        if (settings != null) {
+            sheets.add(buildSchoolTeacherSheet(students, classes, settings, fiscalStartMonth))
+        }
+        sheets.add(buildResultStatsSheet(students, classes, settings))
+        if (monthlyReturns.isNotEmpty() || settings != null) {
+            sheets.add(buildMonthlyReturnSheet(monthlyReturns, fiscalStartMonth))
         }
         return buildWorkbook(sheets)
+    }
+
+    private fun buildSchoolTeacherSheet(
+        students: List<Student>,
+        classes: List<Int>,
+        settings: Settings,
+        fiscalStartMonth: Int
+    ): SheetData {
+        val headers = listOf("ধাপ / শ্রেণি", "নাম / শিরোনাম", "তথ্য / মোবাইল", "শিক্ষার্থী সংখ্যা")
+        val rows = mutableListOf<List<String>>()
+        rows.add(
+            listOf(
+                "বিদ্যালয়",
+                settings.school.ifBlank { "প্রাথমিক বিদ্যালয়" },
+                settings.schoolAddress,
+                students.size.toString()
+            )
+        )
+        rows.add(
+            listOf(
+                "শিক্ষাবর্ষ ও অর্থবছর",
+                settings.year,
+                "সরকারি বছর: ${fiscalYearRangeLabelBn(fiscalStartMonth)}",
+                "${classes.size} শ্রেণি"
+            )
+        )
+        classes.forEach { cls ->
+            val count = students.count { it.cls == cls }
+            rows.add(
+                listOf(
+                    classNameBn(cls, settings),
+                    settings.teachers[cls].orEmpty(),
+                    settings.teacherMobiles[cls].orEmpty(),
+                    count.toString()
+                )
+            )
+        }
+        return SheetData(
+            name = sanitizeSheetName(SHEET_SCHOOL_SUMMARY),
+            headers = headers,
+            rows = rows
+        )
+    }
+
+    private fun buildResultStatsSheet(
+        students: List<Student>,
+        classes: List<Int>,
+        settings: Settings?
+    ): SheetData {
+        val rules = settings?.resultRules ?: ResultEvaluationRules()
+        val headers = listOf(
+            "শ্রেণি",
+            "মোট শিক্ষার্থী",
+            "মূল্যায়িত",
+            "উত্তীর্ণ",
+            "অকৃতকার্য",
+            "A গ্রেড",
+            "B গ্রেড",
+            "C গ্রেড",
+            "D গ্রেড",
+            "গড় %",
+            "প্রথম স্থান"
+        )
+        val rows = classes.map { cls ->
+            val clsStudents = students.filter { it.cls == cls }
+            val ranked = ResultRulesEngine.rankClassStudents(clsStudents, rules)
+            val evaluated = ranked.filter { it.eval.hasAnyData }
+            val promotedCount = evaluated.count { it.eval.isPromoted }
+            val failedCount = (evaluated.size - promotedCount).coerceAtLeast(0)
+            val gradeA = evaluated.count { it.eval.grade.equals("A", ignoreCase = true) }
+            val gradeB = evaluated.count { it.eval.grade.equals("B", ignoreCase = true) }
+            val gradeC = evaluated.count { it.eval.grade.equals("C", ignoreCase = true) }
+            val gradeD = evaluated.count { it.eval.grade.equals("D", ignoreCase = true) }
+            val avgPctStr = if (evaluated.isEmpty()) {
+                "0"
+            } else {
+                String.format(Locale.US, "%.1f", evaluated.map { it.eval.pct }.average())
+            }
+            val topStudent = ranked.firstOrNull { it.rank == 1 }?.let { r ->
+                val label = r.student.name.ifBlank { "Roll ${r.student.roll}" }
+                "$label (${String.format(Locale.US, "%.1f", r.eval.pct)}%)"
+            }.orEmpty()
+            listOf(
+                classNameBn(cls, settings),
+                clsStudents.size.toString(),
+                evaluated.size.toString(),
+                promotedCount.toString(),
+                failedCount.toString(),
+                gradeA.toString(),
+                gradeB.toString(),
+                gradeC.toString(),
+                gradeD.toString(),
+                avgPctStr,
+                topStudent
+            )
+        }
+        return SheetData(
+            name = sanitizeSheetName(SHEET_RESULT_STATS),
+            headers = headers,
+            rows = rows
+        )
+    }
+
+    private fun buildMonthlyReturnSheet(
+        monthlyReturns: List<MonthlyReturnReport>,
+        fiscalStartMonth: Int
+    ): SheetData {
+        val headers = listOf(
+            "সরকারি বছর",
+            "মাস",
+            "সাল",
+            "মোট শিক্ষার্থী",
+            "ছাত্র",
+            "ছাত্রী",
+            "কার্যদিবস",
+            "গড় উপস্থিতি %",
+            "শিক্ষক",
+            "সর্বশেষ আপডেট"
+        )
+        val sorted = monthlyReturns.sortedWith(compareBy({ it.year }, { it.month }))
+        val rows = sorted.mapIndexed { idx, report ->
+            val earlier = sorted.subList(0, idx)
+            val resolved = MonthlyReturnPlanner.resolve(
+                report = report,
+                sameYearEarlierMonths = earlier,
+                fiscalStartMonth = fiscalStartMonth
+            )
+            listOf(
+                fiscalYearKey(report.year, report.month, fiscalStartMonth),
+                returnMonthNameBn(report.month),
+                report.year.toString(),
+                resolved.studentGrandTotal.total.toString(),
+                resolved.studentGrandTotal.boys.toString(),
+                resolved.studentGrandTotal.girls.toString(),
+                resolved.workingDayStats.effectiveWorkingDays.toString(),
+                resolved.studentGrandTotal.rateTotalPct?.toString().orEmpty(),
+                report.teachers.size.toString(),
+                BackupFileNaming.formatDateTag(report.updatedAtMs)
+            )
+        }
+        return SheetData(
+            name = sanitizeSheetName(SHEET_MONTHLY_RETURN),
+            headers = headers,
+            rows = rows
+        )
     }
 
     private fun buildWorkbook(sheets: List<SheetData>): ByteArray {

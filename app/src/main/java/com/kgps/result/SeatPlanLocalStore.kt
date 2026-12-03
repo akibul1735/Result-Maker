@@ -6,6 +6,7 @@ import org.json.JSONObject
 object SeatPlanLocalStore {
     private const val PREFS_NAME = "seat_plan_prefs"
     private const val CONFIG_KEY = "seat_plan_config_v1"
+    private const val KEY_UPDATED_AT_MS = "seat_updated_at_ms"
 
     fun saveConfig(ctx: Context, cfg: SeatPlanConfig) {
         val obj = JSONObject().apply {
@@ -46,7 +47,39 @@ object SeatPlanLocalStore {
         ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .putString(CONFIG_KEY, obj.toString())
+            .putLong(KEY_UPDATED_AT_MS, System.currentTimeMillis())
             .apply()
+        LocalDataChangeBus.emitAreaChanged(LocalDataArea.SEAT_PLAN)
+    }
+
+    fun exportAllJson(ctx: Context): JSONObject {
+        val prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return JSONObject().apply {
+            prefs.getString(CONFIG_KEY, null)?.takeIf { it.isNotBlank() }?.let { raw ->
+                runCatching { put("config", JSONObject(raw)) }
+            }
+            put("updatedAtMs", prefs.getLong(KEY_UPDATED_AT_MS, 0L))
+        }
+    }
+
+    fun importAllJson(
+        ctx: Context,
+        obj: JSONObject?,
+        onlyIfNewer: Boolean = false
+    ) {
+        if (obj == null) return
+        val prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val localUpdated = prefs.getLong(KEY_UPDATED_AT_MS, 0L)
+        val remoteUpdated = obj.optLong("updatedAtMs", 0L)
+        if (onlyIfNewer && localUpdated > 0L && remoteUpdated in 1L until localUpdated) return
+
+        val cfg = obj.optJSONObject("config") ?: return
+        LocalDataChangeBus.runWithoutEmitting {
+            prefs.edit()
+                .putString(CONFIG_KEY, cfg.toString())
+                .putLong(KEY_UPDATED_AT_MS, if (remoteUpdated > 0L) remoteUpdated else System.currentTimeMillis())
+                .apply()
+        }
     }
 
     fun loadConfig(ctx: Context, fallback: SeatPlanConfig): SeatPlanConfig {

@@ -24,6 +24,8 @@ object MonthlyReturnLocalStore {
     private const val KEY_SAMPLE_PREFILL_APPLIED = "sample_prefill_applied_v1"
     private const val KEY_SAMPLE_PREFILL_APPLIED_V2 = "sample_prefill_applied_v2"
     private const val KEY_SAMPLE_PREFILL_CLEARED = "sample_prefill_cleared_v1"
+    private const val KEY_META_UPDATED_AT_MS = "meta_updated_at_ms"
+    private const val KEY_FISCAL_YEAR_START_MONTH = "fiscal_year_start_month"
 
     private fun dir(ctx: Context): File =
         File(ctx.applicationContext.filesDir, DIR_NAME).apply {
@@ -48,7 +50,168 @@ object MonthlyReturnLocalStore {
             .edit()
             .putInt(KEY_ACTIVE_YEAR, year.coerceIn(2020, 2050))
             .putInt(KEY_ACTIVE_MONTH, month.coerceIn(1, 12))
+            .putLong(KEY_META_UPDATED_AT_MS, System.currentTimeMillis())
             .apply()
+        LocalDataChangeBus.emitAreaChanged(LocalDataArea.MONTHLY_RETURN)
+    }
+
+    fun loadAllSavedReports(ctx: Context): List<MonthlyReturnReport> {
+        val files = dir(ctx).listFiles { _, name ->
+            name.startsWith("return_") && name.endsWith(".json")
+        } ?: return emptyList()
+        return files.mapNotNull { file ->
+            runCatching { decodeReportJson(file.readText(Charsets.UTF_8)) }.getOrNull()
+        }.sortedWith(compareBy<MonthlyReturnReport> { it.year }.thenBy { it.month })
+    }
+
+    fun loadFiscalYearStartMonth(ctx: Context): Int {
+        val prefs = ctx.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return normalizeFiscalYearStartMonth(
+            prefs.getInt(KEY_FISCAL_YEAR_START_MONTH, DEFAULT_FISCAL_YEAR_START_MONTH)
+        )
+    }
+
+    fun saveFiscalYearStartMonth(ctx: Context, startMonth: Int) {
+        val valid = normalizeFiscalYearStartMonth(startMonth)
+        ctx.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putInt(KEY_FISCAL_YEAR_START_MONTH, valid)
+            .putLong(KEY_META_UPDATED_AT_MS, System.currentTimeMillis())
+            .apply()
+        LocalDataChangeBus.emitAreaChanged(LocalDataArea.MONTHLY_RETURN)
+    }
+
+    fun exportMetaJson(ctx: Context): JSONObject {
+        val prefs = ctx.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val (y, m) = loadActiveYearMonth(ctx)
+        return JSONObject().apply {
+            put("activeYear", y)
+            put("activeMonth", m)
+            put("fiscalYearStartMonth", loadFiscalYearStartMonth(ctx))
+            put("samplePrefillAppliedV2", prefs.getBoolean(KEY_SAMPLE_PREFILL_APPLIED_V2, false))
+            put("samplePrefillCleared", prefs.getBoolean(KEY_SAMPLE_PREFILL_CLEARED, false))
+            put("updatedAtMs", prefs.getLong(KEY_META_UPDATED_AT_MS, 0L))
+        }
+    }
+
+    fun isSamplePrefillCleared(ctx: Context): Boolean =
+        ctx.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(KEY_SAMPLE_PREFILL_CLEARED, false)
+
+    fun importMetaFromRemote(
+        ctx: Context,
+        obj: JSONObject,
+        onlyIfNewer: Boolean = false
+    ) {
+        val prefs = ctx.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val localUpdated = prefs.getLong(KEY_META_UPDATED_AT_MS, 0L)
+        val remoteUpdated = obj.optLong("updatedAtMs", 0L)
+        if (onlyIfNewer && localUpdated > 0L && remoteUpdated in 1L until localUpdated) return
+
+        val remoteCleared = obj.optBoolean("samplePrefillCleared", false)
+        val remoteApplied = obj.optBoolean("samplePrefillAppliedV2", false)
+        val cal = Calendar.getInstance()
+        val y = obj.optInt("activeYear", cal.get(Calendar.YEAR)).coerceIn(2020, 2050)
+        val m = obj.optInt("activeMonth", cal.get(Calendar.MONTH) + 1).coerceIn(1, 12)
+        val fyStart = normalizeFiscalYearStartMonth(
+            obj.optInt("fiscalYearStartMonth", loadFiscalYearStartMonth(ctx))
+        )
+        LocalDataChangeBus.runWithoutEmitting {
+            prefs.edit()
+                .putInt(KEY_ACTIVE_YEAR, y)
+                .putInt(KEY_ACTIVE_MONTH, m)
+                .putInt(KEY_FISCAL_YEAR_START_MONTH, fyStart)
+                .putBoolean(KEY_SAMPLE_PREFILL_APPLIED, remoteApplied)
+                .putBoolean(KEY_SAMPLE_PREFILL_APPLIED_V2, remoteApplied)
+                .putBoolean(KEY_SAMPLE_PREFILL_CLEARED, remoteCleared)
+                .putLong(KEY_META_UPDATED_AT_MS, if (remoteUpdated > 0L) remoteUpdated else System.currentTimeMillis())
+                .apply()
+            if (remoteCleared) {
+                dir(ctx).listFiles { _, name ->
+                    name.startsWith("return_") && name.endsWith(".json")
+                }?.forEach { file ->
+                    val existing = runCatching { decodeReportJson(file.readText(Charsets.UTF_8)) }.getOrNull()
+                    if (existing != null && existing.updatedAtMs < remoteUpdated) {
+                        file.delete()
+                    }
+                }
+            }
+        }
+    }
+
+    fun importMonthsFromRemote(
+        ctx: Context,
+        reports: List<MonthlyReturnReport>,
+        clearExistingFirst: Boolean = false,
+        onlyIfNewerOrMissing: Boolean = true
+    ): Int {
+        var applied = 0
+        LocalDataChangeBus.runWithoutEmitting {
+            if (clearExistingFirst) {
+                dir(ctx).listFiles { _, name ->
+                    name.startsWith("return_") && name.endsWith(".json")
+                }?.forEach { it.delete() }
+            }
+            reports.forEach { remote ->
+                val local = loadOrNull(ctx, remote.year, remote.month)
+                val shouldWrite = !onlyIfNewerOrMissing ||
+                    local == null ||
+                    (remote.updatedAtMs > 0L && remote.updatedAtMs >= local.updatedAtMs)
+                if (shouldWrite) {
+                    saveMonthInternal(ctx, remote, emitSignal = false)
+                    applied++
+                }
+            }
+        }
+        return applied
+    }
+
+    fun exportBackupJson(ctx: Context): JSONObject {
+        val meta = exportMetaJson(ctx)
+        val months = loadAllSavedReports(ctx)
+        return JSONObject().apply {
+            put("activeYear", meta.optInt("activeYear"))
+            put("activeMonth", meta.optInt("activeMonth"))
+            put("fiscalYearStartMonth", meta.optInt("fiscalYearStartMonth", DEFAULT_FISCAL_YEAR_START_MONTH))
+            put("samplePrefillAppliedV2", meta.optBoolean("samplePrefillAppliedV2", false))
+            put("samplePrefillCleared", meta.optBoolean("samplePrefillCleared", false))
+            put("metaUpdatedAtMs", meta.optLong("updatedAtMs", 0L))
+            put(
+                "months",
+                JSONArray().apply {
+                    months.forEach { put(encodeReportJson(it)) }
+                }
+            )
+        }
+    }
+
+    fun restoreFromBackupJson(ctx: Context, obj: JSONObject?) {
+        if (obj == null) return
+        val metaObj = JSONObject().apply {
+            if (obj.has("activeYear")) put("activeYear", obj.optInt("activeYear"))
+            if (obj.has("activeMonth")) put("activeMonth", obj.optInt("activeMonth"))
+            if (obj.has("fiscalYearStartMonth")) put("fiscalYearStartMonth", obj.optInt("fiscalYearStartMonth"))
+            put("samplePrefillAppliedV2", obj.optBoolean("samplePrefillAppliedV2", true))
+            put("samplePrefillCleared", obj.optBoolean("samplePrefillCleared", false))
+            put("updatedAtMs", obj.optLong("metaUpdatedAtMs", System.currentTimeMillis()))
+        }
+        val monthsArr = obj.optJSONArray("months") ?: JSONArray()
+        val parsed = (0 until monthsArr.length()).mapNotNull { idx ->
+            val mObj = monthsArr.optJSONObject(idx) ?: return@mapNotNull null
+            runCatching { decodeReportJson(mObj.toString()) }.getOrNull()
+        }
+        LocalDataChangeBus.runWithoutEmitting {
+            dir(ctx).listFiles { _, name ->
+                name.startsWith("return_") && name.endsWith(".json")
+            }?.forEach { it.delete() }
+            importMetaFromRemote(ctx, metaObj, onlyIfNewer = false)
+            importMonthsFromRemote(
+                ctx = ctx,
+                reports = parsed,
+                clearExistingFirst = false,
+                onlyIfNewerOrMissing = false
+            )
+        }
     }
 
     fun listSavedMonths(ctx: Context): List<SavedMonthlyReturnSummary> {
@@ -80,9 +243,17 @@ object MonthlyReturnLocalStore {
         return runCatching { decodeReportJson(f.readText(Charsets.UTF_8)) }.getOrNull()
     }
 
-    fun loadSameYearEarlierMonths(ctx: Context, year: Int, month: Int): List<MonthlyReturnReport> {
-        if (month <= 1) return emptyList()
-        return (1 until month).mapNotNull { m -> loadOrNull(ctx, year, m) }
+    @JvmOverloads
+    fun loadSameYearEarlierMonths(
+        ctx: Context,
+        year: Int,
+        month: Int,
+        fiscalStartMonth: Int = loadFiscalYearStartMonth(ctx)
+    ): List<MonthlyReturnReport> {
+        val startM = normalizeFiscalYearStartMonth(fiscalStartMonth)
+        return loadAllSavedReports(ctx).filter { r ->
+            isMonthEarlierInSameFiscalYear(r.year, r.month, year, month, startM)
+        }
     }
 
     internal fun isSubstantivelyEmptyDraft(r: MonthlyReturnReport): Boolean {
@@ -209,10 +380,12 @@ object MonthlyReturnLocalStore {
             .putBoolean(KEY_SAMPLE_PREFILL_CLEARED, true)
             .putInt(KEY_ACTIVE_YEAR, activeYear.coerceIn(2020, 2050))
             .putInt(KEY_ACTIVE_MONTH, activeMonth.coerceIn(1, 12))
+            .putLong(KEY_META_UPDATED_AT_MS, System.currentTimeMillis())
             .apply()
 
         val blank = blankMonthlyReturnReport(activeYear, activeMonth)
-        saveMonth(ctx, blank)
+        saveMonthInternal(ctx, blank, emitSignal = false)
+        LocalDataChangeBus.emitMonthlyReturnResetAll()
         return blank
     }
 
@@ -255,6 +428,10 @@ object MonthlyReturnLocalStore {
     }
 
     fun saveMonth(ctx: Context, report: MonthlyReturnReport) {
+        saveMonthInternal(ctx, report, emitSignal = true)
+    }
+
+    private fun saveMonthInternal(ctx: Context, report: MonthlyReturnReport, emitSignal: Boolean) {
         val target = monthFile(ctx, report.year, report.month)
         val tmp = File(dir(ctx), "return_${report.monthKey}.tmp")
         tmp.writeText(encodeReportJson(report).toString(), Charsets.UTF_8)
@@ -262,11 +439,18 @@ object MonthlyReturnLocalStore {
             tmp.copyTo(target, overwrite = true)
             tmp.delete()
         }
+        if (emitSignal) {
+            LocalDataChangeBus.emitAreaChanged(LocalDataArea.MONTHLY_RETURN)
+        }
     }
 
     fun deleteMonth(ctx: Context, year: Int, month: Int): Boolean {
         val f = monthFile(ctx, year, month)
-        return if (f.exists()) f.delete() else false
+        val deleted = if (f.exists()) f.delete() else false
+        if (deleted) {
+            LocalDataChangeBus.emitMonthlyReturnDeleted(returnMonthKey(year, month))
+        }
+        return deleted
     }
 
     fun encodeReportJson(r: MonthlyReturnReport): JSONObject = JSONObject().apply {
