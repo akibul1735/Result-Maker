@@ -53,15 +53,19 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.GridOn
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.People
 import androidx.compose.material.icons.rounded.PersonAdd
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -94,6 +98,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -117,6 +122,8 @@ import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import com.kgps.result.backup.AutoBackupManager
 import com.kgps.result.backup.AutoBackupStatus
+import com.kgps.result.backup.TopSyncBadgeState
+import com.kgps.result.backup.resolveTopSyncBadgeInfo
 import com.kgps.result.cloud.CloudSessionState
 import com.kgps.result.cloud.LocalPreviewSchoolGateway
 import com.kgps.result.cloud.LocalUserSchoolGateway
@@ -149,9 +156,12 @@ import com.kgps.result.ui.screens.TabulationPdfScreen
 import com.kgps.result.ui.screens.TestimonialPdfScreen
 import com.kgps.result.ui.screens.MonthlyReturnScreen
 import androidx.compose.foundation.layout.widthIn
+import com.kgps.result.ui.theme.AmberBg
+import com.kgps.result.ui.theme.AmberBorder
 import com.kgps.result.ui.theme.AmberNotice
 import com.kgps.result.ui.theme.EmeraldGrade
 import com.kgps.result.ui.theme.ResultMakerTheme
+import com.kgps.result.ui.theme.RoseBg
 import com.kgps.result.ui.theme.RoseDanger
 import com.kgps.result.ui.theme.SlateBg
 import com.kgps.result.ui.theme.SlateMuted
@@ -162,6 +172,7 @@ import com.kgps.result.ui.theme.TealDark
 import com.kgps.result.ui.theme.TealPrimary
 import com.kgps.result.ui.theme.TealSoft
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -968,6 +979,7 @@ fun ResultMakerWorkspace(
     }
 
     val isAdmin = activeSchool.isAdmin(vm.currentUserId)
+    val showCollaborationUi = !vm.isLocalPreviewMode && activeSchool.joinCode != "LOCAL"
     val isEditing = editingStudent != null
     val isSettings = section == NavSection.SETTINGS
     val isBlankSheet = section == NavSection.BLANK_SHEET
@@ -977,7 +989,7 @@ fun ResultMakerWorkspace(
     val isTestimonial = section == NavSection.TESTIMONIAL
     val isMonthlyReturn = section == NavSection.MONTHLY_RETURN
     val secondaryTitle = when {
-        isSettings -> "সেটিংস, সদস্য ও ব্যাকআপ"
+        isSettings -> if (showCollaborationUi) "সেটিংস, সদস্য ও ব্যাকআপ" else "সেটিংস ও ব্যাকআপ"
         isBlankSheet -> "ফাঁকা ফর্ম / শিট PDF"
         isSeatPlan -> "আসন বিন্যাস (সিট প্ল্যান)"
         isTabulation -> "ফলাফল টেবিল (ট্যাবুলেশন)"
@@ -1031,6 +1043,7 @@ fun ResultMakerWorkspace(
                         },
                         onBackFromSecondary = { vm.navigate(NavSection.DASHBOARD) },
                         onBackupNow = vm::backupNowAll,
+                        onSyncNow = vm::syncDriveNow,
                         onOpenSettings = { vm.navigate(NavSection.SETTINGS) },
                         onOpenSchoolHub = onOpenSchoolHub,
                         onRequestSignOut = {
@@ -1908,6 +1921,7 @@ fun ResultMakerWorkspace(
                                     onToggleLocalAutoBackup = vm::toggleLocalAutoBackup,
                                     onSetLocalBackupFolder = vm::setLocalBackupFolder,
                                     onToggleDriveSync = vm::toggleDriveSync,
+                                    onSelectDriveSyncIdleDelaySec = vm::setDriveSyncIdleDelaySec,
                                     onSyncDriveNow = vm::syncDriveNow,
                                     onRestoreAllFromDrive = vm::restoreAllFromDriveNow,
                                     onToggleDriveAutoBackup = vm::toggleDriveAutoBackup,
@@ -2168,18 +2182,29 @@ private fun ResultMakerTopBar(
     secondaryBackTag: String,
     onBackFromSecondary: () -> Unit,
     onBackupNow: () -> Unit,
+    onSyncNow: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenSchoolHub: () -> Unit,
     onRequestSignOut: () -> Unit
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     val isAdmin = activeSchool.isAdmin(currentUserId)
+    val showCollaborationUi = !isLocalPreviewMode && activeSchool.joinCode != "LOCAL"
     val isSecondary = secondaryTitle != null
     val latestBackupMs = maxOf(
         backupStatus.lastLocalBackupMs,
         backupStatus.lastCsvBackupMs,
         backupStatus.lastDriveBackupMs
     )
+    val tickerNowMs by produceState(initialValue = System.currentTimeMillis()) {
+        while (true) {
+            delay(30_000L)
+            value = System.currentTimeMillis()
+        }
+    }
+    val syncBadge = remember(backupStatus, tickerNowMs) {
+        resolveTopSyncBadgeInfo(backupStatus, tickerNowMs)
+    }
 
     if (isSecondary) {
         Surface(
@@ -2235,40 +2260,92 @@ private fun ResultMakerTopBar(
                     Text(
                         secondaryTitle ?: "Result Maker",
                         fontWeight = FontWeight.Bold,
-                        fontSize = 17.sp,
+                        fontSize = 16.5.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.testTag("top_bar_title")
                     )
-                    if (!isSecondary) {
+                    if (isLocalPreviewMode) {
                         Surface(
                             color = TealSoft,
                             border = BorderStroke(1.dp, EmeraldGrade.copy(alpha = 0.35f)),
-                            shape = RoundedCornerShape(6.dp)
+                            shape = RoundedCornerShape(50),
+                            modifier = Modifier.testTag("top_bar_last_sync_badge")
                         ) {
                             Text(
-                                text = if (isLocalPreviewMode) {
-                                    "● প্রিভিউ (অফলাইন)"
-                                } else {
-                                    "● লোকাল + Drive"
-                                },
+                                text = "● প্রিভিউ",
                                 fontSize = 9.5.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = EmeraldGrade,
-                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                             )
+                        }
+                    } else {
+                        val badgeColors = when (syncBadge.state) {
+                            TopSyncBadgeState.SYNCING -> Triple(TealSoft, TealPrimary.copy(alpha = 0.45f), TealDark)
+                            TopSyncBadgeState.PENDING -> Triple(AmberBg, AmberBorder, AmberNotice)
+                            TopSyncBadgeState.SYNCED -> Triple(TealSoft, EmeraldGrade.copy(alpha = 0.38f), EmeraldGrade)
+                            TopSyncBadgeState.ERROR -> Triple(RoseBg, RoseDanger.copy(alpha = 0.4f), RoseDanger)
+                            TopSyncBadgeState.DISABLED -> Triple(SlateBg, SlateOutline, SlateMuted)
+                            TopSyncBadgeState.NOT_SYNCED -> Triple(AmberBg, AmberBorder, AmberNotice)
+                        }
+                        val badgeIcon = when (syncBadge.state) {
+                            TopSyncBadgeState.SYNCING -> Icons.Rounded.Sync
+                            TopSyncBadgeState.PENDING -> Icons.Rounded.Schedule
+                            TopSyncBadgeState.SYNCED -> Icons.Rounded.CloudDone
+                            TopSyncBadgeState.ERROR -> Icons.Rounded.ErrorOutline
+                            TopSyncBadgeState.DISABLED -> Icons.Rounded.CloudOff
+                            TopSyncBadgeState.NOT_SYNCED -> Icons.Rounded.Sync
+                        }
+                        Surface(
+                            color = badgeColors.first,
+                            border = BorderStroke(1.dp, badgeColors.second),
+                            shape = RoundedCornerShape(50),
+                            modifier = Modifier.testTag("top_bar_last_sync_badge")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                if (syncBadge.state == TopSyncBadgeState.SYNCING) {
+                                    CircularProgressIndicator(
+                                        strokeWidth = 1.6.dp,
+                                        color = badgeColors.third,
+                                        modifier = Modifier.size(10.dp)
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = badgeIcon,
+                                        contentDescription = "সর্বশেষ ড্রাইভ সিঙ্ক",
+                                        tint = badgeColors.third,
+                                        modifier = Modifier.size(11.dp)
+                                    )
+                                }
+                                Text(
+                                    text = syncBadge.labelBn,
+                                    fontSize = 9.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = badgeColors.third,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                 }
-                if (!isSecondary) {
-                    Text(
-                        "${settings.school.ifBlank { "প্রাথমিক বিদ্যালয়" }} · ${if (isAdmin) "অ্যাডমিন" else "শিক্ষক"}",
-                        fontSize = 10.5.sp,
-                        color = SlateMuted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                val subtitleSuffix = when {
+                    showCollaborationUi -> if (isAdmin) "অ্যাডমিন" else "শিক্ষক"
+                    isLocalPreviewMode -> "অফলাইন প্রিভিউ"
+                    else -> "লোকাল + Drive"
                 }
+                Text(
+                    "${settings.school.ifBlank { "প্রাথমিক বিদ্যালয়" }} · $subtitleSuffix",
+                    fontSize = 10.5.sp,
+                    color = SlateMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         },
         actions = {
@@ -2314,10 +2391,11 @@ private fun ResultMakerTopBar(
                         DropdownMenuItem(
                             text = {
                                 Text(
-                                    if (pendingRequestCount > 0) {
-                                        "সেটিংস ও সদস্য (${bn(pendingRequestCount.toString())})"
-                                    } else {
-                                        "সেটিংস ও সদস্য"
+                                    when {
+                                        showCollaborationUi && pendingRequestCount > 0 ->
+                                            "সেটিংস ও সদস্য (${bn(pendingRequestCount.toString())})"
+                                        showCollaborationUi -> "সেটিংস ও সদস্য"
+                                        else -> "সেটিংস ও ব্যাকআপ"
                                     }
                                 )
                             },
@@ -2331,18 +2409,20 @@ private fun ResultMakerTopBar(
                             onClick = { menuOpen = false; onOpenSettings() },
                             modifier = Modifier.testTag("top_bar_settings_btn")
                         )
-                        DropdownMenuItem(
-                            text = { Text("বিদ্যালয় পরিচিতি") },
-                            leadingIcon = {
-                                Icon(
-                                    Icons.Rounded.School,
-                                    contentDescription = null,
-                                    tint = SlateMuted
-                                )
-                            },
-                            onClick = { menuOpen = false; onOpenSchoolHub() },
-                            modifier = Modifier.testTag("menu_switch_school")
-                        )
+                        if (showCollaborationUi) {
+                            DropdownMenuItem(
+                                text = { Text("বিদ্যালয় পরিচিতি") },
+                                leadingIcon = {
+                                    Icon(
+                                        Icons.Rounded.School,
+                                        contentDescription = null,
+                                        tint = SlateMuted
+                                    )
+                                },
+                                onClick = { menuOpen = false; onOpenSchoolHub() },
+                                modifier = Modifier.testTag("menu_switch_school")
+                            )
+                        }
                         HorizontalDivider()
                         DropdownMenuItem(
                             text = { Text("সাইন আউট", color = RoseDanger) },

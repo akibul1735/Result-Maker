@@ -293,6 +293,63 @@ data class LocalBackupEntry(
     val sizeBytes: Long
 )
 
+const val DEFAULT_DRIVE_SYNC_IDLE_SEC = 15
+val DRIVE_SYNC_IDLE_OPTIONS_SEC = listOf(10, 15, 30, 60)
+
+fun normalizeDriveSyncIdleDelaySec(seconds: Int): Int = seconds.coerceIn(10, 120)
+
+fun formatDriveSyncIdleOptionLabelBn(seconds: Int): String = when {
+    seconds >= 60 && seconds % 60 == 0 -> "${bn((seconds / 60).toString())} মিঃ"
+    else -> "${bn(seconds.toString())} সেঃ"
+}
+
+enum class TopSyncBadgeState {
+    SYNCING,
+    PENDING,
+    SYNCED,
+    ERROR,
+    DISABLED,
+    NOT_SYNCED
+}
+
+data class TopSyncBadgeInfo(
+    val labelBn: String,
+    val state: TopSyncBadgeState
+)
+
+fun resolveTopSyncBadgeInfo(
+    status: AutoBackupStatus,
+    nowMs: Long = System.currentTimeMillis()
+): TopSyncBadgeInfo {
+    if (status.driveSyncBusy) {
+        return TopSyncBadgeInfo(labelBn = "সিঙ্ক...", state = TopSyncBadgeState.SYNCING)
+    }
+    if (!status.driveSyncEnabled) {
+        return TopSyncBadgeInfo(labelBn = "সিঙ্ক বন্ধ", state = TopSyncBadgeState.DISABLED)
+    }
+    if (!status.lastDriveSyncError.isNullOrBlank()) {
+        return TopSyncBadgeInfo(labelBn = "সিঙ্ক ত্রুটি", state = TopSyncBadgeState.ERROR)
+    }
+    if (status.driveSyncPending) {
+        return TopSyncBadgeInfo(
+            labelBn = "সিঙ্ক ${formatDriveSyncIdleOptionLabelBn(status.driveSyncIdleDelaySec)}",
+            state = TopSyncBadgeState.PENDING
+        )
+    }
+    val lastMs = status.lastDriveSyncMs
+    if (lastMs <= 0L) {
+        return TopSyncBadgeInfo(labelBn = "সিঙ্ক বাকি", state = TopSyncBadgeState.NOT_SYNCED)
+    }
+    val diffMs = (nowMs - lastMs).coerceAtLeast(0L)
+    val shortTime = when {
+        diffMs < 60_000L -> "এইমাত্র"
+        diffMs < 3_600_000L -> "${bn((diffMs / 60_000L).coerceAtLeast(1L).toString())}মি আগে"
+        diffMs < 86_400_000L -> "${bn((diffMs / 3_600_000L).coerceAtLeast(1L).toString())}ঘ আগে"
+        else -> bn(SimpleDateFormat("dd/MM", Locale.getDefault()).format(Date(lastMs)))
+    }
+    return TopSyncBadgeInfo(labelBn = "সিঙ্ক: $shortTime", state = TopSyncBadgeState.SYNCED)
+}
+
 data class AutoBackupStatus(
     // 1. Local JSON Auto Backup
     val localEnabled: Boolean = true,
@@ -312,6 +369,8 @@ data class AutoBackupStatus(
 
     // 2. Primary Google Drive: Modular Chunk Sync ("ছোট ছোট যা হবে তা sync") + Periodic Full-File Backup
     val driveSyncEnabled: Boolean = true,
+    val driveSyncIdleDelaySec: Int = DEFAULT_DRIVE_SYNC_IDLE_SEC,
+    val driveSyncPending: Boolean = false,
     val driveSyncBusy: Boolean = false,
     val driveSyncNeedsConsent: Boolean = false,
     val lastDriveSyncMs: Long = 0L,
@@ -425,6 +484,10 @@ class AutoBackupManager(
             lastLocalFileName = prefs.getString(KEY_LAST_LOCAL_NAME, "").orEmpty(),
 
             driveSyncEnabled = prefs.getBoolean(KEY_DRIVE_SYNC_ENABLED, true),
+            driveSyncIdleDelaySec = normalizeDriveSyncIdleDelaySec(
+                prefs.getInt(KEY_DRIVE_SYNC_IDLE_SEC, DEFAULT_DRIVE_SYNC_IDLE_SEC)
+            ),
+            driveSyncPending = false,
             lastDriveSyncMs = prefs.getLong(KEY_LAST_DRIVE_SYNC_MS, 0L),
             lastDriveSyncSummary = prefs.getString(KEY_LAST_DRIVE_SYNC_SUMMARY, "").orEmpty(),
             restoreGuardPending = false,
@@ -508,8 +571,21 @@ class AutoBackupManager(
         _status.update {
             it.copy(
                 driveSyncEnabled = enabled,
+                driveSyncPending = if (!enabled) false else it.driveSyncPending,
                 lastDriveSyncError = if (!enabled) null else it.lastDriveSyncError
             )
+        }
+    }
+
+    fun setDriveSyncIdleDelaySec(seconds: Int) {
+        val clean = normalizeDriveSyncIdleDelaySec(seconds)
+        prefs.edit().putInt(KEY_DRIVE_SYNC_IDLE_SEC, clean).apply()
+        _status.update { it.copy(driveSyncIdleDelaySec = clean) }
+    }
+
+    fun setDriveSyncPending(pending: Boolean) {
+        _status.update { cur ->
+            if (cur.driveSyncPending == pending) cur else cur.copy(driveSyncPending = pending)
         }
     }
 
@@ -927,7 +1003,7 @@ class AutoBackupManager(
         if (!force && (nowMs - lastMs) < MIN_AUTO_SYNC_INTERVAL_MS) {
             return@withLock DriveAuthOutcome.Authorized("throttled")
         }
-        _status.update { it.copy(driveSyncBusy = true, lastDriveSyncError = null) }
+        _status.update { it.copy(driveSyncBusy = true, driveSyncPending = false, lastDriveSyncError = null) }
         try {
             when (val auth = GoogleDriveBackupClient.authorizeDrive(appContext)) {
                 is DriveAuthOutcome.NeedsConsent -> {
@@ -974,6 +1050,7 @@ class AutoBackupManager(
         _status.update {
             it.copy(
                 driveSyncBusy = true,
+                driveSyncPending = false,
                 driveSyncNeedsConsent = false,
                 driveNeedsConsent = false,
                 lastDriveSyncError = null
@@ -1462,6 +1539,7 @@ class AutoBackupManager(
         private const val KEY_LAST_LOCAL_NAME = "last_local_name"
 
         private const val KEY_DRIVE_SYNC_ENABLED = "drive_sync_enabled"
+        private const val KEY_DRIVE_SYNC_IDLE_SEC = "drive_sync_idle_sec"
         private const val KEY_LAST_DRIVE_SYNC_MS = "last_drive_sync_ms"
         private const val KEY_LAST_DRIVE_SYNC_SUMMARY = "last_drive_sync_summary"
 
@@ -1494,6 +1572,6 @@ class AutoBackupManager(
         private const val KEY_LAST_CSV_NAME = "last_csv_name"
 
         private const val MIN_AUTO_DRIVE_INTERVAL_MS = 60_000L
-        private const val MIN_AUTO_SYNC_INTERVAL_MS = 10_000L
+        private const val MIN_AUTO_SYNC_INTERVAL_MS = 8_000L
     }
 }

@@ -91,6 +91,10 @@ import com.kgps.result.backup.BackupScheduleConfig
 import com.kgps.result.backup.BackupScheduleMode
 import com.kgps.result.backup.BackupSystemKind
 import com.kgps.result.backup.CsvBackupFormat
+import com.kgps.result.backup.DRIVE_SYNC_IDLE_OPTIONS_SEC
+import com.kgps.result.backup.TopSyncBadgeState
+import com.kgps.result.backup.formatDriveSyncIdleOptionLabelBn
+import com.kgps.result.backup.resolveTopSyncBadgeInfo
 import com.kgps.result.bn
 import com.kgps.result.classShortBn
 import com.kgps.result.cloud.SchoolWorkspace
@@ -98,8 +102,11 @@ import com.kgps.result.cloud.TeacherPermissions
 import java.util.Calendar
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CloudDownload
+import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.minimumInteractiveComponentSize
 import com.kgps.result.ui.components.BiometricDeleteConfirmDialog
 import com.kgps.result.ui.components.OrderedThreeModelsCard
@@ -164,11 +171,12 @@ internal fun SettingsOverviewCard(
     isGeminiConfigured: Boolean,
     geminiModel: String
 ) {
+    val showCollaborationUi = activeSchool != null && activeSchool.joinCode != "LOCAL"
     val isOwner = activeSchool?.ownerUid == currentUserId
     val roleText = when {
-        activeSchool == null -> "লোকাল"
+        !showCollaborationUi -> "লোকাল + Drive"
         isOwner -> "প্রতিষ্ঠাতা"
-        else -> activeSchool.roleOf(currentUserId).labelBn
+        else -> activeSchool?.roleOf(currentUserId)?.labelBn ?: "শিক্ষক"
     }
     Surface(
         color = TealSoft,
@@ -218,7 +226,7 @@ internal fun SettingsOverviewCard(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                if (activeSchool != null) {
+                if (showCollaborationUi && activeSchool != null) {
                     Surface(
                         color = Color.White,
                         border = BorderStroke(1.dp, SlateOutline),
@@ -250,6 +258,25 @@ internal fun SettingsOverviewCard(
                                 fontWeight = FontWeight.Bold,
                                 color = SlateText,
                                 maxLines = 1
+                            )
+                        }
+                    }
+                } else {
+                    Surface(
+                        color = Color.White,
+                        border = BorderStroke(1.dp, SlateOutline),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.weight(1.1f)
+                    ) {
+                        Column(Modifier.padding(horizontal = 8.dp, vertical = 5.dp)) {
+                            Text("ডাটা সংরক্ষণ", fontSize = 10.sp, color = SlateMuted)
+                            Text(
+                                "অফলাইন + Drive সিঙ্ক",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = TealDark,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -640,11 +667,133 @@ internal fun CsvHeaderStyleSelector(
 }
 
 @Composable
+internal fun BackupStatusBadgePill(
+    label: String,
+    active: Boolean,
+    activeBg: Color = TealSoft,
+    activeBorder: Color = TealPrimary.copy(alpha = 0.35f),
+    activeText: Color = TealDark
+) {
+    Surface(
+        color = if (active) activeBg else SlateBg,
+        border = BorderStroke(1.dp, if (active) activeBorder else SlateOutline),
+        shape = RoundedCornerShape(50)
+    ) {
+        Text(
+            text = label,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = if (active) activeText else SlateMuted,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+        )
+    }
+}
+
+@Composable
+private fun AutoBackupTierCard(
+    title: String,
+    subtitle: String,
+    tagText: String,
+    icon: ImageVector,
+    iconBgColor: Color,
+    iconTintColor: Color,
+    borderColor: Color,
+    containerColor: Color = MaterialTheme.colorScheme.surface,
+    checked: Boolean,
+    switchEnabled: Boolean = true,
+    switchTestTag: String,
+    onCheckedChange: (Boolean) -> Unit,
+    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit
+) {
+    Surface(
+        color = containerColor,
+        tonalElevation = 1.dp,
+        border = BorderStroke(1.dp, borderColor),
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Surface(
+                    color = iconBgColor,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.size(40.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = title,
+                            tint = iconTintColor,
+                            modifier = Modifier.size(21.dp)
+                        )
+                    }
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = title,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.5.sp,
+                            color = SlateText,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        Surface(
+                            color = if (checked) iconBgColor else SlateBg,
+                            shape = RoundedCornerShape(6.dp),
+                            border = BorderStroke(
+                                0.75.dp,
+                                if (checked) iconTintColor.copy(alpha = 0.35f) else SlateOutline
+                            )
+                        ) {
+                            Text(
+                                text = tagText,
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (checked) iconTintColor else SlateMuted,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                    Text(
+                        text = subtitle,
+                        fontSize = 11.sp,
+                        color = SlateMuted,
+                        lineHeight = 14.5.sp
+                    )
+                }
+                Switch(
+                    checked = checked,
+                    enabled = switchEnabled,
+                    onCheckedChange = onCheckedChange,
+                    modifier = Modifier.testTag(switchTestTag)
+                )
+            }
+
+            content()
+        }
+    }
+}
+
+@Composable
 internal fun SettingsAutoBackupContent(
     backupStatus: AutoBackupStatus,
     onBackupNowAll: () -> Unit,
     onBackupLocalNow: () -> Unit,
     onToggleDriveSync: (Boolean) -> Unit = {},
+    onSelectDriveSyncIdleDelaySec: (Int) -> Unit = {},
     onSyncDriveNow: () -> Unit = {},
     onRestoreAllFromDrive: () -> Unit = {},
     onBackupDriveNow: () -> Unit,
@@ -668,560 +817,205 @@ internal fun SettingsAutoBackupContent(
     formatTime: (Long) -> String
 ) {
     val anyDriveBusy = backupStatus.driveBusy || backupStatus.driveSyncBusy || backupStatus.secondaryDriveBusy
-    TreeBranchItem(isLast = false) {
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Button(
-                onClick = onBackupNowAll,
-                enabled = !anyDriveBusy,
-                shape = RoundedCornerShape(8.dp),
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("settings_backup_both_now_btn")
-            ) {
-                if (anyDriveBusy) {
-                    CircularProgressIndicator(
-                        color = MaterialTheme.colorScheme.onPrimary,
-                        strokeWidth = 2.dp,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(Modifier.size(8.dp))
-                } else {
-                    Icon(Icons.Rounded.Backup, contentDescription = null, modifier = Modifier.size(17.dp))
-                    Spacer(Modifier.size(6.dp))
-                }
-                Text(
-                    text = "এখনই সব ব্যাকআপ ও সিঙ্ক (লোকাল · Drive · ${backupStatus.csvBackupFormat.shortBn})",
-                    fontSize = 11.5.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            Text(
-                text = "প্রতিটি সিস্টেমে ১টি নিয়ম বেছে নিন: \"তাৎক্ষণিক\" (ডাটা বদলালেই) অথবা নির্ধারিত সময়।",
-                fontSize = 10.sp,
-                lineHeight = 13.5.sp,
-                color = SlateMuted
-            )
-        }
-    }
+    val syncBadge = remember(backupStatus) { resolveTopSyncBadgeInfo(backupStatus) }
 
-    // 1. Local JSON Auto Backup
-    TreeBranchItem(isLast = false) {
-        Surface(
-            color = SlateBg,
-            border = BorderStroke(1.dp, SlateOutline),
-            shape = RoundedCornerShape(10.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(Icons.Rounded.SdStorage, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(19.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text("১. লোকাল ডিভাইস (JSON)", fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp)
-                        Text(backupStatus.localFolderLabel, fontSize = 10.sp, color = SlateMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    Switch(
-                        checked = backupStatus.localEnabled,
-                        onCheckedChange = onToggleLocalAutoBackup,
-                        modifier = Modifier.testTag("settings_local_backup_switch")
-                    )
-                }
-
-                if (backupStatus.lastLocalBackupMs > 0L) {
-                    Text(
-                        "সর্বশেষ: ${formatTime(backupStatus.lastLocalBackupMs)} (${backupStatus.lastLocalFileName})",
-                        fontSize = 10.sp,
-                        color = EmeraldGrade,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                if (!backupStatus.lastLocalError.isNullOrBlank()) {
-                    Text("ত্রুটি: ${backupStatus.lastLocalError}", fontSize = 10.sp, color = RoseDanger)
-                }
-
-                BackupScheduleControl(
-                    kind = BackupSystemKind.LOCAL,
-                    titleBn = "লোকাল JSON ব্যাকআপ",
-                    schedule = backupStatus.localSchedule,
-                    enabled = backupStatus.localEnabled,
-                    segmentBackgroundColor = Color.White,
-                    onUpdateSchedule = { cfg -> onUpdateBackupSchedule(BackupSystemKind.LOCAL, cfg) }
-                )
-
-                BackupRetentionModeSelector(
-                    kind = BackupSystemKind.LOCAL,
-                    selectedMode = backupStatus.localRetentionMode,
-                    enabled = backupStatus.localEnabled,
-                    segmentBackgroundColor = Color.White,
-                    onSelectMode = { mode -> onUpdateBackupRetentionMode(BackupSystemKind.LOCAL, mode) }
-                )
-
-                Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.fillMaxWidth()) {
-                    OutlinedButton(
-                        onClick = onPickLocalFolder,
-                        shape = RoundedCornerShape(8.dp),
-                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
-                        modifier = Modifier.weight(0.95f)
-                    ) {
-                        Icon(Icons.Rounded.Folder, contentDescription = null, modifier = Modifier.size(14.dp))
-                        Spacer(Modifier.size(3.dp))
-                        Text("ফোল্ডার", fontSize = 10.5.sp, maxLines = 1)
-                    }
-                    OutlinedButton(
-                        onClick = onShowLocalSnapshots,
-                        shape = RoundedCornerShape(8.dp),
-                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
-                        modifier = Modifier.weight(1.15f)
-                    ) {
-                        Icon(Icons.Rounded.Restore, contentDescription = null, modifier = Modifier.size(14.dp))
-                        Spacer(Modifier.size(3.dp))
-                        Text("স্ন্যাপশট (${bn(backupStatus.localSnapshots.size.toString())})", fontSize = 10.5.sp, maxLines = 1)
-                    }
-                    OutlinedButton(
-                        onClick = onBackupLocalNow,
-                        shape = RoundedCornerShape(8.dp),
-                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
-                        modifier = Modifier.weight(0.9f).testTag("settings_backup_local_now_btn")
-                    ) {
-                        Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(14.dp))
-                        Spacer(Modifier.size(2.dp))
-                        Text("এখনই", fontSize = 10.5.sp, maxLines = 1)
-                    }
-                }
-            }
-        }
-    }
-
-    // 2A. Primary Google Drive Modular Incremental Sync (small chunks only)
-    TreeBranchItem(isLast = false) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        // Quick Action & Live Sync Summary Card
         Surface(
             color = TealSoft,
             border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.35f)),
-            shape = RoundedCornerShape(10.dp),
+            shape = RoundedCornerShape(16.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
-            Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 Row(
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Icon(Icons.Rounded.Sync, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(19.dp))
                     Column(Modifier.weight(1f)) {
-                        Text("২ক. প্রাইমারি Google Drive মডুলার সিঙ্ক", fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp, color = TealDark)
                         Text(
-                            "শুধু পরিবর্তিত অংশ (প্রোফাইল, শ্রেণির ছাত্র, প্রান্তিকের নম্বর, রিটার্ন ও টুলস) সাথে সাথে সিঙ্ক হয়",
-                            fontSize = 10.sp,
-                            color = SlateMuted,
-                            lineHeight = 13.sp
+                            text = "ব্যাকআপ ও সিঙ্ক নিয়ন্ত্রণ প্যানেল",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.5.sp,
+                            color = TealDark
+                        )
+                        Text(
+                            text = "প্রতিটি স্তর আলাদা কার্ডে সাজানো — প্রয়োজনে প্রতিটি সক্রিয়/বন্ধ করুন",
+                            fontSize = 11.sp,
+                            color = SlateMuted
                         )
                     }
-                    Switch(
-                        checked = backupStatus.driveSyncEnabled,
-                        enabled = !backupStatus.driveSyncBusy,
-                        onCheckedChange = onToggleDriveSync,
-                        modifier = Modifier.testTag("settings_drive_sync_switch")
+                    BackupStatusBadgePill(
+                        label = syncBadge.labelBn,
+                        active = syncBadge.state != TopSyncBadgeState.DISABLED &&
+                            syncBadge.state != TopSyncBadgeState.ERROR,
+                        activeBg = if (syncBadge.state == TopSyncBadgeState.PENDING || syncBadge.state == TopSyncBadgeState.NOT_SYNCED) {
+                            AmberBg
+                        } else Color.White,
+                        activeBorder = if (syncBadge.state == TopSyncBadgeState.PENDING || syncBadge.state == TopSyncBadgeState.NOT_SYNCED) {
+                            AmberBorder
+                        } else TealPrimary.copy(alpha = 0.4f),
+                        activeText = if (syncBadge.state == TopSyncBadgeState.ERROR) {
+                            RoseDanger
+                        } else if (syncBadge.state == TopSyncBadgeState.PENDING || syncBadge.state == TopSyncBadgeState.NOT_SYNCED) {
+                            AmberNotice
+                        } else TealDark
                     )
                 }
 
-                if (backupStatus.lastDriveSyncMs > 0L) {
-                    Text(
-                        "সর্বশেষ সিঙ্ক: ${formatTime(backupStatus.lastDriveSyncMs)}" +
-                            if (backupStatus.lastDriveSyncSummary.isNotBlank()) " · ${backupStatus.lastDriveSyncSummary}" else "",
-                        fontSize = 10.sp,
-                        color = EmeraldGrade,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                if (!backupStatus.lastDriveSyncError.isNullOrBlank()) {
-                    Surface(
-                        color = RoseBg,
-                        border = BorderStroke(1.dp, RoseDanger.copy(alpha = 0.25f)),
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            backupStatus.lastDriveSyncError,
-                            fontSize = 10.sp,
-                            color = RoseDanger,
-                            modifier = Modifier.padding(6.dp)
-                        )
-                    }
-                }
-
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                    OutlinedButton(
-                        onClick = onSyncDriveNow,
-                        enabled = !backupStatus.driveSyncBusy && !backupStatus.driveBusy,
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.weight(1f).testTag("settings_sync_drive_now_btn")
-                    ) {
-                        Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(14.dp))
-                        Spacer(Modifier.size(4.dp))
-                        Text(
-                            if (backupStatus.driveSyncBusy) "সিঙ্ক হচ্ছে..." else "এখনই সিঙ্ক",
-                            fontSize = 10.5.sp,
-                            maxLines = 1
-                        )
-                    }
-                    OutlinedButton(
-                        onClick = onRestoreAllFromDrive,
-                        enabled = !backupStatus.driveSyncBusy && !backupStatus.driveBusy,
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.weight(1.1f).testTag("settings_restore_drive_all_btn")
-                    ) {
-                        Icon(Icons.Rounded.CloudDownload, contentDescription = null, modifier = Modifier.size(14.dp))
-                        Spacer(Modifier.size(4.dp))
-                        Text("Drive থেকে সব রিস্টোর", fontSize = 10.5.sp, maxLines = 1)
-                    }
-                }
-            }
-        }
-    }
-
-    // 2B. Primary Google Drive Periodic Full-File Backup (pure backup, NOT sync)
-    TreeBranchItem(isLast = false) {
-        Surface(
-            color = SlateBg,
-            border = BorderStroke(1.dp, SlateOutline),
-            shape = RoundedCornerShape(10.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                Button(
+                    onClick = onBackupNowAll,
+                    enabled = !anyDriveBusy,
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("settings_backup_both_now_btn")
                 ) {
-                    Icon(Icons.Rounded.CloudDone, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(19.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text("২খ. প্রাইমারি পূর্ণ এক-ফাইল ব্যাকআপ", fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp, color = TealDark)
-                        Text(
-                            "নির্দিষ্ট সময় পরপর সবকিছু ১টি পূর্ণাঙ্গ JSON ফাইলে ব্যাকআপ (এটি sync নয়)",
-                            fontSize = 10.sp,
-                            color = SlateMuted,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
+                    if (anyDriveBusy) {
+                        CircularProgressIndicator(
+                            color = MaterialTheme.colorScheme.onPrimary,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(16.dp)
                         )
+                        Spacer(Modifier.size(8.dp))
+                    } else {
+                        Icon(Icons.Rounded.Backup, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.size(8.dp))
                     }
-                    Switch(
-                        checked = backupStatus.driveEnabled,
-                        enabled = !backupStatus.driveBusy,
-                        onCheckedChange = onToggleDriveAutoBackup,
-                        modifier = Modifier.testTag("settings_drive_backup_switch")
-                    )
-                }
-
-                if (backupStatus.lastDriveBackupMs > 0L) {
                     Text(
-                        "সর্বশেষ: ${formatTime(backupStatus.lastDriveBackupMs)} (${backupStatus.lastDriveFileName})",
-                        fontSize = 10.sp,
-                        color = EmeraldGrade,
+                        text = "এখনই সব ব্যাকআপ ও সিঙ্ক (লোকাল · Drive · ${backupStatus.csvBackupFormat.shortBn})",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                if (!backupStatus.lastDriveError.isNullOrBlank()) {
-                    Surface(
-                        color = RoseBg,
-                        border = BorderStroke(1.dp, RoseDanger.copy(alpha = 0.25f)),
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            backupStatus.lastDriveError,
-                            fontSize = 10.sp,
-                            color = RoseDanger,
-                            modifier = Modifier.padding(6.dp)
-                        )
-                    }
-                }
-
-                BackupScheduleControl(
-                    kind = BackupSystemKind.DRIVE,
-                    titleBn = "প্রাইমারি পূর্ণ এক-ফাইল ব্যাকআপ",
-                    schedule = backupStatus.driveSchedule,
-                    enabled = backupStatus.driveEnabled,
-                    segmentBackgroundColor = Color.White,
-                    allowedModes = listOf(
-                        BackupScheduleMode.EVERY_6_HOURS,
-                        BackupScheduleMode.EVERY_12_HOURS,
-                        BackupScheduleMode.DAILY,
-                        BackupScheduleMode.WEEKLY
-                    ),
-                    onUpdateSchedule = { cfg -> onUpdateBackupSchedule(BackupSystemKind.DRIVE, cfg) }
-                )
-
-                BackupRetentionModeSelector(
-                    kind = BackupSystemKind.DRIVE,
-                    selectedMode = backupStatus.driveRetentionMode,
-                    enabled = backupStatus.driveEnabled,
-                    segmentBackgroundColor = Color.White,
-                    onSelectMode = { mode -> onUpdateBackupRetentionMode(BackupSystemKind.DRIVE, mode) }
-                )
-
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                    OutlinedButton(
-                        onClick = onShowDriveBackups,
-                        enabled = !backupStatus.driveBusy,
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.weight(1.35f)
-                    ) {
-                        Icon(Icons.Rounded.Restore, contentDescription = null, modifier = Modifier.size(15.dp))
-                        Spacer(Modifier.size(4.dp))
-                        Text("Drive তালিকা ও রিস্টোর", fontSize = 10.5.sp, maxLines = 1)
-                    }
-                    OutlinedButton(
-                        onClick = onBackupDriveNow,
-                        enabled = !backupStatus.driveBusy,
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.weight(0.85f).testTag("settings_backup_drive_now_btn")
-                    ) {
-                        Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(14.dp))
-                        Spacer(Modifier.size(2.dp))
-                        Text("এখনই", fontSize = 10.5.sp, maxLines = 1)
-                    }
-                }
             }
         }
-    }
 
-    // 2C. Secondary Email Periodic Full-File Backup ONLY (NOT sync)
-    TreeBranchItem(isLast = false) {
-        Surface(
-            color = SlateBg,
-            border = BorderStroke(1.dp, SlateOutline),
-            shape = RoundedCornerShape(10.dp),
-            modifier = Modifier.fillMaxWidth()
+        // Card 1: Primary Google Drive Modular Incremental Sync (Idle-debounced chunks)
+        AutoBackupTierCard(
+            title = "প্রাইমারি Drive মডুলার সিঙ্ক",
+            subtitle = "প্রোফাইল, শ্রেণির শিক্ষার্থী, প্রান্তিকের নম্বর, রিটার্ন ও টুলসের পরিবর্তিত অংশ সিঙ্ক হয়",
+            tagText = "তাৎক্ষণিক সিঙ্ক",
+            icon = Icons.Rounded.Sync,
+            iconBgColor = TealSoft,
+            iconTintColor = TealPrimary,
+            borderColor = TealPrimary.copy(alpha = 0.42f),
+            checked = backupStatus.driveSyncEnabled,
+            switchEnabled = !backupStatus.driveSyncBusy,
+            switchTestTag = "settings_drive_sync_switch",
+            onCheckedChange = onToggleDriveSync
         ) {
-            Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(Icons.Rounded.Email, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(19.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text("২গ. সেকেন্ডারি ইমেইল পূর্ণ ব্যাকআপ", fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp, color = TealDark)
-                        Text(
-                            "নির্দিষ্ট সময় পরপর আরেকটি আলাদা Gmail Drive-এ ১ ফাইল পূর্ণ ব্যাকআপ (শুধু ব্যাকআপ, sync নয়)",
-                            fontSize = 10.sp,
-                            color = SlateMuted,
-                            lineHeight = 13.sp
-                        )
-                    }
-                    Switch(
-                        checked = backupStatus.secondaryDriveEnabled,
-                        enabled = !backupStatus.secondaryDriveBusy,
-                        onCheckedChange = onToggleSecondaryDriveBackup,
-                        modifier = Modifier.testTag("settings_secondary_drive_switch")
-                    )
-                }
-
+            if (backupStatus.lastDriveSyncMs > 0L) {
                 Surface(
-                    color = Color.White,
-                    border = BorderStroke(1.dp, SlateOutline.copy(alpha = 0.8f)),
-                    shape = RoundedCornerShape(8.dp),
+                    color = TealSoft.copy(alpha = 0.65f),
+                    shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
+                    Text(
+                        text = "সর্বশেষ সিঙ্ক: ${formatTime(backupStatus.lastDriveSyncMs)}" +
+                            if (backupStatus.lastDriveSyncSummary.isNotBlank()) " · ${backupStatus.lastDriveSyncSummary}" else "",
+                        fontSize = 11.sp,
+                        color = EmeraldGrade,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                    )
+                }
+            }
+            if (!backupStatus.lastDriveSyncError.isNullOrBlank()) {
+                Surface(
+                    color = RoseBg,
+                    border = BorderStroke(1.dp, RoseDanger.copy(alpha = 0.25f)),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = backupStatus.lastDriveSyncError,
+                        fontSize = 10.5.sp,
+                        color = RoseDanger,
+                        modifier = Modifier.padding(8.dp)
+                    )
+                }
+            }
+
+            // Idle-After-Edit Interval Selector (10s / 15s / 30s / 1m)
+            Surface(
+                color = SlateBg,
+                border = BorderStroke(1.dp, SlateOutline),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Column(Modifier.weight(1f)) {
-                            Text("নির্বাচিত সেকেন্ডারি Gmail", fontSize = 10.sp, color = SlateMuted)
-                            Text(
-                                text = backupStatus.secondaryDriveEmail.ifBlank { "কোনো সেকেন্ডারি Gmail নির্বাচিত নয়" },
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (backupStatus.secondaryDriveEmail.isNotBlank()) TealDark else SlateMuted,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        if (backupStatus.secondaryDriveEmail.isNotBlank()) {
-                            IconButton(
-                                onClick = onClearSecondaryDriveEmail,
-                                modifier = Modifier.minimumInteractiveComponentSize()
-                            ) {
-                                Icon(Icons.Rounded.Close, contentDescription = "সেকেন্ডারি ইমেইল সরান", tint = SlateMuted)
-                            }
-                        }
-                    }
-                }
-
-                if (backupStatus.secondaryDriveNeedsConsent) {
-                    Text(
-                        text = "এই ইমেইলের Google Drive অনুমতি এখনও দেওয়া হয়নি — \"এখনই ব্যাকআপ\" বা সুইচ চালু করলে লগইন/অনুমতির পর্দা খুলবে।",
-                        fontSize = 10.sp,
-                        color = AmberNotice
-                    )
-                }
-                if (backupStatus.lastSecondaryDriveBackupMs > 0L) {
-                    Text(
-                        "সর্বশেষ: ${formatTime(backupStatus.lastSecondaryDriveBackupMs)} (${backupStatus.lastSecondaryDriveFileName})",
-                        fontSize = 10.sp,
-                        color = EmeraldGrade,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                if (!backupStatus.lastSecondaryDriveError.isNullOrBlank()) {
-                    Surface(
-                        color = RoseBg,
-                        border = BorderStroke(1.dp, RoseDanger.copy(alpha = 0.25f)),
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Timer,
+                            contentDescription = null,
+                            tint = TealPrimary,
+                            modifier = Modifier.size(16.dp)
+                        )
                         Text(
-                            backupStatus.lastSecondaryDriveError,
-                            fontSize = 10.sp,
-                            color = RoseDanger,
-                            modifier = Modifier.padding(6.dp)
+                            text = "এডিট থামার পর অটো সিঙ্ক বিরতি:",
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = SlateText
                         )
                     }
-                }
-
-                BackupScheduleControl(
-                    kind = BackupSystemKind.SECONDARY_DRIVE,
-                    titleBn = "সেকেন্ডারি ইমেইল পূর্ণ ব্যাকআপ",
-                    schedule = backupStatus.secondaryDriveSchedule,
-                    enabled = backupStatus.secondaryDriveEnabled,
-                    segmentBackgroundColor = Color.White,
-                    allowedModes = listOf(
-                        BackupScheduleMode.EVERY_6_HOURS,
-                        BackupScheduleMode.EVERY_12_HOURS,
-                        BackupScheduleMode.DAILY,
-                        BackupScheduleMode.WEEKLY
-                    ),
-                    onUpdateSchedule = { cfg -> onUpdateBackupSchedule(BackupSystemKind.SECONDARY_DRIVE, cfg) }
-                )
-
-                BackupRetentionModeSelector(
-                    kind = BackupSystemKind.SECONDARY_DRIVE,
-                    selectedMode = backupStatus.secondaryDriveRetentionMode,
-                    enabled = backupStatus.secondaryDriveEnabled,
-                    segmentBackgroundColor = Color.White,
-                    onSelectMode = { mode -> onUpdateBackupRetentionMode(BackupSystemKind.SECONDARY_DRIVE, mode) }
-                )
-
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                    OutlinedButton(
-                        onClick = onPickSecondaryDriveEmail,
-                        enabled = !backupStatus.secondaryDriveBusy,
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.weight(1.25f).testTag("settings_pick_secondary_email_btn")
-                    ) {
-                        Icon(Icons.Rounded.Email, contentDescription = null, modifier = Modifier.size(14.dp))
-                        Spacer(Modifier.size(4.dp))
-                        Text("Gmail বাছুন / নতুন যোগ করুন", fontSize = 10.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    OutlinedButton(
-                        onClick = onBackupSecondaryDriveNow,
-                        enabled = !backupStatus.secondaryDriveBusy && backupStatus.secondaryDriveEmail.isNotBlank(),
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.weight(0.85f).testTag("settings_backup_secondary_now_btn")
-                    ) {
-                        Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(14.dp))
-                        Spacer(Modifier.size(2.dp))
-                        Text("এখনই ব্যাকআপ", fontSize = 10.5.sp, maxLines = 1)
-                    }
-                }
-            }
-        }
-    }
-
-    // 3. CSV or Multi-Sheet Excel Auto Backup (1 single file per backup)
-    TreeBranchItem(isLast = true) {
-        Surface(
-            color = SlateBg,
-            border = BorderStroke(1.dp, SlateOutline),
-            shape = RoundedCornerShape(10.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(Icons.Rounded.TableChart, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(19.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text("৩. CSV / Excel অটো ব্যাকআপ", fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp)
-                        Text(backupStatus.csvFolderLabel, fontSize = 10.sp, color = SlateMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    Switch(
-                        checked = backupStatus.csvEnabled,
-                        onCheckedChange = onToggleCsvAutoBackup,
-                        modifier = Modifier.testTag("settings_csv_backup_switch")
-                    )
-                }
-
-                if (backupStatus.lastCsvBackupMs > 0L) {
-                    Text(
-                        "সর্বশেষ: ${formatTime(backupStatus.lastCsvBackupMs)} (${backupStatus.lastCsvFileName})",
-                        fontSize = 10.sp,
-                        color = EmeraldGrade,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                if (!backupStatus.lastCsvError.isNullOrBlank()) {
-                    Text("ত্রুটি: ${backupStatus.lastCsvError}", fontSize = 10.sp, color = RoseDanger)
-                }
-
-                // Auto backup output format choice: single CSV (all classes) vs single Excel (per-class sheets)
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    HorizontalDivider(color = SlateOutline.copy(alpha = 0.65f))
-                    Text(
-                        text = "অটো ব্যাকআপ ফরম্যাট (যেকোনো ১টি):",
-                        fontSize = 10.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = SlateText
-                    )
                     Surface(
                         color = Color.White,
                         border = BorderStroke(1.dp, SlateOutline),
-                        shape = RoundedCornerShape(9.dp),
+                        shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(2.dp),
-                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                .padding(3.dp),
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            CsvBackupFormat.entries.forEach { fmt ->
-                                val selected = backupStatus.csvBackupFormat == fmt
+                            DRIVE_SYNC_IDLE_OPTIONS_SEC.forEach { sec ->
+                                val selected = backupStatus.driveSyncIdleDelaySec == sec
                                 Box(
                                     contentAlignment = Alignment.Center,
                                     modifier = Modifier
                                         .weight(1f)
-                                        .heightIn(min = 38.dp)
-                                        .clip(RoundedCornerShape(7.dp))
-                                        .background(if (selected) TealPrimary else Color.Transparent)
-                                        .clickable { onSelectCsvBackupFormat(fmt) }
-                                        .testTag("settings_csv_auto_fmt_${fmt.id}")
+                                        .heightIn(min = 48.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(
+                                            when {
+                                                selected && backupStatus.driveSyncEnabled -> TealPrimary
+                                                selected -> TealPrimary.copy(alpha = 0.55f)
+                                                else -> Color.Transparent
+                                            }
+                                        )
+                                        .clickable(enabled = backupStatus.driveSyncEnabled) {
+                                            onSelectDriveSyncIdleDelaySec(sec)
+                                        }
+                                        .testTag("settings_sync_idle_${sec}s")
                                         .padding(horizontal = 4.dp, vertical = 4.dp)
                                 ) {
                                     Text(
-                                        text = fmt.shortBn,
-                                        fontSize = 10.5.sp,
+                                        text = formatDriveSyncIdleOptionLabelBn(sec),
+                                        fontSize = 11.sp,
                                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                         color = if (selected) Color.White else SlateText,
                                         maxLines = 1,
-                                        softWrap = false,
-                                        overflow = TextOverflow.Ellipsis,
                                         textAlign = TextAlign.Center
                                     )
                                 }
@@ -1229,70 +1023,499 @@ internal fun SettingsAutoBackupContent(
                         }
                     }
                     Text(
-                        text = backupStatus.csvBackupFormat.descBn,
-                        fontSize = 9.5.sp,
+                        text = "এডিট করার পর ${formatDriveSyncIdleOptionLabelBn(backupStatus.driveSyncIdleDelaySec)} আর কোনো পরিবর্তন না হলে একবারে Drive-এ সিঙ্ক হবে।",
+                        fontSize = 10.sp,
                         color = TealDark,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        lineHeight = 14.sp
                     )
                 }
+            }
 
-                BackupScheduleControl(
-                    kind = BackupSystemKind.CSV,
-                    titleBn = "CSV / Excel অটো ব্যাকআপ",
-                    schedule = backupStatus.csvSchedule,
-                    enabled = backupStatus.csvEnabled,
-                    segmentBackgroundColor = Color.White,
-                    onUpdateSchedule = { cfg -> onUpdateBackupSchedule(BackupSystemKind.CSV, cfg) }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(
+                    onClick = onSyncDriveNow,
+                    enabled = !backupStatus.driveSyncBusy && !backupStatus.driveBusy,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .testTag("settings_sync_drive_now_btn")
+                ) {
+                    Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.size(5.dp))
+                    Text(
+                        if (backupStatus.driveSyncBusy) "সিঙ্ক হচ্ছে..." else "এখনই সিঙ্ক",
+                        fontSize = 11.5.sp,
+                        maxLines = 1
+                    )
+                }
+                OutlinedButton(
+                    onClick = onRestoreAllFromDrive,
+                    enabled = !backupStatus.driveSyncBusy && !backupStatus.driveBusy,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .weight(1.15f)
+                        .heightIn(min = 48.dp)
+                        .testTag("settings_restore_drive_all_btn")
+                ) {
+                    Icon(Icons.Rounded.CloudDownload, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.size(5.dp))
+                    Text("Drive থেকে রিস্টোর", fontSize = 11.5.sp, maxLines = 1)
+                }
+            }
+        }
+
+        // Card 2: Primary Google Drive Periodic Full-File Backup (pure backup, NOT sync)
+        AutoBackupTierCard(
+            title = "প্রাইমারি পূর্ণ এক-ফাইল ব্যাকআপ",
+            subtitle = "নির্দিষ্ট সময় পরপর সবকিছুর ১টি পূর্ণাঙ্গ JSON ফাইল Google Drive-এ সংরক্ষণ (এটি sync নয়)",
+            tagText = "পূর্ণ ফাইল",
+            icon = Icons.Rounded.CloudDone,
+            iconBgColor = Color(0xFFE8EEF9),
+            iconTintColor = Color(0xFF28559A),
+            borderColor = SlateOutline,
+            checked = backupStatus.driveEnabled,
+            switchEnabled = !backupStatus.driveBusy,
+            switchTestTag = "settings_drive_backup_switch",
+            onCheckedChange = onToggleDriveAutoBackup
+        ) {
+            if (backupStatus.lastDriveBackupMs > 0L) {
+                Text(
+                    text = "সর্বশেষ: ${formatTime(backupStatus.lastDriveBackupMs)} (${backupStatus.lastDriveFileName})",
+                    fontSize = 10.5.sp,
+                    color = EmeraldGrade,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
+            }
+            if (!backupStatus.lastDriveError.isNullOrBlank()) {
+                Surface(
+                    color = RoseBg,
+                    border = BorderStroke(1.dp, RoseDanger.copy(alpha = 0.25f)),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        backupStatus.lastDriveError,
+                        fontSize = 10.5.sp,
+                        color = RoseDanger,
+                        modifier = Modifier.padding(8.dp)
+                    )
+                }
+            }
 
-                BackupRetentionModeSelector(
-                    kind = BackupSystemKind.CSV,
-                    selectedMode = backupStatus.csvRetentionMode,
-                    enabled = backupStatus.csvEnabled,
-                    segmentBackgroundColor = Color.White,
-                    onSelectMode = { mode -> onUpdateBackupRetentionMode(BackupSystemKind.CSV, mode) }
+            BackupScheduleControl(
+                kind = BackupSystemKind.DRIVE,
+                titleBn = "প্রাইমারি পূর্ণ এক-ফাইল ব্যাকআপ",
+                schedule = backupStatus.driveSchedule,
+                enabled = backupStatus.driveEnabled,
+                segmentBackgroundColor = SlateBg,
+                allowedModes = listOf(
+                    BackupScheduleMode.EVERY_6_HOURS,
+                    BackupScheduleMode.EVERY_12_HOURS,
+                    BackupScheduleMode.DAILY,
+                    BackupScheduleMode.WEEKLY
+                ),
+                onUpdateSchedule = { cfg -> onUpdateBackupSchedule(BackupSystemKind.DRIVE, cfg) }
+            )
+
+            BackupRetentionModeSelector(
+                kind = BackupSystemKind.DRIVE,
+                selectedMode = backupStatus.driveRetentionMode,
+                enabled = backupStatus.driveEnabled,
+                segmentBackgroundColor = SlateBg,
+                onSelectMode = { mode -> onUpdateBackupRetentionMode(BackupSystemKind.DRIVE, mode) }
+            )
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(
+                    onClick = onShowDriveBackups,
+                    enabled = !backupStatus.driveBusy,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.weight(1.35f).heightIn(min = 48.dp)
+                ) {
+                    Icon(Icons.Rounded.Restore, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.size(5.dp))
+                    Text("Drive তালিকা ও রিস্টোর", fontSize = 11.sp, maxLines = 1)
+                }
+                OutlinedButton(
+                    onClick = onBackupDriveNow,
+                    enabled = !backupStatus.driveBusy,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .weight(0.85f)
+                        .heightIn(min = 48.dp)
+                        .testTag("settings_backup_drive_now_btn")
+                ) {
+                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(15.dp))
+                    Spacer(Modifier.size(3.dp))
+                    Text("এখনই", fontSize = 11.sp, maxLines = 1)
+                }
+            }
+        }
+
+        // Card 3: Secondary Email Periodic Full-File Backup ONLY (NOT sync)
+        AutoBackupTierCard(
+            title = "সেকেন্ডারি ইমেইল পূর্ণ ব্যাকআপ",
+            subtitle = "নির্দিষ্ট সময় পরপর আরেকটি আলাদা Gmail Drive-এ ১ ফাইল পূর্ণ ব্যাকআপ (শুধু ব্যাকআপ, sync নয়)",
+            tagText = "দ্বিতীয় Gmail",
+            icon = Icons.Rounded.Email,
+            iconBgColor = AmberBg,
+            iconTintColor = AmberNotice,
+            borderColor = if (backupStatus.secondaryDriveEnabled) AmberBorder else SlateOutline,
+            checked = backupStatus.secondaryDriveEnabled,
+            switchEnabled = !backupStatus.secondaryDriveBusy,
+            switchTestTag = "settings_secondary_drive_switch",
+            onCheckedChange = onToggleSecondaryDriveBackup
+        ) {
+            Surface(
+                color = SlateBg,
+                border = BorderStroke(1.dp, SlateOutline),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("নির্বাচিত সেকেন্ডারি Gmail", fontSize = 10.sp, color = SlateMuted)
+                        Text(
+                            text = backupStatus.secondaryDriveEmail.ifBlank { "কোনো সেকেন্ডারি Gmail নির্বাচিত নয়" },
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (backupStatus.secondaryDriveEmail.isNotBlank()) TealDark else SlateMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (backupStatus.secondaryDriveEmail.isNotBlank()) {
+                        IconButton(
+                            onClick = onClearSecondaryDriveEmail,
+                            modifier = Modifier.minimumInteractiveComponentSize()
+                        ) {
+                            Icon(Icons.Rounded.Close, contentDescription = "সেকেন্ডারি ইমেইল সরান", tint = SlateMuted)
+                        }
+                    }
+                }
+            }
+
+            if (backupStatus.secondaryDriveNeedsConsent) {
+                Text(
+                    text = "এই ইমেইলের Google Drive অনুমতি এখনও দেওয়া হয়নি — \"এখনই ব্যাকআপ\" বা সুইচ চালু করলে লগইন/অনুমতির পর্দা খুলবে।",
+                    fontSize = 10.5.sp,
+                    color = AmberNotice
                 )
+            }
+            if (backupStatus.lastSecondaryDriveBackupMs > 0L) {
+                Text(
+                    "সর্বশেষ: ${formatTime(backupStatus.lastSecondaryDriveBackupMs)} (${backupStatus.lastSecondaryDriveFileName})",
+                    fontSize = 10.5.sp,
+                    color = EmeraldGrade,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (!backupStatus.lastSecondaryDriveError.isNullOrBlank()) {
+                Surface(
+                    color = RoseBg,
+                    border = BorderStroke(1.dp, RoseDanger.copy(alpha = 0.25f)),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        backupStatus.lastSecondaryDriveError,
+                        fontSize = 10.5.sp,
+                        color = RoseDanger,
+                        modifier = Modifier.padding(8.dp)
+                    )
+                }
+            }
 
+            BackupScheduleControl(
+                kind = BackupSystemKind.SECONDARY_DRIVE,
+                titleBn = "সেকেন্ডারি ইমেইল পূর্ণ ব্যাকআপ",
+                schedule = backupStatus.secondaryDriveSchedule,
+                enabled = backupStatus.secondaryDriveEnabled,
+                segmentBackgroundColor = SlateBg,
+                allowedModes = listOf(
+                    BackupScheduleMode.EVERY_6_HOURS,
+                    BackupScheduleMode.EVERY_12_HOURS,
+                    BackupScheduleMode.DAILY,
+                    BackupScheduleMode.WEEKLY
+                ),
+                onUpdateSchedule = { cfg -> onUpdateBackupSchedule(BackupSystemKind.SECONDARY_DRIVE, cfg) }
+            )
+
+            BackupRetentionModeSelector(
+                kind = BackupSystemKind.SECONDARY_DRIVE,
+                selectedMode = backupStatus.secondaryDriveRetentionMode,
+                enabled = backupStatus.secondaryDriveEnabled,
+                segmentBackgroundColor = SlateBg,
+                onSelectMode = { mode -> onUpdateBackupRetentionMode(BackupSystemKind.SECONDARY_DRIVE, mode) }
+            )
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(
+                    onClick = onPickSecondaryDriveEmail,
+                    enabled = !backupStatus.secondaryDriveBusy,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .weight(1.25f)
+                        .heightIn(min = 48.dp)
+                        .testTag("settings_pick_secondary_email_btn")
+                ) {
+                    Icon(Icons.Rounded.Email, contentDescription = null, modifier = Modifier.size(15.dp))
+                    Spacer(Modifier.size(5.dp))
+                    Text("Gmail বাছুন / যোগ", fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                OutlinedButton(
+                    onClick = onBackupSecondaryDriveNow,
+                    enabled = !backupStatus.secondaryDriveBusy && backupStatus.secondaryDriveEmail.isNotBlank(),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .weight(0.95f)
+                        .heightIn(min = 48.dp)
+                        .testTag("settings_backup_secondary_now_btn")
+                ) {
+                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(15.dp))
+                    Spacer(Modifier.size(3.dp))
+                    Text("এখনই ব্যাকআপ", fontSize = 11.sp, maxLines = 1)
+                }
+            }
+        }
+
+        // Card 4: Local Device JSON Auto Backup
+        AutoBackupTierCard(
+            title = "লোকাল ডিভাইস (JSON)",
+            subtitle = backupStatus.localFolderLabel,
+            tagText = "ফোন স্টোরেজ",
+            icon = Icons.Rounded.SdStorage,
+            iconBgColor = TealSoft,
+            iconTintColor = TealDark,
+            borderColor = SlateOutline,
+            checked = backupStatus.localEnabled,
+            switchTestTag = "settings_local_backup_switch",
+            onCheckedChange = onToggleLocalAutoBackup
+        ) {
+            if (backupStatus.lastLocalBackupMs > 0L) {
+                Text(
+                    "সর্বশেষ: ${formatTime(backupStatus.lastLocalBackupMs)} (${backupStatus.lastLocalFileName})",
+                    fontSize = 10.5.sp,
+                    color = EmeraldGrade,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (!backupStatus.lastLocalError.isNullOrBlank()) {
+                Text("ত্রুটি: ${backupStatus.lastLocalError}", fontSize = 10.5.sp, color = RoseDanger)
+            }
+
+            BackupScheduleControl(
+                kind = BackupSystemKind.LOCAL,
+                titleBn = "লোকাল JSON ব্যাকআপ",
+                schedule = backupStatus.localSchedule,
+                enabled = backupStatus.localEnabled,
+                segmentBackgroundColor = SlateBg,
+                onUpdateSchedule = { cfg -> onUpdateBackupSchedule(BackupSystemKind.LOCAL, cfg) }
+            )
+
+            BackupRetentionModeSelector(
+                kind = BackupSystemKind.LOCAL,
+                selectedMode = backupStatus.localRetentionMode,
+                enabled = backupStatus.localEnabled,
+                segmentBackgroundColor = SlateBg,
+                onSelectMode = { mode -> onUpdateBackupRetentionMode(BackupSystemKind.LOCAL, mode) }
+            )
+
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(
+                    onClick = onPickLocalFolder,
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
+                    modifier = Modifier.weight(0.95f).heightIn(min = 48.dp)
+                ) {
+                    Icon(Icons.Rounded.Folder, contentDescription = null, modifier = Modifier.size(15.dp))
+                    Spacer(Modifier.size(3.dp))
+                    Text("ফোল্ডার", fontSize = 11.sp, maxLines = 1)
+                }
+                OutlinedButton(
+                    onClick = onShowLocalSnapshots,
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
+                    modifier = Modifier.weight(1.15f).heightIn(min = 48.dp)
+                ) {
+                    Icon(Icons.Rounded.Restore, contentDescription = null, modifier = Modifier.size(15.dp))
+                    Spacer(Modifier.size(3.dp))
+                    Text("স্ন্যাপশট (${bn(backupStatus.localSnapshots.size.toString())})", fontSize = 11.sp, maxLines = 1)
+                }
+                OutlinedButton(
+                    onClick = onBackupLocalNow,
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
+                    modifier = Modifier
+                        .weight(0.9f)
+                        .heightIn(min = 48.dp)
+                        .testTag("settings_backup_local_now_btn")
+                ) {
+                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(15.dp))
+                    Spacer(Modifier.size(2.dp))
+                    Text("এখনই", fontSize = 11.sp, maxLines = 1)
+                }
+            }
+        }
+
+        // Card 5: CSV / Multi-Sheet Excel Auto Backup
+        AutoBackupTierCard(
+            title = "CSV / Excel অটো ব্যাকআপ",
+            subtitle = backupStatus.csvFolderLabel,
+            tagText = backupStatus.csvBackupFormat.shortBn,
+            icon = Icons.Rounded.TableChart,
+            iconBgColor = Color(0xFFE6F4EA),
+            iconTintColor = EmeraldGrade,
+            borderColor = SlateOutline,
+            checked = backupStatus.csvEnabled,
+            switchTestTag = "settings_csv_backup_switch",
+            onCheckedChange = onToggleCsvAutoBackup
+        ) {
+            if (backupStatus.lastCsvBackupMs > 0L) {
+                Text(
+                    "সর্বশেষ: ${formatTime(backupStatus.lastCsvBackupMs)} (${backupStatus.lastCsvFileName})",
+                    fontSize = 10.5.sp,
+                    color = EmeraldGrade,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (!backupStatus.lastCsvError.isNullOrBlank()) {
+                Text("ত্রুটি: ${backupStatus.lastCsvError}", fontSize = 10.5.sp, color = RoseDanger)
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 HorizontalDivider(color = SlateOutline.copy(alpha = 0.65f))
-
-                CsvHeaderStyleSelector(
-                    selectedStyle = backupStatus.csvHeaderStyle,
-                    onSelectStyle = onSelectCsvHeaderStyle,
-                    segmentBackgroundColor = Color.White
+                Text(
+                    text = "অটো ব্যাকআপ ফরম্যাট (যেকোনো ১টি):",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = SlateText
                 )
+                Surface(
+                    color = SlateBg,
+                    border = BorderStroke(1.dp, SlateOutline),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        CsvBackupFormat.entries.forEach { fmt ->
+                            val selected = backupStatus.csvBackupFormat == fmt
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (selected) TealPrimary else Color.Transparent)
+                                    .clickable { onSelectCsvBackupFormat(fmt) }
+                                    .testTag("settings_csv_auto_fmt_${fmt.id}")
+                                    .padding(horizontal = 4.dp, vertical = 4.dp)
+                            ) {
+                                Text(
+                                    text = fmt.shortBn,
+                                    fontSize = 11.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (selected) Color.White else SlateText,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                        }
+                    }
+                }
+                Text(
+                    text = backupStatus.csvBackupFormat.descBn,
+                    fontSize = 10.sp,
+                    color = TealDark,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.fillMaxWidth()) {
-                    OutlinedButton(
-                        onClick = onPickCsvFolder,
-                        shape = RoundedCornerShape(8.dp),
-                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
-                        modifier = Modifier.weight(0.9f)
-                    ) {
-                        Icon(Icons.Rounded.Folder, contentDescription = null, modifier = Modifier.size(14.dp))
-                        Spacer(Modifier.size(3.dp))
-                        Text("ফোল্ডার", fontSize = 10.5.sp, maxLines = 1)
-                    }
-                    OutlinedButton(
-                        onClick = onShowCsvSnapshots,
-                        shape = RoundedCornerShape(8.dp),
-                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
-                        modifier = Modifier.weight(1.05f).testTag("settings_csv_snapshots_btn")
-                    ) {
-                        Icon(Icons.Rounded.TableChart, contentDescription = null, modifier = Modifier.size(14.dp))
-                        Spacer(Modifier.size(3.dp))
-                        Text("ফাইল (${bn(backupStatus.csvSnapshots.size.toString())})", fontSize = 10.5.sp, maxLines = 1)
-                    }
-                    Button(
-                        onClick = onBackupCsvNow,
-                        shape = RoundedCornerShape(8.dp),
-                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
-                        modifier = Modifier.weight(1.15f).testTag("settings_backup_csv_now_btn")
-                    ) {
-                        Icon(Icons.Rounded.Bolt, contentDescription = null, modifier = Modifier.size(14.dp))
-                        Spacer(Modifier.size(2.dp))
-                        Text("তাৎক্ষণিক এক্সপোর্ট", fontSize = 10.5.sp, maxLines = 1)
-                    }
+            BackupScheduleControl(
+                kind = BackupSystemKind.CSV,
+                titleBn = "CSV / Excel অটো ব্যাকআপ",
+                schedule = backupStatus.csvSchedule,
+                enabled = backupStatus.csvEnabled,
+                segmentBackgroundColor = SlateBg,
+                onUpdateSchedule = { cfg -> onUpdateBackupSchedule(BackupSystemKind.CSV, cfg) }
+            )
+
+            BackupRetentionModeSelector(
+                kind = BackupSystemKind.CSV,
+                selectedMode = backupStatus.csvRetentionMode,
+                enabled = backupStatus.csvEnabled,
+                segmentBackgroundColor = SlateBg,
+                onSelectMode = { mode -> onUpdateBackupRetentionMode(BackupSystemKind.CSV, mode) }
+            )
+
+            HorizontalDivider(color = SlateOutline.copy(alpha = 0.65f))
+
+            CsvHeaderStyleSelector(
+                selectedStyle = backupStatus.csvHeaderStyle,
+                onSelectStyle = onSelectCsvHeaderStyle,
+                segmentBackgroundColor = SlateBg
+            )
+
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(
+                    onClick = onPickCsvFolder,
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
+                    modifier = Modifier.weight(0.9f).heightIn(min = 48.dp)
+                ) {
+                    Icon(Icons.Rounded.Folder, contentDescription = null, modifier = Modifier.size(15.dp))
+                    Spacer(Modifier.size(3.dp))
+                    Text("ফোল্ডার", fontSize = 11.sp, maxLines = 1)
+                }
+                OutlinedButton(
+                    onClick = onShowCsvSnapshots,
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
+                    modifier = Modifier
+                        .weight(1.05f)
+                        .heightIn(min = 48.dp)
+                        .testTag("settings_csv_snapshots_btn")
+                ) {
+                    Icon(Icons.Rounded.TableChart, contentDescription = null, modifier = Modifier.size(15.dp))
+                    Spacer(Modifier.size(3.dp))
+                    Text("ফাইল (${bn(backupStatus.csvSnapshots.size.toString())})", fontSize = 11.sp, maxLines = 1)
+                }
+                Button(
+                    onClick = onBackupCsvNow,
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
+                    modifier = Modifier
+                        .weight(1.15f)
+                        .heightIn(min = 48.dp)
+                        .testTag("settings_backup_csv_now_btn")
+                ) {
+                    Icon(Icons.Rounded.Bolt, contentDescription = null, modifier = Modifier.size(15.dp))
+                    Spacer(Modifier.size(2.dp))
+                    Text("এক্সপোর্ট", fontSize = 11.sp, maxLines = 1)
                 }
             }
         }

@@ -9,6 +9,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.FileProvider
 import java.io.File
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
@@ -46,6 +47,8 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.FontDownload
 import androidx.compose.material.icons.rounded.Gavel
@@ -131,8 +134,10 @@ import com.kgps.result.backup.BackupSystemKind
 import com.kgps.result.backup.CsvBackupFormat
 import com.kgps.result.backup.DriveBackupFile
 import com.kgps.result.backup.LocalBackupEntry
+import com.kgps.result.backup.TopSyncBadgeState
 import com.kgps.result.backup.XlsxExporter
 import com.kgps.result.backup.XlsxImporter
+import com.kgps.result.backup.resolveTopSyncBadgeInfo
 import com.kgps.result.bn
 import com.kgps.result.classNameBn
 import com.kgps.result.DataResetCategory
@@ -229,6 +234,7 @@ fun SettingsScreen(
     onToggleLocalAutoBackup: (Boolean) -> Unit,
     onSetLocalBackupFolder: (Uri?) -> Unit,
     onToggleDriveSync: (Boolean) -> Unit = {},
+    onSelectDriveSyncIdleDelaySec: (Int) -> Unit = {},
     onSyncDriveNow: () -> Unit = {},
     onRestoreAllFromDrive: () -> Unit = {},
     onToggleDriveAutoBackup: (Boolean) -> Unit,
@@ -265,6 +271,7 @@ fun SettingsScreen(
     val clipboard = LocalClipboardManager.current
     BackHandler { onBack() }
 
+    val showCollaborationUi = activeSchool != null && activeSchool.joinCode != "LOCAL"
     val isAdmin = activeSchool?.isAdmin(currentUserId) ?: true
     val isOwner = activeSchool?.ownerUid == currentUserId
 
@@ -625,8 +632,11 @@ fun SettingsScreen(
                 )
             } else {
 
-            // Category 1: School & Team
-            SettingsCategoryHeader(title = "বিদ্যালয় ও শিক্ষক দল", icon = Icons.Rounded.School)
+            // Category 1: School (& Team when Firestore collab is active)
+            SettingsCategoryHeader(
+                title = if (showCollaborationUi) "বিদ্যালয় ও শিক্ষক দল" else "বিদ্যালয় ও শিক্ষাবর্ষ",
+                icon = Icons.Rounded.School
+            )
 
             SettingsTrackedGroup(
                 groupKey = "school",
@@ -744,7 +754,7 @@ fun SettingsScreen(
                 }
             }
 
-            if (activeSchool != null) {
+            if (showCollaborationUi && activeSchool != null) {
                 SettingsTrackedGroup(
                     groupKey = "collab",
                     title = "আমন্ত্রণ কোড ও যোগদান অনুরোধ",
@@ -1546,64 +1556,140 @@ fun SettingsScreen(
             // Category 3: Data, Backup & Import/Export
             SettingsCategoryHeader(title = "ব্যাকআপ, ইমপোর্ট ও ডাটা", icon = Icons.Rounded.Backup)
 
-            val autoBackupActive = backupStatus.localEnabled ||
-                backupStatus.driveSyncEnabled ||
-                backupStatus.driveEnabled ||
-                backupStatus.secondaryDriveEnabled ||
-                backupStatus.csvEnabled
+            val syncHeaderBadge = remember(backupStatus) { resolveTopSyncBadgeInfo(backupStatus) }
             val thirdFmt = if (backupStatus.csvBackupFormat == CsvBackupFormat.CSV) "CSV" else "Excel"
-            SettingsTrackedGroup(
-                groupKey = "backup",
-                title = "অটো ব্যাকআপ ও সিঙ্ক (লোকাল · Drive · $thirdFmt)",
-                subtitle = "সিঙ্ক: ${if (backupStatus.driveSyncEnabled) "চালু" else "বন্ধ"} · Drive পূর্ণ: ${if (backupStatus.driveEnabled) "চালু" else "বন্ধ"} · সেকেন্ডারি: ${if (backupStatus.secondaryDriveEnabled) "চালু" else "বন্ধ"}",
-                badgeText = if (autoBackupActive) "চালু" else "বন্ধ",
-                badgeColor = if (autoBackupActive) EmeraldGrade else SlateMuted,
-                badgeContainerColor = if (autoBackupActive) TealSoft else MaterialTheme.colorScheme.surfaceVariant,
+            TrackedGroupBox(
+                key = "backup",
+                title = "অটো ব্যাকআপ ও সিঙ্ক",
+                badgeText = syncHeaderBadge.labelBn,
                 icon = Icons.Rounded.Backup,
-                headerTestTag = "settings_group_backup"
+                expanded = expandedGroup == "backup",
+                contentRootY = { contentRootY },
+                trackedGroups = trackedGroups,
+                onCollapse = { if (expandedGroup == "backup") expandedGroup = "" }
             ) {
-                SettingsAutoBackupContent(
-                    backupStatus = backupStatus,
-                    onBackupNowAll = onBackupNowAll,
-                    onBackupLocalNow = onBackupLocalNow,
-                    onToggleDriveSync = onToggleDriveSync,
-                    onSyncDriveNow = onSyncDriveNow,
-                    onRestoreAllFromDrive = onRestoreAllFromDrive,
-                    onBackupDriveNow = onBackupDriveNow,
-                    onToggleSecondaryDriveBackup = onToggleSecondaryDriveBackup,
-                    onPickSecondaryDriveEmail = {
-                        @Suppress("DEPRECATION")
-                        val intent = AccountManager.newChooseAccountIntent(
-                            null,
-                            null,
-                            arrayOf("com.google"),
-                            null,
-                            null,
-                            null,
-                            null
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Surface(
+                        onClick = { expandedGroup = if (expandedGroup == "backup") "" else "backup" },
+                        color = MaterialTheme.colorScheme.surface,
+                        tonalElevation = if (expandedGroup == "backup") 2.dp else 1.dp,
+                        border = BorderStroke(
+                            width = if (expandedGroup == "backup") 1.5.dp else 1.dp,
+                            color = if (expandedGroup == "backup") TealPrimary else SlateOutline
+                        ),
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_group_backup")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Surface(
+                                color = TealSoft,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.size(40.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Backup,
+                                        contentDescription = "অটো ব্যাকআপ ও সিঙ্ক",
+                                        tint = TealPrimary,
+                                        modifier = Modifier.size(21.dp)
+                                    )
+                                }
+                            }
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = "অটো ব্যাকআপ ও সিঙ্ক (লোকাল · Drive · $thirdFmt)",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.5.sp,
+                                    color = SlateText,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "মডুলার সিঙ্ক: ${if (backupStatus.driveSyncEnabled) "চালু" else "বন্ধ"} · পূর্ণ: ${if (backupStatus.driveEnabled) "চালু" else "বন্ধ"} · সেকেন্ডারি: ${if (backupStatus.secondaryDriveEnabled) "চালু" else "বন্ধ"}",
+                                    fontSize = 11.sp,
+                                    color = SlateMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            BackupStatusBadgePill(
+                                label = syncHeaderBadge.labelBn,
+                                active = syncHeaderBadge.state != TopSyncBadgeState.DISABLED &&
+                                    syncHeaderBadge.state != TopSyncBadgeState.ERROR,
+                                activeBg = if (syncHeaderBadge.state == TopSyncBadgeState.PENDING || syncHeaderBadge.state == TopSyncBadgeState.NOT_SYNCED) {
+                                    AmberBg
+                                } else TealSoft,
+                                activeBorder = if (syncHeaderBadge.state == TopSyncBadgeState.PENDING || syncHeaderBadge.state == TopSyncBadgeState.NOT_SYNCED) {
+                                    AmberBorder
+                                } else TealPrimary.copy(alpha = 0.35f),
+                                activeText = if (syncHeaderBadge.state == TopSyncBadgeState.ERROR) {
+                                    RoseDanger
+                                } else if (syncHeaderBadge.state == TopSyncBadgeState.PENDING || syncHeaderBadge.state == TopSyncBadgeState.NOT_SYNCED) {
+                                    AmberNotice
+                                } else TealDark
+                            )
+                            Icon(
+                                imageVector = if (expandedGroup == "backup") Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                contentDescription = if (expandedGroup == "backup") "সংকুচিত করুন" else "বিস্তারিত দেখুন",
+                                tint = SlateMuted
+                            )
+                        }
+                    }
+
+                    AnimatedVisibility(visible = expandedGroup == "backup") {
+                        SettingsAutoBackupContent(
+                            backupStatus = backupStatus,
+                            onBackupNowAll = onBackupNowAll,
+                            onBackupLocalNow = onBackupLocalNow,
+                            onToggleDriveSync = onToggleDriveSync,
+                            onSelectDriveSyncIdleDelaySec = onSelectDriveSyncIdleDelaySec,
+                            onSyncDriveNow = onSyncDriveNow,
+                            onRestoreAllFromDrive = onRestoreAllFromDrive,
+                            onBackupDriveNow = onBackupDriveNow,
+                            onToggleSecondaryDriveBackup = onToggleSecondaryDriveBackup,
+                            onPickSecondaryDriveEmail = {
+                                @Suppress("DEPRECATION")
+                                val intent = AccountManager.newChooseAccountIntent(
+                                    null,
+                                    null,
+                                    arrayOf("com.google"),
+                                    null,
+                                    null,
+                                    null,
+                                    null
+                                )
+                                secondaryDriveAccountLauncher.launch(intent)
+                            },
+                            onClearSecondaryDriveEmail = { onSelectSecondaryDriveAccount("") },
+                            onBackupSecondaryDriveNow = onBackupSecondaryDriveNow,
+                            onBackupCsvNow = { showInstantExportDialog = true },
+                            onToggleLocalAutoBackup = onToggleLocalAutoBackup,
+                            onPickLocalFolder = { folderPickerLauncher.launch(null) },
+                            onShowLocalSnapshots = { showLocalSnapshotsDialog = true },
+                            onToggleDriveAutoBackup = onToggleDriveAutoBackup,
+                            onShowDriveBackups = {
+                                onLoadDriveBackups()
+                                showDriveBackupsDialog = true
+                            },
+                            onToggleCsvAutoBackup = onToggleCsvAutoBackup,
+                            onPickCsvFolder = { csvFolderPickerLauncher.launch(null) },
+                            onShowCsvSnapshots = { showCsvSnapshotsDialog = true },
+                            onSelectCsvHeaderStyle = onSelectCsvHeaderStyle,
+                            onSelectCsvBackupFormat = onSelectCsvBackupFormat,
+                            onUpdateBackupSchedule = onUpdateBackupSchedule,
+                            onUpdateBackupRetentionMode = onUpdateBackupRetentionMode,
+                            formatTime = ::formatTimeBn
                         )
-                        secondaryDriveAccountLauncher.launch(intent)
-                    },
-                    onClearSecondaryDriveEmail = { onSelectSecondaryDriveAccount("") },
-                    onBackupSecondaryDriveNow = onBackupSecondaryDriveNow,
-                    onBackupCsvNow = { showInstantExportDialog = true },
-                    onToggleLocalAutoBackup = onToggleLocalAutoBackup,
-                    onPickLocalFolder = { folderPickerLauncher.launch(null) },
-                    onShowLocalSnapshots = { showLocalSnapshotsDialog = true },
-                    onToggleDriveAutoBackup = onToggleDriveAutoBackup,
-                    onShowDriveBackups = {
-                        onLoadDriveBackups()
-                        showDriveBackupsDialog = true
-                    },
-                    onToggleCsvAutoBackup = onToggleCsvAutoBackup,
-                    onPickCsvFolder = { csvFolderPickerLauncher.launch(null) },
-                    onShowCsvSnapshots = { showCsvSnapshotsDialog = true },
-                    onSelectCsvHeaderStyle = onSelectCsvHeaderStyle,
-                    onSelectCsvBackupFormat = onSelectCsvBackupFormat,
-                    onUpdateBackupSchedule = onUpdateBackupSchedule,
-                    onUpdateBackupRetentionMode = onUpdateBackupRetentionMode,
-                    formatTime = ::formatTimeBn
-                )
+                    }
+                }
             }
 
             SettingsTrackedGroup(
@@ -1766,14 +1852,14 @@ fun SettingsScreen(
             SettingsTrackedGroup(
                 groupKey = "account",
                 title = "অ্যাকাউন্ট ও অ্যাপ তথ্য",
-                subtitle = "সাইন আউট, বিদ্যালয় ত্যাগ ও সংস্করণ",
+                subtitle = if (showCollaborationUi) "সাইন আউট, বিদ্যালয় ত্যাগ ও সংস্করণ" else "সাইন আউট ও অ্যাপ সংস্করণ",
                 badgeText = "১.০.০",
                 icon = Icons.Rounded.AccountCircle,
                 headerTestTag = "settings_group_account"
             ) {
                 TreeBranchItem(isLast = false) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (activeSchool != null && !isOwner) {
+                        if (showCollaborationUi && activeSchool != null && !isOwner) {
                             OutlinedButton(
                                 onClick = { askLeaveSchool = true },
                                 shape = RoundedCornerShape(8.dp),

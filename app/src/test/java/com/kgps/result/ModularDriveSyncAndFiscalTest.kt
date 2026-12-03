@@ -4,9 +4,15 @@ import com.kgps.result.backup.AutoBackupStatus
 import com.kgps.result.backup.BackupFileNaming
 import com.kgps.result.backup.BackupFileRetentionMode
 import com.kgps.result.backup.BackupScheduleMode
+import com.kgps.result.backup.DEFAULT_DRIVE_SYNC_IDLE_SEC
+import com.kgps.result.backup.DRIVE_SYNC_IDLE_OPTIONS_SEC
 import com.kgps.result.backup.ModularDriveSyncManager
 import com.kgps.result.backup.ModularManifestEntry
 import com.kgps.result.backup.ModularSyncManifest
+import com.kgps.result.backup.TopSyncBadgeState
+import com.kgps.result.backup.formatDriveSyncIdleOptionLabelBn
+import com.kgps.result.backup.normalizeDriveSyncIdleDelaySec
+import com.kgps.result.backup.resolveTopSyncBadgeInfo
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -240,10 +246,56 @@ class ModularDriveSyncAndFiscalTest {
 
         val status = AutoBackupStatus()
         assertTrue(status.driveSyncEnabled)
+        assertEquals(DEFAULT_DRIVE_SYNC_IDLE_SEC, status.driveSyncIdleDelaySec)
         assertTrue(status.driveEnabled)
         assertEquals(BackupScheduleMode.WEEKLY, status.driveSchedule.mode)
         assertFalse(status.secondaryDriveEnabled)
         assertEquals(BackupScheduleMode.WEEKLY, status.secondaryDriveSchedule.mode)
         assertEquals(BackupFileRetentionMode.SINGLE_LATEST, status.secondaryDriveRetentionMode)
+    }
+
+    @Test
+    fun syncIdleIntervalOptionsAndTopSyncBadgeStatesFormatCorrectly() {
+        assertEquals(15, DEFAULT_DRIVE_SYNC_IDLE_SEC)
+        assertEquals(listOf(10, 15, 30, 60), DRIVE_SYNC_IDLE_OPTIONS_SEC)
+        assertEquals(10, normalizeDriveSyncIdleDelaySec(3))
+        assertEquals(120, normalizeDriveSyncIdleDelaySec(999))
+        assertEquals("১০ সেঃ", formatDriveSyncIdleOptionLabelBn(10))
+        assertEquals("১৫ সেঃ", formatDriveSyncIdleOptionLabelBn(15))
+        assertEquals("১ মিঃ", formatDriveSyncIdleOptionLabelBn(60))
+
+        val now = 1_800_000_000_000L
+        assertEquals(
+            TopSyncBadgeState.SYNCING to "সিঙ্ক...",
+            resolveTopSyncBadgeInfo(AutoBackupStatus(driveSyncBusy = true), now).let { it.state to it.labelBn }
+        )
+        assertEquals(
+            TopSyncBadgeState.DISABLED to "সিঙ্ক বন্ধ",
+            resolveTopSyncBadgeInfo(AutoBackupStatus(driveSyncEnabled = false), now).let { it.state to it.labelBn }
+        )
+        assertEquals(
+            TopSyncBadgeState.ERROR to "সিঙ্ক ত্রুটি",
+            resolveTopSyncBadgeInfo(AutoBackupStatus(lastDriveSyncError = "offline"), now).let { it.state to it.labelBn }
+        )
+        assertEquals(
+            TopSyncBadgeState.PENDING to "সিঙ্ক ১৫ সেঃ",
+            resolveTopSyncBadgeInfo(AutoBackupStatus(driveSyncPending = true, driveSyncIdleDelaySec = 15), now).let { it.state to it.labelBn }
+        )
+        assertEquals(
+            TopSyncBadgeState.NOT_SYNCED to "সিঙ্ক বাকি",
+            resolveTopSyncBadgeInfo(AutoBackupStatus(lastDriveSyncMs = 0L), now).let { it.state to it.labelBn }
+        )
+        assertEquals(
+            TopSyncBadgeState.SYNCED to "সিঙ্ক: এইমাত্র",
+            resolveTopSyncBadgeInfo(AutoBackupStatus(lastDriveSyncMs = now - 25_000L), now).let { it.state to it.labelBn }
+        )
+        assertEquals(
+            TopSyncBadgeState.SYNCED to "সিঙ্ক: ৫মি আগে",
+            resolveTopSyncBadgeInfo(AutoBackupStatus(lastDriveSyncMs = now - 5 * 60_000L), now).let { it.state to it.labelBn }
+        )
+        assertEquals(
+            TopSyncBadgeState.SYNCED to "সিঙ্ক: ২ঘ আগে",
+            resolveTopSyncBadgeInfo(AutoBackupStatus(lastDriveSyncMs = now - 2 * 3_600_000L), now).let { it.state to it.labelBn }
+        )
     }
 }

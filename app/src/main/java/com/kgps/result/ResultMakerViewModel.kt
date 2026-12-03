@@ -76,6 +76,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
@@ -230,6 +231,7 @@ class ResultMakerViewModel(
     private val _pendingDriveAction = MutableStateFlow<PendingDriveAction?>(null)
     private var driveAutoBackupJob: Job? = null
     private var modularDriveSyncJob: Job? = null
+    private var modularSyncBaselineSchoolId: String? = null
     private var secondaryDriveAutoBackupJob: Job? = null
 
     private val _pendingSecondaryDriveConsent = MutableStateFlow<IntentSender?>(null)
@@ -630,12 +632,22 @@ class ResultMakerViewModel(
                 }
         }
 
-        // Three-way Auto Backup (Local JSON, Google Drive, CSV) when Firestore data updates
+        // Three-way Auto Backup (Local JSON, Google Drive, CSV) when data updates
         viewModelScope.launch {
             combine(activeSchool, studentsAndMetaFlow, settings) { school, streamState, st ->
                 Triple(school, streamState, st)
             }
-                .debounce(3_500L)
+                .onEach { (school, streamState, _) ->
+                    if (school != null &&
+                        !streamState.hadError &&
+                        streamState.loadedSchoolId == school.id &&
+                        modularSyncBaselineSchoolId == school.id &&
+                        modularDriveSyncJob?.isActive == true
+                    ) {
+                        modularDriveSyncJob?.cancel()
+                    }
+                }
+                .debounce(2_500L)
                 .collectLatest { (school, streamState, st) ->
                     if (school == null) return@collectLatest
                     if (streamState.hadError || streamState.loadedSchoolId != school.id) return@collectLatest
@@ -666,27 +678,12 @@ class ResultMakerViewModel(
                         force = false
                     )
 
-                    if (!isLocalPreviewMode && autoBackupManager.status.value.driveSyncEnabled &&
-                        !autoBackupManager.status.value.restoreGuardPending &&
-                        modularDriveSyncJob?.isActive != true
-                    ) {
-                        val targetSchoolCode = school.joinCode
-                        modularDriveSyncJob = viewModelScope.launch {
-                            delay(1_200L)
-                            val latestSchool = activeSchool.value ?: return@launch
-                            val latestStream = studentsAndMetaFlow.value
-                            if (latestStream.hadError || latestStream.loadedSchoolId != latestSchool.id) return@launch
-                            autoBackupManager.runModularDriveSyncIfNeeded(
-                                schoolCode = latestSchool.joinCode.ifBlank { targetSchoolCode },
-                                students = latestStream.students,
-                                settings = settings.value,
-                                force = false,
-                                enableOnSuccess = false,
-                                reportPrefs = Repo.loadReportBackupPrefs(appContext),
-                                sheetTemplates = sheetTemplateCache.getAll()
-                            )
-                        }
-                    }
+                    val isBaselineEmission = modularSyncBaselineSchoolId != school.id
+                    modularSyncBaselineSchoolId = school.id
+                    scheduleModularDriveSyncAfterIdle(
+                        alreadySettledMs = 2_500L,
+                        showPendingBadge = !isBaselineEmission
+                    )
 
                     if (!isLocalPreviewMode && autoBackupManager.status.value.driveEnabled &&
                         !autoBackupManager.status.value.restoreGuardPending &&
@@ -737,9 +734,14 @@ class ResultMakerViewModel(
         }
 
         // Watch local tool/return/preference mutations (Returns, Admit, Seat, Testimonial, BlankSheet, UI prefs)
-        // and immediately trigger modular Drive sync + local backup when data settles
+        // Save local snapshot fast, then schedule modular Drive sync after the user stops editing for idleDelaySec
         viewModelScope.launch {
             LocalDataChangeBus.events
+                .onEach {
+                    if (modularDriveSyncJob?.isActive == true) {
+                        modularDriveSyncJob?.cancel()
+                    }
+                }
                 .debounce(1_800L)
                 .collectLatest { evt ->
                     if (evt is LocalDataEvent.AreaChanged && evt.area == LocalDataArea.APP_UI_PREFS) {
@@ -765,20 +767,10 @@ class ResultMakerViewModel(
                         reportPrefs = reportBackupPrefs,
                         sheetTemplates = cachedTemplates
                     )
-                    if (!isLocalPreviewMode &&
-                        autoBackupManager.status.value.driveSyncEnabled &&
-                        !autoBackupManager.status.value.restoreGuardPending
-                    ) {
-                        autoBackupManager.runModularDriveSyncIfNeeded(
-                            schoolCode = school.joinCode,
-                            students = studentList,
-                            settings = st,
-                            force = false,
-                            enableOnSuccess = false,
-                            reportPrefs = reportBackupPrefs,
-                            sheetTemplates = cachedTemplates
-                        )
-                    }
+                    scheduleModularDriveSyncAfterIdle(
+                        alreadySettledMs = 1_800L,
+                        showPendingBadge = true
+                    )
                 }
         }
 
@@ -814,7 +806,7 @@ class ResultMakerViewModel(
                 )
                 val curStatus = autoBackupManager.status.value
                 if (!isLocalPreviewMode && !curStatus.restoreGuardPending) {
-                    if (curStatus.driveSyncEnabled) {
+                    if (curStatus.driveSyncEnabled && modularDriveSyncJob?.isActive != true) {
                         autoBackupManager.runModularDriveSyncIfNeeded(
                             schoolCode = school.joinCode,
                             students = studentList,
@@ -2360,9 +2352,63 @@ class ResultMakerViewModel(
         }
     }
 
+    private fun scheduleModularDriveSyncAfterIdle(
+        alreadySettledMs: Long = 0L,
+        showPendingBadge: Boolean = true
+    ) {
+        modularDriveSyncJob?.cancel()
+        val status = autoBackupManager.status.value
+        if (isLocalPreviewMode || !status.driveSyncEnabled || status.restoreGuardPending) {
+            autoBackupManager.setDriveSyncPending(false)
+            return
+        }
+        if (showPendingBadge) {
+            autoBackupManager.setDriveSyncPending(true)
+        }
+        val targetWaitMs = (status.driveSyncIdleDelaySec.coerceIn(10, 120) * 1000L - alreadySettledMs)
+            .coerceAtLeast(1_500L)
+        modularDriveSyncJob = viewModelScope.launch {
+            try {
+                delay(targetWaitMs)
+                val cur = autoBackupManager.status.value
+                if (isLocalPreviewMode || !cur.driveSyncEnabled || cur.restoreGuardPending) {
+                    return@launch
+                }
+                val latestSchool = activeSchool.value ?: return@launch
+                val latestStream = studentsAndMetaFlow.value
+                if (latestStream.hadError || latestStream.loadedSchoolId != latestSchool.id) return@launch
+                autoBackupManager.runModularDriveSyncIfNeeded(
+                    schoolCode = latestSchool.joinCode,
+                    students = latestStream.students,
+                    settings = settings.value,
+                    force = false,
+                    enableOnSuccess = false,
+                    reportPrefs = Repo.loadReportBackupPrefs(appContext),
+                    sheetTemplates = sheetTemplateCache.getAll()
+                )
+            } finally {
+                autoBackupManager.setDriveSyncPending(false)
+            }
+        }
+    }
+
+    fun setDriveSyncIdleDelaySec(seconds: Int) {
+        val wasPending = modularDriveSyncJob?.isActive == true
+        autoBackupManager.setDriveSyncIdleDelaySec(seconds)
+        if (wasPending) {
+            scheduleModularDriveSyncAfterIdle(alreadySettledMs = 0L, showPendingBadge = true)
+        }
+        val label = com.kgps.result.backup.formatDriveSyncIdleOptionLabelBn(
+            com.kgps.result.backup.normalizeDriveSyncIdleDelaySec(seconds)
+        )
+        showMessage("এডিট থামার $label পর অটো সিঙ্ক নির্ধারিত হয়েছে")
+    }
+
     fun toggleDriveSync(enabled: Boolean) {
         autoBackupManager.setDriveSyncEnabled(enabled)
         if (!enabled) {
+            modularDriveSyncJob?.cancel()
+            autoBackupManager.setDriveSyncPending(false)
             showMessage("Google Drive মডুলার সিঙ্ক বন্ধ হয়েছে")
             return
         }
@@ -2371,6 +2417,8 @@ class ResultMakerViewModel(
 
     fun syncDriveNow() {
         val school = activeSchool.value ?: return
+        modularDriveSyncJob?.cancel()
+        autoBackupManager.setDriveSyncPending(false)
         viewModelScope.launch {
             when (val outcome = autoBackupManager.runModularDriveSyncIfNeeded(
                 schoolCode = school.joinCode,
