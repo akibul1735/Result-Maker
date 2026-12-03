@@ -3,6 +3,7 @@
 package com.kgps.result.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -265,6 +267,43 @@ fun ReturnSectionCard(
     }
 }
 
+fun mergeMinSuggestions(
+    primary: List<String>,
+    fallbacks: List<String>,
+    minCount: Int = 3
+): List<String> {
+    val seen = linkedSetOf<String>()
+    primary.forEach { raw ->
+        val clean = raw.trim()
+        if (clean.isNotEmpty()) seen.add(clean)
+    }
+    fallbacks.forEach { raw ->
+        val clean = raw.trim()
+        if (clean.isNotEmpty()) seen.add(clean)
+    }
+    val out = seen.toMutableList()
+    var idx = 0
+    while (out.size < minCount && idx < fallbacks.size) {
+        val cand = fallbacks[idx].trim()
+        if (cand.isNotEmpty() && cand !in out) out.add(cand)
+        idx++
+    }
+    return out
+}
+
+fun mergeCommaSuggestion(current: String, token: String, separator: String = ", "): String {
+    val cleanToken = token.trim()
+    if (cleanToken.isEmpty()) return current
+    val existingTokens = current.split(",", "\n")
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+    if (existingTokens.any { it.equals(cleanToken, ignoreCase = true) }) {
+        return current
+    }
+    val base = current.trim().trimEnd(',')
+    return if (base.isEmpty()) cleanToken else "$base$separator$cleanToken"
+}
+
 @Composable
 fun ReturnTextField(
     label: String,
@@ -273,54 +312,107 @@ fun ReturnTextField(
     modifier: Modifier = Modifier,
     singleLine: Boolean = true,
     placeholder: String? = null,
-    keyboardType: KeyboardType = KeyboardType.Text
+    keyboardType: KeyboardType = KeyboardType.Text,
+    suggestions: List<String> = emptyList(),
+    appendCommaOnSuggestion: Boolean = false
 ) {
     var focused by remember { mutableStateOf(false) }
-    Surface(
-        color = if (focused) Color.White else SlateBg.copy(alpha = 0.65f),
-        border = BorderStroke(if (focused) 1.3.dp else 1.dp, if (focused) TealPrimary else SlateOutline),
-        shape = RoundedCornerShape(7.dp),
-        modifier = modifier
-            .fillMaxWidth()
-            .defaultMinSize(minHeight = if (singleLine) 40.dp else 62.dp)
+    val cleanSuggestions = remember(suggestions) {
+        suggestions.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+    }
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(3.dp)
     ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-            verticalArrangement = Arrangement.spacedBy(1.dp)
+        Surface(
+            color = if (focused) Color.White else SlateBg.copy(alpha = 0.65f),
+            border = BorderStroke(if (focused) 1.3.dp else 1.dp, if (focused) TealPrimary else SlateOutline),
+            shape = RoundedCornerShape(7.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = if (singleLine) 40.dp else 62.dp)
         ) {
-            Text(
-                text = label,
-                fontSize = 9.5.sp,
-                fontWeight = FontWeight.Medium,
-                color = if (focused) TealDark else SlateMuted,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Box(modifier = Modifier.fillMaxWidth()) {
-                if (value.isEmpty() && !placeholder.isNullOrBlank()) {
-                    Text(
-                        text = placeholder,
-                        fontSize = 12.sp,
-                        color = SlateMuted.copy(alpha = 0.6f),
-                        maxLines = if (singleLine) 1 else 2,
-                        overflow = TextOverflow.Ellipsis
+            Column(
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(1.dp)
+            ) {
+                Text(
+                    text = label,
+                    fontSize = 9.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = if (focused) TealDark else SlateMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    if (value.isEmpty() && !placeholder.isNullOrBlank()) {
+                        Text(
+                            text = placeholder,
+                            fontSize = 12.sp,
+                            color = SlateMuted.copy(alpha = 0.6f),
+                            maxLines = if (singleLine) 1 else 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    BasicTextField(
+                        value = value,
+                        onValueChange = onValueChange,
+                        singleLine = singleLine,
+                        keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+                        textStyle = TextStyle(
+                            fontSize = 12.5.sp,
+                            color = SlateText,
+                            fontWeight = FontWeight.Normal
+                        ),
+                        cursorBrush = SolidColor(TealPrimary),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .onFocusChanged { focused = it.isFocused }
                     )
                 }
-                BasicTextField(
-                    value = value,
-                    onValueChange = onValueChange,
-                    singleLine = singleLine,
-                    keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
-                    textStyle = TextStyle(
-                        fontSize = 12.5.sp,
-                        color = SlateText,
-                        fontWeight = FontWeight.Normal
-                    ),
-                    cursorBrush = SolidColor(TealPrimary),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .onFocusChanged { focused = it.isFocused }
-                )
+            }
+        }
+        if (cleanSuggestions.isNotEmpty()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                cleanSuggestions.forEach { sug ->
+                    val isSel = if (appendCommaOnSuggestion) {
+                        value.split(",", "\n").any { it.trim().equals(sug, ignoreCase = true) }
+                    } else {
+                        value.trim() == sug
+                    }
+                    Surface(
+                        onClick = {
+                            if (appendCommaOnSuggestion) {
+                                onValueChange(mergeCommaSuggestion(value, sug))
+                            } else {
+                                onValueChange(sug)
+                            }
+                        },
+                        color = if (isSel) TealContainer else Color.White,
+                        border = BorderStroke(
+                            width = 0.85.dp,
+                            color = if (isSel) TealPrimary else SlateOutline
+                        ),
+                        shape = RoundedCornerShape(999.dp),
+                        modifier = Modifier.defaultMinSize(minHeight = 26.dp)
+                    ) {
+                        Text(
+                            text = sug.replace("\n", " · "),
+                            fontSize = 9.5.sp,
+                            fontWeight = if (isSel) FontWeight.SemiBold else FontWeight.Normal,
+                            color = if (isSel) TealDark else SlateMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
+                }
             }
         }
     }

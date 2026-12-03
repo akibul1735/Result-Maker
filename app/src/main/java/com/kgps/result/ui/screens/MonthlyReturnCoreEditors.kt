@@ -171,14 +171,22 @@ fun ThisMonthGroupEditor(
                     label = "বিদ্যালয় নং",
                     value = m.schoolNumber,
                     onValueChange = { onUpdateReport(r.copy(meta = m.copy(schoolNumber = it))) },
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f),
+                    suggestions = mergeMinSuggestions(
+                        listOf(m.schoolNumber),
+                        listOf("৩৮", "০১", "০৫", "১০")
+                    )
                 )
                 ReturnTextField(
                     label = "উপজেলা থেকে দূরত্ব",
                     value = m.distanceFromUpazila,
                     placeholder = "যেমন: ০৩ কি. মি.",
                     onValueChange = { onUpdateReport(r.copy(meta = m.copy(distanceFromUpazila = it))) },
-                    modifier = Modifier.weight(1.3f)
+                    modifier = Modifier.weight(1.3f),
+                    suggestions = mergeMinSuggestions(
+                        listOf(m.distanceFromUpazila),
+                        listOf("০৩ কি. মি.", "০২ কি. মি.", "০৫ কি. মি.", "১০ কি. মি.")
+                    )
                 )
             }
         }
@@ -393,7 +401,18 @@ fun HolidayLeaveGroupEditor(
                 ReturnTextField(
                     label = "ছুটির কারণ/নাম",
                     value = holidayTitleDraft,
-                    onValueChange = { holidayTitleDraft = it }
+                    onValueChange = { holidayTitleDraft = it },
+                    suggestions = mergeMinSuggestions(
+                        listOf(holidayTitleDraft),
+                        listOf(
+                            "সরকারি ছুটি",
+                            "ঈদুল ফিতর",
+                            "ঈদুল আযহা",
+                            "শারদীয় দুর্গাপূজা",
+                            "স্বাধীনতা দিবস",
+                            "বিজয় দিবস"
+                        )
+                    )
                 )
             },
             confirmButton = {
@@ -457,19 +476,31 @@ fun TeacherAttendance11To10GroupEditor(
                     label = "কলাম কোড",
                     value = m.scheduleCode,
                     onValueChange = { onUpdateReport(r.copy(meta = m.copy(scheduleCode = it))) },
-                    modifier = Modifier.weight(0.8f)
+                    modifier = Modifier.weight(0.8f),
+                    suggestions = mergeMinSuggestions(
+                        listOf(m.scheduleCode),
+                        listOf("০২", "০১", "০৩")
+                    )
                 )
                 ReturnTextField(
                     label = "ডিফল্ট আগমন",
                     value = m.defaultInTime,
                     onValueChange = { onUpdateReport(r.copy(meta = m.copy(defaultInTime = it))) },
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f),
+                    suggestions = mergeMinSuggestions(
+                        listOf(m.defaultInTime),
+                        listOf("০৯", "০৯:১৫", "১০")
+                    )
                 )
                 ReturnTextField(
                     label = "ডিফল্ট প্রস্থান",
                     value = m.defaultOutTime,
                     onValueChange = { onUpdateReport(r.copy(meta = m.copy(defaultOutTime = it))) },
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f),
+                    suggestions = mergeMinSuggestions(
+                        listOf(m.defaultOutTime),
+                        listOf("০৪", "০৩:১৫", "০২")
+                    )
                 )
             }
 
@@ -630,8 +661,26 @@ fun TeacherAttendance11To10GroupEditor(
                     }
                     if (statusDraft == AttendanceDayStatus.PRESENT) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            ReturnTextField("আগমন", inDraft, { inDraft = it }, Modifier.weight(1f))
-                            ReturnTextField("প্রস্থান", outDraft, { outDraft = it }, Modifier.weight(1f))
+                            ReturnTextField(
+                                label = "আগমন",
+                                value = inDraft,
+                                onValueChange = { inDraft = it },
+                                modifier = Modifier.weight(1f),
+                                suggestions = mergeMinSuggestions(
+                                    listOf(m.defaultInTime),
+                                    listOf("০৯", "০৯:১৫", "০৯:৩০", "১০")
+                                )
+                            )
+                            ReturnTextField(
+                                label = "প্রস্থান",
+                                value = outDraft,
+                                onValueChange = { outDraft = it },
+                                modifier = Modifier.weight(1f),
+                                suggestions = mergeMinSuggestions(
+                                    listOf(m.defaultOutTime),
+                                    listOf("০৪", "০৩:১৫", "০২", "০১")
+                                )
+                            )
                         }
                     }
                 }
@@ -852,6 +901,74 @@ fun TeachersInfoGroupEditor(
                         mod
                     }
                 ) {
+                    val reusableTeacherNames = remember(r.teachers) {
+                        mergeMinSuggestions(
+                            r.teachers.map { it.nameAndMobile },
+                            listOf(
+                                "শাহনাজ পারভীন\n০১৭১৮২৯০৮৭৮",
+                                "রাশিদা খানম\n০১৬২২৯৫০১০০",
+                                "সহকারী শিক্ষক\n০১৭"
+                            )
+                        )
+                    }
+                    val reusableDesignations = remember(r.teachers, desig) {
+                        mergeMinSuggestions(
+                            listOf(desig) + r.teachers.map { it.designation },
+                            listOf("প্র. শি.", "সহ. শি.", "চ. দা. প্র. শি.")
+                        )
+                    }
+                    val reusableBanks = remember(r.teachers, bank) {
+                        mergeMinSuggestions(
+                            listOf(bank) + r.teachers.map { it.bankAccount },
+                            listOf("৩৪০১৪৫৩২", "৩৪০৭৯৯৩৯", "২০৩০৫০১০০৭৬৭৬")
+                        )
+                    }
+                    val reusableQuals = remember(r.teachers, qual) {
+                        mergeMinSuggestions(
+                            listOf(qual) + r.teachers.map { it.qualificationAndTraining },
+                            listOf(
+                                "এম. এস. এস.,\nসি. ইন. এড.",
+                                "এম. এ.,\nসি. ইন. এড.",
+                                "বি. এ.,\nডি. পি. এড.",
+                                "এম. এস. সি.,\nডি. পি. এড.",
+                                "এম. বি. এ.",
+                                "বি. টি. পি. টি."
+                            )
+                        )
+                    }
+                    val reusableDobs = remember(r.teachers, dob) {
+                        mergeMinSuggestions(
+                            listOf(dob) + r.teachers.map { it.birthDate },
+                            listOf("২৫/০৭/১৯৮১", "১৫/০৫/১৯৮২", "২১/১০/১৯৯১")
+                        )
+                    }
+                    val reusableJoinDates = remember(r.teachers, firstJoin, govtJoin, schoolJoin, postJoin) {
+                        mergeMinSuggestions(
+                            listOf(firstJoin, govtJoin, schoolJoin, postJoin) +
+                                r.teachers.flatMap {
+                                    listOf(
+                                        it.firstJoiningDate,
+                                        it.govtJoiningDate,
+                                        it.currentSchoolJoiningDate,
+                                        it.currentPostJoiningDate
+                                    )
+                                },
+                            listOf("১৬/০১/২০০৫", "৩০/০৪/২০০৯", "২২/০১/২০২৩")
+                        )
+                    }
+                    val reusablePays = remember(r.teachers, pay) {
+                        mergeMinSuggestions(
+                            listOf(pay) + r.teachers.map { it.basicPay },
+                            listOf("২৪,৮৭০/-", "২১,৩৮০/-", "২০,৮১০/-", "১৭,৯৬০/-", "১২,৭৪০/-")
+                        )
+                    }
+                    val reusableTrainings = remember(r.teachers) {
+                        mergeMinSuggestions(
+                            emptyList(),
+                            listOf("ICT", "গণিত", "বাংলা", "বিজ্ঞান", "ইংরেজি", "বাওবি", "TMTE", "সংগীত")
+                        )
+                    }
+
                     androidx.compose.foundation.lazy.LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         item {
                             ReturnTextField(
@@ -859,7 +976,8 @@ fun TeachersInfoGroupEditor(
                                 value = nameMob,
                                 onValueChange = { nameMob = it },
                                 singleLine = false,
-                                placeholder = "শাহনাজ পারভীন\n০১৭১৮২৯০৮৭৮"
+                                placeholder = "শাহনাজ পারভীন\n০১৭১৮২৯০৮৭৮",
+                                suggestions = reusableTeacherNames
                             )
                         }
                         item {
@@ -871,18 +989,91 @@ fun TeachersInfoGroupEditor(
                             )
                         }
                         item {
-                            ReturnTextField("পদবী (কাস্টম)", desig, { desig = it })
+                            ReturnTextField(
+                                label = "পদবী (কাস্টম)",
+                                value = desig,
+                                onValueChange = { desig = it },
+                                suggestions = reusableDesignations
+                            )
                         }
-                        item { ReturnTextField("ব্যাংক হিসাব নম্বর", bank, { bank = it }) }
-                        item { ReturnTextField("সর্বোচ্চ শিক্ষাগত যোগ্যতা ও প্রশিক্ষণ", qual, { qual = it }, singleLine = false) }
-                        item { ReturnTextField("জন্মতারিখ", dob, { dob = it }, placeholder = "২৫/০৭/১৯৮১") }
+                        item {
+                            ReturnTextField(
+                                label = "ব্যাংক হিসাব নম্বর",
+                                value = bank,
+                                onValueChange = { bank = it },
+                                suggestions = reusableBanks
+                            )
+                        }
+                        item {
+                            ReturnTextField(
+                                label = "সর্বোচ্চ শিক্ষাগত যোগ্যতা ও প্রশিক্ষণ",
+                                value = qual,
+                                onValueChange = { qual = it },
+                                singleLine = false,
+                                suggestions = reusableQuals
+                            )
+                        }
+                        item {
+                            ReturnTextField(
+                                label = "জন্মতারিখ",
+                                value = dob,
+                                onValueChange = { dob = it },
+                                placeholder = "২৫/০৭/১৯৮১",
+                                suggestions = reusableDobs
+                            )
+                        }
                         item { ReturnIntField("পূর্বের নৈমিত্তিক ছুটির জের (যদি পূর্বের মাস না থাকে)", priorCl, { priorCl = it }, allowEmptyZero = false) }
-                        item { ReturnTextField("চাকুরীতে প্রথম যোগদান", firstJoin, { firstJoin = it }) }
-                        item { ReturnTextField("সরকারী চাকুরীতে প্রথম যোগদান", govtJoin, { govtJoin = it }) }
-                        item { ReturnTextField("এ বিদ্যালয়ে যোগদান", schoolJoin, { schoolJoin = it }) }
-                        item { ReturnTextField("বর্তমান পদে যোগদান", postJoin, { postJoin = it }) }
-                        item { ReturnTextField("মূল বেতন", pay, { pay = it }, placeholder = "২৪,৮৭০/-") }
-                        item { ReturnTextField("বিষয়ভিত্তিক প্রশিক্ষণ (ICT সহ)", train, { train = it }, singleLine = false) }
+                        item {
+                            ReturnTextField(
+                                label = "চাকুরীতে প্রথম যোগদান",
+                                value = firstJoin,
+                                onValueChange = { firstJoin = it },
+                                suggestions = reusableJoinDates
+                            )
+                        }
+                        item {
+                            ReturnTextField(
+                                label = "সরকারী চাকুরীতে প্রথম যোগদান",
+                                value = govtJoin,
+                                onValueChange = { govtJoin = it },
+                                suggestions = reusableJoinDates
+                            )
+                        }
+                        item {
+                            ReturnTextField(
+                                label = "এ বিদ্যালয়ে যোগদান",
+                                value = schoolJoin,
+                                onValueChange = { schoolJoin = it },
+                                suggestions = reusableJoinDates
+                            )
+                        }
+                        item {
+                            ReturnTextField(
+                                label = "বর্তমান পদে যোগদান",
+                                value = postJoin,
+                                onValueChange = { postJoin = it },
+                                suggestions = reusableJoinDates
+                            )
+                        }
+                        item {
+                            ReturnTextField(
+                                label = "মূল বেতন",
+                                value = pay,
+                                onValueChange = { pay = it },
+                                placeholder = "২৪,৮৭০/-",
+                                suggestions = reusablePays
+                            )
+                        }
+                        item {
+                            ReturnTextField(
+                                label = "বিষয়ভিত্তিক প্রশিক্ষণ (ICT সহ)",
+                                value = train,
+                                onValueChange = { train = it },
+                                singleLine = false,
+                                suggestions = reusableTrainings,
+                                appendCommaOnSuggestion = true
+                            )
+                        }
                     }
                 }
             },

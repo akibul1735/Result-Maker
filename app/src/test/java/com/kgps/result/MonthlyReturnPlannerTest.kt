@@ -1,5 +1,7 @@
 package com.kgps.result
 
+import com.kgps.result.ui.screens.mergeCommaSuggestion
+import com.kgps.result.ui.screens.mergeMinSuggestions
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -281,5 +283,73 @@ class MonthlyReturnPlannerTest {
         assertEquals(6.4f, decoded.meta.fontSizes.baselineTable.headerPt, 0.01f)
         assertEquals(6.8f, decoded.meta.fontSizes.baselineTable.bodyPt, 0.01f)
         assertEquals(7.4f, decoded.meta.fontSizes.footerAndAttestationPt, 0.01f)
+    }
+
+    @Test
+    fun samplePrefilledMonthlyReturnMatchesReferenceValuesAndRoundTrips() {
+        val sample = samplePrefilledMonthlyReturn(2026, 10)
+        val resolved = MonthlyReturnPlanner.resolve(sample)
+
+        assertEquals("৩৮ নং কটুরাকান্দি সরকারি প্রাথমিক বিদ্যালয়", sample.meta.schoolName)
+        assertEquals("৩৮", sample.meta.schoolNumber)
+        assertEquals(7, sample.teachers.size)
+        assertEquals(7, resolved.displayTeacherSlots)
+
+        // Teacher 3: priorCasualLeaveOffset = 9 + 3 working days in Oct 1..10 => 3 current, 12 YTD
+        val marufaSummary = resolved.teacherSummaries[2]
+        assertEquals(3, marufaSummary.casualLeaveCurrentMonth)
+        assertEquals(12, marufaSummary.casualLeaveYtd)
+
+        // Student totals: 80 boys, 81 girls = 161 total; avg 66 + 71 = 137
+        assertEquals(80, resolved.studentGrandTotal.boys)
+        assertEquals(81, resolved.studentGrandTotal.girls)
+        assertEquals(161, resolved.studentGrandTotal.total)
+        assertEquals(66, resolved.studentGrandTotal.avgBoys)
+        assertEquals(71, resolved.studentGrandTotal.avgGirls)
+        assertEquals(137, resolved.studentGrandTotal.avgTotal)
+
+        // Survey total = 294
+        val surveyTotal = sample.surveyRows.sumOf { it.surveyedBoys + it.surveyedGirls }
+        assertEquals(294, surveyTotal)
+
+        // 39 facility items and reading / last exam / baseline counts
+        assertEquals(39, sample.meta.schoolInfoItems.size)
+        assertEquals(135, sample.readingRows.sumOf { it.studentCount })
+        assertEquals(151, sample.lastExamRows.sumOf { it.admittedTotal })
+        assertEquals(115, sample.lastExamRows.sumOf { it.passedTotal })
+        assertEquals(80, sample.baselineRows.sumOf { it.admittedCount })
+
+        val roundTripped = MonthlyReturnLocalStore.decodeReportJson(
+            MonthlyReturnLocalStore.encodeReportJson(sample).toString()
+        )
+        assertEquals(sample.meta.schoolName, roundTripped.meta.schoolName)
+        assertEquals(sample.teachers.size, roundTripped.teachers.size)
+        assertEquals(sample.studentRows, roundTripped.studentRows)
+        assertEquals(sample.surveyRows, roundTripped.surveyRows)
+    }
+
+    @Test
+    fun blankMonthlyReturnReportClearsUserFieldsAndTeachers() {
+        val blank = blankMonthlyReturnReport(2026, 10)
+        assertEquals("", blank.meta.schoolName)
+        assertEquals("", blank.meta.upazila)
+        assertEquals("", blank.meta.district)
+        assertEquals(0, blank.meta.sanctionedTeacherPosts)
+        assertTrue(blank.teachers.isEmpty())
+        assertTrue(blank.meta.schoolInfoItems.all { it.value.isEmpty() })
+        assertEquals(0, blank.studentRows.sumOf { it.boys + it.girls })
+    }
+
+    @Test
+    fun suggestionHelpersProvideAtLeastThreeUniqueChoicesAndAppendCommasSafely() {
+        val merged = mergeMinSuggestions(
+            primary = listOf("সহ. শি.", " সহ. শি. "),
+            fallbacks = listOf("সহ. শি.", "প্র. শি.", "চ. দা. প্র. শি.")
+        )
+        assertEquals(listOf("সহ. শি.", "প্র. শি.", "চ. দা. প্র. শি."), merged)
+
+        assertEquals("ICT", mergeCommaSuggestion("", "ICT"))
+        assertEquals("ICT, গণিত", mergeCommaSuggestion("ICT", "গণিত"))
+        assertEquals("ICT, গণিত", mergeCommaSuggestion("ICT, গণিত", "ICT"))
     }
 }

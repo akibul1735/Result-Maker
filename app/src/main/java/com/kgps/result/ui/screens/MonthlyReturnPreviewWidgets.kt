@@ -19,37 +19,53 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Fingerprint
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -69,6 +85,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntSize
@@ -76,6 +93,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.kgps.result.MonthlyReturnImportOptions
 import com.kgps.result.MonthlyReturnPdfGen
 import com.kgps.result.RETURN_MONTH_NAMES_BN
@@ -84,11 +104,19 @@ import com.kgps.result.SavedMonthlyReturnSummary
 import com.kgps.result.bn
 import com.kgps.result.pad2Bn
 import com.kgps.result.returnMonthNameBn
+import com.kgps.result.security.BiometricAvailability
+import com.kgps.result.security.BiometricResetAuthenticator
+import com.kgps.result.security.BiometricVerificationResult
+import com.kgps.result.ui.theme.AmberBg
+import com.kgps.result.ui.theme.AmberBorder
+import com.kgps.result.ui.theme.AmberNotice
+import com.kgps.result.ui.theme.RoseBg
 import com.kgps.result.ui.theme.RoseDanger
 import com.kgps.result.ui.theme.SlateBg
 import com.kgps.result.ui.theme.SlateMuted
 import com.kgps.result.ui.theme.SlateOutline
 import com.kgps.result.ui.theme.SlateText
+import com.kgps.result.ui.theme.TealContainer
 import com.kgps.result.ui.theme.TealDark
 import com.kgps.result.ui.theme.TealPrimary
 import com.kgps.result.ui.theme.TealSoft
@@ -553,6 +581,464 @@ private fun ImportOptionCheckRow(
             Column(Modifier.weight(1f)) {
                 Text(title, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = SlateText)
                 Text(subtitle, fontSize = 10.sp, color = SlateMuted)
+            }
+        }
+    }
+}
+
+private const val MONTHLY_RETURN_RESET_CONFIRM_PHRASE = "রিসেট করুন"
+
+@Composable
+internal fun MonthlyReturnFullResetDialog(
+    savedMonthCount: Int,
+    onConfirmFullReset: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val ctx = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    var step by remember { mutableIntStateOf(1) }
+    var typedPhrase by remember { mutableStateOf("") }
+    var authMsg by remember { mutableStateOf<String?>(null) }
+    var authIsError by remember { mutableStateOf(false) }
+
+    var biometricAvailability by remember {
+        mutableStateOf(BiometricResetAuthenticator.checkFingerprintAvailability(ctx))
+    }
+    var hasDeviceLockFallback by remember {
+        mutableStateOf(BiometricResetAuthenticator.canUseDeviceCredentialFallback(ctx))
+    }
+
+    DisposableEffect(lifecycleOwner, ctx) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                biometricAvailability = BiometricResetAuthenticator.checkFingerprintAvailability(ctx)
+                hasDeviceLockFallback = BiometricResetAuthenticator.canUseDeviceCredentialFallback(ctx)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    fun launchFingerprintStep(
+        titleBn: String,
+        subtitleBn: String,
+        warningBn: String,
+        useCredentialFallback: Boolean,
+        onVerified: () -> Unit
+    ) {
+        authMsg = null
+        BiometricResetAuthenticator.authenticateWithFingerprint(
+            context = ctx,
+            titleBn = titleBn,
+            subtitleBn = subtitleBn,
+            warningDescriptionBn = warningBn,
+            useDeviceCredentialFallback = useCredentialFallback
+        ) { res ->
+            when (res) {
+                BiometricVerificationResult.Verified -> {
+                    authMsg = null
+                    authIsError = false
+                    onVerified()
+                }
+                BiometricVerificationResult.Cancelled -> {
+                    authIsError = false
+                    authMsg = "যাচাই বাতিল করা হয়েছে। পরবর্তী ধাপে যেতে অনুগ্রহ করে যাচাই সম্পন্ন করুন।"
+                }
+                is BiometricVerificationResult.FailedAttempt -> {
+                    authIsError = true
+                    authMsg = res.messageBn
+                }
+                is BiometricVerificationResult.Error -> {
+                    authIsError = true
+                    authMsg = res.messageBn
+                }
+                is BiometricVerificationResult.Unavailable -> {
+                    biometricAvailability = res.availability
+                    authIsError = true
+                    authMsg = res.messageBn
+                }
+            }
+        }
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = Color.White,
+            tonalElevation = 4.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 20.dp)
+                .widthIn(max = 480.dp)
+                .testTag("monthly_return_full_reset_dialog")
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                // Header
+                Surface(color = RoseBg, modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = RoseDanger.copy(alpha = 0.14f),
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        Icons.Rounded.WarningAmber,
+                                        contentDescription = "সতর্কতা",
+                                        tint = RoseDanger,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "রিটার্ন সম্পূর্ণ রিসেট",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 15.sp,
+                                    color = SlateText
+                                )
+                                Text(
+                                    text = "ধাপ ${bn(step.toString())}/৩ · দ্বি-স্তরীয় ফিঙ্গারপ্রিন্ট ও লিখিত যাচাই",
+                                    fontSize = 11.sp,
+                                    color = RoseDanger
+                                )
+                            }
+                            IconButton(
+                                onClick = onDismiss,
+                                modifier = Modifier.size(40.dp)
+                            ) {
+                                Icon(Icons.Rounded.Close, contentDescription = "বন্ধ করুন", tint = SlateMuted)
+                            }
+                        }
+
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            ResetStepChip("১. ফিঙ্গারপ্রিন্ট", active = step == 1, done = step > 1, modifier = Modifier.weight(1f))
+                            ResetStepChip("২. টাইপ করুন", active = step == 2, done = step > 2, modifier = Modifier.weight(1f))
+                            ResetStepChip("৩. ২য় ফিঙ্গারপ্রিন্ট", active = step == 3, done = false, modifier = Modifier.weight(1.1f))
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = SlateOutline)
+
+                // Body
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 380.dp)
+                        .verticalScroll(rememberScrollState())
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Surface(
+                        color = RoseBg.copy(alpha = 0.7f),
+                        border = BorderStroke(1.dp, RoseDanger.copy(alpha = 0.35f)),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "মাসিক রিটার্নের সংরক্ষিত মোট ${bn(savedMonthCount.toString())}টি মাস এবং বর্তমান মাসের সকল তথ্য (বিদ্যালয়, শিক্ষক, ছাত্র-ছাত্রী, জরিপ ও হাজিরা) স্থায়ীভাবে মুছে সম্পূর্ণ ফাঁকা হয়ে যাবে। মূল অ্যাপের শিক্ষার্থী ও ফলাফলের কোনো তথ্য বদলাবে না।",
+                            fontSize = 11.5.sp,
+                            color = SlateText,
+                            lineHeight = 16.sp,
+                            modifier = Modifier.padding(10.dp)
+                        )
+                    }
+
+                    authMsg?.let { msg ->
+                        Surface(
+                            color = if (authIsError) RoseBg else AmberBg,
+                            border = BorderStroke(1.dp, if (authIsError) RoseDanger.copy(alpha = 0.5f) else AmberBorder),
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = msg,
+                                fontSize = 11.5.sp,
+                                color = if (authIsError) RoseDanger else AmberNotice,
+                                modifier = Modifier.padding(9.dp)
+                            )
+                        }
+                    }
+
+                    when (step) {
+                        1 -> {
+                            Text(
+                                text = "ধাপ ১: প্রথমে আপনার ফিঙ্গারপ্রিন্ট দিয়ে যাচাই শুরু করুন",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.5.sp,
+                                color = SlateText
+                            )
+                            Text(
+                                text = BiometricResetAuthenticator.availabilityHintBn(biometricAvailability),
+                                fontSize = 11.5.sp,
+                                color = if (biometricAvailability == BiometricAvailability.READY) TealDark else AmberNotice,
+                                lineHeight = 16.sp
+                            )
+                            BiometricActionControls(
+                                buttonLabel = "১ম ফিঙ্গারপ্রিন্ট দিন",
+                                deviceLockLabel = "ডিভাইস লক দিয়ে ধাপ ১ সম্পন্ন করুন",
+                                noLockFallbackLabel = "ডিভাইস লক নেই · ধাপ ২-এ যান",
+                                testTag = "monthly_return_reset_fp1_btn",
+                                biometricAvailability = biometricAvailability,
+                                hasDeviceLockFallback = hasDeviceLockFallback,
+                                onOpenBiometricSettings = { BiometricResetAuthenticator.openBiometricEnrollSettings(ctx) },
+                                onClickFingerprint = {
+                                    launchFingerprintStep(
+                                        titleBn = "ধাপ ১/৩: প্রথম ফিঙ্গারপ্রিন্ট",
+                                        subtitleBn = "মাসিক রিটার্ন সম্পূর্ণ রিসেট প্রক্রিয়া শুরু করুন",
+                                        warningBn = "প্রথম ধাপ সফল হলে পরবর্তী ধাপে নিশ্চিতকরণ বাক্য লিখতে হবে।",
+                                        useCredentialFallback = false,
+                                        onVerified = { step = 2 }
+                                    )
+                                },
+                                onClickDeviceLock = {
+                                    launchFingerprintStep(
+                                        titleBn = "ধাপ ১/৩: ডিভাইস নিরাপত্তা যাচাই",
+                                        subtitleBn = "রিসেট প্রক্রিয়া শুরু করতে পিন/প্যাটার্ন দিন",
+                                        warningBn = "প্রথম ধাপ সম্পন্ন করে পরবর্তী ধাপে যান।",
+                                        useCredentialFallback = true,
+                                        onVerified = { step = 2 }
+                                    )
+                                },
+                                onClickNoLockFallback = {
+                                    authMsg = null
+                                    step = 2
+                                }
+                            )
+                        }
+
+                        2 -> {
+                            Text(
+                                text = "ধাপ ২: নিশ্চিতকরণ বাক্য টাইপ করুন",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.5.sp,
+                                color = SlateText
+                            )
+                            Text(
+                                text = "সব রিটার্ন তথ্য মুছে ফেলার সম্মতি দিতে নিচের ঘরে ঠিক \"$MONTHLY_RETURN_RESET_CONFIRM_PHRASE\" লিখুন:",
+                                fontSize = 12.sp,
+                                color = SlateMuted,
+                                lineHeight = 17.sp
+                            )
+                            OutlinedTextField(
+                                value = typedPhrase,
+                                onValueChange = { typedPhrase = it },
+                                label = { Text("লিখুন: $MONTHLY_RETURN_RESET_CONFIRM_PHRASE") },
+                                singleLine = true,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("monthly_return_reset_type_input")
+                            )
+                            val phraseMatched = typedPhrase.trim() == MONTHLY_RETURN_RESET_CONFIRM_PHRASE
+                            Button(
+                                onClick = {
+                                    authMsg = null
+                                    step = 3
+                                },
+                                enabled = phraseMatched,
+                                colors = ButtonDefaults.buttonColors(containerColor = TealPrimary),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("monthly_return_reset_step2_next_btn")
+                            ) {
+                                Text(
+                                    "পরবর্তী ধাপ (চূড়ান্ত ফিঙ্গারপ্রিন্ট)",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp
+                                )
+                            }
+                        }
+
+                        else -> {
+                            Text(
+                                text = "ধাপ ৩: পুনরায় ফিঙ্গারপ্রিন্ট দিয়ে রিসেট সম্পন্ন করুন",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.5.sp,
+                                color = RoseDanger
+                            )
+                            Text(
+                                text = "এটি শেষ ধাপ। দ্বিতীয়বার ফিঙ্গারপ্রিন্ট সফল হলেই রিটার্নের সমস্ত তথ্য সম্পূর্ণভাবে মুছে ফাঁকা হয়ে যাবে।",
+                                fontSize = 11.5.sp,
+                                color = SlateText,
+                                lineHeight = 16.sp
+                            )
+                            BiometricActionControls(
+                                buttonLabel = "২য় ফিঙ্গারপ্রিন্ট দিয়ে সম্পূর্ণ রিসেট করুন",
+                                deviceLockLabel = "ডিভাইস লক দিয়ে সম্পূর্ণ রিসেট করুন",
+                                noLockFallbackLabel = "চূড়ান্তভাবে সম্পূর্ণ রিসেট করুন",
+                                testTag = "monthly_return_reset_fp2_btn",
+                                biometricAvailability = biometricAvailability,
+                                hasDeviceLockFallback = hasDeviceLockFallback,
+                                onOpenBiometricSettings = { BiometricResetAuthenticator.openBiometricEnrollSettings(ctx) },
+                                onClickFingerprint = {
+                                    launchFingerprintStep(
+                                        titleBn = "ধাপ ৩/৩: চূড়ান্ত ফিঙ্গারপ্রিন্ট",
+                                        subtitleBn = "দ্বিতীয়বার ফিঙ্গারপ্রিন্ট দিয়ে সব রিটার্ন তথ্য মুছুন",
+                                        warningBn = "সতর্কতা: এটি সম্পন্ন হলে মাসিক রিটার্নের সব মাস ও তথ্য স্থায়ীভাবে ফাঁকা হয়ে যাবে।",
+                                        useCredentialFallback = false,
+                                        onVerified = onConfirmFullReset
+                                    )
+                                },
+                                onClickDeviceLock = {
+                                    launchFingerprintStep(
+                                        titleBn = "ধাপ ৩/৩: চূড়ান্ত নিরাপত্তা যাচাই",
+                                        subtitleBn = "মাসিক রিটার্নের সব তথ্য রিসেট নিশ্চিত করুন",
+                                        warningBn = "সতর্কতা: সংরক্ষিত সকল মাস ও তথ্য ফাঁকা হয়ে যাবে।",
+                                        useCredentialFallback = true,
+                                        onVerified = onConfirmFullReset
+                                    )
+                                },
+                                onClickNoLockFallback = onConfirmFullReset
+                            )
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = SlateOutline)
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (step > 1) {
+                        TextButton(onClick = { authMsg = null; step -= 1 }) {
+                            Text("পূর্ববর্তী ধাপ", fontSize = 12.5.sp)
+                        }
+                    } else {
+                        Spacer(Modifier.width(4.dp))
+                    }
+                    TextButton(onClick = onDismiss) {
+                        Text("বাতিল", fontSize = 12.5.sp, color = SlateMuted)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ResetStepChip(
+    label: String,
+    active: Boolean,
+    done: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val bg = when {
+        active -> RoseDanger
+        done -> TealContainer
+        else -> Color.White
+    }
+    val fg = when {
+        active -> Color.White
+        done -> TealDark
+        else -> SlateMuted
+    }
+    Surface(
+        color = bg,
+        border = BorderStroke(1.dp, if (active) RoseDanger else if (done) TealPrimary else SlateOutline),
+        shape = RoundedCornerShape(8.dp),
+        modifier = modifier
+    ) {
+        Text(
+            text = label,
+            fontSize = 10.sp,
+            fontWeight = if (active || done) FontWeight.Bold else FontWeight.Medium,
+            color = fg,
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 5.dp)
+        )
+    }
+}
+
+@Composable
+private fun BiometricActionControls(
+    buttonLabel: String,
+    deviceLockLabel: String,
+    noLockFallbackLabel: String,
+    testTag: String,
+    biometricAvailability: BiometricAvailability,
+    hasDeviceLockFallback: Boolean,
+    onOpenBiometricSettings: () -> Unit,
+    onClickFingerprint: () -> Unit,
+    onClickDeviceLock: () -> Unit,
+    onClickNoLockFallback: () -> Unit
+) {
+    if (biometricAvailability == BiometricAvailability.READY) {
+        Button(
+            onClick = onClickFingerprint,
+            colors = ButtonDefaults.buttonColors(containerColor = RoseDanger),
+            shape = RoundedCornerShape(10.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .testTag(testTag)
+        ) {
+            Icon(Icons.Rounded.Fingerprint, contentDescription = null, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(buttonLabel, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+        }
+    } else {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (biometricAvailability == BiometricAvailability.NONE_ENROLLED) {
+                OutlinedButton(
+                    onClick = onOpenBiometricSettings,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp)
+                ) {
+                    Icon(Icons.Rounded.Settings, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("ডিভাইস সেটিংসে ফিঙ্গারপ্রিন্ট যোগ করুন", fontSize = 12.sp)
+                }
+            }
+            if (hasDeviceLockFallback) {
+                Button(
+                    onClick = onClickDeviceLock,
+                    colors = ButtonDefaults.buttonColors(containerColor = RoseDanger),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag(testTag)
+                ) {
+                    Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(deviceLockLabel, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                }
+            } else {
+                Button(
+                    onClick = onClickNoLockFallback,
+                    colors = ButtonDefaults.buttonColors(containerColor = RoseDanger),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag(testTag)
+                ) {
+                    Icon(Icons.Rounded.DeleteForever, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(noLockFallbackLabel, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                }
             }
         }
     }

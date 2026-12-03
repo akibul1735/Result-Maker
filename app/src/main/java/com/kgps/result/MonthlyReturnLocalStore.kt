@@ -21,6 +21,8 @@ object MonthlyReturnLocalStore {
     private const val PREFS_NAME = "monthly_return_prefs_v1"
     private const val KEY_ACTIVE_YEAR = "active_year"
     private const val KEY_ACTIVE_MONTH = "active_month"
+    private const val KEY_SAMPLE_PREFILL_APPLIED = "sample_prefill_applied_v1"
+    private const val KEY_SAMPLE_PREFILL_CLEARED = "sample_prefill_cleared_v1"
 
     private fun dir(ctx: Context): File =
         File(ctx.applicationContext.filesDir, DIR_NAME).apply {
@@ -83,8 +85,8 @@ object MonthlyReturnLocalStore {
     }
 
     /**
-     * নির্দিষ্ট মাস লোড করে; না থাকলে পূর্ববর্তী সংরক্ষিত মাস থেকে স্থায়ী তথ্য কপি করে
-     * অথবা নতুন ডিফল্ট রিটার্ন তৈরি করে।
+     * নির্দিষ্ট মাস লোড করে; প্রথমবার ব্যবহারে নমুনা তথ্য স্বয়ংক্রিয়ভাবে প্রিফিল করে (সম্পাদনাযোগ্য),
+     * নাহলে পূর্ববর্তী সংরক্ষিত মাস থেকে স্থায়ী তথ্য কপি করে অথবা ফাঁকা রিটার্ন তৈরি করে।
      */
     fun loadOrInitializeMonth(
         ctx: Context,
@@ -92,7 +94,27 @@ object MonthlyReturnLocalStore {
         month: Int,
         fallbackSettings: Settings
     ): MonthlyReturnReport {
-        loadOrNull(ctx, year, month)?.let { return it }
+        val prefs = ctx.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val prefillApplied = prefs.getBoolean(KEY_SAMPLE_PREFILL_APPLIED, false)
+        val prefillCleared = prefs.getBoolean(KEY_SAMPLE_PREFILL_CLEARED, false)
+        val existing = loadOrNull(ctx, year, month)
+
+        if (!prefillApplied && !prefillCleared) {
+            val isEmptyDraft = existing == null || (
+                existing.teachers.isEmpty() &&
+                    existing.meta.schoolName.isBlank() &&
+                    existing.studentRows.sumOf { it.totalStudents } == 0
+                )
+            if (isEmptyDraft) {
+                val seeded = samplePrefilledMonthlyReturn(year, month)
+                saveMonth(ctx, seeded)
+                prefs.edit().putBoolean(KEY_SAMPLE_PREFILL_APPLIED, true).apply()
+                return seeded
+            }
+            prefs.edit().putBoolean(KEY_SAMPLE_PREFILL_APPLIED, true).apply()
+        }
+
+        if (existing != null) return existing
 
         val saved = listSavedMonths(ctx)
         val templateSource = saved.firstOrNull()?.let { loadOrNull(ctx, it.year, it.month) }
@@ -103,6 +125,8 @@ object MonthlyReturnLocalStore {
                 source = templateSource,
                 keepMonthlyCounts = true
             )
+        } else if (prefillCleared) {
+            blankMonthlyReturnReport(year, month)
         } else {
             MonthlyReturnReport(
                 year = year,
@@ -116,6 +140,33 @@ object MonthlyReturnLocalStore {
         }
         saveMonth(ctx, fresh)
         return fresh
+    }
+
+    /**
+     * ৩-ধাপ নিরাপত্তার মাধ্যমে সংরক্ষিত সকল মাস ও সক্রিয় মাসের রিটার্ন সম্পূর্ণ ফাঁকা করে।
+     */
+    fun resetAllReturnData(
+        ctx: Context,
+        activeYear: Int,
+        activeMonth: Int
+    ): MonthlyReturnReport {
+        val d = dir(ctx)
+        d.listFiles()?.forEach { file ->
+            if (file.isFile && (file.name.startsWith("return_"))) {
+                file.delete()
+            }
+        }
+        ctx.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_SAMPLE_PREFILL_APPLIED, true)
+            .putBoolean(KEY_SAMPLE_PREFILL_CLEARED, true)
+            .putInt(KEY_ACTIVE_YEAR, activeYear.coerceIn(2020, 2050))
+            .putInt(KEY_ACTIVE_MONTH, activeMonth.coerceIn(1, 12))
+            .apply()
+
+        val blank = blankMonthlyReturnReport(activeYear, activeMonth)
+        saveMonth(ctx, blank)
+        return blank
     }
 
     fun createMonthFromExisting(

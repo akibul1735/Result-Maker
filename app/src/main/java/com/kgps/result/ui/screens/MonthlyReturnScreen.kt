@@ -179,6 +179,7 @@ fun MonthlyReturnScreen(
     var showMonthManagerDialog by remember { mutableStateOf(false) }
     var showImportDialog by remember { mutableStateOf(false) }
     var showFullscreenPreview by remember { mutableStateOf(false) }
+    var showHiddenResetDialog by remember { mutableStateOf(false) }
 
     var panelHeightFraction by remember { mutableFloatStateOf(0.42f) }
     var isCustomPanelHeight by remember { mutableStateOf(false) }
@@ -741,7 +742,8 @@ fun MonthlyReturnScreen(
                                     } else {
                                         MiscAndPdfSettingsGroupEditor(
                                             resolved = resolved,
-                                            onUpdateReport = ::updateReport
+                                            onUpdateReport = ::updateReport,
+                                            onRequestFullReset = { showHiddenResetDialog = true }
                                         )
                                     }
                                     Spacer(Modifier.height(4.dp))
@@ -874,6 +876,23 @@ fun MonthlyReturnScreen(
                 }
             },
             onDismiss = { showFullscreenPreview = false }
+        )
+    }
+
+    if (showHiddenResetDialog) {
+        MonthlyReturnFullResetDialog(
+            savedMonthCount = savedMonths.size,
+            onConfirmFullReset = {
+                val blank = MonthlyReturnLocalStore.resetAllReturnData(ctx, report.year, report.month)
+                report = blank
+                earlierMonths = emptyList()
+                savedMonths = MonthlyReturnLocalStore.listSavedMonths(ctx)
+                activeGroup = null
+                openTab = null
+                showHiddenResetDialog = false
+                onShowMessage("মাসিক রিটার্নের সম্পূর্ণ তথ্য রিসেট করা হয়েছে")
+            },
+            onDismiss = { showHiddenResetDialog = false }
         )
     }
 }

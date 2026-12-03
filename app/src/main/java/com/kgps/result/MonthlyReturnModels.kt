@@ -391,3 +391,378 @@ fun defaultSchoolInfoItems(): List<MonthlyReturnSchoolItem> = listOf(
     MonthlyReturnSchoolItem("cub_scouts_members", "কাব স্কাউটস সদস্য সংখ্যা", ""),
     MonthlyReturnSchoolItem("cub_scouts_leaders", "কাব স্কাউটস লিডারের নাম ও মোবাইল নম্বর", "")
 )
+
+fun blankSchoolInfoItems(): List<MonthlyReturnSchoolItem> =
+    defaultSchoolInfoItems().map { it.copy(value = "") }
+
+fun blankMonthlyReturnReport(year: Int, month: Int): MonthlyReturnReport = MonthlyReturnReport(
+    year = year,
+    month = month,
+    manualWorkingDays = null,
+    manualTeachingDays = null,
+    govtHolidays = emptyList(),
+    meta = MonthlyReturnSchoolMeta(
+        upazila = "",
+        district = "",
+        schoolGrade = "",
+        inspectorDesignation = "",
+        sanctionedTeacherPosts = 0,
+        mutationDone = "",
+        scholarship = MonthlyReturnScholarshipStats("", "", "", "", "", ""),
+        schoolInfoItems = blankSchoolInfoItems()
+    ),
+    teachers = emptyList(),
+    studentRows = defaultStudentRows(),
+    surveyRows = defaultSurveyRows(),
+    dropoutSummary = MonthlyReturnDropoutSummary(),
+    readingRows = defaultReadingRows(),
+    lastExamRows = defaultLastExamRows(),
+    baselineRows = defaultBaselineRows(),
+    attestationText = DEFAULT_MONTHLY_RETURN_ATTESTATION,
+    updatedAtMs = System.currentTimeMillis()
+)
+
+fun firstWorkingDatesInRangeIso(
+    year: Int,
+    month: Int,
+    startDay: Int = 1,
+    endDay: Int = 10,
+    count: Int = 3
+): Set<String> {
+    if (count <= 0) return emptySet()
+    val maxDay = minOf(endDay, daysInGregorianMonth(year, month))
+    val out = linkedSetOf<String>()
+    for (d in startDay.coerceAtLeast(1)..maxDay) {
+        if (!MonthlyReturnPlanner.isWeeklyHoliday(year, month, d)) {
+            out += returnIsoDateKey(year, month, d)
+            if (out.size >= count) break
+        }
+    }
+    return out
+}
+
+fun samplePrefilledMonthlyReturn(year: Int, month: Int): MonthlyReturnReport {
+    val marufaLeaves = firstWorkingDatesInRangeIso(year, month, startDay = 1, endDay = 10, count = 3)
+    val infoValues = mapOf(
+        "nationalization_year" to "১৯৭৩",
+        "building_count" to "০৩",
+        "total_rooms" to "১০",
+        "classroom_count" to "০৭",
+        "permanent_pre_primary_room" to "০১",
+        "high_bench_count" to "৮২",
+        "low_bench_count" to "৮২",
+        "pair_bench_count" to "নাই",
+        "table_count" to "১২",
+        "chair_count" to "২৪",
+        "almirah_count" to "০৪",
+        "file_cabinet_count" to "০১",
+        "multimedia_classroom" to "নাই",
+        "smart_board_ifp" to "নাই",
+        "laptop_count" to "০২, সচল",
+        "digital_piano" to "নাই",
+        "wash_block_count" to "০১",
+        "toilet_count" to "০৬",
+        "projector_count" to "১টি সচল, ১টি অচল",
+        "electric_fan_count" to "১৯",
+        "uniform_rate" to "৯৯% ।",
+        "monitoring_board_updated" to "আছে",
+        "shaheed_minar" to "নাই",
+        "boundary_wall" to "আছে",
+        "little_doctor_team" to "আছে",
+        "teacher_work_distribution" to "নাই",
+        "freedom_corner" to "আছে",
+        "general_book_corner" to "আছে",
+        "satata_store" to "আছে",
+        "cub_scouts_team" to "আছে",
+        "holde_pakhi_team" to "আছে",
+        "sound_system_speaker" to "হ্যাঁ",
+        "srm_usage" to "হ্যাঁ",
+        "home_visits_last_month" to "০৭",
+        "mother_assembly_count" to "০২",
+        "guardian_assembly_count" to "০৫",
+        "pta_meeting_count" to "০৫",
+        "cub_scouts_members" to "৪৮",
+        "cub_scouts_leaders" to "১ । নওরীন আলম শোভা, ০১৭৪৯৫৫৬৪১৫ ।\n২ । এম. এম. আশিকুজ্জামান, ০১৭৪৭৫২৮৩৬৭ ।"
+    )
+
+    return MonthlyReturnReport(
+        year = year,
+        month = month,
+        manualWorkingDays = null,
+        manualTeachingDays = null,
+        govtHolidays = emptyList(),
+        meta = MonthlyReturnSchoolMeta(
+            schoolName = "৩৮ নং কটুরাকান্দি সরকারি প্রাথমিক বিদ্যালয়",
+            schoolNumber = "৩৮",
+            distanceFromUpazila = "০৩ কি. মি.",
+            village = "হেলেন্চাহাটি",
+            postOffice = "কুচিয়াগ্রাম",
+            unionOrPourashava = "বুড়াইচ",
+            wardNo = "০৪",
+            upazila = "আলফাডাঙ্গা",
+            district = "ফরিদপুর",
+            email = "koturakandigps1973@gmail.com",
+            cluster = "শিরগ্রাম",
+            uapeoName = "সুব্রত কুমার লস্কর",
+            uapeoMobile = "০১৭২০১৬০৩৭২",
+            establishedYear = "১৯৭৩ খ্রি.",
+            constructionYears = "১৯৯১, ২০০১, ২০০৯ খ্রি.",
+            reconstructionYears = "",
+            emisCode = "৩১৪০৭০১০৭",
+            schoolCode = "১৩২৬৭৬",
+            schoolGrade = "\"এ\"",
+            smcApprovalDate = "২৪/০৯/২০২৪ খ্রি.",
+            smcLastMeetingDate = "০৬/০৫/২০২৬ খ্রি.",
+            staffLastMeetingDate = "১৮/০৫/২০২৬ খ্রি.",
+            slipAccountNo = "২০০১৬৩৪০২৬৩০৫",
+            schoolAccountNo = "২০০১৬০২০০১৩৬৯",
+            headTeacherAccountNo = "২০০১৬৩৪০১৪৩৫২",
+            lastInspectionDate = "১৬/০৯/২০২৬",
+            inspectorName = "সুব্রত কুমার লস্কর",
+            inspectorDesignation = "UAPEO",
+            scholarship = MonthlyReturnScholarshipStats(),
+            sanctionedTeacherPosts = 7,
+            vacantHeadTeacher = 0,
+            vacantAssistantTeacher = 0,
+            landAmount = "৩৩ শতক",
+            deedNo = "১৪৯৮",
+            khatianNo = "০২",
+            dagNo = "৮৭২, ৮৭৬, ৮৭৮",
+            mutationDone = "হ্যাঁ",
+            treesFruit = 27,
+            treesTimber = 0,
+            treesMedicinal = 1,
+            treesOrnamental = 11,
+            tubewellWorking = 0,
+            tubewellBroken = 0,
+            tubewellDeepSafe = 1,
+            tubewellSubmersible = 2,
+            schoolInfoItems = defaultSchoolInfoItems().map { item ->
+                item.copy(value = infoValues[item.key] ?: item.value)
+            }
+        ),
+        teachers = listOf(
+            MonthlyReturnTeacher(
+                id = "sample-t-1",
+                nameAndMobile = "শাহনাজ পারভীন\n০১৭১৮২৯০৮৭৮",
+                designation = "প্র. শি.",
+                bankAccount = "৩৪০১৪৫৩২",
+                qualificationAndTraining = "এম. এস. এস.,\nসি. ইন. এড.",
+                birthDate = "২৫/০৭/১৯৮১",
+                priorCasualLeaveOffset = 6,
+                firstJoiningDate = "১৬/০১/২০০৫",
+                govtJoiningDate = "১৬/০১/২০০৫",
+                currentSchoolJoiningDate = "০৭/০৫/২০২৪",
+                currentPostJoiningDate = "১৯/০৯/২০১০",
+                basicPay = "২৪,৮৭০/-",
+                subjectTraining = "ICT, গণিত"
+            ),
+            MonthlyReturnTeacher(
+                id = "sample-t-2",
+                nameAndMobile = "রাশিদা খানম\n০১৬২২৯৫০১০০",
+                designation = "সহ. শি.",
+                bankAccount = "৩৪০৭৯৯৩৯",
+                qualificationAndTraining = "এম. এস. এস.,\nসি. ইন. এড.",
+                birthDate = "১২/১১/১৯৮১",
+                priorCasualLeaveOffset = 7,
+                firstJoiningDate = "০৩/০৬/২০০৩",
+                govtJoiningDate = "০৩/০৬/২০০৩",
+                currentSchoolJoiningDate = "৩১/০৩/২০১৫",
+                currentPostJoiningDate = "০৩/০৬/২০০৩",
+                basicPay = "২৪,৮৫০/-",
+                subjectTraining = "ICT, বাংলা, বিজ্ঞান,\nবাওবি"
+            ),
+            MonthlyReturnTeacher(
+                id = "sample-t-3",
+                nameAndMobile = "মারুফা সুলতানা\n০১৭১৮৫০৬৮৪২",
+                designation = "সহ. শি.",
+                bankAccount = "৩৪০৭২৯৪৩",
+                qualificationAndTraining = "এম. এ.,\nসি. ইন. এড.",
+                birthDate = "১৯/০৯/১৯৮৬",
+                priorCasualLeaveOffset = 9,
+                firstJoiningDate = "৩০/০৪/২০০৯",
+                govtJoiningDate = "৩০/০৪/২০০৯",
+                currentSchoolJoiningDate = "৩০/০৪/২০০৯",
+                currentPostJoiningDate = "৩০/০৪/২০০৯",
+                basicPay = "২১,৩৮০/-",
+                subjectTraining = "ICT, বাওবি, সংগীত",
+                personalLeaveDates = marufaLeaves
+            ),
+            MonthlyReturnTeacher(
+                id = "sample-t-4",
+                nameAndMobile = "মুক্তা খানম\n০১৯৬৪৯৩০৪৭৫",
+                designation = "সহ. শি.",
+                bankAccount = "৩৪০৯৫৪৪৯",
+                qualificationAndTraining = "বি. এ.,\nডি. পি. এড.",
+                birthDate = "১৫/০৫/১৯৮২",
+                priorCasualLeaveOffset = 12,
+                firstJoiningDate = "০৬/০৯/২০১১",
+                govtJoiningDate = "০৬/০৯/২০১১",
+                currentSchoolJoiningDate = "১৫/০৪/২০১৪",
+                currentPostJoiningDate = "০৬/০৯/২০১১",
+                basicPay = "২০,৮১০/-",
+                subjectTraining = "ICT, গণিত, বিজ্ঞান"
+            ),
+            MonthlyReturnTeacher(
+                id = "sample-t-5",
+                nameAndMobile = "নওরীন আলম শোভা\n০১৭৪৯৫৫৬৪১৫",
+                designation = "সহ. শি.",
+                bankAccount = "৩৪১৫২১৯১",
+                qualificationAndTraining = "বি. এ.,\nডি. পি. এড.",
+                birthDate = "২১/১০/১৯৯১",
+                priorCasualLeaveOffset = 14,
+                firstJoiningDate = "২৪/১১/২০১৪",
+                govtJoiningDate = "২৪/১১/২০১৪",
+                currentSchoolJoiningDate = "২৯/০৩/২০১৭",
+                currentPostJoiningDate = "২৪/১১/২০১৪",
+                basicPay = "১৭,৯৬০/-",
+                subjectTraining = "ICT, বিজ্ঞান"
+            ),
+            MonthlyReturnTeacher(
+                id = "sample-t-6",
+                nameAndMobile = "এম এম আশিকুজ্জামান\n০১৭৪৭৫২৮৩৬৭",
+                designation = "সহ. শি.",
+                bankAccount = "৩৪১৬৪০৭১",
+                qualificationAndTraining = "এম. এস. সি.,\nডি. পি. এড.",
+                birthDate = "০৬/০৪/১৯৮৯",
+                priorCasualLeaveOffset = 8,
+                firstJoiningDate = "২০/০১/২০১৬",
+                govtJoiningDate = "২০/০১/২০১৬",
+                currentSchoolJoiningDate = "২৮/০১/২০২০",
+                currentPostJoiningDate = "২০/০১/২০১৬",
+                basicPay = "১৬,২৮০/-",
+                subjectTraining = "ICT, TMTE, বিজ্ঞান,\nগণিত"
+            ),
+            MonthlyReturnTeacher(
+                id = "sample-t-7",
+                nameAndMobile = "আকিবুল ইসলাম\n০১৬৭৯৫১৩১১৯",
+                designation = "সহ. শি.",
+                bankAccount = "২০৩০৫০১০০৭৬৭৬",
+                qualificationAndTraining = "এম. বি. এ.",
+                birthDate = "১০/১২/১৯৯৫",
+                priorCasualLeaveOffset = 5,
+                firstJoiningDate = "২২/০১/২০২৩",
+                govtJoiningDate = "২২/০১/২০২৩",
+                currentSchoolJoiningDate = "২৪/০১/২০২৩",
+                currentPostJoiningDate = "২২/০১/২০২৩",
+                basicPay = "১২,৭৪০/-",
+                subjectTraining = "বাংলা"
+            )
+        ),
+        studentRows = listOf(
+            MonthlyReturnClassStudentRow("pre4", "প্রাক ৪+"),
+            MonthlyReturnClassStudentRow(
+                classId = "pre5",
+                classLabel = "প্রাক ৫+",
+                boys = 15,
+                girls = 11,
+                monthlyPresentBoysSum = 189,
+                monthlyPresentGirlsSum = 124,
+                useManualAverage = true,
+                manualAvgBoys = 13,
+                manualAvgGirls = 8
+            ),
+            MonthlyReturnClassStudentRow(
+                classId = "1",
+                classLabel = "১ম",
+                boys = 17,
+                girls = 11,
+                specialBoys = 1,
+                monthlyPresentBoysSum = 201,
+                monthlyPresentGirlsSum = 144,
+                useManualAverage = true,
+                manualAvgBoys = 13,
+                manualAvgGirls = 10
+            ),
+            MonthlyReturnClassStudentRow(
+                classId = "2",
+                classLabel = "২য়",
+                boys = 15,
+                girls = 12,
+                monthlyPresentBoysSum = 178,
+                monthlyPresentGirlsSum = 169,
+                useManualAverage = true,
+                manualAvgBoys = 12,
+                manualAvgGirls = 11
+            ),
+            MonthlyReturnClassStudentRow(
+                classId = "3",
+                classLabel = "৩য়",
+                boys = 17,
+                girls = 19,
+                monthlyPresentBoysSum = 217,
+                monthlyPresentGirlsSum = 259,
+                useManualAverage = true,
+                manualAvgBoys = 15,
+                manualAvgGirls = 17
+            ),
+            MonthlyReturnClassStudentRow(
+                classId = "4",
+                classLabel = "৪র্থ",
+                boys = 8,
+                girls = 17,
+                monthlyPresentBoysSum = 100,
+                monthlyPresentGirlsSum = 219,
+                useManualAverage = true,
+                manualAvgBoys = 7,
+                manualAvgGirls = 15
+            ),
+            MonthlyReturnClassStudentRow(
+                classId = "5",
+                classLabel = "৫ম",
+                boys = 8,
+                girls = 11,
+                monthlyPresentBoysSum = 94,
+                monthlyPresentGirlsSum = 145,
+                useManualAverage = true,
+                manualAvgBoys = 6,
+                manualAvgGirls = 10
+            )
+        ),
+        surveyRows = listOf(
+            MonthlyReturnSurveyRow("৪+", 23, 23, 5, 2, 9, 6, 9, 15, 0, 0, 1, 0),
+            MonthlyReturnSurveyRow("৫+", 28, 25, 5, 7, 23, 18, 0, 0, 0, 0, 3, 0),
+            MonthlyReturnSurveyRow("৬+", 25, 14, 6, 7, 19, 7, 0, 0, 0, 0, 3, 2),
+            MonthlyReturnSurveyRow("৭+", 16, 20, 12, 11, 4, 9, 0, 0, 0, 0, 1, 2),
+            MonthlyReturnSurveyRow("৮+", 18, 17, 9, 14, 9, 3, 0, 0, 0, 0, 1, 3),
+            MonthlyReturnSurveyRow("৯+", 20, 21, 9, 10, 11, 11, 0, 0, 0, 0, 2, 1),
+            MonthlyReturnSurveyRow("১০+", 26, 18, 12, 12, 14, 6, 0, 0, 0, 0, 0, 3)
+        ),
+        dropoutSummary = MonthlyReturnDropoutSummary(
+            enrolled5YearsAgoBoys = 9,
+            enrolled5YearsAgoGirls = 14,
+            lastYearFinalExamBoys = 1,
+            lastYearFinalExamGirls = 5,
+            repeaterBoys = 2,
+            repeaterGirls = 5,
+            transferredOut5YearsBoys = 6,
+            transferredOut5YearsGirls = 4,
+            dropoutCountBoys = 0,
+            dropoutCountGirls = 0
+        ),
+        readingRows = listOf(
+            MonthlyReturnReadingRow("১ম", 28, 14, 10, 10, 14, 8, 8),
+            MonthlyReturnReadingRow("২য়", 27, 8, 5, 14, 19, 5, 3),
+            MonthlyReturnReadingRow("৩য়", 36, 25, 13, 8, 15, 3, 8),
+            MonthlyReturnReadingRow("৪র্থ", 25, 14, 10, 11, 10, 3, 8),
+            MonthlyReturnReadingRow("৫ম", 19, 15, 10, 4, 8, 0, 1)
+        ),
+        lastExamRows = listOf(
+            MonthlyReturnLastExamRow("pre4", "প্রাক ৪+"),
+            MonthlyReturnLastExamRow("pre5", "প্রাক ৫+", 25, 7, 24, 7, 15, 5, 10, 2),
+            MonthlyReturnLastExamRow("1", "১ম", 24, 10, 23, 10, 18, 7, 5, 3),
+            MonthlyReturnLastExamRow("2", "২য়", 27, 17, 27, 17, 24, 17, 3, 0),
+            MonthlyReturnLastExamRow("3", "৩য়", 25, 14, 23, 12, 18, 11, 5, 1),
+            MonthlyReturnLastExamRow("4", "৪র্থ", 28, 16, 28, 16, 18, 11, 10, 5),
+            MonthlyReturnLastExamRow("5", "৫ম", 22, 13, 22, 13, 22, 13, 0, 0)
+        ),
+        baselineRows = listOf(
+            MonthlyReturnBaselineClassRow("৩য়", admittedCount = 36),
+            MonthlyReturnBaselineClassRow("৪র্থ", admittedCount = 25),
+            MonthlyReturnBaselineClassRow("৫ম", admittedCount = 19)
+        ),
+        attestationText = DEFAULT_MONTHLY_RETURN_ATTESTATION,
+        updatedAtMs = System.currentTimeMillis()
+    )
+}
+
