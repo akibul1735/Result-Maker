@@ -36,6 +36,7 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -65,8 +66,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -82,8 +81,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
@@ -91,6 +92,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
@@ -178,7 +180,7 @@ fun MonthlyReturnScreen(
     var showImportDialog by remember { mutableStateOf(false) }
     var showFullscreenPreview by remember { mutableStateOf(false) }
 
-    var panelHeightFraction by remember { mutableFloatStateOf(0.50f) }
+    var panelHeightFraction by remember { mutableFloatStateOf(0.42f) }
     var isCustomPanelHeight by remember { mutableStateOf(false) }
     var previewViewportHeightPx by remember { mutableIntStateOf(0) }
     var previewZoomScale by remember { mutableFloatStateOf(1f) }
@@ -261,7 +263,7 @@ fun MonthlyReturnScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 6.dp, vertical = 3.dp),
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
@@ -272,7 +274,7 @@ fun MonthlyReturnScreen(
                         shape = RoundedCornerShape(8.dp),
                         modifier = Modifier
                             .weight(1f)
-                            .defaultMinSize(minHeight = 40.dp)
+                            .defaultMinSize(minHeight = 36.dp)
                             .testTag("monthly_return_month_btn")
                     ) {
                         Row(
@@ -582,19 +584,19 @@ fun MonthlyReturnScreen(
                                                     540f
                                                 }
                                                 panelHeightFraction = (panelHeightFraction - dragAmount / denom)
-                                                    .coerceIn(0.18f, 0.94f)
+                                                    .coerceIn(0.16f, 0.94f)
                                             },
                                             onDragEnd = {
-                                                if (panelHeightFraction < 0.24f) {
+                                                if (panelHeightFraction < 0.22f) {
                                                     openTab = null
-                                                    panelHeightFraction = 0.50f
+                                                    panelHeightFraction = 0.42f
                                                     isCustomPanelHeight = false
                                                 }
                                             },
                                             onDragCancel = {
-                                                if (panelHeightFraction < 0.24f) {
+                                                if (panelHeightFraction < 0.22f) {
                                                     openTab = null
-                                                    panelHeightFraction = 0.50f
+                                                    panelHeightFraction = 0.42f
                                                     isCustomPanelHeight = false
                                                 }
                                             }
@@ -602,20 +604,20 @@ fun MonthlyReturnScreen(
                                     }
                             ) {
                                 Box(
-                                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 2.dp),
+                                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 1.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Box(
                                         modifier = Modifier
-                                            .width(38.dp)
-                                            .height(4.dp)
+                                            .width(36.dp)
+                                            .height(3.5.dp)
                                             .background(SlateOutline, RoundedCornerShape(999.dp))
                                     )
                                 }
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(start = 8.dp, end = 4.dp, bottom = 2.dp),
+                                        .padding(start = 8.dp, end = 4.dp, bottom = 1.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
@@ -674,9 +676,9 @@ fun MonthlyReturnScreen(
                                     IconButton(
                                         onClick = {
                                             isCustomPanelHeight = true
-                                            panelHeightFraction = if (isLargePanel) 0.46f else 0.86f
+                                            panelHeightFraction = if (isLargePanel) 0.42f else 0.84f
                                         },
-                                        modifier = Modifier.size(34.dp).testTag("monthly_return_panel_resize_btn")
+                                        modifier = Modifier.size(32.dp).testTag("monthly_return_panel_resize_btn")
                                     ) {
                                         Icon(
                                             imageVector = if (isLargePanel) Icons.Rounded.UnfoldLess else Icons.Rounded.UnfoldMore,
@@ -688,7 +690,7 @@ fun MonthlyReturnScreen(
 
                                     IconButton(
                                         onClick = { openTab = null },
-                                        modifier = Modifier.size(34.dp).testTag("monthly_return_panel_close_btn")
+                                        modifier = Modifier.size(32.dp).testTag("monthly_return_panel_close_btn")
                                     ) {
                                         Icon(
                                             Icons.Rounded.KeyboardArrowDown,
@@ -708,8 +710,8 @@ fun MonthlyReturnScreen(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .verticalScroll(rememberScrollState())
-                                        .padding(horizontal = 8.dp, vertical = 7.dp),
-                                    verticalArrangement = Arrangement.spacedBy(7.dp)
+                                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                                    verticalArrangement = Arrangement.spacedBy(5.dp)
                                 ) {
                                     if (selectedTabIdx == 0) {
                                         if (currentGroup != null) {
@@ -728,9 +730,9 @@ fun MonthlyReturnScreen(
                                                 onToggleAllExpanded = { showAllGroupsExpanded = !showAllGroupsExpanded },
                                                 onSelectGroup = {
                                                     activeGroup = it
-                                                    if (panelHeightFraction < 0.54f) {
+                                                    if (panelHeightFraction < 0.48f) {
                                                         isCustomPanelHeight = true
-                                                        panelHeightFraction = 0.68f
+                                                        panelHeightFraction = 0.56f
                                                     }
                                                 },
                                                 onUpdateReport = ::updateReport
@@ -742,7 +744,7 @@ fun MonthlyReturnScreen(
                                             onUpdateReport = ::updateReport
                                         )
                                     }
-                                    Spacer(Modifier.height(8.dp))
+                                    Spacer(Modifier.height(4.dp))
                                 }
                             }
                         }
@@ -763,7 +765,7 @@ fun MonthlyReturnScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -775,11 +777,8 @@ fun MonthlyReturnScreen(
                                     openTab = null
                                 } else {
                                     openTab = tab.index
-                                    if (tab.index == 1) {
-                                        // Settings tab defaults to compact ~48% so live preview stays clearly visible above
-                                        isCustomPanelHeight = false
-                                        panelHeightFraction = 0.48f
-                                    }
+                                    isCustomPanelHeight = false
+                                    panelHeightFraction = 0.42f
                                 }
                             },
                             color = if (isSelected) TealSoft else Color.Transparent,
@@ -901,26 +900,43 @@ private fun ReturnDataGroupDirectoryBody(
     }
 
     // Compact Search + All Toggle Row
+    var searchFocused by remember { mutableStateOf(false) }
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        OutlinedTextField(
-            value = searchQuery,
-            onValueChange = onSearchChange,
-            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(17.dp)) },
-            placeholder = { Text("গ্রুপ খুঁজুন...", fontSize = 11.sp) },
-            singleLine = true,
-            shape = RoundedCornerShape(9.dp),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = TealPrimary,
-                unfocusedBorderColor = SlateOutline,
-                focusedContainerColor = Color.White,
-                unfocusedContainerColor = SlateBg.copy(alpha = 0.6f)
-            ),
-            modifier = Modifier.weight(1f)
-        )
+        Surface(
+            color = if (searchFocused) Color.White else SlateBg.copy(alpha = 0.7f),
+            border = BorderStroke(if (searchFocused) 1.3.dp else 1.dp, if (searchFocused) TealPrimary else SlateOutline),
+            shape = RoundedCornerShape(8.dp),
+            modifier = Modifier
+                .weight(1f)
+                .defaultMinSize(minHeight = 36.dp)
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(Icons.Rounded.Search, contentDescription = null, tint = SlateMuted, modifier = Modifier.size(16.dp))
+                Box(modifier = Modifier.weight(1f)) {
+                    if (searchQuery.isEmpty()) {
+                        Text("গ্রুপ খুঁজুন...", fontSize = 11.sp, color = SlateMuted.copy(alpha = 0.75f))
+                    }
+                    BasicTextField(
+                        value = searchQuery,
+                        onValueChange = onSearchChange,
+                        singleLine = true,
+                        textStyle = TextStyle(fontSize = 11.5.sp, color = SlateText),
+                        cursorBrush = SolidColor(TealPrimary),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .onFocusChanged { searchFocused = it.isFocused }
+                    )
+                }
+            }
+        }
         FilterChip(
             selected = showAllExpanded,
             onClick = onToggleAllExpanded,
@@ -928,7 +944,7 @@ private fun ReturnDataGroupDirectoryBody(
                 Icon(
                     if (showAllExpanded) Icons.Rounded.ViewList else Icons.Rounded.ViewAgenda,
                     contentDescription = null,
-                    modifier = Modifier.size(15.dp)
+                    modifier = Modifier.size(14.dp)
                 )
             },
             label = { Text("সব", fontSize = 11.sp) },
@@ -936,7 +952,7 @@ private fun ReturnDataGroupDirectoryBody(
                 selectedContainerColor = TealContainer,
                 selectedLabelColor = TealDark
             ),
-            modifier = Modifier.defaultMinSize(minHeight = 44.dp)
+            modifier = Modifier.defaultMinSize(minHeight = 36.dp)
         )
     }
 

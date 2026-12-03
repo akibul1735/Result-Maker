@@ -25,14 +25,12 @@ import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.RestartAlt
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -82,7 +80,7 @@ fun SchoolProfileGroupEditor(
         onUpdateReport(r.copy(meta = update(m)))
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
         ReturnSectionCard("বিদ্যালয় ও ঠিকানা (এই রিটার্নে স্বতন্ত্রভাবে সংরক্ষিত)") {
             ReturnTextField("বিদ্যালয়ের নাম", m.schoolName, { v -> setMeta { it.copy(schoolName = v) } })
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -134,7 +132,7 @@ fun OfficersInspectionGroupEditor(
         onUpdateReport(r.copy(meta = update(m)))
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
         ReturnSectionCard("ক্লাস্টার ও কর্মকর্তা") {
             ReturnTextField("ক্লাস্টার", m.cluster, { v -> setMeta { it.copy(cluster = v) } })
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -194,15 +192,12 @@ fun SchoolFacilitiesGroupEditor(
         )
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-        OutlinedTextField(
+    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        ReturnTextField(
+            label = "তালিকায় খুঁজুন",
             value = query,
             onValueChange = { query = it },
-            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-            placeholder = { Text("৩৯টি আইটেমের মধ্যে খুঁজুন...", fontSize = 12.5.sp) },
-            singleLine = true,
-            shape = RoundedCornerShape(12.dp),
-            modifier = Modifier.fillMaxWidth()
+            placeholder = "৩৯টি আইটেমের মধ্যে খুঁজুন..."
         )
 
         ReturnSectionCard(
@@ -257,7 +252,7 @@ fun LandTreeTubewellGroupEditor(
         onUpdateReport(r.copy(meta = update(m)))
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
         ReturnSectionCard("জমি সংক্রান্ত তথ্য") {
             ReturnTextField("জমির পরিমাণ", m.landAmount, { v -> setMeta { it.copy(landAmount = v) } }, placeholder = "৩৩ শতক")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -304,7 +299,7 @@ fun SurveyInfoGroupEditor(
     onUpdateReport: (MonthlyReturnReport) -> Unit
 ) {
     val r = resolved.report
-    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
         r.surveyRows.forEachIndexed { idx, sv ->
             fun updateSv(fn: (com.kgps.result.MonthlyReturnSurveyRow) -> com.kgps.result.MonthlyReturnSurveyRow) {
                 val next = r.surveyRows.mapIndexed { i, cur -> if (i == idx) fn(cur) else cur }
@@ -402,7 +397,7 @@ fun ReadingFluencyGroupEditor(
     onUpdateReport: (MonthlyReturnReport) -> Unit
 ) {
     val r = resolved.report
-    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
         r.readingRows.forEachIndexed { idx, rr ->
             fun updateR(fn: (com.kgps.result.MonthlyReturnReadingRow) -> com.kgps.result.MonthlyReturnReadingRow) {
                 val next = r.readingRows.mapIndexed { i, cur -> if (i == idx) fn(cur) else cur }
@@ -434,7 +429,7 @@ fun LastFinalExamGroupEditor(
     onUpdateReport: (MonthlyReturnReport) -> Unit
 ) {
     val r = resolved.report
-    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
         ReturnSectionCard(
             title = "সারাংশ (স্বয়ংক্রিয় মোট)",
             subtitle = "ভর্তি ${bn(r.lastExamRows.sumOf { it.admittedTotal }.toString())} · অংশগ্রহণ ${bn(r.lastExamRows.sumOf { it.appearedTotal }.toString())} · উত্তীর্ণ ${bn(r.lastExamRows.sumOf { it.passedTotal }.toString())} · অনুত্তীর্ণ ${bn(r.lastExamRows.sumOf { it.failedTotal }.toString())}"
@@ -474,7 +469,7 @@ fun BaselineSurveyGroupEditor(
     onUpdateReport: (MonthlyReturnReport) -> Unit
 ) {
     val r = resolved.report
-    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
         r.baselineRows.forEachIndexed { clsIdx, br ->
             ReturnSectionCard("${br.classLabel} শ্রেণি — বেস লাইন সার্ভে") {
                 ReturnIntField(
@@ -541,7 +536,7 @@ fun MiscAndPdfSettingsGroupEditor(
         ENGLISH_PDF_FONT_LIST.find { it.id == m.enFontId }?.labelBn?.substringBefore(" (") ?: m.enFontId
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
         // 1. Compact Font Family & Teacher Column Card
         ReturnSectionCard("ফন্ট ও শিক্ষক কলাম") {
             Row(
@@ -643,21 +638,21 @@ fun MiscAndPdfSettingsGroupEditor(
                     label = "উপরের শিরোনাম (উপজেলা অফিস)",
                     value = fs.topHeaderTitlePt,
                     minPt = 7.0f,
-                    maxPt = 16.0f,
+                    maxPt = 18.0f,
                     onChange = { v -> updateFs { it.copy(topHeaderTitlePt = v) } }
                 )
                 SingleFontSizeRow(
                     label = "বিদ্যালয়ের নাম (মূল শিরোনাম)",
                     value = fs.topSchoolNamePt,
                     minPt = 9.0f,
-                    maxPt = 19.0f,
+                    maxPt = 22.0f,
                     onChange = { v -> updateFs { it.copy(topSchoolNamePt = v) } }
                 )
                 SingleFontSizeRow(
                     label = "ঠিকানা সারি (গ্রাম..ই-মেইল)",
                     value = fs.addressStripPt,
                     minPt = 5.0f,
-                    maxPt = 12.0f,
+                    maxPt = 14.0f,
                     onChange = { v -> updateFs { it.copy(addressStripPt = v) } }
                 )
 
@@ -721,7 +716,7 @@ fun MiscAndPdfSettingsGroupEditor(
                     label = "পৃষ্ঠা ২ স্বাক্ষর ও প্রত্যয়ন লেখা",
                     value = fs.footerAndAttestationPt,
                     minPt = 5.0f,
-                    maxPt = 12.0f,
+                    maxPt = 14.0f,
                     onChange = { v -> updateFs { it.copy(footerAndAttestationPt = v) } }
                 )
             }
@@ -780,19 +775,19 @@ private fun ReturnCompactFontDropdown(
             onClick = { expanded = true },
             color = SlateBg,
             border = BorderStroke(1.dp, SlateOutline),
-            shape = RoundedCornerShape(9.dp),
-            modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 44.dp)
+            shape = RoundedCornerShape(8.dp),
+            modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 40.dp)
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text(label, fontSize = 9.sp, color = SlateMuted, maxLines = 1)
+                    Text(label, fontSize = 8.5.sp, color = SlateMuted, maxLines = 1)
                     Text(
                         text = valueText,
-                        fontSize = 11.5.sp,
+                        fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         color = TealDark,
                         maxLines = 1,
@@ -843,18 +838,18 @@ private fun SingleIntStepperRow(
 ) {
     Surface(
         color = SlateBg,
-        shape = RoundedCornerShape(9.dp),
+        shape = RoundedCornerShape(8.dp),
         border = BorderStroke(1.dp, SlateOutline),
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
                 label,
-                fontSize = 11.sp,
+                fontSize = 10.5.sp,
                 fontWeight = FontWeight.Medium,
                 color = SlateText,
                 modifier = Modifier.weight(1f)
@@ -885,13 +880,13 @@ private fun SingleFontSizeRow(
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
                 label,
-                fontSize = 11.sp,
+                fontSize = 10.5.sp,
                 fontWeight = FontWeight.Medium,
                 color = SlateText,
                 maxLines = 1,
@@ -921,12 +916,12 @@ private fun TableFontPairCard(
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
-            verticalArrangement = Arrangement.spacedBy(3.dp)
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             Text(
                 text = title,
-                fontSize = 11.sp,
+                fontSize = 10.5.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = TealDark,
                 maxLines = 1,
@@ -934,7 +929,7 @@ private fun TableFontPairCard(
             )
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(
@@ -942,11 +937,11 @@ private fun TableFontPairCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text("হেডার", fontSize = 10.sp, color = SlateMuted)
+                    Text("হেডার", fontSize = 9.5.sp, color = SlateMuted)
                     FontSizeStepper(
                         value = cfg.headerPt,
                         minPt = 4.5f,
-                        maxPt = 14.0f,
+                        maxPt = 16.0f,
                         onChange = { onChange(cfg.copy(headerPt = it)) }
                     )
                 }
@@ -955,11 +950,11 @@ private fun TableFontPairCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text("তথ্য", fontSize = 10.sp, color = SlateMuted)
+                    Text("তথ্য", fontSize = 9.5.sp, color = SlateMuted)
                     FontSizeStepper(
                         value = cfg.bodyPt,
                         minPt = 4.5f,
-                        maxPt = 14.0f,
+                        maxPt = 16.0f,
                         onChange = { onChange(cfg.copy(bodyPt = it)) }
                     )
                 }
@@ -1003,37 +998,37 @@ private fun CompactPillStepper(
                 enabled = canDecrement,
                 color = if (canDecrement) TealSoft.copy(alpha = 0.7f) else Color.Transparent,
                 shape = RoundedCornerShape(topStart = 7.dp, bottomStart = 7.dp),
-                modifier = Modifier.defaultMinSize(minWidth = 28.dp, minHeight = 30.dp)
+                modifier = Modifier.defaultMinSize(minWidth = 26.dp, minHeight = 28.dp)
             ) {
-                Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 4.dp)) {
+                Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 3.dp)) {
                     Icon(
                         Icons.Rounded.Remove,
                         contentDescription = "কমান",
                         tint = if (canDecrement) TealDark else SlateMuted.copy(alpha = 0.4f),
-                        modifier = Modifier.size(14.dp)
+                        modifier = Modifier.size(13.dp)
                     )
                 }
             }
             Text(
                 text = valueLabel,
-                fontSize = 10.5.sp,
+                fontSize = 10.sp,
                 fontWeight = FontWeight.Bold,
                 color = SlateText,
-                modifier = Modifier.padding(horizontal = 6.dp)
+                modifier = Modifier.padding(horizontal = 5.dp)
             )
             Surface(
                 onClick = onIncrement,
                 enabled = canIncrement,
                 color = if (canIncrement) TealSoft.copy(alpha = 0.7f) else Color.Transparent,
                 shape = RoundedCornerShape(topEnd = 7.dp, bottomEnd = 7.dp),
-                modifier = Modifier.defaultMinSize(minWidth = 28.dp, minHeight = 30.dp)
+                modifier = Modifier.defaultMinSize(minWidth = 26.dp, minHeight = 28.dp)
             ) {
-                Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 4.dp)) {
+                Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 3.dp)) {
                     Icon(
                         Icons.Rounded.Add,
                         contentDescription = "বাড়ান",
                         tint = if (canIncrement) TealDark else SlateMuted.copy(alpha = 0.4f),
-                        modifier = Modifier.size(14.dp)
+                        modifier = Modifier.size(13.dp)
                     )
                 }
             }

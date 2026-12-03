@@ -97,7 +97,7 @@ fun ThisMonthGroupEditor(
     val ws = resolved.workingDayStats
     val m = r.meta
 
-    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
         ReturnSectionCard(
             title = "কার্যদিবস ও পাঠদিবস হিসাব (${r.monthTitleBn})",
             subtitle = "প্রথম পাতায় ১ থেকে ${bn(ws.totalDaysInMonth.toString())} তারিখের হিসাব প্রদর্শিত হবে"
@@ -211,7 +211,7 @@ fun HolidayLeaveGroupEditor(
         )
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
         ReturnSectionCard(
             title = "সাপ্তাহিক (শুক্র-শনি) ও সরকারি ছুটি",
             subtitle = "কর্মদিবসে ট্যাপ করে সরকারি ছুটি দিন/বাতিল করুন (১–১০ পরের মাস ২য় পাতার হাজিরার জন্য)"
@@ -444,7 +444,7 @@ fun TeacherAttendance11To10GroupEditor(
     }
     var editingCellPair by remember { mutableStateOf<Pair<MonthlyReturnTeacher, ReturnCalendarDay>?>(null) }
 
-    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
         ReturnSectionCard(
             title = "সময়সূচি ও কলাম সেটিংস",
             subtitle = "${resolved.cycleStartDateBn} হতে ${resolved.cycleEndDateBn} পর্যন্ত"
@@ -557,11 +557,11 @@ fun TeacherAttendance11To10GroupEditor(
                                 AttendanceDayStatus.PERSONAL_LEAVE, AttendanceDayStatus.OTHER_LEAVE -> TealSoft
                             },
                             border = BorderStroke(1.dp, SlateOutline),
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp)
+                            shape = RoundedCornerShape(9.dp),
+                            modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 44.dp)
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
@@ -569,7 +569,7 @@ fun TeacherAttendance11To10GroupEditor(
                                     Text(
                                         "${pad2Bn(day.day)} ${returnMonthNameBn(day.month)} (${dayShortBn(day.dayOfWeek)})",
                                         fontWeight = FontWeight.SemiBold,
-                                        fontSize = 12.5.sp,
+                                        fontSize = 12.sp,
                                         color = SlateText
                                     )
                                     Text(
@@ -578,7 +578,7 @@ fun TeacherAttendance11To10GroupEditor(
                                             status == AttendanceDayStatus.GOVT_HOLIDAY -> day.govtHolidayTitle ?: status.labelBn
                                             else -> status.labelBn
                                         },
-                                        fontSize = 10.5.sp,
+                                        fontSize = 10.sp,
                                         color = if (isHoliday) AmberNotice else EmeraldGrade
                                     )
                                 }
@@ -589,7 +589,7 @@ fun TeacherAttendance11To10GroupEditor(
                                         "—"
                                     },
                                     fontWeight = FontWeight.Bold,
-                                    fontSize = 12.sp,
+                                    fontSize = 11.5.sp,
                                     color = if (status == AttendanceDayStatus.PRESENT) TealDark else SlateMuted
                                 )
                             }
@@ -699,7 +699,7 @@ fun TeachersInfoGroupEditor(
     val m = r.meta
     var editingTeacher by remember { mutableStateOf<MonthlyReturnTeacher?>(null) }
 
-    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
         ReturnSectionCard(
             title = "পদসংখ্যা ও শূন্যপদ",
             subtitle = "কর্মরত: ${pad2Bn(r.teachers.size)} জন (স্বয়ংক্রিয়)"
@@ -765,7 +765,7 @@ fun TeachersInfoGroupEditor(
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Column(modifier = Modifier.padding(7.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -931,7 +931,7 @@ fun StudentsAndAttendanceGroupEditor(
     val g = resolved.studentGrandTotal
     val teachingDaysDefault = resolved.workingDayStats.effectiveTeachingDays
 
-    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
         ReturnSectionCard(
             title = "সারাংশ (স্বয়ংক্রিয় মোট)",
             subtitle = "মাসিক হাজিরা বসালে পাঠদিবস (${pad2Bn(teachingDaysDefault)} দিন) দিয়ে গড় ও হার অটো হিসাব হবে"
@@ -1097,7 +1097,7 @@ private fun ReturnSevenDayCalendarGrid(
                         Spacer(
                             modifier = Modifier
                                 .weight(1f)
-                                .height(39.dp)
+                                .height(34.dp)
                         )
                     } else {
                         val selected = isDaySelected(d)
@@ -1123,30 +1123,30 @@ private fun ReturnSevenDayCalendarGrid(
                             onClick = { if (!disabled) onDayClick(d) },
                             color = bg,
                             border = BorderStroke(1.dp, border),
-                            shape = RoundedCornerShape(8.dp),
+                            shape = RoundedCornerShape(7.dp),
                             modifier = Modifier
                                 .weight(1f)
-                                .defaultMinSize(minHeight = 39.dp)
+                                .defaultMinSize(minHeight = 34.dp)
                         ) {
                             Box(
                                 contentAlignment = Alignment.Center,
-                                modifier = Modifier.padding(vertical = 3.dp, horizontal = 2.dp)
+                                modifier = Modifier.padding(vertical = 2.dp, horizontal = 2.dp)
                             ) {
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                     Text(
                                         text = pad2Bn(d.day),
                                         fontWeight = FontWeight.Bold,
-                                        fontSize = 11.5.sp,
+                                        fontSize = 11.sp,
                                         color = txtColor,
-                                        lineHeight = 13.sp
+                                        lineHeight = 12.sp
                                     )
                                     if (sub.isNotBlank()) {
                                         Text(
                                             text = sub,
-                                            fontSize = 8.sp,
+                                            fontSize = 7.5.sp,
                                             color = txtColor,
                                             maxLines = 1,
-                                            lineHeight = 9.sp
+                                            lineHeight = 8.5.sp
                                         )
                                     }
                                 }
