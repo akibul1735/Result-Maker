@@ -267,7 +267,7 @@ data class MonthlyReturnSchoolMeta(
     val minTeacherSlots: Int = 7,
     val trimEmptyTeacherSlots: Boolean = false,
     val showEnglishMonthInAttendanceCorner: Boolean = false,
-    val bnFontId: String = "nikosh",
+    val bnFontId: String = "sutonny_mj",
     val enFontId: String = "arimo",
     val fontSizes: MonthlyReturnFontSizeSettings = MonthlyReturnFontSizeSettings()
 )
@@ -278,21 +278,21 @@ data class ReturnTableFontConfig(
 )
 
 data class MonthlyReturnFontSizeSettings(
-    val topHeaderTitlePt: Float = 10.6f,
-    val topSchoolNamePt: Float = 13.2f,
-    val addressStripPt: Float = 7.3f,
-    val upperMeta: ReturnTableFontConfig = ReturnTableFontConfig(headerPt = 6.4f, bodyPt = 6.5f),
-    val teacherTable: ReturnTableFontConfig = ReturnTableFontConfig(headerPt = 6.2f, bodyPt = 6.5f),
-    val schoolInfoTable: ReturnTableFontConfig = ReturnTableFontConfig(headerPt = 6.6f, bodyPt = 6.0f),
-    val studentTable: ReturnTableFontConfig = ReturnTableFontConfig(headerPt = 5.9f, bodyPt = 6.1f),
-    val surveyTable: ReturnTableFontConfig = ReturnTableFontConfig(headerPt = 5.7f, bodyPt = 6.0f),
-    val bottomSmallTables: ReturnTableFontConfig = ReturnTableFontConfig(headerPt = 6.3f, bodyPt = 6.1f),
-    val dropoutTable: ReturnTableFontConfig = ReturnTableFontConfig(headerPt = 5.8f, bodyPt = 6.4f),
-    val attendanceTable: ReturnTableFontConfig = ReturnTableFontConfig(headerPt = 6.3f, bodyPt = 6.3f),
-    val readingTable: ReturnTableFontConfig = ReturnTableFontConfig(headerPt = 6.0f, bodyPt = 6.3f),
-    val lastExamTable: ReturnTableFontConfig = ReturnTableFontConfig(headerPt = 6.0f, bodyPt = 6.2f),
-    val baselineTable: ReturnTableFontConfig = ReturnTableFontConfig(headerPt = 5.9f, bodyPt = 6.2f),
-    val footerAndAttestationPt: Float = 6.8f
+    val topHeaderTitlePt: Float = 12.0f,
+    val topSchoolNamePt: Float = 15.2f,
+    val addressStripPt: Float = 8.6f,
+    val upperMeta: ReturnTableFontConfig = ReturnTableFontConfig(headerPt = 7.4f, bodyPt = 7.4f),
+    val teacherTable: ReturnTableFontConfig = ReturnTableFontConfig(headerPt = 7.2f, bodyPt = 7.4f),
+    val schoolInfoTable: ReturnTableFontConfig = ReturnTableFontConfig(headerPt = 7.5f, bodyPt = 7.3f),
+    val studentTable: ReturnTableFontConfig = ReturnTableFontConfig(headerPt = 7.0f, bodyPt = 7.3f),
+    val surveyTable: ReturnTableFontConfig = ReturnTableFontConfig(headerPt = 6.9f, bodyPt = 7.3f),
+    val bottomSmallTables: ReturnTableFontConfig = ReturnTableFontConfig(headerPt = 7.3f, bodyPt = 7.4f),
+    val dropoutTable: ReturnTableFontConfig = ReturnTableFontConfig(headerPt = 7.0f, bodyPt = 7.4f),
+    val attendanceTable: ReturnTableFontConfig = ReturnTableFontConfig(headerPt = 7.4f, bodyPt = 7.6f),
+    val readingTable: ReturnTableFontConfig = ReturnTableFontConfig(headerPt = 7.1f, bodyPt = 7.5f),
+    val lastExamTable: ReturnTableFontConfig = ReturnTableFontConfig(headerPt = 7.0f, bodyPt = 7.4f),
+    val baselineTable: ReturnTableFontConfig = ReturnTableFontConfig(headerPt = 7.0f, bodyPt = 7.4f),
+    val footerAndAttestationPt: Float = 7.8f
 )
 
 data class MonthlyReturnReport(

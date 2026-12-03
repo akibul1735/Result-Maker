@@ -109,7 +109,7 @@ object MonthlyReturnLocalStore {
                 month = month,
                 meta = MonthlyReturnSchoolMeta(
                     schoolName = fallbackSettings.school,
-                    bnFontId = "nikosh",
+                    bnFontId = "sutonny_mj",
                     enFontId = "arimo"
                 )
             )
@@ -172,7 +172,7 @@ object MonthlyReturnLocalStore {
     }
 
     fun encodeReportJson(r: MonthlyReturnReport): JSONObject = JSONObject().apply {
-        put("schemaVersion", 2)
+        put("schemaVersion", 3)
         put("year", r.year)
         put("month", r.month)
         put("manualWorkingDays", r.manualWorkingDays ?: JSONObject.NULL)
@@ -436,9 +436,13 @@ object MonthlyReturnLocalStore {
         }
 
         val schemaVersion = o.optInt("schemaVersion", 1)
-        val rawBnFont = mo.optString("bnFontId", "nikosh").ifBlank { "nikosh" }
+        val rawBnFont = mo.optString("bnFontId", "sutonny_mj").ifBlank { "sutonny_mj" }
         val rawEnFont = mo.optString("enFontId", "arimo").ifBlank { "arimo" }
-        val resolvedBnFont = if (schemaVersion < 2 && rawBnFont == "noto_serif") "nikosh" else rawBnFont
+        val resolvedBnFont = if (schemaVersion < 3 && (rawBnFont == "noto_serif" || rawBnFont == "nikosh")) {
+            "sutonny_mj"
+        } else {
+            rawBnFont
+        }
         val resolvedEnFont = if (schemaVersion < 2 && rawEnFont == "times_new_roman") "arimo" else rawEnFont
 
         val meta = MonthlyReturnSchoolMeta(
@@ -503,7 +507,7 @@ object MonthlyReturnLocalStore {
             showEnglishMonthInAttendanceCorner = mo.optBoolean("showEnglishMonthInAttendanceCorner", false),
             bnFontId = resolvedBnFont,
             enFontId = resolvedEnFont,
-            fontSizes = decodeFontSizes(mo.optJSONObject("fontSizes"))
+            fontSizes = decodeFontSizes(mo.optJSONObject("fontSizes"), upgradeLegacySizes = schemaVersion < 3)
         )
 
         val teachers = buildList {
@@ -744,16 +748,23 @@ object MonthlyReturnLocalStore {
         }
     }
 
-    private fun decodeFontSizes(obj: JSONObject?): MonthlyReturnFontSizeSettings {
+    private fun decodeFontSizes(
+        obj: JSONObject?,
+        upgradeLegacySizes: Boolean = false
+    ): MonthlyReturnFontSizeSettings {
         val def = MonthlyReturnFontSizeSettings()
         if (obj == null) return def
-        fun floatOf(key: String, fallback: Float): Float =
-            obj.optDouble(key, fallback.toDouble()).toFloat().coerceIn(4.5f, 18.0f)
+        fun floatOf(key: String, fallback: Float): Float {
+            val v = obj.optDouble(key, fallback.toDouble()).toFloat().coerceIn(4.5f, 20.0f)
+            return if (upgradeLegacySizes && v < fallback) fallback else v
+        }
         fun cfgOf(key: String, fallback: ReturnTableFontConfig): ReturnTableFontConfig {
             val sub = obj.optJSONObject(key) ?: return fallback
+            val hRaw = sub.optDouble("h", fallback.headerPt.toDouble()).toFloat().coerceIn(4.5f, 14.0f)
+            val bRaw = sub.optDouble("b", fallback.bodyPt.toDouble()).toFloat().coerceIn(4.5f, 14.0f)
             return ReturnTableFontConfig(
-                headerPt = sub.optDouble("h", fallback.headerPt.toDouble()).toFloat().coerceIn(4.5f, 14.0f),
-                bodyPt = sub.optDouble("b", fallback.bodyPt.toDouble()).toFloat().coerceIn(4.5f, 14.0f)
+                headerPt = if (upgradeLegacySizes && hRaw < fallback.headerPt) fallback.headerPt else hRaw,
+                bodyPt = if (upgradeLegacySizes && bRaw < fallback.bodyPt) fallback.bodyPt else bRaw
             )
         }
         return MonthlyReturnFontSizeSettings(

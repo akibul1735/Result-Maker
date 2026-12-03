@@ -212,30 +212,39 @@ class MonthlyReturnPlannerTest {
     }
 
     @Test
-    fun defaultReturnFontIsNikoshArimoAndUpgradesLegacyV1Only() {
+    fun defaultReturnFontIsSutonnyMjArimoAndUpgradesLegacyV1AndV2() {
         val defaultMeta = MonthlyReturnSchoolMeta()
-        assertEquals("nikosh", defaultMeta.bnFontId)
+        assertEquals("sutonny_mj", defaultMeta.bnFontId)
         assertEquals("arimo", defaultMeta.enFontId)
 
-        // Legacy schemaVersion 1 with old template default upgrades to nikosh + arimo
+        // Legacy schemaVersion 1 with old template default upgrades to sutonny_mj + arimo
         val legacyV1 = """
             {"schemaVersion":1,"year":2026,"month":12,"meta":{"bnFontId":"noto_serif","enFontId":"times_new_roman"}}
         """.trimIndent()
-        val upgraded = MonthlyReturnLocalStore.decodeReportJson(legacyV1)
-        assertEquals("nikosh", upgraded.meta.bnFontId)
-        assertEquals("arimo", upgraded.meta.enFontId)
+        val upgradedV1 = MonthlyReturnLocalStore.decodeReportJson(legacyV1)
+        assertEquals("sutonny_mj", upgradedV1.meta.bnFontId)
+        assertEquals("arimo", upgradedV1.meta.enFontId)
 
-        // User-selected fonts in schemaVersion 2 stay preserved
-        val customV2 = MonthlyReturnReport(
+        // Legacy schemaVersion 2 with nikosh and small font sizes upgrades to sutonny_mj + tuned v3 defaults
+        val legacyV2 = """
+            {"schemaVersion":2,"year":2026,"month":12,"meta":{"bnFontId":"nikosh","enFontId":"arimo","fontSizes":{"topHeaderTitlePt":10.6,"schoolInfoTable":{"h":6.6,"b":6.0}}}}
+        """.trimIndent()
+        val upgradedV2 = MonthlyReturnLocalStore.decodeReportJson(legacyV2)
+        assertEquals("sutonny_mj", upgradedV2.meta.bnFontId)
+        assertEquals(MonthlyReturnFontSizeSettings().topHeaderTitlePt, upgradedV2.meta.fontSizes.topHeaderTitlePt, 0.01f)
+        assertEquals(MonthlyReturnFontSizeSettings().schoolInfoTable.bodyPt, upgradedV2.meta.fontSizes.schoolInfoTable.bodyPt, 0.01f)
+
+        // User-selected fonts in schemaVersion 3 stay preserved
+        val customV3 = MonthlyReturnReport(
             year = 2026,
             month = 12,
             meta = MonthlyReturnSchoolMeta(bnFontId = "noto_serif", enFontId = "times_new_roman")
         )
-        val decodedV2 = MonthlyReturnLocalStore.decodeReportJson(
-            MonthlyReturnLocalStore.encodeReportJson(customV2).toString()
+        val decodedV3 = MonthlyReturnLocalStore.decodeReportJson(
+            MonthlyReturnLocalStore.encodeReportJson(customV3).toString()
         )
-        assertEquals("noto_serif", decodedV2.meta.bnFontId)
-        assertEquals("times_new_roman", decodedV2.meta.enFontId)
+        assertEquals("noto_serif", decodedV3.meta.bnFontId)
+        assertEquals("times_new_roman", decodedV3.meta.enFontId)
     }
 
     @Test

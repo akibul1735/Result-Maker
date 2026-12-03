@@ -643,21 +643,21 @@ fun MiscAndPdfSettingsGroupEditor(
                     label = "উপরের শিরোনাম (উপজেলা অফিস)",
                     value = fs.topHeaderTitlePt,
                     minPt = 7.0f,
-                    maxPt = 14.0f,
+                    maxPt = 16.0f,
                     onChange = { v -> updateFs { it.copy(topHeaderTitlePt = v) } }
                 )
                 SingleFontSizeRow(
                     label = "বিদ্যালয়ের নাম (মূল শিরোনাম)",
                     value = fs.topSchoolNamePt,
                     minPt = 9.0f,
-                    maxPt = 17.0f,
+                    maxPt = 19.0f,
                     onChange = { v -> updateFs { it.copy(topSchoolNamePt = v) } }
                 )
                 SingleFontSizeRow(
                     label = "ঠিকানা সারি (গ্রাম..ই-মেইল)",
                     value = fs.addressStripPt,
                     minPt = 5.0f,
-                    maxPt = 10.5f,
+                    maxPt = 12.0f,
                     onChange = { v -> updateFs { it.copy(addressStripPt = v) } }
                 )
 
@@ -721,7 +721,7 @@ fun MiscAndPdfSettingsGroupEditor(
                     label = "পৃষ্ঠা ২ স্বাক্ষর ও প্রত্যয়ন লেখা",
                     value = fs.footerAndAttestationPt,
                     minPt = 5.0f,
-                    maxPt = 10.5f,
+                    maxPt = 12.0f,
                     onChange = { v -> updateFs { it.copy(footerAndAttestationPt = v) } }
                 )
             }
@@ -946,7 +946,7 @@ private fun TableFontPairCard(
                     FontSizeStepper(
                         value = cfg.headerPt,
                         minPt = 4.5f,
-                        maxPt = 12.0f,
+                        maxPt = 14.0f,
                         onChange = { onChange(cfg.copy(headerPt = it)) }
                     )
                 }
@@ -959,7 +959,7 @@ private fun TableFontPairCard(
                     FontSizeStepper(
                         value = cfg.bodyPt,
                         minPt = 4.5f,
-                        maxPt = 12.0f,
+                        maxPt = 14.0f,
                         onChange = { onChange(cfg.copy(bodyPt = it)) }
                     )
                 }
