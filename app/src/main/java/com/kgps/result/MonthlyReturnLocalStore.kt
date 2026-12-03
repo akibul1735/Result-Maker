@@ -22,6 +22,7 @@ object MonthlyReturnLocalStore {
     private const val KEY_ACTIVE_YEAR = "active_year"
     private const val KEY_ACTIVE_MONTH = "active_month"
     private const val KEY_SAMPLE_PREFILL_APPLIED = "sample_prefill_applied_v1"
+    private const val KEY_SAMPLE_PREFILL_APPLIED_V2 = "sample_prefill_applied_v2"
     private const val KEY_SAMPLE_PREFILL_CLEARED = "sample_prefill_cleared_v1"
 
     private fun dir(ctx: Context): File =
@@ -84,8 +85,22 @@ object MonthlyReturnLocalStore {
         return (1 until month).mapNotNull { m -> loadOrNull(ctx, year, m) }
     }
 
+    internal fun isSubstantivelyEmptyDraft(r: MonthlyReturnReport): Boolean {
+        val hasStudents = r.studentRows.any {
+            it.totalStudents > 0 || it.monthlyPresentBoysSum > 0 || it.monthlyPresentGirlsSum > 0 ||
+                it.manualAvgBoys > 0 || it.manualAvgGirls > 0
+        }
+        val hasSurvey = r.surveyRows.any { it.surveyedBoys > 0 || it.surveyedGirls > 0 }
+        val hasReading = r.readingRows.any { it.studentCount > 0 }
+        val hasExam = r.lastExamRows.any { it.admittedTotal > 0 || it.appearedTotal > 0 }
+        val hasBaseline = r.baselineRows.any { it.admittedCount > 0 }
+        val hasDropout = (r.dropoutSummary.enrolled5YearsAgoBoys + r.dropoutSummary.enrolled5YearsAgoGirls) > 0
+        return r.teachers.isEmpty() && !hasStudents && !hasSurvey && !hasReading && !hasExam && !hasBaseline && !hasDropout
+    }
+
     /**
-     * নির্দিষ্ট মাস লোড করে; প্রথমবার ব্যবহারে নমুনা তথ্য স্বয়ংক্রিয়ভাবে প্রিফিল করে (সম্পাদনাযোগ্য),
+     * নির্দিষ্ট মাস লোড করে; প্রথমবার ব্যবহারে (বা কেবল ফাঁকা/অসম্পূর্ণ ড্রাফট থাকলে)
+     * নমুনা তথ্য স্বয়ংক্রিয়ভাবে প্রিফিল করে (সম্পাদনাযোগ্য),
      * নাহলে পূর্ববর্তী সংরক্ষিত মাস থেকে স্থায়ী তথ্য কপি করে অথবা ফাঁকা রিটার্ন তৈরি করে।
      */
     fun loadOrInitializeMonth(
@@ -95,23 +110,54 @@ object MonthlyReturnLocalStore {
         fallbackSettings: Settings
     ): MonthlyReturnReport {
         val prefs = ctx.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val prefillApplied = prefs.getBoolean(KEY_SAMPLE_PREFILL_APPLIED, false)
+        val prefillAppliedV2 = prefs.getBoolean(KEY_SAMPLE_PREFILL_APPLIED_V2, false)
         val prefillCleared = prefs.getBoolean(KEY_SAMPLE_PREFILL_CLEARED, false)
         val existing = loadOrNull(ctx, year, month)
 
-        if (!prefillApplied && !prefillCleared) {
-            val isEmptyDraft = existing == null || (
-                existing.teachers.isEmpty() &&
-                    existing.meta.schoolName.isBlank() &&
-                    existing.studentRows.sumOf { it.totalStudents } == 0
-                )
+        if (!prefillAppliedV2 && !prefillCleared) {
+            val isEmptyDraft = existing == null || isSubstantivelyEmptyDraft(existing)
             if (isEmptyDraft) {
-                val seeded = samplePrefilledMonthlyReturn(year, month)
+                val baseSample = samplePrefilledMonthlyReturn(year, month)
+                val seeded = if (existing != null) {
+                    baseSample.copy(
+                        meta = baseSample.meta.copy(
+                            scheduleCode = existing.meta.scheduleCode.ifBlank { baseSample.meta.scheduleCode },
+                            defaultInTime = existing.meta.defaultInTime.ifBlank { baseSample.meta.defaultInTime },
+                            defaultOutTime = existing.meta.defaultOutTime.ifBlank { baseSample.meta.defaultOutTime },
+                            minTeacherSlots = existing.meta.minTeacherSlots.coerceIn(1, 20),
+                            trimEmptyTeacherSlots = existing.meta.trimEmptyTeacherSlots,
+                            showEnglishMonthInAttendanceCorner = existing.meta.showEnglishMonthInAttendanceCorner,
+                            bnFontId = existing.meta.bnFontId.ifBlank { baseSample.meta.bnFontId },
+                            enFontId = existing.meta.enFontId.ifBlank { baseSample.meta.enFontId },
+                            fontSizes = existing.meta.fontSizes
+                        )
+                    )
+                } else {
+                    baseSample
+                }
+
+                // পূর্বের অসম্পূর্ণ ফাঁকা ড্রাফট ফাইলগুলো পরিষ্কার করি যেন মাস বদলালে ফাঁকা ফাইল ফিরে না আসে
+                val activeName = monthFile(ctx, year, month).name
+                dir(ctx).listFiles { _, name ->
+                    name.startsWith("return_") && name.endsWith(".json") && name != activeName
+                }?.forEach { otherFile ->
+                    val other = runCatching { decodeReportJson(otherFile.readText(Charsets.UTF_8)) }.getOrNull()
+                    if (other != null && isSubstantivelyEmptyDraft(other)) {
+                        otherFile.delete()
+                    }
+                }
+
                 saveMonth(ctx, seeded)
-                prefs.edit().putBoolean(KEY_SAMPLE_PREFILL_APPLIED, true).apply()
+                prefs.edit()
+                    .putBoolean(KEY_SAMPLE_PREFILL_APPLIED, true)
+                    .putBoolean(KEY_SAMPLE_PREFILL_APPLIED_V2, true)
+                    .apply()
                 return seeded
             }
-            prefs.edit().putBoolean(KEY_SAMPLE_PREFILL_APPLIED, true).apply()
+            prefs.edit()
+                .putBoolean(KEY_SAMPLE_PREFILL_APPLIED, true)
+                .putBoolean(KEY_SAMPLE_PREFILL_APPLIED_V2, true)
+                .apply()
         }
 
         if (existing != null) return existing
@@ -159,6 +205,7 @@ object MonthlyReturnLocalStore {
         ctx.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .putBoolean(KEY_SAMPLE_PREFILL_APPLIED, true)
+            .putBoolean(KEY_SAMPLE_PREFILL_APPLIED_V2, true)
             .putBoolean(KEY_SAMPLE_PREFILL_CLEARED, true)
             .putInt(KEY_ACTIVE_YEAR, activeYear.coerceIn(2020, 2050))
             .putInt(KEY_ACTIVE_MONTH, activeMonth.coerceIn(1, 12))

@@ -352,4 +352,28 @@ class MonthlyReturnPlannerTest {
         assertEquals("ICT, গণিত", mergeCommaSuggestion("ICT", "গণিত"))
         assertEquals("ICT, গণিত", mergeCommaSuggestion("ICT, গণিত", "ICT"))
     }
+
+    @Test
+    fun stubDraftWithOnlySchoolNameStillCountsAsSubstantivelyEmptyForSamplePrefill() {
+        val stubWithSchoolNameOnly = blankMonthlyReturnReport(2026, 11).copy(
+            meta = MonthlyReturnSchoolMeta(
+                schoolName = "৩৮ নং কটুরাকান্দি সরকারি প্রাথমিক বিদ্যালয়",
+                schoolNumber = "৩৮",
+                distanceFromUpazila = "৪"
+            )
+        )
+        assertTrue(MonthlyReturnLocalStore.isSubstantivelyEmptyDraft(stubWithSchoolNameOnly))
+
+        val withTeachers = stubWithSchoolNameOnly.copy(
+            teachers = listOf(MonthlyReturnTeacher(id = "t1", nameAndMobile = "শাহনাজ পারভীন"))
+        )
+        assertFalse(MonthlyReturnLocalStore.isSubstantivelyEmptyDraft(withTeachers))
+
+        val withStudents = stubWithSchoolNameOnly.copy(
+            studentRows = defaultStudentRows().mapIndexed { idx, row ->
+                if (idx == 1) row.copy(boys = 10, girls = 10) else row
+            }
+        )
+        assertFalse(MonthlyReturnLocalStore.isSubstantivelyEmptyDraft(withStudents))
+    }
 }
