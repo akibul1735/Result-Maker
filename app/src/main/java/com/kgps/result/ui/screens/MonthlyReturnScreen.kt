@@ -1,59 +1,72 @@
-@file:OptIn(ExperimentalLayoutApi::class)
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 
 package com.kgps.result.ui.screens
 
-import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.EditNote
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.rounded.CalendarMonth
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudDownload
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Print
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.UnfoldLess
+import androidx.compose.material.icons.rounded.UnfoldMore
 import androidx.compose.material.icons.rounded.ViewAgenda
 import androidx.compose.material.icons.rounded.ViewList
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -64,49 +77,69 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
-import com.kgps.result.MonthlyReturnImportOptions
 import com.kgps.result.MonthlyReturnLocalStore
-import com.kgps.result.MonthlyReturnPdfGen
 import com.kgps.result.MonthlyReturnPlanner
 import com.kgps.result.MonthlyReturnReport
-import com.kgps.result.RETURN_MONTH_NAMES_BN
 import com.kgps.result.ResolvedMonthlyReturn
-import com.kgps.result.SavedMonthlyReturnSummary
 import com.kgps.result.Settings
 import com.kgps.result.Student
 import com.kgps.result.bn
-import com.kgps.result.pad2Bn
 import com.kgps.result.returnMonthNameBn
-import com.kgps.result.ui.theme.EmeraldGrade
-import com.kgps.result.ui.theme.RoseDanger
 import com.kgps.result.ui.theme.SlateBg
 import com.kgps.result.ui.theme.SlateMuted
 import com.kgps.result.ui.theme.SlateOutline
-import com.kgps.result.ui.theme.SlateSurfaceVariant
 import com.kgps.result.ui.theme.SlateText
 import com.kgps.result.ui.theme.TealContainer
 import com.kgps.result.ui.theme.TealDark
 import com.kgps.result.ui.theme.TealPrimary
 import com.kgps.result.ui.theme.TealSoft
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
+import java.util.Locale
+import kotlin.math.abs
+
+private data class ReturnBottomTabItem(
+    val index: Int,
+    val label: String,
+    val panelTitle: String,
+    val activeIcon: ImageVector,
+    val inactiveIcon: ImageVector
+)
+
+private val RETURN_BOTTOM_TABS = listOf(
+    ReturnBottomTabItem(
+        index = 0,
+        label = "তথ্যাবলী",
+        panelTitle = "রিটার্নের তথ্যাবলী",
+        activeIcon = Icons.Rounded.EditNote,
+        inactiveIcon = Icons.Outlined.EditNote
+    ),
+    ReturnBottomTabItem(
+        index = 1,
+        label = "সেটিংস ও ফন্ট",
+        panelTitle = "সেটিংস, ফন্ট ও প্রত্যয়ন (লাইভ)",
+        activeIcon = Icons.Rounded.Tune,
+        inactiveIcon = Icons.Outlined.Tune
+    )
+)
 
 @Composable
 fun MonthlyReturnScreen(
@@ -119,6 +152,7 @@ fun MonthlyReturnScreen(
     modifier: Modifier = Modifier
 ) {
     val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
 
     var activeYm by remember { mutableStateOf(MonthlyReturnLocalStore.loadActiveYearMonth(ctx)) }
     var report by remember {
@@ -135,14 +169,27 @@ fun MonthlyReturnScreen(
         MonthlyReturnPlanner.resolve(report, earlierMonths)
     }
 
-    var activeTab by remember { mutableIntStateOf(0) } // 0 = তথ্য এন্ট্রি, 1 = PDF প্রিভিউ
+    // null = full preview only; 0 = তথ্যাবলী overlay; 1 = সেটিংস ও ফন্ট overlay
+    var openTab by remember { mutableStateOf<Int?>(null) }
     var activeGroup by remember { mutableStateOf<MonthlyReturnGroupId?>(null) }
     var showAllGroupsExpanded by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var showMonthManagerDialog by remember { mutableStateOf(false) }
     var showImportDialog by remember { mutableStateOf(false) }
-    var previewPageIdx by remember { mutableIntStateOf(0) }
     var showFullscreenPreview by remember { mutableStateOf(false) }
+
+    var panelHeightFraction by remember { mutableFloatStateOf(0.50f) }
+    var isCustomPanelHeight by remember { mutableStateOf(false) }
+    var previewViewportHeightPx by remember { mutableIntStateOf(0) }
+    var previewZoomScale by remember { mutableFloatStateOf(1f) }
+    var previewPanOffset by remember { mutableStateOf(Offset.Zero) }
+    var previewPageBoxSize by remember { mutableStateOf(IntSize.Zero) }
+
+    val pagerState = rememberPagerState(pageCount = { 2 })
+    LaunchedEffect(pagerState.currentPage) {
+        previewZoomScale = 1f
+        previewPanOffset = Offset.Zero
+    }
 
     fun updateReport(next: MonthlyReturnReport) {
         val stamped = next.copy(updatedAtMs = System.currentTimeMillis())
@@ -170,304 +217,604 @@ fun MonthlyReturnScreen(
         savedMonths = MonthlyReturnLocalStore.listSavedMonths(ctx)
     }
 
-    BackHandler(enabled = showFullscreenPreview || activeGroup != null) {
-        when {
-            showFullscreenPreview -> showFullscreenPreview = false
-            activeGroup != null -> activeGroup = null
-        }
+    // Back priority: fullscreen -> zoomed preview -> activeGroup -> openTab -> onBack
+    BackHandler(enabled = !showFullscreenPreview && previewZoomScale > 1.02f) {
+        previewZoomScale = 1f
+        previewPanOffset = Offset.Zero
+    }
+    BackHandler(enabled = !showFullscreenPreview && previewZoomScale <= 1.02f && openTab == 0 && activeGroup != null) {
+        activeGroup = null
+    }
+    BackHandler(enabled = !showFullscreenPreview && previewZoomScale <= 1.02f && openTab != null && !(openTab == 0 && activeGroup != null)) {
+        openTab = null
+    }
+    BackHandler(enabled = !showFullscreenPreview && previewZoomScale <= 1.02f && openTab == null) {
+        onBack()
     }
 
-    Column(
+    val dataGroups = remember {
+        MonthlyReturnGroupId.entries.filter { it != MonthlyReturnGroupId.MISC_SETTINGS }
+    }
+
+    val density = LocalDensity.current
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .background(SlateBg)
     ) {
-        // Top Utility Bar: Month Picker + App Importer + PDF Quick Actions
-        Surface(
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, SlateOutline),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+        val maxPanelHeight = (maxHeight * 0.90f).coerceAtLeast(240.dp)
+        val overlayTargetHeight = if (previewViewportHeightPx > 0) {
+            with(density) { (previewViewportHeightPx * panelHeightFraction).toDp() }
+                .coerceIn(170.dp, maxPanelHeight)
+        } else {
+            (maxHeight * panelHeightFraction).coerceIn(170.dp, maxPanelHeight)
+        }
+
+        Column(modifier = Modifier.fillMaxSize()) {
+            // 1. Compact Single-Row Top Bar
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, SlateOutline),
+                shape = RoundedCornerShape(9.dp),
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 6.dp, vertical = 3.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Surface(
                         onClick = { showMonthManagerDialog = true },
                         color = TealSoft,
                         border = BorderStroke(1.dp, TealContainer),
-                        shape = RoundedCornerShape(10.dp),
+                        shape = RoundedCornerShape(8.dp),
                         modifier = Modifier
                             .weight(1f)
-                            .defaultMinSize(minHeight = 44.dp)
+                            .defaultMinSize(minHeight = 40.dp)
                             .testTag("monthly_return_month_btn")
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(7.dp)
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Icon(Icons.Rounded.CalendarMonth, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(18.dp))
+                            Icon(
+                                Icons.Rounded.CalendarMonth,
+                                contentDescription = "মাস পরিবর্তন",
+                                tint = TealPrimary,
+                                modifier = Modifier.size(16.dp)
+                            )
                             Column(Modifier.weight(1f)) {
                                 Text(
                                     text = report.monthTitleBn,
                                     fontWeight = FontWeight.Bold,
-                                    fontSize = 13.5.sp,
+                                    fontSize = 12.sp,
                                     color = TealDark,
-                                    maxLines = 1
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
+                                val pageLbl = if (pagerState.currentPage == 0) "মূল রিটার্ন" else "হাজিরা"
                                 Text(
-                                    text = "সংরক্ষিত ${bn(savedMonths.size.toString())} মাস · ট্যাপ করে পরিবর্তন",
-                                    fontSize = 10.sp,
+                                    text = "পৃষ্ঠা ${bn((pagerState.currentPage + 1).toString())}/২ ($pageLbl) · ${bn(savedMonths.size.toString())} মাস",
+                                    fontSize = 9.sp,
                                     color = SlateMuted,
-                                    maxLines = 1
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
                     }
 
-                    OutlinedButton(
+                    IconButton(
                         onClick = { showImportDialog = true },
-                        shape = RoundedCornerShape(10.dp),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                         modifier = Modifier
-                            .defaultMinSize(minHeight = 44.dp)
+                            .size(40.dp)
                             .testTag("monthly_return_import_btn")
                     ) {
-                        Icon(Icons.Rounded.CloudDownload, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(5.dp))
-                        Text("অ্যাপ থেকে আনুন", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                        Icon(
+                            Icons.Rounded.CloudDownload,
+                            contentDescription = "অ্যাপ থেকে আনুন",
+                            tint = TealPrimary,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
+
+                    IconButton(
+                        onClick = { onPrint(resolved, "Monthly_Return_${report.monthKey}") },
+                        modifier = Modifier
+                            .size(40.dp)
+                            .testTag("monthly_return_print_btn")
+                    ) {
+                        Icon(
+                            Icons.Rounded.Print,
+                            contentDescription = "প্রিন্ট করুন",
+                            tint = TealPrimary,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
+
+                    Button(
+                        onClick = { onExportPdf(resolved, "Monthly_Return_${report.monthKey}.pdf") },
+                        colors = ButtonDefaults.buttonColors(containerColor = TealPrimary),
+                        shape = RoundedCornerShape(8.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                        modifier = Modifier
+                            .height(36.dp)
+                            .testTag("monthly_return_export_pdf_btn")
+                    ) {
+                        Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(3.dp))
+                        Text("PDF", fontWeight = FontWeight.Bold, fontSize = 11.5.sp)
                     }
                 }
+            }
 
-                // Mode Switcher: তথ্য ও গ্রুপ vs PDF প্রিভিউ ও প্রিন্ট
-                Surface(
-                    color = SlateSurfaceVariant,
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.fillMaxWidth()
+            // 2. Preview-First Viewport + Floating Resizable Overlay Panel
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .onSizeChanged { previewViewportHeightPx = it.height }
+            ) {
+                // Full-area 2-Page Live Preview
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(top = 3.dp, bottom = 2.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Row(
-                        modifier = Modifier.padding(3.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        listOf(
-                            0 to "তথ্য ও গ্রুপ (${bn(MonthlyReturnGroupId.entries.size.toString())})",
-                            1 to "PDF প্রিভিউ ও প্রিন্ট"
-                        ).forEach { (idx, lbl) ->
-                            val sel = activeTab == idx
-                            Surface(
-                                onClick = {
-                                    activeTab = idx
-                                    if (idx == 1) activeGroup = null
+                    HorizontalPager(
+                        state = pagerState,
+                        userScrollEnabled = previewZoomScale <= 1.02f,
+                        pageSpacing = 12.dp,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .testTag("monthly_return_preview_pager")
+                    ) { pageIdx ->
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clipToBounds()
+                                .onSizeChanged { previewPageBoxSize = it }
+                                .padding(horizontal = 4.dp)
+                                .pointerInput(pageIdx) {
+                                    val touchSlop = viewConfiguration.touchSlop
+                                    awaitEachGesture {
+                                        val firstDown = awaitFirstDown(requireUnconsumed = false)
+                                        var wasMultiTouch = false
+                                        var movedBeyondSlop = false
+                                        var upTimeMillis = firstDown.uptimeMillis
+                                        var lastPointerWasUp = false
+                                        do {
+                                            val event = awaitPointerEvent()
+                                            val pointerCount = event.changes.count { it.pressed }
+                                            if (pointerCount >= 2) wasMultiTouch = true
+                                            event.changes.firstOrNull { it.id == firstDown.id }?.let { ch ->
+                                                if ((ch.position - firstDown.position).getDistance() > touchSlop) {
+                                                    movedBeyondSlop = true
+                                                }
+                                                if (!ch.pressed) {
+                                                    upTimeMillis = ch.uptimeMillis
+                                                    lastPointerWasUp = true
+                                                }
+                                            }
+                                            val zoomChange = event.calculateZoom()
+                                            val panChange = event.calculatePan()
+                                            if (pointerCount >= 2 || previewZoomScale > 1.02f) {
+                                                val nextScale = (previewZoomScale * zoomChange).coerceIn(1f, 4.5f)
+                                                if (nextScale <= 1.02f) {
+                                                    previewZoomScale = 1f
+                                                    previewPanOffset = Offset.Zero
+                                                } else {
+                                                    previewZoomScale = nextScale
+                                                    val w = previewPageBoxSize.width.toFloat().coerceAtLeast(1f)
+                                                    val h = previewPageBoxSize.height.toFloat().coerceAtLeast(1f)
+                                                    val maxX = (w * (nextScale - 1f)) / 2f + w * 0.15f
+                                                    val maxY = (h * (nextScale - 1f)) / 2f + h * 0.48f
+                                                    val nextOff = previewPanOffset + panChange
+                                                    previewPanOffset = Offset(
+                                                        x = nextOff.x.coerceIn(-maxX, maxX),
+                                                        y = nextOff.y.coerceIn(-maxY, maxY)
+                                                    )
+                                                }
+                                                if (pointerCount >= 2 || abs(zoomChange - 1f) > 0.01f || movedBeyondSlop) {
+                                                    event.changes.forEach { it.consume() }
+                                                }
+                                            }
+                                        } while (event.changes.any { it.pressed })
+
+                                        val tapDuration = upTimeMillis - firstDown.uptimeMillis
+                                        if (!wasMultiTouch && !movedBeyondSlop && lastPointerWasUp && tapDuration < 450L) {
+                                            showFullscreenPreview = true
+                                        }
+                                    }
                                 },
-                                color = if (sel) Color.White else Color.Transparent,
-                                shadowElevation = if (sel) 1.dp else 0.dp,
-                                shape = RoundedCornerShape(8.dp),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .defaultMinSize(minHeight = 38.dp)
-                                    .testTag("monthly_return_tab_$idx")
-                            ) {
-                                Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(vertical = 6.dp)) {
+                            contentAlignment = Alignment.Center
+                        ) {
+                            MonthlyReturnRenderedPage(
+                                ctx = ctx,
+                                resolved = resolved,
+                                pageIndex = pageIdx,
+                                renderScale = 2.0f,
+                                pageAlignment = if (openTab != null) Alignment.TopCenter else Alignment.Center,
+                                modifier = Modifier.graphicsLayer(
+                                    scaleX = previewZoomScale,
+                                    scaleY = previewZoomScale,
+                                    translationX = previewPanOffset.x,
+                                    translationY = previewPanOffset.y
+                                )
+                            )
+
+                            if (previewZoomScale > 1.02f) {
+                                Surface(
+                                    onClick = {
+                                        previewZoomScale = 1f
+                                        previewPanOffset = Offset.Zero
+                                    },
+                                    color = Color(0xCC0F172A),
+                                    shape = RoundedCornerShape(999.dp),
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(8.dp)
+                                        .testTag("monthly_return_zoom_reset_pill")
+                                ) {
                                     Text(
-                                        text = lbl,
-                                        fontSize = 12.sp,
-                                        fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (sel) TealDark else SlateMuted
+                                        text = "${bn(String.format(Locale.US, "%.1f", previewZoomScale))}× · রিসেট",
+                                        color = Color.White,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
                                     )
                                 }
                             }
                         }
                     }
-                }
-            }
-        }
 
-        if (activeTab == 0) {
-            val currentGroup = activeGroup
-            if (currentGroup != null) {
-                // Focused Group Detail Screen
-                val groups = MonthlyReturnGroupId.entries
-                val currentIdx = groups.indexOf(currentGroup)
-                Surface(
-                    color = TealSoft.copy(alpha = 0.7f),
-                    border = BorderStroke(1.dp, TealContainer),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
+                    // Compact Page Switch & Gesture Hint Strip
                     Row(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.Center
                     ) {
                         IconButton(
-                            onClick = { activeGroup = null },
-                            modifier = Modifier.size(40.dp)
+                            onClick = {
+                                scope.launch {
+                                    pagerState.animateScrollToPage((pagerState.currentPage - 1).coerceAtLeast(0))
+                                }
+                            },
+                            enabled = pagerState.currentPage > 0,
+                            modifier = Modifier.size(36.dp).testTag("monthly_return_prev_page_btn")
                         ) {
-                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "সব গ্রুপ", tint = TealDark)
+                            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, contentDescription = "আগের পৃষ্ঠা", modifier = Modifier.size(19.dp))
                         }
-                        Column(Modifier.weight(1f)) {
-                            Text(currentGroup.titleBn, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = TealDark)
-                            Text(currentGroup.subtitleHint, fontSize = 10.5.sp, color = SlateMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                        if (currentIdx > 0) {
-                            TextButton(onClick = { activeGroup = groups[currentIdx - 1] }) {
-                                Text("আগের", fontSize = 11.5.sp)
-                            }
-                        }
-                        if (currentIdx < groups.lastIndex) {
-                            TextButton(onClick = { activeGroup = groups[currentIdx + 1] }) {
-                                Text("পরের", fontSize = 11.5.sp)
-                            }
-                        }
-                    }
-                }
-
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    item(key = currentGroup.name) {
-                        RenderReturnGroupEditor(
-                            group = currentGroup,
-                            resolved = resolved,
-                            onUpdateReport = ::updateReport
-                        )
-                    }
-                    item { Spacer(Modifier.height(24.dp)) }
-                }
-            } else {
-                // Grouped Directory Hub (or "All" view)
-                val filteredGroups = remember(searchQuery) {
-                    val q = searchQuery.trim().lowercase()
-                    if (q.isEmpty()) MonthlyReturnGroupId.entries
-                    else MonthlyReturnGroupId.entries.filter {
-                        it.titleBn.lowercase().contains(q) ||
-                            it.subtitleHint.lowercase().contains(q) ||
-                            it.keywords.lowercase().contains(q)
-                    }
-                }
-
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(9.dp)
-                ) {
-                    item(key = "isolation_banner") {
-                        Surface(
-                            color = TealSoft,
-                            border = BorderStroke(1.dp, TealContainer),
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        listOf(0 to "পৃ. ১", 1 to "পৃ. ২").forEach { (idx, lbl) ->
+                            val sel = pagerState.currentPage == idx
+                            Surface(
+                                onClick = { scope.launch { pagerState.animateScrollToPage(idx) } },
+                                color = if (sel) TealContainer else Color.White,
+                                border = BorderStroke(1.dp, if (sel) TealPrimary else SlateOutline),
+                                shape = RoundedCornerShape(999.dp),
+                                modifier = Modifier.padding(horizontal = 2.dp)
                             ) {
-                                Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = EmeraldGrade, modifier = Modifier.size(16.dp))
                                 Text(
-                                    "এখানে সম্পাদনা করলে অ্যাপের মূল শিক্ষার্থী বা সেটিংস বদলাবে না। চাইলে 'অ্যাপ থেকে আনুন' দিয়ে তথ্য আনতে পারবেন।",
-                                    fontSize = 11.sp,
-                                    color = TealDark
+                                    text = lbl,
+                                    fontSize = 10.sp,
+                                    fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (sel) TealDark else SlateMuted,
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
                                 )
                             }
                         }
-                    }
-
-                    item(key = "search_and_all_toggle") {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        Text(
+                            text = "· ট্যাপে ফুল স্ক্রিন · ২ আঙুলে জুম",
+                            fontSize = 9.5.sp,
+                            color = SlateMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 5.dp)
+                        )
+                        IconButton(
+                            onClick = {
+                                scope.launch {
+                                    pagerState.animateScrollToPage((pagerState.currentPage + 1).coerceAtMost(1))
+                                }
+                            },
+                            enabled = pagerState.currentPage < 1,
+                            modifier = Modifier.size(36.dp).testTag("monthly_return_next_page_btn")
                         ) {
-                            OutlinedTextField(
-                                value = searchQuery,
-                                onValueChange = { searchQuery = it },
-                                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                                placeholder = { Text("গ্রুপ বা বিষয় খুঁজুন...", fontSize = 12.sp) },
-                                singleLine = true,
-                                shape = RoundedCornerShape(11.dp),
-                                modifier = Modifier.weight(1f)
-                            )
-                            FilterChip(
-                                selected = showAllGroupsExpanded,
-                                onClick = { showAllGroupsExpanded = !showAllGroupsExpanded },
-                                leadingIcon = {
-                                    Icon(
-                                        if (showAllGroupsExpanded) Icons.Rounded.ViewList else Icons.Rounded.ViewAgenda,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                },
-                                label = { Text("সব (All)", fontSize = 11.5.sp) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = TealContainer,
-                                    selectedLabelColor = TealDark
-                                ),
-                                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                            )
+                            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = "পরের পৃষ্ঠা", modifier = Modifier.size(19.dp))
+                        }
+                        IconButton(
+                            onClick = { showFullscreenPreview = true },
+                            modifier = Modifier.size(36.dp).testTag("monthly_return_fullscreen_btn")
+                        ) {
+                            Icon(Icons.Rounded.Fullscreen, contentDescription = "পূর্ণ স্ক্রিন প্রিভিউ", tint = TealPrimary, modifier = Modifier.size(18.dp))
                         }
                     }
+                }
 
-                    if (!showAllGroupsExpanded) {
-                        items(filteredGroups, key = { it.name }) { group ->
-                            ReturnGroupTileCard(
-                                group = group,
-                                resolved = resolved,
-                                onClick = { activeGroup = group }
-                            )
-                        }
-                    } else {
-                        filteredGroups.forEach { group ->
-                            item(key = "hdr_${group.name}") {
-                                Surface(
-                                    color = group.tint.copy(alpha = 0.1f),
-                                    shape = RoundedCornerShape(10.dp),
-                                    modifier = Modifier.fillMaxWidth()
+                // 3. Resizable Slide-Up Overlay Panel (both tabs float smoothly over preview)
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = openTab != null,
+                    enter = slideInVertically(tween(220)) { it } + fadeIn(tween(180)),
+                    exit = slideOutVertically(tween(180)) { it } + fadeOut(tween(140)),
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                ) {
+                    val selectedTabIdx = openTab ?: 0
+                    val tabMeta = RETURN_BOTTOM_TABS[selectedTabIdx]
+                    val currentGroup = if (selectedTabIdx == 0) activeGroup else null
+
+                    Surface(
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.98f),
+                        border = BorderStroke(1.dp, SlateOutline),
+                        tonalElevation = 3.dp,
+                        shadowElevation = 12.dp,
+                        shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .let { baseMod ->
+                                if (isCustomPanelHeight) {
+                                    baseMod.height(overlayTargetHeight)
+                                } else {
+                                    baseMod.heightIn(max = overlayTargetHeight)
+                                }
+                            }
+                            .testTag("monthly_return_slide_panel")
+                    ) {
+                        Column(Modifier.fillMaxWidth()) {
+                            // Draggable Handle + Compact Title + Quick Size Toggle + Close
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .pointerInput(previewViewportHeightPx) {
+                                        detectVerticalDragGestures(
+                                            onDragStart = { isCustomPanelHeight = true },
+                                            onVerticalDrag = { change, dragAmount ->
+                                                change.consume()
+                                                val denom = if (previewViewportHeightPx > 0) {
+                                                    previewViewportHeightPx.toFloat()
+                                                } else {
+                                                    540f
+                                                }
+                                                panelHeightFraction = (panelHeightFraction - dragAmount / denom)
+                                                    .coerceIn(0.18f, 0.94f)
+                                            },
+                                            onDragEnd = {
+                                                if (panelHeightFraction < 0.24f) {
+                                                    openTab = null
+                                                    panelHeightFraction = 0.50f
+                                                    isCustomPanelHeight = false
+                                                }
+                                            },
+                                            onDragCancel = {
+                                                if (panelHeightFraction < 0.24f) {
+                                                    openTab = null
+                                                    panelHeightFraction = 0.50f
+                                                    isCustomPanelHeight = false
+                                                }
+                                            }
+                                        )
+                                    }
+                            ) {
+                                Box(
+                                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 2.dp),
+                                    contentAlignment = Alignment.Center
                                 ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    Box(
+                                        modifier = Modifier
+                                            .width(38.dp)
+                                            .height(4.dp)
+                                            .background(SlateOutline, RoundedCornerShape(999.dp))
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 8.dp, end = 4.dp, bottom = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    if (currentGroup != null) {
+                                        IconButton(
+                                            onClick = { activeGroup = null },
+                                            modifier = Modifier.size(34.dp)
+                                        ) {
+                                            Icon(
+                                                Icons.AutoMirrored.Rounded.ArrowBack,
+                                                contentDescription = "সব গ্রুপ",
+                                                tint = TealDark,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                    }
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            text = currentGroup?.titleBn ?: tabMeta.panelTitle,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 12.sp,
+                                            color = TealDark,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = currentGroup?.subtitleHint ?: "উপরে টেনে বড় করুন · নিচে নামিয়ে ছোট করুন",
+                                            fontSize = 8.5.sp,
+                                            color = SlateMuted,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+
+                                    // Quick Prev/Next group when editing a group inside Tab 0
+                                    if (currentGroup != null) {
+                                        val idx = dataGroups.indexOf(currentGroup)
+                                        if (idx > 0) {
+                                            TextButton(
+                                                onClick = { activeGroup = dataGroups[idx - 1] },
+                                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                                                modifier = Modifier.height(30.dp)
+                                            ) { Text("আগের", fontSize = 10.5.sp) }
+                                        }
+                                        if (idx in 0 until dataGroups.lastIndex) {
+                                            TextButton(
+                                                onClick = { activeGroup = dataGroups[idx + 1] },
+                                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                                                modifier = Modifier.height(30.dp)
+                                            ) { Text("পরের", fontSize = 10.5.sp) }
+                                        }
+                                    }
+
+                                    // Quick Resize Preset (compact <-> expanded)
+                                    val isLargePanel = panelHeightFraction >= 0.72f
+                                    IconButton(
+                                        onClick = {
+                                            isCustomPanelHeight = true
+                                            panelHeightFraction = if (isLargePanel) 0.46f else 0.86f
+                                        },
+                                        modifier = Modifier.size(34.dp).testTag("monthly_return_panel_resize_btn")
                                     ) {
-                                        Icon(group.icon, contentDescription = null, tint = group.tint, modifier = Modifier.size(18.dp))
-                                        Text(group.titleBn, fontWeight = FontWeight.Bold, fontSize = 13.5.sp, color = group.tint)
+                                        Icon(
+                                            imageVector = if (isLargePanel) Icons.Rounded.UnfoldLess else Icons.Rounded.UnfoldMore,
+                                            contentDescription = if (isLargePanel) "প্যানেল ছোট করুন" else "প্যানেল বড় করুন",
+                                            tint = TealPrimary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+
+                                    IconButton(
+                                        onClick = { openTab = null },
+                                        modifier = Modifier.size(34.dp).testTag("monthly_return_panel_close_btn")
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.KeyboardArrowDown,
+                                            contentDescription = "প্যানেল বন্ধ করুন",
+                                            tint = SlateMuted,
+                                            modifier = Modifier.size(20.dp)
+                                        )
                                     }
                                 }
                             }
-                            item(key = "body_${group.name}") {
-                                RenderReturnGroupEditor(
-                                    group = group,
-                                    resolved = resolved,
-                                    onUpdateReport = ::updateReport
+
+                            HorizontalDivider(color = SlateOutline.copy(alpha = 0.55f))
+
+                            // Panel Scrollable Body
+                            androidx.compose.runtime.key(selectedTabIdx, currentGroup?.name ?: "root") {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .verticalScroll(rememberScrollState())
+                                        .padding(horizontal = 8.dp, vertical = 7.dp),
+                                    verticalArrangement = Arrangement.spacedBy(7.dp)
+                                ) {
+                                    if (selectedTabIdx == 0) {
+                                        if (currentGroup != null) {
+                                            RenderReturnGroupEditor(
+                                                group = currentGroup,
+                                                resolved = resolved,
+                                                onUpdateReport = ::updateReport
+                                            )
+                                        } else {
+                                            ReturnDataGroupDirectoryBody(
+                                                groups = dataGroups,
+                                                resolved = resolved,
+                                                searchQuery = searchQuery,
+                                                onSearchChange = { searchQuery = it },
+                                                showAllExpanded = showAllGroupsExpanded,
+                                                onToggleAllExpanded = { showAllGroupsExpanded = !showAllGroupsExpanded },
+                                                onSelectGroup = {
+                                                    activeGroup = it
+                                                    if (panelHeightFraction < 0.54f) {
+                                                        isCustomPanelHeight = true
+                                                        panelHeightFraction = 0.68f
+                                                    }
+                                                },
+                                                onUpdateReport = ::updateReport
+                                            )
+                                        }
+                                    } else {
+                                        MiscAndPdfSettingsGroupEditor(
+                                            resolved = resolved,
+                                            onUpdateReport = ::updateReport
+                                        )
+                                    }
+                                    Spacer(Modifier.height(8.dp))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 4. Compact Fixed Bottom 2-Tab Dock Bar
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, SlateOutline),
+                shape = RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp),
+                shadowElevation = 6.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    RETURN_BOTTOM_TABS.forEach { tab ->
+                        val isSelected = openTab == tab.index
+                        Surface(
+                            onClick = {
+                                if (isSelected) {
+                                    openTab = null
+                                } else {
+                                    openTab = tab.index
+                                    if (tab.index == 1) {
+                                        // Settings tab defaults to compact ~48% so live preview stays clearly visible above
+                                        isCustomPanelHeight = false
+                                        panelHeightFraction = 0.48f
+                                    }
+                                }
+                            },
+                            color = if (isSelected) TealSoft else Color.Transparent,
+                            border = if (isSelected) BorderStroke(1.dp, TealPrimary.copy(alpha = 0.45f)) else null,
+                            shape = RoundedCornerShape(9.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("monthly_return_bottom_tab_${tab.index}")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = if (isSelected) tab.activeIcon else tab.inactiveIcon,
+                                    contentDescription = tab.label,
+                                    tint = if (isSelected) TealDark else SlateMuted,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = tab.label,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (isSelected) TealDark else SlateMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
                     }
-
-                    item { Spacer(Modifier.height(24.dp)) }
                 }
             }
-        } else {
-            // PDF Preview & Export/Print Tab
-            MonthlyReturnPdfPreviewTab(
-                resolved = resolved,
-                previewPageIdx = previewPageIdx,
-                onSelectPage = { previewPageIdx = it },
-                onOpenFullscreen = { showFullscreenPreview = true },
-                onPrint = {
-                    onPrint(resolved, "Monthly_Return_${report.monthKey}")
-                },
-                onExportPdf = {
-                    onExportPdf(resolved, "Monthly_Return_${report.monthKey}.pdf")
-                }
-            )
         }
     }
 
@@ -517,10 +864,131 @@ fun MonthlyReturnScreen(
 
     if (showFullscreenPreview) {
         MonthlyReturnFullscreenPreviewDialog(
+            ctx = ctx,
             resolved = resolved,
-            initialPageIdx = previewPageIdx,
+            initialPageIndex = pagerState.currentPage,
+            onPageChanged = { newPage ->
+                scope.launch {
+                    if (newPage in 0..1 && pagerState.currentPage != newPage) {
+                        pagerState.scrollToPage(newPage)
+                    }
+                }
+            },
             onDismiss = { showFullscreenPreview = false }
         )
+    }
+}
+
+@Composable
+private fun ReturnDataGroupDirectoryBody(
+    groups: List<MonthlyReturnGroupId>,
+    resolved: ResolvedMonthlyReturn,
+    searchQuery: String,
+    onSearchChange: (String) -> Unit,
+    showAllExpanded: Boolean,
+    onToggleAllExpanded: () -> Unit,
+    onSelectGroup: (MonthlyReturnGroupId) -> Unit,
+    onUpdateReport: (MonthlyReturnReport) -> Unit
+) {
+    val filteredGroups = remember(groups, searchQuery) {
+        val q = searchQuery.trim().lowercase()
+        if (q.isEmpty()) groups
+        else groups.filter {
+            it.titleBn.lowercase().contains(q) ||
+                it.subtitleHint.lowercase().contains(q) ||
+                it.keywords.lowercase().contains(q)
+        }
+    }
+
+    // Compact Search + All Toggle Row
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        OutlinedTextField(
+            value = searchQuery,
+            onValueChange = onSearchChange,
+            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(17.dp)) },
+            placeholder = { Text("গ্রুপ খুঁজুন...", fontSize = 11.sp) },
+            singleLine = true,
+            shape = RoundedCornerShape(9.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = TealPrimary,
+                unfocusedBorderColor = SlateOutline,
+                focusedContainerColor = Color.White,
+                unfocusedContainerColor = SlateBg.copy(alpha = 0.6f)
+            ),
+            modifier = Modifier.weight(1f)
+        )
+        FilterChip(
+            selected = showAllExpanded,
+            onClick = onToggleAllExpanded,
+            leadingIcon = {
+                Icon(
+                    if (showAllExpanded) Icons.Rounded.ViewList else Icons.Rounded.ViewAgenda,
+                    contentDescription = null,
+                    modifier = Modifier.size(15.dp)
+                )
+            },
+            label = { Text("সব", fontSize = 11.sp) },
+            colors = FilterChipDefaults.filterChipColors(
+                selectedContainerColor = TealContainer,
+                selectedLabelColor = TealDark
+            ),
+            modifier = Modifier.defaultMinSize(minHeight = 44.dp)
+        )
+    }
+
+    Text(
+        text = "এখানের তথ্য রিটার্নে আলাদাভাবে সংরক্ষিত; মূল অ্যাপের তথ্য বদলাবে না।",
+        fontSize = 9.5.sp,
+        color = TealDark,
+        modifier = Modifier.padding(horizontal = 2.dp)
+    )
+
+    if (!showAllExpanded) {
+        // 2-Column Compact Grid
+        filteredGroups.chunked(2).forEach { pair ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                pair.forEach { group ->
+                    ReturnGroupCompactGridTile(
+                        group = group,
+                        resolved = resolved,
+                        onClick = { onSelectGroup(group) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                if (pair.size == 1) {
+                    Spacer(Modifier.weight(1f))
+                }
+            }
+        }
+    } else {
+        filteredGroups.forEach { group ->
+            Surface(
+                color = group.tint.copy(alpha = 0.10f),
+                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    Icon(group.icon, contentDescription = null, tint = group.tint, modifier = Modifier.size(16.dp))
+                    Text(group.titleBn, fontWeight = FontWeight.Bold, fontSize = 12.sp, color = group.tint)
+                }
+            }
+            RenderReturnGroupEditor(
+                group = group,
+                resolved = resolved,
+                onUpdateReport = onUpdateReport
+            )
+        }
     }
 }
 
@@ -546,416 +1014,5 @@ private fun RenderReturnGroupEditor(
         MonthlyReturnGroupId.LAST_FINAL_EXAM -> LastFinalExamGroupEditor(resolved, onUpdateReport)
         MonthlyReturnGroupId.BASELINE_SURVEY -> BaselineSurveyGroupEditor(resolved, onUpdateReport)
         MonthlyReturnGroupId.MISC_SETTINGS -> MiscAndPdfSettingsGroupEditor(resolved, onUpdateReport)
-    }
-}
-
-@Composable
-private fun MonthlyReturnPdfPreviewTab(
-    resolved: ResolvedMonthlyReturn,
-    previewPageIdx: Int,
-    onSelectPage: (Int) -> Unit,
-    onOpenFullscreen: () -> Unit,
-    onPrint: () -> Unit,
-    onExportPdf: () -> Unit
-) {
-    val ctx = LocalContext.current
-    var bitmap by remember { mutableStateOf<Bitmap?>(null) }
-    var rendering by remember { mutableStateOf(true) }
-
-    LaunchedEffect(resolved, previewPageIdx) {
-        rendering = true
-        val bmp = withContext(Dispatchers.Default) {
-            MonthlyReturnPdfGen.renderPageBitmap(ctx, resolved, previewPageIdx, scale = 1.9f)
-        }
-        bitmap = bmp
-        rendering = false
-    }
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            FilterChip(
-                selected = previewPageIdx == 0,
-                onClick = { onSelectPage(0) },
-                label = { Text("পৃষ্ঠা ১ (মূল রিটার্ন)", fontSize = 12.sp) },
-                colors = FilterChipDefaults.filterChipColors(selectedContainerColor = TealContainer, selectedLabelColor = TealDark),
-                modifier = Modifier.weight(1f).defaultMinSize(minHeight = 42.dp)
-            )
-            FilterChip(
-                selected = previewPageIdx == 1,
-                onClick = { onSelectPage(1) },
-                label = { Text("পৃষ্ঠা ২ (হাজিরা ও ফলাফল)", fontSize = 12.sp) },
-                colors = FilterChipDefaults.filterChipColors(selectedContainerColor = TealContainer, selectedLabelColor = TealDark),
-                modifier = Modifier.weight(1f).defaultMinSize(minHeight = 42.dp)
-            )
-            IconButton(
-                onClick = onOpenFullscreen,
-                modifier = Modifier.size(44.dp)
-            ) {
-                Icon(Icons.Rounded.Fullscreen, contentDescription = "পূর্ণ স্ক্রিন জুম", tint = TealPrimary)
-            }
-        }
-
-        Surface(
-            color = Color.White,
-            border = BorderStroke(1.dp, SlateOutline),
-            shape = RoundedCornerShape(12.dp),
-            shadowElevation = 2.dp,
-            onClick = onOpenFullscreen,
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-        ) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                val bmp = bitmap
-                if (bmp != null) {
-                    Image(
-                        bitmap = bmp.asImageBitmap(),
-                        contentDescription = "মাসিক রিটার্ন পৃষ্ঠা ${previewPageIdx + 1}",
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .aspectRatio(MonthlyReturnPdfGen.PAGE_W.toFloat() / MonthlyReturnPdfGen.PAGE_H.toFloat())
-                            .padding(6.dp)
-                    )
-                }
-                if (rendering) {
-                    CircularProgressIndicator(color = TealPrimary)
-                }
-            }
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            OutlinedButton(
-                onClick = onPrint,
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier
-                    .weight(1f)
-                    .defaultMinSize(minHeight = 48.dp)
-                    .testTag("monthly_return_print_btn")
-            ) {
-                Icon(Icons.Rounded.Print, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("প্রিন্ট", fontWeight = FontWeight.Bold)
-            }
-            Button(
-                onClick = onExportPdf,
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier
-                    .weight(1.3f)
-                    .defaultMinSize(minHeight = 48.dp)
-                    .testTag("monthly_return_export_pdf_btn")
-            ) {
-                Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("PDF ডাউনলোড (Legal)", fontWeight = FontWeight.Bold)
-            }
-        }
-    }
-}
-
-@Composable
-private fun MonthlyReturnFullscreenPreviewDialog(
-    resolved: ResolvedMonthlyReturn,
-    initialPageIdx: Int,
-    onDismiss: () -> Unit
-) {
-    val ctx = LocalContext.current
-    var pageIdx by remember { mutableIntStateOf(initialPageIdx) }
-    var bmp by remember { mutableStateOf<Bitmap?>(null) }
-    var scale by remember { mutableFloatStateOf(1f) }
-    var offsetX by remember { mutableFloatStateOf(0f) }
-    var offsetY by remember { mutableFloatStateOf(0f) }
-
-    LaunchedEffect(resolved, pageIdx) {
-        scale = 1f
-        offsetX = 0f
-        offsetY = 0f
-        bmp = withContext(Dispatchers.Default) {
-            MonthlyReturnPdfGen.renderPageBitmap(ctx, resolved, pageIdx, scale = 2.4f)
-        }
-    }
-
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
-        Surface(
-            color = Color(0xFF0F172A),
-            modifier = Modifier.fillMaxSize()
-        ) {
-            Column(Modifier.fillMaxSize()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(0 to "পৃষ্ঠা ১", 1 to "পৃষ্ঠা ২").forEach { (idx, lbl) ->
-                            FilterChip(
-                                selected = pageIdx == idx,
-                                onClick = { pageIdx = idx },
-                                label = { Text(lbl, fontSize = 12.sp) }
-                            )
-                        }
-                    }
-                    IconButton(onClick = onDismiss) {
-                        Icon(Icons.Rounded.Close, contentDescription = "বন্ধ", tint = Color.White)
-                    }
-                }
-
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .clipToBounds()
-                        .pointerInput(Unit) {
-                            detectTransformGestures { _, pan, zoom, _ ->
-                                val nextScale = (scale * zoom).coerceIn(1f, 4.5f)
-                                scale = nextScale
-                                if (nextScale > 1f) {
-                                    offsetX += pan.x
-                                    offsetY += pan.y
-                                } else {
-                                    offsetX = 0f
-                                    offsetY = 0f
-                                }
-                            }
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    val b = bmp
-                    if (b != null) {
-                        Image(
-                            bitmap = b.asImageBitmap(),
-                            contentDescription = "পূর্ণ স্ক্রিন রিটার্ন",
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .graphicsLayer(
-                                    scaleX = scale,
-                                    scaleY = scale,
-                                    translationX = offsetX,
-                                    translationY = offsetY
-                                )
-                        )
-                    } else {
-                        CircularProgressIndicator(color = Color.White)
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun MonthlyReturnMonthManagerDialog(
-    currentYear: Int,
-    currentMonth: Int,
-    savedMonths: List<SavedMonthlyReturnSummary>,
-    onSwitchMonth: (year: Int, month: Int, copyCurrentBaseline: Boolean) -> Unit,
-    onDeleteMonth: (year: Int, month: Int) -> Unit,
-    onDismiss: () -> Unit
-) {
-    var pickYear by remember { mutableIntStateOf(currentYear) }
-    var pickMonth by remember { mutableIntStateOf(currentMonth) }
-    var copyFromCurrent by remember { mutableStateOf(true) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("মাস নির্বাচন ও সংরক্ষিত রিটার্ন", fontWeight = FontWeight.Bold, fontSize = 16.sp) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("নতুন বা কাঙ্ক্ষিত মাস বেছে নিন:", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = SlateText)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    (2024..2028).forEach { y ->
-                        FilterChip(
-                            selected = pickYear == y,
-                            onClick = { pickYear = y },
-                            label = { Text(bn(y.toString()), fontSize = 11.5.sp) }
-                        )
-                    }
-                }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    RETURN_MONTH_NAMES_BN.forEachIndexed { idx, name ->
-                        val m = idx + 1
-                        FilterChip(
-                            selected = pickMonth == m,
-                            onClick = { pickMonth = m },
-                            label = { Text(name, fontSize = 11.sp) }
-                        )
-                    }
-                }
-
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = copyFromCurrent, onCheckedChange = { copyFromCurrent = it })
-                    Text("নতুন মাস হলে বর্তমান মাসের স্থায়ী ও স্কুল তথ্য কপি করবে", fontSize = 11.5.sp, color = SlateMuted)
-                }
-
-                if (savedMonths.isNotEmpty()) {
-                    HorizontalDivider(color = SlateOutline)
-                    Text("ইতিমধ্যে সংরক্ষিত মাসসমূহ:", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = SlateText)
-                    Box(modifier = Modifier.fillMaxWidth().height(145.dp)) {
-                        LazyColumn(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                            items(savedMonths, key = { it.monthKey }) { item ->
-                                val isCur = item.year == currentYear && item.month == currentMonth
-                                Surface(
-                                    onClick = { onSwitchMonth(item.year, item.month, false) },
-                                    color = if (isCur) TealSoft else SlateBg,
-                                    border = BorderStroke(1.dp, if (isCur) TealPrimary else SlateOutline),
-                                    shape = RoundedCornerShape(9.dp),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Column(Modifier.weight(1f)) {
-                                            Text(
-                                                "${returnMonthNameBn(item.month)}/ ${bn(item.year.toString())}",
-                                                fontWeight = FontWeight.Bold,
-                                                fontSize = 12.5.sp,
-                                                color = if (isCur) TealDark else SlateText
-                                            )
-                                            Text(
-                                                "শিক্ষক ${pad2Bn(item.teacherCount)} · শিক্ষার্থী ${bn(item.totalStudents.toString())}",
-                                                fontSize = 10.5.sp,
-                                                color = SlateMuted
-                                            )
-                                        }
-                                        IconButton(
-                                            onClick = { onDeleteMonth(item.year, item.month) },
-                                            modifier = Modifier.size(34.dp)
-                                        ) {
-                                            Icon(Icons.Rounded.DeleteOutline, "মুছুন", tint = RoseDanger, modifier = Modifier.size(16.dp))
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            Button(onClick = { onSwitchMonth(pickYear, pickMonth, copyFromCurrent) }) {
-                Text("এই মাস খুলুন")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("বন্ধ") }
-        }
-    )
-}
-
-@Composable
-private fun MonthlyReturnAppImportDialog(
-    studentCount: Int,
-    teacherCount: Int,
-    schoolName: String,
-    onConfirmImport: (MonthlyReturnImportOptions) -> Unit,
-    onDismiss: () -> Unit
-) {
-    var impSchool by remember { mutableStateOf(true) }
-    var impTeachers by remember { mutableStateOf(true) }
-    var impStudents by remember { mutableStateOf(true) }
-    var impLastExam by remember { mutableStateOf(true) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("অ্যাপ থেকে তথ্য আনুন", fontWeight = FontWeight.Bold, fontSize = 16.sp) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    "এটি একমুখী (Read-Only) আমদানি। এখানে আনলেও বা পরিবর্তন করলেও মূল অ্যাপের কোনো ডেটা বদলাবে না।",
-                    fontSize = 11.5.sp,
-                    color = TealDark
-                )
-                ImportOptionCheckRow(
-                    checked = impSchool,
-                    onCheckedChange = { impSchool = it },
-                    title = "বিদ্যালয়ের নাম, উপজেলা ও জেলা",
-                    subtitle = schoolName.ifBlank { "অ্যাপ সেটিংস থেকে" }
-                )
-                ImportOptionCheckRow(
-                    checked = impTeachers,
-                    onCheckedChange = { impTeachers = it },
-                    title = "শিক্ষক তালিকা ও মোবাইল নম্বর",
-                    subtitle = "অ্যাপে সংরক্ষিত ${bn(teacherCount.toString())} জন শিক্ষক"
-                )
-                ImportOptionCheckRow(
-                    checked = impStudents,
-                    onCheckedChange = { impStudents = it },
-                    title = "শ্রেণিভিত্তিক ছাত্র-ছাত্রী ও হিন্দু/বিশেষ সংখ্যা",
-                    subtitle = "অ্যাপের মোট ${bn(studentCount.toString())} জন শিক্ষার্থী থেকে"
-                )
-                ImportOptionCheckRow(
-                    checked = impLastExam,
-                    onCheckedChange = { impLastExam = it },
-                    title = "গত চূড়ান্ত মূল্যায়নের ফলাফল",
-                    subtitle = "মূল্যায়িত পাশ-ফেল হিসাব"
-                )
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    onConfirmImport(
-                        MonthlyReturnImportOptions(
-                            importSchoolProfile = impSchool,
-                            importTeachers = impTeachers,
-                            importStudentCounts = impStudents,
-                            importLastFinalResults = impLastExam
-                        )
-                    )
-                }
-            ) {
-                Text("তথ্য আনুন")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("বাতিল") }
-        }
-    )
-}
-
-@Composable
-private fun ImportOptionCheckRow(
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-    title: String,
-    subtitle: String
-) {
-    Surface(
-        onClick = { onCheckedChange(!checked) },
-        color = SlateBg,
-        border = BorderStroke(1.dp, SlateOutline),
-        shape = RoundedCornerShape(10.dp),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Checkbox(checked = checked, onCheckedChange = onCheckedChange)
-            Column(Modifier.weight(1f)) {
-                Text(title, fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp, color = SlateText)
-                Text(subtitle, fontSize = 10.5.sp, color = SlateMuted)
-            }
-        }
     }
 }

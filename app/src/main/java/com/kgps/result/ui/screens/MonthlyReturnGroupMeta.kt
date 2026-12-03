@@ -220,12 +220,12 @@ fun ReturnSectionCard(
         modifier = modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(1.dp, SlateOutline),
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(12.dp),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.5.dp)
     ) {
         Column(
-            modifier = Modifier.padding(13.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            modifier = Modifier.padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -236,20 +236,20 @@ fun ReturnSectionCard(
                     Text(
                         text = title,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 14.sp,
+                        fontSize = 13.sp,
                         color = SlateText
                     )
                     if (!subtitle.isNullOrBlank()) {
                         Text(
                             text = subtitle,
-                            fontSize = 11.sp,
+                            fontSize = 10.sp,
                             color = SlateMuted,
-                            modifier = Modifier.padding(top = 2.dp)
+                            modifier = Modifier.padding(top = 1.dp)
                         )
                     }
                 }
                 if (trailing != null) {
-                    Spacer(Modifier.width(8.dp))
+                    Spacer(Modifier.width(6.dp))
                     trailing()
                 }
             }
@@ -271,11 +271,11 @@ fun ReturnTextField(
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
-        label = { Text(label, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        placeholder = placeholder?.let { { Text(it, fontSize = 11.5.sp, color = SlateMuted.copy(alpha = 0.7f)) } },
+        label = { Text(label, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        placeholder = placeholder?.let { { Text(it, fontSize = 11.sp, color = SlateMuted.copy(alpha = 0.7f)) } },
         singleLine = singleLine,
         keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
-        shape = RoundedCornerShape(10.dp),
+        shape = RoundedCornerShape(9.dp),
         colors = OutlinedTextFieldDefaults.colors(
             focusedBorderColor = TealPrimary,
             unfocusedBorderColor = SlateOutline,
@@ -301,11 +301,11 @@ fun ReturnIntField(
             val ascii = fromBn(raw).filter { it.isDigit() }
             onValueChange(ascii.toIntOrNull()?.coerceAtLeast(0) ?: 0)
         },
-        label = { Text(label, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        placeholder = { Text("০", fontSize = 11.5.sp, color = SlateMuted.copy(alpha = 0.65f)) },
+        label = { Text(label, fontSize = 10.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        placeholder = { Text("০", fontSize = 11.sp, color = SlateMuted.copy(alpha = 0.65f)) },
         singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-        shape = RoundedCornerShape(10.dp),
+        shape = RoundedCornerShape(9.dp),
         colors = OutlinedTextFieldDefaults.colors(
             focusedBorderColor = TealPrimary,
             unfocusedBorderColor = SlateOutline,
@@ -324,23 +324,23 @@ fun ReturnQuickChipSelector(
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(label, fontSize = 11.5.sp, fontWeight = FontWeight.Medium, color = SlateMuted)
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Text(label, fontSize = 11.sp, fontWeight = FontWeight.Medium, color = SlateMuted)
         FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp)
         ) {
             options.forEach { opt ->
                 val sel = value.trim() == opt
                 FilterChip(
                     selected = sel,
                     onClick = { onSelect(opt) },
-                    label = { Text(opt, fontSize = 11.5.sp) },
+                    label = { Text(opt, fontSize = 11.sp) },
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = TealContainer,
                         selectedLabelColor = TealDark
                     ),
-                    modifier = Modifier.defaultMinSize(minHeight = 36.dp)
+                    modifier = Modifier.defaultMinSize(minHeight = 34.dp)
                 )
             }
         }
@@ -357,15 +357,73 @@ fun ReturnSummaryStatPill(
     Surface(
         color = tint.copy(alpha = 0.09f),
         border = BorderStroke(1.dp, tint.copy(alpha = 0.25f)),
-        shape = RoundedCornerShape(10.dp),
+        shape = RoundedCornerShape(9.dp),
         modifier = modifier
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+            verticalArrangement = Arrangement.spacedBy(1.dp)
         ) {
-            Text(label, fontSize = 10.sp, color = SlateMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(value, fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = tint, maxLines = 1)
+            Text(label, fontSize = 9.5.sp, color = SlateMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(value, fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = tint, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+@Composable
+fun ReturnGroupCompactGridTile(
+    group: MonthlyReturnGroupId,
+    resolved: ResolvedMonthlyReturn,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        onClick = onClick,
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, SlateOutline),
+        shape = RoundedCornerShape(11.dp),
+        shadowElevation = 0.5.dp,
+        modifier = modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 54.dp)
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Surface(
+                    color = group.tint.copy(alpha = 0.12f),
+                    shape = RoundedCornerShape(7.dp)
+                ) {
+                    Icon(
+                        imageVector = group.icon,
+                        contentDescription = group.titleBn,
+                        tint = group.tint,
+                        modifier = Modifier.padding(4.dp).size(15.dp)
+                    )
+                }
+                Text(
+                    text = group.titleBn,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 11.5.sp,
+                    color = SlateText,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            Text(
+                text = group.liveSummaryBn(resolved),
+                fontSize = 9.5.sp,
+                color = group.tint,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
@@ -381,49 +439,42 @@ fun ReturnGroupTileCard(
         onClick = onClick,
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, SlateOutline),
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(12.dp),
         shadowElevation = 0.5.dp,
         modifier = modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = 62.dp)
+            .defaultMinSize(minHeight = 54.dp)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(11.dp)
+            horizontalArrangement = Arrangement.spacedBy(9.dp)
         ) {
             Surface(
                 color = group.tint.copy(alpha = 0.12f),
-                shape = RoundedCornerShape(11.dp)
+                shape = RoundedCornerShape(9.dp)
             ) {
                 Icon(
                     imageVector = group.icon,
                     contentDescription = group.titleBn,
                     tint = group.tint,
-                    modifier = Modifier.padding(9.dp).size(20.dp)
+                    modifier = Modifier.padding(7.dp).size(18.dp)
                 )
             }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 Text(
                     text = group.titleBn,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 13.5.sp,
+                    fontSize = 12.5.sp,
                     color = SlateText,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = group.liveSummaryBn(resolved),
-                    fontSize = 11.5.sp,
+                    fontSize = 10.5.sp,
                     color = group.tint,
                     fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = group.subtitleHint,
-                    fontSize = 10.5.sp,
-                    color = SlateMuted,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )

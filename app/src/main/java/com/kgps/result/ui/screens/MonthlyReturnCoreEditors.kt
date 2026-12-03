@@ -97,14 +97,14 @@ fun ThisMonthGroupEditor(
     val ws = resolved.workingDayStats
     val m = r.meta
 
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
         ReturnSectionCard(
             title = "কার্যদিবস ও পাঠদিবস হিসাব (${r.monthTitleBn})",
             subtitle = "প্রথম পাতায় ১ থেকে ${bn(ws.totalDaysInMonth.toString())} তারিখের হিসাব প্রদর্শিত হবে"
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 ReturnSummaryStatPill(
                     label = "মোট দিন",
@@ -211,95 +211,69 @@ fun HolidayLeaveGroupEditor(
         )
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
         ReturnSectionCard(
             title = "সাপ্তাহিক (শুক্র-শনি) ও সরকারি ছুটি",
-            subtitle = "যেকোনো কর্মদিবসে ট্যাপ করে সরকারি ছুটি যোগ বা বাতিল করুন। ১–১০ পরবর্তী মাসের ছুটি ২য় পাতার হাজিরায় যুক্ত হবে।"
+            subtitle = "কর্মদিবসে ট্যাপ করে সরকারি ছুটি দিন/বাতিল করুন (১–১০ পরের মাস ২য় পাতার হাজিরার জন্য)"
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 FilterChip(
                     selected = !showNextMonthDates,
                     onClick = { showNextMonthDates = false },
-                    label = { Text("${returnMonthNameBn(r.month)} (${bn(r.year.toString())})", fontSize = 11.5.sp) },
-                    modifier = Modifier.defaultMinSize(minHeight = 40.dp)
+                    label = { Text("${returnMonthNameBn(r.month)} (${bn(r.year.toString())})", fontSize = 11.sp) },
+                    modifier = Modifier.defaultMinSize(minHeight = 36.dp)
                 )
                 FilterChip(
                     selected = showNextMonthDates,
                     onClick = { showNextMonthDates = true },
-                    label = { Text("${returnMonthNameBn(nextM)} ১–১০ (হাজিরা চক্র)", fontSize = 11.5.sp) },
-                    modifier = Modifier.defaultMinSize(minHeight = 40.dp)
+                    label = { Text("${returnMonthNameBn(nextM)} ১–১০ (হাজিরা)", fontSize = 11.sp) },
+                    modifier = Modifier.defaultMinSize(minHeight = 36.dp)
                 )
             }
 
             val daysToShow = if (showNextMonthDates) activeMonthDays.take(10) else activeMonthDays
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                daysToShow.forEach { d ->
-                    val bg = when {
-                        d.isGovtHoliday -> RoseBg
-                        d.isWeeklyHoliday -> AmberBg
-                        else -> SlateBg
+            ReturnSevenDayCalendarGrid(
+                days = daysToShow,
+                isDaySelected = { d -> d.isGovtHoliday },
+                isDayDisabled = { d -> d.isWeeklyHoliday },
+                cellSubLabel = { d ->
+                    when {
+                        d.isGovtHoliday -> "সরকারি"
+                        d.isWeeklyHoliday -> dayShortBn(d.dayOfWeek)
+                        else -> ""
                     }
-                    val border = when {
-                        d.isGovtHoliday -> RoseDanger
-                        d.isWeeklyHoliday -> AmberBorder
-                        else -> SlateOutline
-                    }
-                    val txtColor = when {
-                        d.isGovtHoliday -> RoseDanger
-                        d.isWeeklyHoliday -> AmberNotice
-                        else -> SlateText
-                    }
-                    Surface(
-                        onClick = {
-                            if (!d.isWeeklyHoliday) {
-                                editingHolidayDay = d
-                                holidayTitleDraft = govtMap[d.dateIso]?.title ?: "সরকারি ছুটি"
-                            }
-                        },
-                        color = bg,
-                        border = BorderStroke(1.dp, border),
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.defaultMinSize(minWidth = 52.dp, minHeight = 48.dp)
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Text(pad2Bn(d.day), fontWeight = FontWeight.Bold, fontSize = 13.sp, color = txtColor)
-                            Text(
-                                text = when {
-                                    d.isGovtHoliday -> "সরকারি"
-                                    d.isWeeklyHoliday -> dayShortBn(d.dayOfWeek)
-                                    else -> dayShortBn(d.dayOfWeek)
-                                },
-                                fontSize = 9.5.sp,
-                                color = txtColor
-                            )
-                        }
+                },
+                selectedBg = RoseBg,
+                selectedBorder = RoseDanger,
+                selectedTextColor = RoseDanger,
+                weeklyBg = AmberBg,
+                weeklyBorder = AmberBorder,
+                weeklyTextColor = AmberNotice,
+                onDayClick = { d ->
+                    if (!d.isWeeklyHoliday) {
+                        editingHolidayDay = d
+                        holidayTitleDraft = govtMap[d.dateIso]?.title ?: "সরকারি ছুটি"
                     }
                 }
-            }
+            )
 
             if (r.govtHolidays.isNotEmpty()) {
                 HorizontalDivider(color = SlateOutline.copy(alpha = 0.7f))
-                Text("নির্বাচিত সরকারি ছুটিসমূহ:", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = SlateText)
+                Text("নির্বাচিত সরকারি ছুটিসমূহ:", fontWeight = FontWeight.SemiBold, fontSize = 11.sp, color = SlateText)
                 r.govtHolidays.sortedBy { it.dateIso }.forEach { gh ->
                     Surface(
                         color = RoseBg.copy(alpha = 0.7f),
-                        shape = RoundedCornerShape(9.dp),
+                        shape = RoundedCornerShape(8.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
                                 text = "${formatIsoDisplayBn(gh.dateIso)} — ${gh.title}",
-                                fontSize = 12.sp,
+                                fontSize = 11.sp,
                                 color = SlateText,
                                 modifier = Modifier.weight(1f)
                             )
@@ -309,9 +283,9 @@ fun HolidayLeaveGroupEditor(
                                         r.copy(govtHolidays = r.govtHolidays.filterNot { it.dateIso == gh.dateIso })
                                     )
                                 },
-                                modifier = Modifier.size(36.dp)
+                                modifier = Modifier.size(32.dp)
                             ) {
-                                Icon(Icons.Rounded.Close, contentDescription = "বাদ দিন", tint = RoseDanger, modifier = Modifier.size(16.dp))
+                                Icon(Icons.Rounded.Close, contentDescription = "বাদ দিন", tint = RoseDanger, modifier = Modifier.size(15.dp))
                             }
                         }
                     }
@@ -322,33 +296,33 @@ fun HolidayLeaveGroupEditor(
         // Personal CL Section (1..31 affects Page 1 CL & 11..10 affects Page 2 attendance)
         ReturnSectionCard(
             title = "ব্যক্তিগত / নৈমিত্তিক ছুটি (CL)",
-            subtitle = "১–৩১ তারিখের ছুটি প্রথম পাতার 'চলতি মাস/এ পর্যন্ত' ঘরে এবং ১১–১০ তারিখের ছুটি ২য় পাতার হাজিরায় স্বয়ংক্রিয়ভাবে বসবে।"
+            subtitle = "১–৩১ তারিখের ছুটি ১ম পাতার 'চলতি/এ পর্যন্ত' ঘরে ও ১১–১০ তারিখের ছুটি ২য় পাতার হাজিরায় বসবে"
         ) {
             if (r.teachers.isEmpty()) {
                 Text(
                     "এখনো কোনো শিক্ষক যোগ করা হয়নি। 'শিক্ষকের তথ্য' থেকে শিক্ষক যোগ করুন অথবা অ্যাপ থেকে আনুন।",
-                    fontSize = 12.sp,
+                    fontSize = 11.5.sp,
                     color = SlateMuted
                 )
             } else {
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     r.teachers.forEachIndexed { idx, t ->
                         val name = t.splitLinesNameAndMobile().first.ifBlank { "শিক্ষক ${bn((idx + 1).toString())}" }
                         FilterChip(
                             selected = selectedTeacherIdForCl == t.id,
                             onClick = { selectedTeacherIdForCl = t.id },
-                            label = { Text("${bn((idx + 1).toString())}. $name", fontSize = 11.5.sp) },
-                            modifier = Modifier.defaultMinSize(minHeight = 40.dp)
+                            label = { Text("${bn((idx + 1).toString())}. $name", fontSize = 11.sp) },
+                            modifier = Modifier.defaultMinSize(minHeight = 36.dp)
                         )
                     }
                 }
 
                 val selectedTeacher = r.teachers.firstOrNull { it.id == selectedTeacherIdForCl } ?: r.teachers.first()
                 val summary = resolved.teacherSummaries.firstOrNull { it.teacher.id == selectedTeacher.id }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     ReturnSummaryStatPill(
                         label = "চলতি মাস (১–৩১)",
                         value = "${pad2Bn(summary?.casualLeaveCurrentMonth ?: 0)} দিন",
@@ -365,68 +339,46 @@ fun HolidayLeaveGroupEditor(
 
                 Text(
                     "${returnMonthNameBn(r.month)} মাসের ব্যক্তিগত ছুটির তারিখ ট্যাপ করুন:",
-                    fontSize = 11.5.sp,
+                    fontSize = 11.sp,
                     color = SlateMuted
                 )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    resolved.monthDays.forEach { d ->
+                ReturnSevenDayCalendarGrid(
+                    days = resolved.monthDays,
+                    isDaySelected = { d -> d.dateIso in selectedTeacher.personalLeaveDates },
+                    isDayDisabled = { d -> d.isHoliday },
+                    cellSubLabel = { d ->
                         val isCl = d.dateIso in selectedTeacher.personalLeaveDates
-                        val disabled = d.isHoliday
-                        Surface(
-                            onClick = {
-                                if (!disabled) {
-                                    val nextSet = if (isCl) {
-                                        selectedTeacher.personalLeaveDates - d.dateIso
-                                    } else {
-                                        selectedTeacher.personalLeaveDates + d.dateIso
-                                    }
-                                    onUpdateReport(
-                                        r.copy(
-                                            teachers = r.teachers.map { t ->
-                                                if (t.id == selectedTeacher.id) t.copy(personalLeaveDates = nextSet) else t
-                                            }
-                                        )
-                                    )
-                                }
-                            },
-                            color = when {
-                                disabled -> SlateBg
-                                isCl -> TealContainer
-                                else -> Color.White
-                            },
-                            border = BorderStroke(
-                                1.dp,
-                                when {
-                                    disabled -> SlateOutline.copy(alpha = 0.5f)
-                                    isCl -> TealPrimary
-                                    else -> SlateOutline
-                                }
-                            ),
-                            shape = RoundedCornerShape(9.dp),
-                            modifier = Modifier.defaultMinSize(minWidth = 46.dp, minHeight = 44.dp)
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Text(
-                                    pad2Bn(d.day),
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 12.sp,
-                                    color = if (disabled) SlateMuted.copy(alpha = 0.5f) else if (isCl) TealDark else SlateText
-                                )
-                                Text(
-                                    if (disabled) "ছুটি" else if (isCl) "CL" else dayShortBn(d.dayOfWeek),
-                                    fontSize = 9.sp,
-                                    color = if (isCl) TealDark else SlateMuted
-                                )
+                        when {
+                            d.isGovtHoliday -> "সর."
+                            d.isWeeklyHoliday -> dayShortBn(d.dayOfWeek)
+                            isCl -> "CL"
+                            else -> ""
+                        }
+                    },
+                    selectedBg = TealContainer,
+                    selectedBorder = TealPrimary,
+                    selectedTextColor = TealDark,
+                    weeklyBg = SlateBg,
+                    weeklyBorder = SlateOutline.copy(alpha = 0.55f),
+                    weeklyTextColor = SlateMuted.copy(alpha = 0.55f),
+                    onDayClick = { d ->
+                        if (!d.isHoliday) {
+                            val isCl = d.dateIso in selectedTeacher.personalLeaveDates
+                            val nextSet = if (isCl) {
+                                selectedTeacher.personalLeaveDates - d.dateIso
+                            } else {
+                                selectedTeacher.personalLeaveDates + d.dateIso
                             }
+                            onUpdateReport(
+                                r.copy(
+                                    teachers = r.teachers.map { t ->
+                                        if (t.id == selectedTeacher.id) t.copy(personalLeaveDates = nextSet) else t
+                                    }
+                                )
+                            )
                         }
                     }
-                }
+                )
             }
         }
     }
@@ -492,7 +444,7 @@ fun TeacherAttendance11To10GroupEditor(
     }
     var editingCellPair by remember { mutableStateOf<Pair<MonthlyReturnTeacher, ReturnCalendarDay>?>(null) }
 
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
         ReturnSectionCard(
             title = "সময়সূচি ও কলাম সেটিংস",
             subtitle = "${resolved.cycleStartDateBn} হতে ${resolved.cycleEndDateBn} পর্যন্ত"
@@ -747,7 +699,7 @@ fun TeachersInfoGroupEditor(
     val m = r.meta
     var editingTeacher by remember { mutableStateOf<MonthlyReturnTeacher?>(null) }
 
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
         ReturnSectionCard(
             title = "পদসংখ্যা ও শূন্যপদ",
             subtitle = "কর্মরত: ${pad2Bn(r.teachers.size)} জন (স্বয়ংক্রিয়)"
@@ -979,7 +931,7 @@ fun StudentsAndAttendanceGroupEditor(
     val g = resolved.studentGrandTotal
     val teachingDaysDefault = resolved.workingDayStats.effectiveTeachingDays
 
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
         ReturnSectionCard(
             title = "সারাংশ (স্বয়ংক্রিয় মোট)",
             subtitle = "মাসিক হাজিরা বসালে পাঠদিবস (${pad2Bn(teachingDaysDefault)} দিন) দিয়ে গড় ও হার অটো হিসাব হবে"
@@ -1079,6 +1031,127 @@ fun StudentsAndAttendanceGroupEditor(
                             TealPrimary,
                             Modifier.weight(1f)
                         )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReturnSevenDayCalendarGrid(
+    days: List<ReturnCalendarDay>,
+    isDaySelected: (ReturnCalendarDay) -> Boolean,
+    isDayDisabled: (ReturnCalendarDay) -> Boolean,
+    cellSubLabel: (ReturnCalendarDay) -> String,
+    selectedBg: Color,
+    selectedBorder: Color,
+    selectedTextColor: Color,
+    weeklyBg: Color,
+    weeklyBorder: Color,
+    weeklyTextColor: Color,
+    onDayClick: (ReturnCalendarDay) -> Unit
+) {
+    val weekdayHeaders = remember {
+        listOf("রবি", "সোম", "মঙ্গল", "বুধ", "বৃহঃ", "শুক্র", "শনি")
+    }
+    val leadingBlanks = remember(days) {
+        if (days.isEmpty()) 0
+        else (days.first().dayOfWeek - Calendar.SUNDAY).coerceIn(0, 6)
+    }
+    val slots = remember(days, leadingBlanks) {
+        val raw: MutableList<ReturnCalendarDay?> = MutableList(leadingBlanks) { null }
+        raw.addAll(days)
+        val rem = raw.size % 7
+        if (rem != 0) {
+            repeat(7 - rem) { raw.add(null) }
+        }
+        raw
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            weekdayHeaders.forEachIndexed { idx, label ->
+                val isWeekend = idx == 5 || idx == 6
+                Text(
+                    text = label,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (isWeekend) AmberNotice else SlateMuted,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+
+        slots.chunked(7).forEach { week ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                week.forEach { d ->
+                    if (d == null) {
+                        Spacer(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(39.dp)
+                        )
+                    } else {
+                        val selected = isDaySelected(d)
+                        val disabled = isDayDisabled(d)
+                        val sub = cellSubLabel(d)
+                        val bg = when {
+                            selected -> selectedBg
+                            disabled -> weeklyBg
+                            else -> Color.White
+                        }
+                        val border = when {
+                            selected -> selectedBorder
+                            disabled -> weeklyBorder
+                            else -> SlateOutline
+                        }
+                        val txtColor = when {
+                            selected -> selectedTextColor
+                            disabled -> weeklyTextColor
+                            else -> SlateText
+                        }
+
+                        Surface(
+                            onClick = { if (!disabled) onDayClick(d) },
+                            color = bg,
+                            border = BorderStroke(1.dp, border),
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 39.dp)
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.padding(vertical = 3.dp, horizontal = 2.dp)
+                            ) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text(
+                                        text = pad2Bn(d.day),
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 11.5.sp,
+                                        color = txtColor,
+                                        lineHeight = 13.sp
+                                    )
+                                    if (sub.isNotBlank()) {
+                                        Text(
+                                            text = sub,
+                                            fontSize = 8.sp,
+                                            color = txtColor,
+                                            maxLines = 1,
+                                            lineHeight = 9.sp
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
