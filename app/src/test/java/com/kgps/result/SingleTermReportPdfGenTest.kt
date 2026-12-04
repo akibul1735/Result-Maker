@@ -1,6 +1,10 @@
 package com.kgps.result
 
+import androidx.compose.ui.geometry.Offset
+import com.kgps.result.ui.screens.computeCrispDetailRegion
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -132,5 +136,56 @@ class SingleTermReportPdfGenTest {
         assertEquals(2, restored?.singleTermReportTerm)
         assertEquals("১৯৭৩ খ্রি.", restored?.singleTermEstablishedYear)
         assertEquals(false, restored?.singleTermShowHeadmasterSignature)
+    }
+
+    @Test
+    fun crispDetailRegionComputesBoundedHighDpiViewportCropWhenZoomed() {
+        assertNull(
+            computeCrispDetailRegion(
+                pageWidthPt = 595f,
+                baseRenderScale = 2.6f,
+                zoomScale = 1.0f,
+                panOffset = Offset.Zero,
+                viewportW = 1000f,
+                viewportH = 1400f,
+                paperLeft = 0f,
+                paperTop = 0f,
+                paperW = 1000f,
+                paperH = 1400f
+            )
+        )
+
+        val zoomed = computeCrispDetailRegion(
+            pageWidthPt = 595f,
+            baseRenderScale = 2.6f,
+            zoomScale = 4.0f,
+            panOffset = Offset(300f, -200f),
+            viewportW = 1000f,
+            viewportH = 1400f,
+            paperLeft = 50f,
+            paperTop = 20f,
+            paperW = 900f,
+            paperH = 1274f
+        )
+        assertNotNull(zoomed)
+        assertTrue(zoomed!!.u0 in 0f..1f && zoomed.u1 in 0f..1f && zoomed.u1 > zoomed.u0)
+        assertTrue(zoomed.v0 in 0f..1f && zoomed.v1 in 0f..1f && zoomed.v1 > zoomed.v0)
+        assertTrue(zoomed.targetScale > 2.95f && zoomed.targetScale <= 10.0f)
+
+        // Off-screen sheet returns null without throwing
+        assertNull(
+            computeCrispDetailRegion(
+                pageWidthPt = 842f,
+                baseRenderScale = 2.6f,
+                zoomScale = 3.0f,
+                panOffset = Offset.Zero,
+                viewportW = 1000f,
+                viewportH = 800f,
+                paperLeft = 0f,
+                paperTop = 2000f,
+                paperW = 980f,
+                paperH = 692f
+            )
+        )
     }
 }

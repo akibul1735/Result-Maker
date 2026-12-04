@@ -5,7 +5,7 @@ package com.kgps.result.ui.screens
 import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -56,6 +57,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -75,6 +77,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -82,15 +85,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -124,6 +133,9 @@ import com.kgps.result.ui.theme.appFilterChipBorder
 import com.kgps.result.ui.theme.appFilterChipColors
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 private fun clampPanOffset(offset: Offset, scale: Float, size: IntSize): Offset {
     if (scale <= 1.02f || size.width <= 0 || size.height <= 0) return Offset.Zero
@@ -134,6 +146,96 @@ private fun clampPanOffset(offset: Offset, scale: Float, size: IntSize): Offset 
         y = offset.y.coerceIn(-maxY, maxY)
     )
 }
+
+private data class ReportDetailPatch(
+    val bitmap: ImageBitmap,
+    val u0: Float,
+    val v0: Float,
+    val u1: Float,
+    val v1: Float
+)
+
+internal data class CrispDetailRegionRequest(
+    val u0: Float,
+    val v0: Float,
+    val u1: Float,
+    val v1: Float,
+    val targetScale: Float
+)
+
+internal fun computeCrispDetailRegion(
+    pageWidthPt: Float,
+    baseRenderScale: Float,
+    zoomScale: Float,
+    panOffset: Offset,
+    viewportW: Float,
+    viewportH: Float,
+    paperLeft: Float,
+    paperTop: Float,
+    paperW: Float,
+    paperH: Float
+): CrispDetailRegionRequest? {
+    if (zoomScale <= 1.15f || viewportW <= 1f || viewportH <= 1f || paperW <= 1f || paperH <= 1f) {
+        return null
+    }
+    val baseFitScale = (paperW / pageWidthPt).coerceAtLeast(0.4f)
+    val targetScale = (baseFitScale * zoomScale * 1.40f).coerceIn(baseRenderScale + 0.5f, 10.0f)
+    if (targetScale <= baseRenderScale + 0.35f) {
+        return null
+    }
+
+    val pivotX = viewportW / 2f
+    val pivotY = viewportH / 2f
+    val rawU0 = (((0f - pivotX - panOffset.x) / zoomScale + pivotX - paperLeft) / paperW).coerceIn(0f, 1f)
+    val rawU1 = (((viewportW - pivotX - panOffset.x) / zoomScale + pivotX - paperLeft) / paperW).coerceIn(0f, 1f)
+    val rawV0 = (((0f - pivotY - panOffset.y) / zoomScale + pivotY - paperTop) / paperH).coerceIn(0f, 1f)
+    val rawV1 = (((viewportH - pivotY - panOffset.y) / zoomScale + pivotY - paperTop) / paperH).coerceIn(0f, 1f)
+    if (rawU1 - rawU0 < 0.01f || rawV1 - rawV0 < 0.01f) {
+        return null
+    }
+
+    val padU = (rawU1 - rawU0) * 0.12f
+    val padV = (rawV1 - rawV0) * 0.12f
+    val mu0 = (rawU0 - padU).coerceIn(0f, 1f)
+    val mu1 = (rawU1 + padU).coerceIn(0f, 1f)
+    val mv0 = (rawV0 - padV).coerceIn(0f, 1f)
+    val mv1 = (rawV1 + padV).coerceIn(0f, 1f)
+    if (mu1 - mu0 < 0.01f || mv1 - mv0 < 0.01f) {
+        return null
+    }
+
+    return CrispDetailRegionRequest(
+        u0 = mu0,
+        v0 = mv0,
+        u1 = mu1,
+        v1 = mv1,
+        targetScale = targetScale
+    )
+}
+
+private data class BookletPageRenderKey(
+    val student: Student,
+    val settings: Settings,
+    val pageKey: String,
+    val showFoldGuide: Boolean,
+    val showCoverAddress: Boolean,
+    val allSchoolStudents: List<Student>,
+    val includeClassHighest: Boolean,
+    val includeSummaryTable: Boolean,
+    val summaryColumns: List<ReportSummaryColumn>,
+    val baseRenderScale: Float
+)
+
+private data class SingleTermPageRenderKey(
+    val student: Student,
+    val settings: Settings,
+    val term: Int,
+    val allSchoolStudents: List<Student>,
+    val establishedYear: String,
+    val showHeadmasterSignature: Boolean,
+    val signatureBmp: Bitmap?,
+    val baseRenderScale: Float
+)
 
 @Composable
 fun ReportStudioScreen(
@@ -228,80 +330,6 @@ fun ReportStudioScreen(
 
     val signatureBmp = remember(showCustomizeSheet, singleTermShowHeadmasterSignature) {
         if (singleTermShowHeadmasterSignature) AdmitCardLocalStore.loadSignatureBitmap(ctx) else null
-    }
-
-    val coverBmp = remember(active, settings, showFoldGuide, showCoverAddress) {
-        PdfGen.renderCoverBitmap(
-            ctx = ctx,
-            s = active,
-            st = settings,
-            showFoldGuide = showFoldGuide,
-            scale = 2.4f,
-            showCoverAddress = showCoverAddress
-        )
-    }
-    val marksBmp = remember(
-        active,
-        settings,
-        showFoldGuide,
-        allSchoolStudents,
-        includeClassHighest,
-        includeSummaryTable,
-        summaryColumns
-    ) {
-        PdfGen.renderMarksBitmap(
-            ctx,
-            active,
-            settings,
-            showFoldGuide = showFoldGuide,
-            scale = 2.4f,
-            allStudents = allSchoolStudents,
-            showClassHighest = includeClassHighest,
-            showSummaryTable = includeSummaryTable,
-            summaryColumns = summaryColumns
-        )
-    }
-    val singleTermBmp = remember(
-        reportDesign,
-        active,
-        settings,
-        singleTermReportTerm,
-        allSchoolStudents,
-        singleTermEstablishedYear,
-        singleTermShowHeadmasterSignature,
-        signatureBmp
-    ) {
-        if (reportDesign == ReportCardDesign.SINGLE_TERM_PORTRAIT) {
-            SingleTermReportPdfGen.renderPageBitmap(
-                ctx = ctx,
-                student = active,
-                st = settings,
-                term = singleTermReportTerm,
-                allStudents = allSchoolStudents,
-                establishedYear = singleTermEstablishedYear,
-                showHeadmasterSignature = singleTermShowHeadmasterSignature,
-                signatureBitmap = signatureBmp,
-                scale = 2.4f
-            )
-        } else null
-    }
-
-    // Crop the two landscape A4 sheets into the 4 individual A5 pages
-    val page4BackBmp = remember(coverBmp) {
-        val half = coverBmp.width / 2
-        Bitmap.createBitmap(coverBmp, 0, 0, half, coverBmp.height)
-    }
-    val page1FrontBmp = remember(coverBmp) {
-        val half = coverBmp.width / 2
-        Bitmap.createBitmap(coverBmp, half, 0, coverBmp.width - half, coverBmp.height)
-    }
-    val page2MarksBmp = remember(marksBmp) {
-        val half = marksBmp.width / 2
-        Bitmap.createBitmap(marksBmp, 0, 0, half, marksBmp.height)
-    }
-    val page3SummaryBmp = remember(marksBmp) {
-        val half = marksBmp.width / 2
-        Bitmap.createBitmap(marksBmp, half, 0, marksBmp.width - half, marksBmp.height)
     }
 
     val singlePageRatio = (PdfGen.W / 2f) / PdfGen.H.toFloat()
@@ -563,11 +591,11 @@ fun ReportStudioScreen(
 
                             Surface(
                                 onClick = {
-                                    val next = (zoomScale + 0.5f).coerceAtMost(4f)
+                                    val next = (zoomScale + 0.5f).coerceAtMost(5.5f)
                                     zoomScale = next
                                     panOffset = clampPanOffset(panOffset, next, previewSize)
                                 },
-                                enabled = zoomScale < 3.98f,
+                                enabled = zoomScale < 5.45f,
                                 shape = RoundedCornerShape(6.dp),
                                 color = SlateBg,
                                 border = BorderStroke(1.dp, SlateOutline),
@@ -577,7 +605,7 @@ fun ReportStudioScreen(
                                     Icon(
                                         Icons.Rounded.Add,
                                         contentDescription = "জুম ইন",
-                                        tint = if (zoomScale < 3.98f) SlateText else SlateOutline,
+                                        tint = if (zoomScale < 5.45f) SlateText else SlateOutline,
                                         modifier = Modifier.size(16.dp)
                                     )
                                 }
@@ -624,7 +652,7 @@ fun ReportStudioScreen(
                                             val zoomChange = event.calculateZoom()
                                             val panChange = event.calculatePan()
                                             if (zoomChange != 1f || panChange != Offset.Zero) {
-                                                val newScale = (zoomScale * zoomChange).coerceIn(1f, 4f)
+                                                val newScale = (zoomScale * zoomChange).coerceIn(1f, 5.5f)
                                                 zoomScale = newScale
                                                 panOffset = clampPanOffset(panOffset + panChange, newScale, previewSize)
                                                 event.changes.forEach { it.consume() }
@@ -674,14 +702,12 @@ fun ReportStudioScreen(
                                         showFullscreenPreview = true
                                     },
                                     onDoubleTap = {
-                                        if (reportDesign == ReportCardDesign.SINGLE_TERM_PORTRAIT) {
-                                            if (zoomScale > 1.05f) {
-                                                zoomScale = 1f
-                                                panOffset = Offset.Zero
-                                            } else {
-                                                zoomScale = 2.2f
-                                                panOffset = Offset.Zero
-                                            }
+                                        if (zoomScale > 1.05f) {
+                                            zoomScale = 1f
+                                            panOffset = Offset.Zero
+                                        } else if (reportDesign == ReportCardDesign.SINGLE_TERM_PORTRAIT) {
+                                            zoomScale = 2.4f
+                                            panOffset = Offset.Zero
                                         } else if (pageView == "both") {
                                             selectPage(lastSinglePage)
                                         } else {
@@ -692,68 +718,270 @@ fun ReportStudioScreen(
                                 )
                             }
                     ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .verticalScroll(rememberScrollState())
-                                .padding(6.dp)
-                                .graphicsLayer {
-                                    scaleX = zoomScale
-                                    scaleY = zoomScale
-                                    translationX = panOffset.x
-                                    translationY = panOffset.y
-                                },
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            if (reportDesign == ReportCardDesign.SINGLE_TERM_PORTRAIT && singleTermBmp != null) {
-                                SingleReportPageCard(
-                                    bitmap = singleTermBmp,
-                                    ratio = singleTermRatio,
-                                    description = "${termNameBn(singleTermReportTerm)} একক প্রান্তিক প্রতিবেদন প্রিভিউ"
+                        val inlineBaseScale = 2.6f
+                        if (reportDesign == ReportCardDesign.SINGLE_TERM_PORTRAIT) {
+                            val renderKey = SingleTermPageRenderKey(
+                                student = active,
+                                settings = settings,
+                                term = singleTermReportTerm,
+                                allSchoolStudents = allSchoolStudents,
+                                establishedYear = singleTermEstablishedYear,
+                                showHeadmasterSignature = singleTermShowHeadmasterSignature,
+                                signatureBmp = signatureBmp,
+                                baseRenderScale = inlineBaseScale
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(6.dp)
+                            ) {
+                                CrispSingleReportPage(
+                                    pageAspectRatio = singleTermRatio,
+                                    pageWidthPt = SingleTermReportPdfGen.W.toFloat(),
+                                    baseRenderScale = inlineBaseScale,
+                                    renderKey = renderKey,
+                                    renderBaseBitmap = {
+                                        SingleTermReportPdfGen.renderPageBitmap(
+                                            ctx = ctx,
+                                            student = active,
+                                            st = settings,
+                                            term = singleTermReportTerm,
+                                            allStudents = allSchoolStudents,
+                                            establishedYear = singleTermEstablishedYear,
+                                            showHeadmasterSignature = singleTermShowHeadmasterSignature,
+                                            signatureBitmap = signatureBmp,
+                                            scale = inlineBaseScale
+                                        )
+                                    },
+                                    renderRegionBitmap = { u0, v0, u1, v1, targetScale ->
+                                        SingleTermReportPdfGen.renderRegionBitmap(
+                                            ctx = ctx,
+                                            student = active,
+                                            st = settings,
+                                            term = singleTermReportTerm,
+                                            allStudents = allSchoolStudents,
+                                            establishedYear = singleTermEstablishedYear,
+                                            showHeadmasterSignature = singleTermShowHeadmasterSignature,
+                                            signatureBitmap = signatureBmp,
+                                            srcLeftNorm = u0,
+                                            srcTopNorm = v0,
+                                            srcRightNorm = u1,
+                                            srcBottomNorm = v1,
+                                            scale = targetScale
+                                        )
+                                    },
+                                    zoomScale = zoomScale,
+                                    panOffset = panOffset,
+                                    isActive = !showFullscreenPreview,
+                                    contentDescription = "${termNameBn(singleTermReportTerm)} একক প্রান্তিক প্রতিবেদন প্রিভিউ"
                                 )
-                            } else {
-                                when (pageView) {
-                                    "p1" -> SingleReportPageCard(
-                                        bitmap = page1FrontBmp,
-                                        ratio = singlePageRatio,
-                                        description = "পৃষ্ঠা ১: ফ্রন্ট কভার প্রিভিউ"
-                                    )
-                                    "p2" -> SingleReportPageCard(
-                                        bitmap = page2MarksBmp,
-                                        ratio = singlePageRatio,
-                                        description = "পৃষ্ঠা ২: ১ম ও ২য় প্রান্তিক এবং গুণাবলি প্রিভিউ"
-                                    )
-                                    "p3" -> SingleReportPageCard(
-                                        bitmap = page3SummaryBmp,
-                                        ratio = singlePageRatio,
-                                        description = "পৃষ্ঠা ৩: ৩য় প্রান্তিক, চূড়ান্ত ফলাফল ও উপস্থিতি প্রিভিউ"
-                                    )
-                                    "p4" -> SingleReportPageCard(
-                                        bitmap = page4BackBmp,
-                                        ratio = singlePageRatio,
-                                        description = "পৃষ্ঠা ৪: ব্যাক কভার প্রিভিউ"
-                                    )
-                                    else -> {
-                                        SheetOverviewCard(
-                                            title = "শিট-১ (বাম: পাতা-৪ ব্যাক কভার · ডান: পাতা-১ ফ্রন্ট কভার)",
-                                            bitmap = coverBmp,
-                                            ratio = fullSheetRatio,
-                                            onOpenLeft = { selectPage("p4") },
-                                            leftLabel = "পাতা-৪ বড় করুন",
-                                            onOpenRight = { selectPage("p1") },
-                                            rightLabel = "পাতা-১ বড় করুন"
+                            }
+                        } else if (pageView != "both") {
+                            val activePageKey = pageView
+                            val pageDesc = when (activePageKey) {
+                                "p1" -> "পৃষ্ঠা ১: ফ্রন্ট কভার প্রিভিউ"
+                                "p2" -> "পৃষ্ঠা ২: ১ম ও ২য় প্রান্তিক এবং গুণাবলি প্রিভিউ"
+                                "p3" -> "পৃষ্ঠা ৩: ৩য় প্রান্তিক, চূড়ান্ত ফলাফল ও উপস্থিতি প্রিভিউ"
+                                else -> "পৃষ্ঠা ৪: ব্যাক কভার প্রিভিউ"
+                            }
+                            val renderKey = BookletPageRenderKey(
+                                student = active,
+                                settings = settings,
+                                pageKey = activePageKey,
+                                showFoldGuide = showFoldGuide,
+                                showCoverAddress = showCoverAddress,
+                                allSchoolStudents = allSchoolStudents,
+                                includeClassHighest = includeClassHighest,
+                                includeSummaryTable = includeSummaryTable,
+                                summaryColumns = summaryColumns,
+                                baseRenderScale = inlineBaseScale
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(6.dp)
+                            ) {
+                                CrispSingleReportPage(
+                                    pageAspectRatio = singlePageRatio,
+                                    pageWidthPt = PdfGen.W / 2f,
+                                    baseRenderScale = inlineBaseScale,
+                                    renderKey = renderKey,
+                                    renderBaseBitmap = {
+                                        PdfGen.renderBookletPageBitmap(
+                                            ctx = ctx,
+                                            s = active,
+                                            st = settings,
+                                            pageKey = activePageKey,
+                                            showFoldGuide = showFoldGuide,
+                                            scale = inlineBaseScale,
+                                            showCoverAddress = showCoverAddress,
+                                            allStudents = allSchoolStudents,
+                                            showClassHighest = includeClassHighest,
+                                            showSummaryTable = includeSummaryTable,
+                                            summaryColumns = summaryColumns
                                         )
-                                        SheetOverviewCard(
-                                            title = "শিট-২ (বাম: পাতা-২ নম্বর ও গুণাবলি · ডান: পাতা-৩ চূড়ান্ত ও উপস্থিতি)",
-                                            bitmap = marksBmp,
-                                            ratio = fullSheetRatio,
-                                            onOpenLeft = { selectPage("p2") },
-                                            leftLabel = "পাতা-২ বড় করুন",
-                                            onOpenRight = { selectPage("p3") },
-                                            rightLabel = "পাতা-৩ বড় করুন"
+                                    },
+                                    renderRegionBitmap = { u0, v0, u1, v1, targetScale ->
+                                        PdfGen.renderPageRegionBitmap(
+                                            ctx = ctx,
+                                            s = active,
+                                            st = settings,
+                                            pageKey = activePageKey,
+                                            srcLeftNorm = u0,
+                                            srcTopNorm = v0,
+                                            srcRightNorm = u1,
+                                            srcBottomNorm = v1,
+                                            scale = targetScale,
+                                            showFoldGuide = showFoldGuide,
+                                            showCoverAddress = showCoverAddress,
+                                            allStudents = allSchoolStudents,
+                                            showClassHighest = includeClassHighest,
+                                            showSummaryTable = includeSummaryTable,
+                                            summaryColumns = summaryColumns
                                         )
+                                    },
+                                    zoomScale = zoomScale,
+                                    panOffset = panOffset,
+                                    isActive = !showFullscreenPreview,
+                                    contentDescription = pageDesc
+                                )
+                            }
+                        } else {
+                            val bothScrollState = rememberScrollState()
+                            var unscaledRootCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+                            val sheet1Key = BookletPageRenderKey(
+                                student = active,
+                                settings = settings,
+                                pageKey = "sheet1",
+                                showFoldGuide = showFoldGuide,
+                                showCoverAddress = showCoverAddress,
+                                allSchoolStudents = allSchoolStudents,
+                                includeClassHighest = includeClassHighest,
+                                includeSummaryTable = includeSummaryTable,
+                                summaryColumns = summaryColumns,
+                                baseRenderScale = inlineBaseScale
+                            )
+                            val sheet2Key = BookletPageRenderKey(
+                                student = active,
+                                settings = settings,
+                                pageKey = "sheet2",
+                                showFoldGuide = showFoldGuide,
+                                showCoverAddress = showCoverAddress,
+                                allSchoolStudents = allSchoolStudents,
+                                includeClassHighest = includeClassHighest,
+                                includeSummaryTable = includeSummaryTable,
+                                summaryColumns = summaryColumns,
+                                baseRenderScale = inlineBaseScale
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .graphicsLayer {
+                                        scaleX = zoomScale
+                                        scaleY = zoomScale
+                                        translationX = panOffset.x
+                                        translationY = panOffset.y
                                     }
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .onGloballyPositioned { unscaledRootCoords = it }
+                                        .verticalScroll(bothScrollState)
+                                        .padding(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    SheetOverviewCard(
+                                        title = "শিট-১ (বাম: পাতা-৪ ব্যাক কভার · ডান: পাতা-১ ফ্রন্ট কভার)",
+                                        ratio = fullSheetRatio,
+                                        baseRenderScale = inlineBaseScale,
+                                        renderKey = sheet1Key,
+                                        renderBaseBitmap = {
+                                            PdfGen.renderBookletPageBitmap(
+                                                ctx = ctx,
+                                                s = active,
+                                                st = settings,
+                                                pageKey = "sheet1",
+                                                showFoldGuide = showFoldGuide,
+                                                scale = inlineBaseScale,
+                                                showCoverAddress = showCoverAddress
+                                            )
+                                        },
+                                        renderRegionBitmap = { u0, v0, u1, v1, targetScale ->
+                                            PdfGen.renderPageRegionBitmap(
+                                                ctx = ctx,
+                                                s = active,
+                                                st = settings,
+                                                pageKey = "sheet1",
+                                                srcLeftNorm = u0,
+                                                srcTopNorm = v0,
+                                                srcRightNorm = u1,
+                                                srcBottomNorm = v1,
+                                                scale = targetScale,
+                                                showFoldGuide = showFoldGuide,
+                                                showCoverAddress = showCoverAddress
+                                            )
+                                        },
+                                        viewportSize = previewSize,
+                                        unscaledRootCoords = unscaledRootCoords,
+                                        scrollValue = bothScrollState.value,
+                                        zoomScale = zoomScale,
+                                        panOffset = panOffset,
+                                        isActive = !showFullscreenPreview,
+                                        onOpenLeft = { selectPage("p4") },
+                                        leftLabel = "পাতা-৪ বড় করুন",
+                                        onOpenRight = { selectPage("p1") },
+                                        rightLabel = "পাতা-১ বড় করুন"
+                                    )
+                                    SheetOverviewCard(
+                                        title = "শিট-২ (বাম: পাতা-২ নম্বর ও গুণাবলি · ডান: পাতা-৩ চূড়ান্ত ও উপস্থিতি)",
+                                        ratio = fullSheetRatio,
+                                        baseRenderScale = inlineBaseScale,
+                                        renderKey = sheet2Key,
+                                        renderBaseBitmap = {
+                                            PdfGen.renderBookletPageBitmap(
+                                                ctx = ctx,
+                                                s = active,
+                                                st = settings,
+                                                pageKey = "sheet2",
+                                                showFoldGuide = showFoldGuide,
+                                                scale = inlineBaseScale,
+                                                allStudents = allSchoolStudents,
+                                                showClassHighest = includeClassHighest,
+                                                showSummaryTable = includeSummaryTable,
+                                                summaryColumns = summaryColumns
+                                            )
+                                        },
+                                        renderRegionBitmap = { u0, v0, u1, v1, targetScale ->
+                                            PdfGen.renderPageRegionBitmap(
+                                                ctx = ctx,
+                                                s = active,
+                                                st = settings,
+                                                pageKey = "sheet2",
+                                                srcLeftNorm = u0,
+                                                srcTopNorm = v0,
+                                                srcRightNorm = u1,
+                                                srcBottomNorm = v1,
+                                                scale = targetScale,
+                                                showFoldGuide = showFoldGuide,
+                                                allStudents = allSchoolStudents,
+                                                showClassHighest = includeClassHighest,
+                                                showSummaryTable = includeSummaryTable,
+                                                summaryColumns = summaryColumns
+                                            )
+                                        },
+                                        viewportSize = previewSize,
+                                        unscaledRootCoords = unscaledRootCoords,
+                                        scrollValue = bothScrollState.value,
+                                        zoomScale = zoomScale,
+                                        panOffset = panOffset,
+                                        isActive = !showFullscreenPreview,
+                                        onOpenLeft = { selectPage("p2") },
+                                        leftLabel = "পাতা-২ বড় করুন",
+                                        onOpenRight = { selectPage("p3") },
+                                        rightLabel = "পাতা-৩ বড় করুন"
+                                    )
                                 }
                             }
                         }
@@ -1196,7 +1424,7 @@ fun ReportStudioScreen(
 
     // Full-Screen Large Zoom Viewer (supports both Booklet 4-page and Single-Term Portrait)
     if (showFullscreenPreview) {
-        val isSingleTerm = reportDesign == ReportCardDesign.SINGLE_TERM_PORTRAIT && singleTermBmp != null
+        val isSingleTerm = reportDesign == ReportCardDesign.SINGLE_TERM_PORTRAIT
         val pageOrder = listOf("p1", "p2", "p3", "p4")
         val fsIdx = pageOrder.indexOf(pageView).coerceAtLeast(0)
         val fsTitle = if (isSingleTerm) {
@@ -1208,16 +1436,6 @@ fun ReportStudioScreen(
                 "p3" -> "পৃষ্ঠা ৩/৪ · ৩য়, চূড়ান্ত ও উপস্থিতি"
                 "p4" -> "পৃষ্ঠা ৪/৪ · ব্যাক কভার"
                 else -> "পুরো শিট (২ পাতা)"
-            }
-        }
-        val fsBmp = if (isSingleTerm) {
-            singleTermBmp!!
-        } else {
-            when (pageView) {
-                "p1" -> page1FrontBmp
-                "p2" -> page2MarksBmp
-                "p3" -> page3SummaryBmp
-                else -> page4BackBmp
             }
         }
         var fsScale by remember(reportDesign, pageView, singleTermReportTerm) { mutableFloatStateOf(1f) }
@@ -1274,11 +1492,11 @@ fun ReportStudioScreen(
                             )
                             IconButton(
                                 onClick = {
-                                    val next = (fsScale + 0.5f).coerceAtMost(4.5f)
+                                    val next = (fsScale + 0.5f).coerceAtMost(5.5f)
                                     fsScale = next
                                     fsPan = clampPanOffset(fsPan, next, fsBoxSize)
                                 },
-                                enabled = fsScale < 4.45f,
+                                enabled = fsScale < 5.45f,
                                 modifier = Modifier.size(36.dp)
                             ) {
                                 Icon(Icons.Rounded.Add, contentDescription = "জুম ইন")
@@ -1313,7 +1531,7 @@ fun ReportStudioScreen(
                                             val z = event.calculateZoom()
                                             val p = event.calculatePan()
                                             if (z != 1f || p != Offset.Zero) {
-                                                val ns = (fsScale * z).coerceIn(1f, 4.5f)
+                                                val ns = (fsScale * z).coerceIn(1f, 5.5f)
                                                 fsScale = ns
                                                 fsPan = clampPanOffset(fsPan + p, ns, fsBoxSize)
                                                 event.changes.forEach { it.consume() }
@@ -1356,7 +1574,7 @@ fun ReportStudioScreen(
                                             fsScale = 1f
                                             fsPan = Offset.Zero
                                         } else {
-                                            fsScale = 2.4f
+                                            fsScale = 2.5f
                                             fsPan = Offset.Zero
                                         }
                                     }
@@ -1364,47 +1582,258 @@ fun ReportStudioScreen(
                             },
                         contentAlignment = Alignment.Center
                     ) {
+                        val fsBaseScale = 2.8f
                         if (!isSingleTerm && pageView == "both") {
-                            Column(
+                            val fsScrollState = rememberScrollState()
+                            var fsRootCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+                            val sheet1Key = BookletPageRenderKey(
+                                student = active,
+                                settings = settings,
+                                pageKey = "sheet1",
+                                showFoldGuide = showFoldGuide,
+                                showCoverAddress = showCoverAddress,
+                                allSchoolStudents = allSchoolStudents,
+                                includeClassHighest = includeClassHighest,
+                                includeSummaryTable = includeSummaryTable,
+                                summaryColumns = summaryColumns,
+                                baseRenderScale = fsBaseScale
+                            )
+                            val sheet2Key = BookletPageRenderKey(
+                                student = active,
+                                settings = settings,
+                                pageKey = "sheet2",
+                                showFoldGuide = showFoldGuide,
+                                showCoverAddress = showCoverAddress,
+                                allSchoolStudents = allSchoolStudents,
+                                includeClassHighest = includeClassHighest,
+                                includeSummaryTable = includeSummaryTable,
+                                summaryColumns = summaryColumns,
+                                baseRenderScale = fsBaseScale
+                            )
+                            Box(
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .verticalScroll(rememberScrollState())
-                                    .padding(8.dp)
-                                    .graphicsLayer {
-                                        scaleX = fsScale
-                                        scaleY = fsScale
-                                        translationX = fsPan.x
-                                        translationY = fsPan.y
-                                    },
-                                verticalArrangement = Arrangement.spacedBy(10.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                SingleReportPageCard(
-                                    bitmap = coverBmp,
-                                    ratio = fullSheetRatio,
-                                    description = "শিট-১: ব্যাক ও ফ্রন্ট কভার"
-                                )
-                                SingleReportPageCard(
-                                    bitmap = marksBmp,
-                                    ratio = fullSheetRatio,
-                                    description = "শিট-২: নম্বর ও চূড়ান্ত ফলাফল"
-                                )
-                            }
-                        } else {
-                            Image(
-                                bitmap = fsBmp.asImageBitmap(),
-                                contentDescription = fsTitle,
-                                contentScale = ContentScale.Fit,
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(6.dp)
                                     .graphicsLayer {
                                         scaleX = fsScale
                                         scaleY = fsScale
                                         translationX = fsPan.x
                                         translationY = fsPan.y
                                     }
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .onGloballyPositioned { fsRootCoords = it }
+                                        .verticalScroll(fsScrollState)
+                                        .padding(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    CrispSheetPaperCanvas(
+                                        ratio = fullSheetRatio,
+                                        baseRenderScale = fsBaseScale,
+                                        renderKey = sheet1Key,
+                                        renderBaseBitmap = {
+                                            PdfGen.renderBookletPageBitmap(
+                                                ctx = ctx,
+                                                s = active,
+                                                st = settings,
+                                                pageKey = "sheet1",
+                                                showFoldGuide = showFoldGuide,
+                                                scale = fsBaseScale,
+                                                showCoverAddress = showCoverAddress
+                                            )
+                                        },
+                                        renderRegionBitmap = { u0, v0, u1, v1, targetScale ->
+                                            PdfGen.renderPageRegionBitmap(
+                                                ctx = ctx,
+                                                s = active,
+                                                st = settings,
+                                                pageKey = "sheet1",
+                                                srcLeftNorm = u0,
+                                                srcTopNorm = v0,
+                                                srcRightNorm = u1,
+                                                srcBottomNorm = v1,
+                                                scale = targetScale,
+                                                showFoldGuide = showFoldGuide,
+                                                showCoverAddress = showCoverAddress
+                                            )
+                                        },
+                                        viewportSize = fsBoxSize,
+                                        unscaledRootCoords = fsRootCoords,
+                                        scrollValue = fsScrollState.value,
+                                        zoomScale = fsScale,
+                                        panOffset = fsPan,
+                                        isActive = true,
+                                        description = "শিট-১: ব্যাক ও ফ্রন্ট কভার"
+                                    )
+                                    CrispSheetPaperCanvas(
+                                        ratio = fullSheetRatio,
+                                        baseRenderScale = fsBaseScale,
+                                        renderKey = sheet2Key,
+                                        renderBaseBitmap = {
+                                            PdfGen.renderBookletPageBitmap(
+                                                ctx = ctx,
+                                                s = active,
+                                                st = settings,
+                                                pageKey = "sheet2",
+                                                showFoldGuide = showFoldGuide,
+                                                scale = fsBaseScale,
+                                                allStudents = allSchoolStudents,
+                                                showClassHighest = includeClassHighest,
+                                                showSummaryTable = includeSummaryTable,
+                                                summaryColumns = summaryColumns
+                                            )
+                                        },
+                                        renderRegionBitmap = { u0, v0, u1, v1, targetScale ->
+                                            PdfGen.renderPageRegionBitmap(
+                                                ctx = ctx,
+                                                s = active,
+                                                st = settings,
+                                                pageKey = "sheet2",
+                                                srcLeftNorm = u0,
+                                                srcTopNorm = v0,
+                                                srcRightNorm = u1,
+                                                srcBottomNorm = v1,
+                                                scale = targetScale,
+                                                showFoldGuide = showFoldGuide,
+                                                allStudents = allSchoolStudents,
+                                                showClassHighest = includeClassHighest,
+                                                showSummaryTable = includeSummaryTable,
+                                                summaryColumns = summaryColumns
+                                            )
+                                        },
+                                        viewportSize = fsBoxSize,
+                                        unscaledRootCoords = fsRootCoords,
+                                        scrollValue = fsScrollState.value,
+                                        zoomScale = fsScale,
+                                        panOffset = fsPan,
+                                        isActive = true,
+                                        description = "শিট-২: নম্বর ও চূড়ান্ত ফলাফল"
+                                    )
+                                }
+                            }
+                        } else if (isSingleTerm) {
+                            val renderKey = SingleTermPageRenderKey(
+                                student = active,
+                                settings = settings,
+                                term = singleTermReportTerm,
+                                allSchoolStudents = allSchoolStudents,
+                                establishedYear = singleTermEstablishedYear,
+                                showHeadmasterSignature = singleTermShowHeadmasterSignature,
+                                signatureBmp = signatureBmp,
+                                baseRenderScale = fsBaseScale
                             )
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(6.dp)
+                            ) {
+                                CrispSingleReportPage(
+                                    pageAspectRatio = singleTermRatio,
+                                    pageWidthPt = SingleTermReportPdfGen.W.toFloat(),
+                                    baseRenderScale = fsBaseScale,
+                                    renderKey = renderKey,
+                                    renderBaseBitmap = {
+                                        SingleTermReportPdfGen.renderPageBitmap(
+                                            ctx = ctx,
+                                            student = active,
+                                            st = settings,
+                                            term = singleTermReportTerm,
+                                            allStudents = allSchoolStudents,
+                                            establishedYear = singleTermEstablishedYear,
+                                            showHeadmasterSignature = singleTermShowHeadmasterSignature,
+                                            signatureBitmap = signatureBmp,
+                                            scale = fsBaseScale
+                                        )
+                                    },
+                                    renderRegionBitmap = { u0, v0, u1, v1, targetScale ->
+                                        SingleTermReportPdfGen.renderRegionBitmap(
+                                            ctx = ctx,
+                                            student = active,
+                                            st = settings,
+                                            term = singleTermReportTerm,
+                                            allStudents = allSchoolStudents,
+                                            establishedYear = singleTermEstablishedYear,
+                                            showHeadmasterSignature = singleTermShowHeadmasterSignature,
+                                            signatureBitmap = signatureBmp,
+                                            srcLeftNorm = u0,
+                                            srcTopNorm = v0,
+                                            srcRightNorm = u1,
+                                            srcBottomNorm = v1,
+                                            scale = targetScale
+                                        )
+                                    },
+                                    zoomScale = fsScale,
+                                    panOffset = fsPan,
+                                    isActive = true,
+                                    contentDescription = fsTitle
+                                )
+                            }
+                        } else {
+                            val activePageKey = if (pageView in pageOrder) pageView else "p1"
+                            val renderKey = BookletPageRenderKey(
+                                student = active,
+                                settings = settings,
+                                pageKey = activePageKey,
+                                showFoldGuide = showFoldGuide,
+                                showCoverAddress = showCoverAddress,
+                                allSchoolStudents = allSchoolStudents,
+                                includeClassHighest = includeClassHighest,
+                                includeSummaryTable = includeSummaryTable,
+                                summaryColumns = summaryColumns,
+                                baseRenderScale = fsBaseScale
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(6.dp)
+                            ) {
+                                CrispSingleReportPage(
+                                    pageAspectRatio = singlePageRatio,
+                                    pageWidthPt = PdfGen.W / 2f,
+                                    baseRenderScale = fsBaseScale,
+                                    renderKey = renderKey,
+                                    renderBaseBitmap = {
+                                        PdfGen.renderBookletPageBitmap(
+                                            ctx = ctx,
+                                            s = active,
+                                            st = settings,
+                                            pageKey = activePageKey,
+                                            showFoldGuide = showFoldGuide,
+                                            scale = fsBaseScale,
+                                            showCoverAddress = showCoverAddress,
+                                            allStudents = allSchoolStudents,
+                                            showClassHighest = includeClassHighest,
+                                            showSummaryTable = includeSummaryTable,
+                                            summaryColumns = summaryColumns
+                                        )
+                                    },
+                                    renderRegionBitmap = { u0, v0, u1, v1, targetScale ->
+                                        PdfGen.renderPageRegionBitmap(
+                                            ctx = ctx,
+                                            s = active,
+                                            st = settings,
+                                            pageKey = activePageKey,
+                                            srcLeftNorm = u0,
+                                            srcTopNorm = v0,
+                                            srcRightNorm = u1,
+                                            srcBottomNorm = v1,
+                                            scale = targetScale,
+                                            showFoldGuide = showFoldGuide,
+                                            showCoverAddress = showCoverAddress,
+                                            allStudents = allSchoolStudents,
+                                            showClassHighest = includeClassHighest,
+                                            showSummaryTable = includeSummaryTable,
+                                            summaryColumns = summaryColumns
+                                        )
+                                    },
+                                    zoomScale = fsScale,
+                                    panOffset = fsPan,
+                                    isActive = true,
+                                    contentDescription = fsTitle
+                                )
+                            }
                         }
                     }
 
@@ -1794,34 +2223,286 @@ fun ReportStudioScreen(
 }
 
 @Composable
-private fun SingleReportPageCard(
-    bitmap: Bitmap,
+private fun CrispSingleReportPage(
+    pageAspectRatio: Float,
+    pageWidthPt: Float,
+    baseRenderScale: Float,
+    renderKey: Any,
+    renderBaseBitmap: suspend () -> Bitmap,
+    renderRegionBitmap: suspend (Float, Float, Float, Float, Float) -> Bitmap?,
+    zoomScale: Float,
+    panOffset: Offset,
+    isActive: Boolean,
+    contentDescription: String,
+    modifier: Modifier = Modifier
+) {
+    val baseBmp by produceState<ImageBitmap?>(
+        initialValue = null,
+        key1 = renderKey
+    ) {
+        value = withContext(Dispatchers.Default) {
+            renderBaseBitmap().asImageBitmap()
+        }
+    }
+
+    var detailPatch by remember(renderKey) { mutableStateOf<ReportDetailPatch?>(null) }
+
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxSize()
+            .graphicsLayer(
+                scaleX = zoomScale,
+                scaleY = zoomScale,
+                translationX = panOffset.x,
+                translationY = panOffset.y
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        val availW = constraints.maxWidth.toFloat().coerceAtLeast(1f)
+        val availH = constraints.maxHeight.toFloat().coerceAtLeast(1f)
+        val availableRatio = availW / availH
+        val isWidthConstrained = availableRatio <= pageAspectRatio
+        val paperW = if (isWidthConstrained) availW else availH * pageAspectRatio
+        val paperH = if (isWidthConstrained) availW / pageAspectRatio else availH
+        val paperLeft = (availW - paperW) / 2f
+        val paperTop = (availH - paperH) / 2f
+
+        LaunchedEffect(
+            isActive,
+            zoomScale,
+            panOffset,
+            availW,
+            availH,
+            paperW,
+            paperH,
+            paperLeft,
+            paperTop,
+            renderKey
+        ) {
+            val req = if (!isActive) {
+                null
+            } else {
+                computeCrispDetailRegion(
+                    pageWidthPt = pageWidthPt,
+                    baseRenderScale = baseRenderScale,
+                    zoomScale = zoomScale,
+                    panOffset = panOffset,
+                    viewportW = availW,
+                    viewportH = availH,
+                    paperLeft = paperLeft,
+                    paperTop = paperTop,
+                    paperW = paperW,
+                    paperH = paperH
+                )
+            }
+            if (req == null) {
+                detailPatch = null
+                return@LaunchedEffect
+            }
+            delay(75L)
+            val rendered = withContext(Dispatchers.Default) {
+                renderRegionBitmap(req.u0, req.v0, req.u1, req.v1, req.targetScale)?.asImageBitmap()
+            }
+            detailPatch = rendered?.let {
+                ReportDetailPatch(bitmap = it, u0 = req.u0, v0 = req.v0, u1 = req.u1, v1 = req.v1)
+            }
+        }
+
+        val paperModifier = if (!isWidthConstrained) {
+            Modifier.fillMaxHeight().aspectRatio(pageAspectRatio)
+        } else {
+            Modifier.fillMaxWidth().aspectRatio(pageAspectRatio)
+        }
+
+        Surface(
+            color = Color.White,
+            border = BorderStroke(1.dp, SlateOutline.copy(alpha = 0.9f)),
+            shadowElevation = 4.dp,
+            shape = RoundedCornerShape(8.dp),
+            modifier = paperModifier.semantics {
+                this.contentDescription = contentDescription
+            }
+        ) {
+            val loaded = baseBmp
+            if (loaded != null) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val cw = size.width.roundToInt().coerceAtLeast(1)
+                    val ch = size.height.roundToInt().coerceAtLeast(1)
+                    drawImage(
+                        image = loaded,
+                        dstOffset = IntOffset.Zero,
+                        dstSize = IntSize(cw, ch),
+                        filterQuality = FilterQuality.High
+                    )
+                    val patch = if (isActive && zoomScale > 1.15f) detailPatch else null
+                    if (patch != null) {
+                        val dstLeft = (patch.u0 * size.width).roundToInt()
+                        val dstTop = (patch.v0 * size.height).roundToInt()
+                        val dstRight = (patch.u1 * size.width).roundToInt()
+                        val dstBottom = (patch.v1 * size.height).roundToInt()
+                        val dw = (dstRight - dstLeft).coerceAtLeast(1)
+                        val dh = (dstBottom - dstTop).coerceAtLeast(1)
+                        drawImage(
+                            image = patch.bitmap,
+                            dstOffset = IntOffset(dstLeft, dstTop),
+                            dstSize = IntSize(dw, dh),
+                            filterQuality = FilterQuality.High
+                        )
+                    }
+                }
+            } else {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = TealPrimary, modifier = Modifier.size(28.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CrispSheetPaperCanvas(
     ratio: Float,
+    baseRenderScale: Float,
+    renderKey: Any,
+    renderBaseBitmap: suspend () -> Bitmap,
+    renderRegionBitmap: suspend (Float, Float, Float, Float, Float) -> Bitmap?,
+    viewportSize: IntSize,
+    unscaledRootCoords: LayoutCoordinates?,
+    scrollValue: Int,
+    zoomScale: Float,
+    panOffset: Offset,
+    isActive: Boolean,
     description: String
 ) {
-    Surface(
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, SlateOutline),
-        shape = RoundedCornerShape(10.dp),
-        modifier = Modifier.fillMaxWidth()
+    val baseBmp by produceState<ImageBitmap?>(
+        initialValue = null,
+        key1 = renderKey
     ) {
-        Image(
-            bitmap = bitmap.asImageBitmap(),
-            contentDescription = description,
-            contentScale = ContentScale.FillWidth,
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(ratio)
-                .padding(4.dp)
+        value = withContext(Dispatchers.Default) {
+            renderBaseBitmap().asImageBitmap()
+        }
+    }
+
+    var detailPatch by remember(renderKey) { mutableStateOf<ReportDetailPatch?>(null) }
+    var paperCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+
+    LaunchedEffect(
+        isActive,
+        zoomScale,
+        panOffset,
+        scrollValue,
+        viewportSize,
+        unscaledRootCoords,
+        paperCoords,
+        renderKey
+    ) {
+        val root = unscaledRootCoords
+        val paper = paperCoords
+        if (!isActive ||
+            zoomScale <= 1.15f ||
+            root == null ||
+            paper == null ||
+            !root.isAttached ||
+            !paper.isAttached ||
+            viewportSize.width <= 0 ||
+            viewportSize.height <= 0
+        ) {
+            detailPatch = null
+            return@LaunchedEffect
+        }
+
+        val pos = root.localPositionOf(paper, Offset.Zero)
+        val req = computeCrispDetailRegion(
+            pageWidthPt = PdfGen.W.toFloat(),
+            baseRenderScale = baseRenderScale,
+            zoomScale = zoomScale,
+            panOffset = panOffset,
+            viewportW = viewportSize.width.toFloat(),
+            viewportH = viewportSize.height.toFloat(),
+            paperLeft = pos.x,
+            paperTop = pos.y,
+            paperW = paper.size.width.toFloat(),
+            paperH = paper.size.height.toFloat()
         )
+        if (req == null) {
+            detailPatch = null
+            return@LaunchedEffect
+        }
+
+        delay(75L)
+        val rendered = withContext(Dispatchers.Default) {
+            renderRegionBitmap(req.u0, req.v0, req.u1, req.v1, req.targetScale)?.asImageBitmap()
+        }
+        detailPatch = rendered?.let {
+            ReportDetailPatch(bitmap = it, u0 = req.u0, v0 = req.v0, u1 = req.u1, v1 = req.v1)
+        }
+    }
+
+    Surface(
+        color = Color.White,
+        border = BorderStroke(1.dp, SlateOutline.copy(alpha = 0.9f)),
+        shadowElevation = 2.dp,
+        shape = RoundedCornerShape(8.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .aspectRatio(ratio)
+            .semantics {
+                this.contentDescription = description
+            }
+    ) {
+        val loaded = baseBmp
+        if (loaded != null) {
+            Canvas(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .onGloballyPositioned { paperCoords = it }
+            ) {
+                val cw = size.width.roundToInt().coerceAtLeast(1)
+                val ch = size.height.roundToInt().coerceAtLeast(1)
+                drawImage(
+                    image = loaded,
+                    dstOffset = IntOffset.Zero,
+                    dstSize = IntSize(cw, ch),
+                    filterQuality = FilterQuality.High
+                )
+                val patch = if (isActive && zoomScale > 1.15f) detailPatch else null
+                if (patch != null) {
+                    val dstLeft = (patch.u0 * size.width).roundToInt()
+                    val dstTop = (patch.v0 * size.height).roundToInt()
+                    val dstRight = (patch.u1 * size.width).roundToInt()
+                    val dstBottom = (patch.v1 * size.height).roundToInt()
+                    val dw = (dstRight - dstLeft).coerceAtLeast(1)
+                    val dh = (dstBottom - dstTop).coerceAtLeast(1)
+                    drawImage(
+                        image = patch.bitmap,
+                        dstOffset = IntOffset(dstLeft, dstTop),
+                        dstSize = IntSize(dw, dh),
+                        filterQuality = FilterQuality.High
+                    )
+                }
+            }
+        } else {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = TealPrimary, modifier = Modifier.size(26.dp))
+            }
+        }
     }
 }
 
 @Composable
 private fun SheetOverviewCard(
     title: String,
-    bitmap: Bitmap,
     ratio: Float,
+    baseRenderScale: Float,
+    renderKey: Any,
+    renderBaseBitmap: suspend () -> Bitmap,
+    renderRegionBitmap: suspend (Float, Float, Float, Float, Float) -> Bitmap?,
+    viewportSize: IntSize,
+    unscaledRootCoords: LayoutCoordinates?,
+    scrollValue: Int,
+    zoomScale: Float,
+    panOffset: Offset,
+    isActive: Boolean,
     onOpenLeft: () -> Unit,
     leftLabel: String,
     onOpenRight: () -> Unit,
@@ -1834,13 +2515,19 @@ private fun SheetOverviewCard(
     ) {
         Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(title, fontSize = 11.sp, color = SlateMuted)
-            Image(
-                bitmap = bitmap.asImageBitmap(),
-                contentDescription = title,
-                contentScale = ContentScale.FillWidth,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(ratio)
+            CrispSheetPaperCanvas(
+                ratio = ratio,
+                baseRenderScale = baseRenderScale,
+                renderKey = renderKey,
+                renderBaseBitmap = renderBaseBitmap,
+                renderRegionBitmap = renderRegionBitmap,
+                viewportSize = viewportSize,
+                unscaledRootCoords = unscaledRootCoords,
+                scrollValue = scrollValue,
+                zoomScale = zoomScale,
+                panOffset = panOffset,
+                isActive = isActive,
+                description = title
             )
             Row(
                 modifier = Modifier.fillMaxWidth(),

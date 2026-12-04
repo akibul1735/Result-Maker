@@ -424,6 +424,104 @@ object PdfGen {
         return bmp
     }
 
+    fun renderBookletPageBitmap(
+        ctx: Context,
+        s: Student,
+        st: Settings,
+        pageKey: String,
+        showFoldGuide: Boolean = true,
+        scale: Float = 2.8f,
+        showCoverAddress: Boolean = true,
+        allStudents: List<Student> = listOf(s),
+        showClassHighest: Boolean = false,
+        showSummaryTable: Boolean = false,
+        summaryColumns: List<ReportSummaryColumn> = ReportSummaryColumn.DEFAULT_SELECTED
+    ): Bitmap {
+        val baseX = when (pageKey) {
+            "p1", "p3" -> FOLD_X
+            else -> 0f
+        }
+        val baseW = when (pageKey) {
+            "p1", "p2", "p3", "p4" -> FOLD_X
+            else -> W.toFloat()
+        }
+        val maxDim = 3072f
+        val clampRatio = minOf(1f, maxDim / (baseW * scale), maxDim / (H * scale))
+        val effScale = (scale * clampRatio).coerceAtLeast(1f)
+        val bmpW = (baseW * effScale).toInt().coerceAtLeast(1)
+        val bmpH = (H * effScale).toInt().coerceAtLeast(1)
+        val bmp = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawColor(Color.WHITE)
+        c.scale(effScale, effScale)
+        c.translate(-baseX, 0f)
+        c.clipRect(baseX, 0f, baseX + baseW, H.toFloat())
+        if (pageKey == "p1" || pageKey == "p4" || pageKey == "sheet1") {
+            cover(ctx, c, s, st, showFoldGuide, showCoverAddress)
+        } else {
+            marks(ctx, c, s, st, showFoldGuide, allStudents, showClassHighest, showSummaryTable, summaryColumns)
+        }
+        return bmp
+    }
+
+    fun renderPageRegionBitmap(
+        ctx: Context,
+        s: Student,
+        st: Settings,
+        pageKey: String,
+        srcLeftNorm: Float,
+        srcTopNorm: Float,
+        srcRightNorm: Float,
+        srcBottomNorm: Float,
+        scale: Float,
+        showFoldGuide: Boolean = true,
+        showCoverAddress: Boolean = true,
+        allStudents: List<Student> = listOf(s),
+        showClassHighest: Boolean = false,
+        showSummaryTable: Boolean = false,
+        summaryColumns: List<ReportSummaryColumn> = ReportSummaryColumn.DEFAULT_SELECTED
+    ): Bitmap? {
+        val u0 = srcLeftNorm.coerceIn(0f, 1f)
+        val v0 = srcTopNorm.coerceIn(0f, 1f)
+        val u1 = srcRightNorm.coerceIn(0f, 1f)
+        val v1 = srcBottomNorm.coerceIn(0f, 1f)
+        if (u1 - u0 < 0.01f || v1 - v0 < 0.01f) return null
+
+        val baseX = when (pageKey) {
+            "p1", "p3" -> FOLD_X
+            else -> 0f
+        }
+        val baseW = when (pageKey) {
+            "p1", "p2", "p3", "p4" -> FOLD_X
+            else -> W.toFloat()
+        }
+        val srcX = baseX + u0 * baseW
+        val srcY = v0 * H.toFloat()
+        val srcW = (u1 - u0) * baseW
+        val srcH = (v1 - v0) * H.toFloat()
+
+        val rawW = (srcW * scale).toInt().coerceAtLeast(1)
+        val rawH = (srcH * scale).toInt().coerceAtLeast(1)
+        val maxDim = 3072f
+        val clampRatio = minOf(1f, maxDim / rawW.toFloat(), maxDim / rawH.toFloat())
+        val effScale = (scale * clampRatio).coerceAtLeast(1f)
+
+        val bmpW = (srcW * effScale).toInt().coerceAtLeast(1)
+        val bmpH = (srcH * effScale).toInt().coerceAtLeast(1)
+        val bmp = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawColor(Color.WHITE)
+        c.scale(effScale, effScale)
+        c.translate(-srcX, -srcY)
+        c.clipRect(baseX, 0f, baseX + baseW, H.toFloat())
+        if (pageKey == "p1" || pageKey == "p4" || pageKey == "sheet1") {
+            cover(ctx, c, s, st, showFoldGuide, showCoverAddress)
+        } else {
+            marks(ctx, c, s, st, showFoldGuide, allStudents, showClassHighest, showSummaryTable, summaryColumns)
+        }
+        return bmp
+    }
+
     fun write(
         ctx: Context,
         students: List<Student>,
