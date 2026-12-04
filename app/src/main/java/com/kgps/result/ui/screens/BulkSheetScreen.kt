@@ -112,6 +112,7 @@ import com.kgps.result.activeClassIds
 import com.kgps.result.avg
 import com.kgps.result.bn
 import com.kgps.result.classNameBn
+import com.kgps.result.classShortBn
 import com.kgps.result.cloud.TeacherPermissions
 import com.kgps.result.cont
 import com.kgps.result.fmt
@@ -522,17 +523,17 @@ fun BulkSheetScreen(
         Modifier
             .fillMaxSize()
             .imePadding()
-            .padding(horizontal = 8.dp, vertical = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp)
     ) {
         // Ultra-Compact 2-Row Toolbar
         Surface(
             color = MaterialTheme.colorScheme.surface,
             border = BorderStroke(1.dp, SlateOutline),
-            shape = RoundedCornerShape(10.dp)
+            shape = RoundedCornerShape(9.dp)
         ) {
             Column(
-                Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 // Row 1: Class + Term + Digit Switch + Edit + PDF
@@ -547,21 +548,21 @@ fun BulkSheetScreen(
                             shape = RoundedCornerShape(7.dp),
                             color = MaterialTheme.colorScheme.surface,
                             border = BorderStroke(1.dp, SlateOutline),
-                            modifier = Modifier.height(32.dp).testTag("sheet_class_dropdown")
+                            modifier = Modifier.height(28.dp).testTag("sheet_class_dropdown")
                         ) {
                             Row(
-                                modifier = Modifier.padding(start = 8.dp, end = 4.dp),
+                                modifier = Modifier.padding(start = 7.dp, end = 3.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    "${classNameBn(activeCls, settings)} শ্রেণি",
-                                    fontSize = 11.5.sp,
+                                    text = if (activeCls > 0) "${classShortBn(activeCls, settings)} শ্রেণি" else classShortBn(activeCls, settings),
+                                    fontSize = 11.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = SlateText,
                                     maxLines = 1,
                                     softWrap = false
                                 )
-                                Icon(Icons.Rounded.ArrowDropDown, contentDescription = null, modifier = Modifier.size(16.dp), tint = SlateMuted)
+                                Icon(Icons.Rounded.ArrowDropDown, contentDescription = null, modifier = Modifier.size(15.dp), tint = SlateMuted)
                             }
                         }
                         DropdownMenu(expanded = classMenuOpen, onDismissRequest = { classMenuOpen = false }) {
@@ -593,21 +594,21 @@ fun BulkSheetScreen(
                                 shape = RoundedCornerShape(7.dp),
                                 color = MaterialTheme.colorScheme.surface,
                                 border = BorderStroke(1.dp, SlateOutline),
-                                modifier = Modifier.height(32.dp).testTag("sheet_term_dropdown")
+                                modifier = Modifier.height(28.dp).testTag("sheet_term_dropdown")
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(start = 8.dp, end = 4.dp),
+                                    modifier = Modifier.padding(start = 7.dp, end = 3.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
                                         termNameBn(term),
-                                        fontSize = 11.5.sp,
+                                        fontSize = 11.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         color = SlateText,
                                         maxLines = 1,
                                         softWrap = false
                                     )
-                                    Icon(Icons.Rounded.ArrowDropDown, contentDescription = null, modifier = Modifier.size(16.dp), tint = SlateMuted)
+                                    Icon(Icons.Rounded.ArrowDropDown, contentDescription = null, modifier = Modifier.size(15.dp), tint = SlateMuted)
                                 }
                             }
                             DropdownMenu(expanded = termMenuOpen, onDismissRequest = { termMenuOpen = false }) {
@@ -639,7 +640,7 @@ fun BulkSheetScreen(
                         shape = RoundedCornerShape(7.dp),
                         color = SlateBg,
                         border = BorderStroke(1.dp, SlateOutline),
-                        modifier = Modifier.height(32.dp)
+                        modifier = Modifier.height(28.dp)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Box(
@@ -647,13 +648,13 @@ fun BulkSheetScreen(
                                     .fillMaxHeight()
                                     .background(if (useBnDigits) TealPrimary else Color.Transparent)
                                     .clickable { useBnDigits = true }
-                                    .padding(horizontal = 7.dp)
+                                    .padding(horizontal = 6.dp)
                                     .testTag("sheet_digit_bn_chip"),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
                                     "০-৯",
-                                    fontSize = 10.5.sp,
+                                    fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = if (useBnDigits) Color.White else SlateMuted
                                 )
@@ -663,13 +664,13 @@ fun BulkSheetScreen(
                                     .fillMaxHeight()
                                     .background(if (!useBnDigits) TealPrimary else Color.Transparent)
                                     .clickable { useBnDigits = false }
-                                    .padding(horizontal = 7.dp)
+                                    .padding(horizontal = 6.dp)
                                     .testTag("sheet_digit_en_chip"),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
                                     "0-9",
-                                    fontSize = 10.5.sp,
+                                    fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = if (!useBnDigits) Color.White else SlateMuted
                                 )
@@ -691,10 +692,10 @@ fun BulkSheetScreen(
                             color = if (isEditMode) TealPrimary else TealSoft,
                             border = BorderStroke(1.dp, if (isEditMode) TealPrimary else TealContainer),
                             shape = RoundedCornerShape(7.dp),
-                            modifier = Modifier.height(32.dp).testTag("sheet_edit_toggle_btn")
+                            modifier = Modifier.height(28.dp).testTag("sheet_edit_toggle_btn")
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 8.dp),
+                                modifier = Modifier.padding(horizontal = 7.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(3.dp)
                             ) {
@@ -702,11 +703,11 @@ fun BulkSheetScreen(
                                     if (isEditMode) Icons.Rounded.Check else Icons.Rounded.Edit,
                                     contentDescription = if (isEditMode) "এডিট সম্পন্ন" else "এডিট চালু",
                                     tint = if (isEditMode) Color.White else TealPrimary,
-                                    modifier = Modifier.size(14.dp)
+                                    modifier = Modifier.size(13.dp)
                                 )
                                 Text(
                                     if (isEditMode) "সম্পন্ন" else "এডিট",
-                                    fontSize = 11.5.sp,
+                                    fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = if (isEditMode) Color.White else TealPrimary,
                                     maxLines = 1,
@@ -722,49 +723,58 @@ fun BulkSheetScreen(
                             shape = RoundedCornerShape(7.dp),
                             color = MaterialTheme.colorScheme.surface,
                             border = BorderStroke(1.dp, SlateOutline),
-                            modifier = Modifier.size(32.dp).testTag("sheet_pdf_btn")
+                            modifier = Modifier.size(28.dp).testTag("sheet_pdf_btn")
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
                                     Icons.Rounded.Description,
                                     contentDescription = "শ্রেণির PDF",
                                     tint = TealPrimary,
-                                    modifier = Modifier.size(17.dp)
+                                    modifier = Modifier.size(15.dp)
                                 )
                             }
                         }
                     }
                 }
 
-                // Row 2: Mode Dropdown + Subject Dropdown + Context Quick Action (Batch / Nav Dir)
+                // Row 2: Mode Dropdown + Subject Dropdown + Context Quick Actions + AI Scan / Tabulation / Paste
                 Row(
-                    Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Box(Modifier.weight(1f)) {
-                        val activeModeLabel = availableModes.find { it.first == mode }?.second ?: mode
+                    Box {
+                        val compactModeLabel = when (mode) {
+                            "subject" -> "বিষয়ভিত্তিক"
+                            "all" -> "সকল বিষয়"
+                            "attendance" -> "উপস্থিতি"
+                            "traits" -> "গুণাবলি"
+                            "remarks" -> "মন্তব্য"
+                            "info" -> "তথ্য ও কাস্টম"
+                            else -> availableModes.find { it.first == mode }?.second ?: mode
+                        }
                         Surface(
                             onClick = { modeMenuOpen = true },
                             shape = RoundedCornerShape(7.dp),
                             color = MaterialTheme.colorScheme.surface,
                             border = BorderStroke(1.dp, SlateOutline),
-                            modifier = Modifier.fillMaxWidth().height(32.dp).testTag("sheet_mode_dropdown")
+                            modifier = Modifier.height(28.dp).testTag("sheet_mode_dropdown")
                         ) {
                             Row(
-                                modifier = Modifier.padding(start = 8.dp, end = 4.dp),
+                                modifier = Modifier.padding(start = 7.dp, end = 3.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    activeModeLabel,
-                                    fontSize = 11.5.sp,
+                                    compactModeLabel,
+                                    fontSize = 11.sp,
                                     fontWeight = FontWeight.Medium,
                                     color = SlateText,
                                     maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f)
+                                    softWrap = false
                                 )
-                                Icon(Icons.Rounded.ArrowDropDown, contentDescription = null, modifier = Modifier.size(16.dp), tint = SlateMuted)
+                                Icon(Icons.Rounded.ArrowDropDown, contentDescription = null, modifier = Modifier.size(15.dp), tint = SlateMuted)
                             }
                         }
                         DropdownMenu(expanded = modeMenuOpen, onDismissRequest = { modeMenuOpen = false }) {
@@ -789,28 +799,27 @@ fun BulkSheetScreen(
                     }
 
                     if (mode == "subject" && activeSub != null) {
-                        Box(Modifier.weight(1f)) {
+                        Box {
                             Surface(
                                 onClick = { subjectMenuOpen = true },
                                 shape = RoundedCornerShape(7.dp),
                                 color = MaterialTheme.colorScheme.surface,
                                 border = BorderStroke(1.dp, SlateOutline),
-                                modifier = Modifier.fillMaxWidth().height(32.dp).testTag("sheet_subject_dropdown")
+                                modifier = Modifier.height(28.dp).testTag("sheet_subject_dropdown")
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(start = 8.dp, end = 4.dp),
+                                    modifier = Modifier.padding(start = 7.dp, end = 3.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
                                         activeSub.bn + if (!permissions.canEditSubject(activeSub.key)) " (দেখা)" else "",
-                                        fontSize = 11.5.sp,
+                                        fontSize = 11.sp,
                                         fontWeight = FontWeight.Medium,
                                         color = SlateText,
                                         maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f)
+                                        softWrap = false
                                     )
-                                    Icon(Icons.Rounded.ArrowDropDown, contentDescription = null, modifier = Modifier.size(16.dp), tint = SlateMuted)
+                                    Icon(Icons.Rounded.ArrowDropDown, contentDescription = null, modifier = Modifier.size(15.dp), tint = SlateMuted)
                                 }
                             }
                             DropdownMenu(expanded = subjectMenuOpen, onDismissRequest = { subjectMenuOpen = false }) {
@@ -842,15 +851,15 @@ fun BulkSheetScreen(
                             shape = RoundedCornerShape(7.dp),
                             color = TealSoft,
                             border = BorderStroke(1.dp, TealContainer),
-                            modifier = Modifier.height(32.dp).testTag("sheet_batch_update_btn")
+                            modifier = Modifier.height(28.dp).testTag("sheet_batch_update_btn")
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 8.dp),
+                                modifier = Modifier.padding(horizontal = 7.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(3.dp)
                             ) {
-                                Icon(Icons.Rounded.EditNote, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(15.dp))
-                                Text("ব্যাচ আপডেট", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = TealPrimary, maxLines = 1, softWrap = false)
+                                Icon(Icons.Rounded.EditNote, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(14.dp))
+                                Text("ব্যাচ আপডেট", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = TealPrimary, maxLines = 1, softWrap = false)
                             }
                         }
                     } else if (mode == "traits" && permissions.canEditAttendance) {
@@ -862,22 +871,22 @@ fun BulkSheetScreen(
                             shape = RoundedCornerShape(7.dp),
                             color = if (traitBatchSelectMode) TealPrimary else TealSoft,
                             border = BorderStroke(1.dp, if (traitBatchSelectMode) TealPrimary else TealContainer),
-                            modifier = Modifier.height(32.dp).testTag("sheet_trait_batch_btn")
+                            modifier = Modifier.height(28.dp).testTag("sheet_trait_batch_btn")
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 9.dp),
+                                modifier = Modifier.padding(horizontal = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                horizontalArrangement = Arrangement.spacedBy(3.dp)
                             ) {
                                 Icon(
                                     if (traitBatchSelectMode) Icons.Rounded.Close else Icons.Rounded.DoneAll,
                                     contentDescription = null,
                                     tint = if (traitBatchSelectMode) Color.White else TealPrimary,
-                                    modifier = Modifier.size(14.dp)
+                                    modifier = Modifier.size(13.dp)
                                 )
                                 Text(
                                     if (traitBatchSelectMode) "সিলেক্ট শেষ" else "ব্যাচ সিলেক্ট",
-                                    fontSize = 11.sp,
+                                    fontSize = 10.5.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = if (traitBatchSelectMode) Color.White else TealPrimary,
                                     maxLines = 1,
@@ -899,10 +908,10 @@ fun BulkSheetScreen(
                             shape = RoundedCornerShape(7.dp),
                             color = if (attBatchFillMode) TealPrimary else TealSoft,
                             border = BorderStroke(1.dp, if (attBatchFillMode) TealPrimary else TealContainer),
-                            modifier = Modifier.height(32.dp).testTag("sheet_att_batch_btn")
+                            modifier = Modifier.height(28.dp).testTag("sheet_att_batch_btn")
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 8.dp),
+                                modifier = Modifier.padding(horizontal = 7.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(3.dp)
                             ) {
@@ -910,11 +919,11 @@ fun BulkSheetScreen(
                                     if (attBatchFillMode) Icons.Rounded.Close else Icons.Rounded.DoneAll,
                                     contentDescription = null,
                                     tint = if (attBatchFillMode) Color.White else TealPrimary,
-                                    modifier = Modifier.size(14.dp)
+                                    modifier = Modifier.size(13.dp)
                                 )
                                 Text(
                                     if (attBatchFillMode) "ফিল শেষ" else "কার্যদিবস/ব্যাচ",
-                                    fontSize = 11.sp,
+                                    fontSize = 10.5.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = if (attBatchFillMode) Color.White else TealPrimary,
                                     maxLines = 1,
@@ -940,22 +949,22 @@ fun BulkSheetScreen(
                             },
                             shape = RoundedCornerShape(7.dp),
                             color = TealPrimary,
-                            modifier = Modifier.height(32.dp).testTag("sheet_remarks_autofill_blank_btn")
+                            modifier = Modifier.height(28.dp).testTag("sheet_remarks_autofill_blank_btn")
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 9.dp),
+                                modifier = Modifier.padding(horizontal = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                horizontalArrangement = Arrangement.spacedBy(3.dp)
                             ) {
                                 Icon(
                                     Icons.Rounded.AutoFixHigh,
                                     contentDescription = null,
                                     tint = Color.White,
-                                    modifier = Modifier.size(14.dp)
+                                    modifier = Modifier.size(13.dp)
                                 )
                                 Text(
                                     "ফাঁকা অটো পূরণ",
-                                    fontSize = 11.sp,
+                                    fontSize = 10.5.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = Color.White,
                                     maxLines = 1,
@@ -980,15 +989,15 @@ fun BulkSheetScreen(
                             shape = RoundedCornerShape(7.dp),
                             color = if (absentTapMode) RoseDanger else RoseBg,
                             border = BorderStroke(1.dp, if (absentTapMode) RoseDanger else RoseDanger.copy(alpha = 0.35f)),
-                            modifier = Modifier.height(32.dp).testTag("sheet_absent_tap_toggle")
+                            modifier = Modifier.height(28.dp).testTag("sheet_absent_tap_toggle")
                         ) {
                             Box(
-                                modifier = Modifier.padding(horizontal = 8.dp),
+                                modifier = Modifier.padding(horizontal = 7.dp),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
                                     if (absentTapMode) "A চালু ✓" else "A অনুপস্থিত",
-                                    fontSize = 11.sp,
+                                    fontSize = 10.5.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = if (absentTapMode) Color.White else RoseDanger,
                                     maxLines = 1,
@@ -1004,15 +1013,15 @@ fun BulkSheetScreen(
                             shape = RoundedCornerShape(7.dp),
                             color = MaterialTheme.colorScheme.surface,
                             border = BorderStroke(1.dp, SlateOutline),
-                            modifier = Modifier.height(32.dp).testTag("sheet_nav_dir_chip")
+                            modifier = Modifier.height(28.dp).testTag("sheet_nav_dir_chip")
                         ) {
                             Box(
-                                modifier = Modifier.padding(horizontal = 8.dp),
+                                modifier = Modifier.padding(horizontal = 7.dp),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
                                     if (navDir == "down") "↓ নিচে" else "→ ডানে",
-                                    fontSize = 11.sp,
+                                    fontSize = 10.5.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = SlateText,
                                     maxLines = 1,
@@ -1021,9 +1030,102 @@ fun BulkSheetScreen(
                             }
                         }
                     }
+
+                    if (isEditMode && canPasteCurrentSheet) {
+                        Surface(
+                            onClick = { applyClipboardPaste() },
+                            shape = RoundedCornerShape(7.dp),
+                            color = TealSoft,
+                            border = BorderStroke(1.dp, TealContainer),
+                            modifier = Modifier.height(28.dp).testTag("sheet_paste_btn")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Icon(
+                                    Icons.Rounded.ContentPaste,
+                                    contentDescription = "ক্লিপবোর্ড পেস্ট",
+                                    tint = TealPrimary,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Text(
+                                    "পেস্ট",
+                                    fontSize = 10.5.sp,
+                                    color = TealPrimary,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
+                    }
+
+                    if ((mode == "subject" || mode == "all") && onAiScan != null) {
+                        Surface(
+                            onClick = onAiScan,
+                            color = EmeraldSoft,
+                            border = BorderStroke(1.dp, EmeraldGrade.copy(alpha = 0.25f)),
+                            shape = RoundedCornerShape(7.dp),
+                            modifier = Modifier.height(28.dp).testTag("sheet_ai_scan_btn")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Icon(
+                                    Icons.Rounded.DocumentScanner,
+                                    contentDescription = "AI স্ক্যান",
+                                    tint = EmeraldGrade,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Text(
+                                    "AI স্ক্যান",
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = EmeraldGrade,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
+                    }
+
+                    if ((mode == "subject" || mode == "all") && onOpenTabulationPdf != null && permissions.canExportPdf) {
+                        Surface(
+                            onClick = onOpenTabulationPdf,
+                            color = IndigoSoft,
+                            border = BorderStroke(1.dp, IndigoOffice.copy(alpha = 0.25f)),
+                            shape = RoundedCornerShape(7.dp),
+                            modifier = Modifier.height(28.dp).testTag("sheet_tabulation_btn")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Icon(
+                                    Icons.Rounded.TableView,
+                                    contentDescription = "ফলাফল টেবিল",
+                                    tint = IndigoOffice,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Text(
+                                    "টেবিল",
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = IndigoOffice,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
+                    }
                 }
 
-                // Compact single-line status strip (hidden when batch panel is active to save vertical space)
+                // Show notice bar only for read-only subject permission or traits long-press tip
                 if (!traitBatchSelectMode && !attBatchFillMode) {
                     if (mode == "subject" && activeSub != null && !permissions.canEditSubject(activeSub.key)) {
                         Surface(
@@ -1033,98 +1135,12 @@ fun BulkSheetScreen(
                         ) {
                             Text(
                                 "\"${activeSub.bn}\" বিষয়ে শুধুমাত্র দেখার অনুমতি আছে",
-                                fontSize = 10.5.sp,
+                                fontSize = 10.sp,
                                 color = AmberNotice,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                             )
-                        }
-                    } else if (canPasteCurrentSheet && !isEditMode) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            Surface(
-                                color = SlateBg,
-                                shape = RoundedCornerShape(6.dp),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clickable { isEditMode = true }
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text(
-                                        "নিরাপদ ভিউ — লিখতে ডানের 'এডিট' চাপুন",
-                                        fontSize = 10.sp,
-                                        color = SlateMuted,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-                            if ((mode == "subject" || mode == "all") && onAiScan != null) {
-                                Surface(
-                                    onClick = onAiScan,
-                                    color = EmeraldSoft,
-                                    border = BorderStroke(1.dp, EmeraldGrade.copy(alpha = 0.25f)),
-                                    shape = RoundedCornerShape(6.dp),
-                                    modifier = Modifier.testTag("sheet_ai_scan_btn")
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(3.dp)
-                                    ) {
-                                        Icon(
-                                            Icons.Rounded.DocumentScanner,
-                                            contentDescription = "AI স্ক্যান",
-                                            tint = EmeraldGrade,
-                                            modifier = Modifier.size(13.dp)
-                                        )
-                                        Text(
-                                            "AI স্ক্যান",
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = EmeraldGrade,
-                                            maxLines = 1
-                                        )
-                                    }
-                                }
-                            }
-                            if ((mode == "subject" || mode == "all") && onOpenTabulationPdf != null && permissions.canExportPdf) {
-                                Surface(
-                                    onClick = onOpenTabulationPdf,
-                                    color = IndigoSoft,
-                                    border = BorderStroke(1.dp, IndigoOffice.copy(alpha = 0.25f)),
-                                    shape = RoundedCornerShape(6.dp),
-                                    modifier = Modifier.testTag("sheet_tabulation_btn")
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(3.dp)
-                                    ) {
-                                        Icon(
-                                            Icons.Rounded.TableView,
-                                            contentDescription = "ফলাফল টেবিল",
-                                            tint = IndigoOffice,
-                                            modifier = Modifier.size(13.dp)
-                                        )
-                                        Text(
-                                            "টেবিল",
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = IndigoOffice,
-                                            maxLines = 1
-                                        )
-                                    }
-                                }
-                            }
                         }
                     } else if (isEditMode && mode == "traits") {
                         Surface(
@@ -1134,52 +1150,13 @@ fun BulkSheetScreen(
                         ) {
                             Text(
                                 "ঘরে ০.৫ সে. চেপে ধরে ক/খ/গ বাছাই করুন অথবা 'ব্যাচ সিলেক্ট' চাপুন",
-                                fontSize = 10.5.sp,
+                                fontSize = 10.sp,
                                 color = TealPrimary,
                                 fontWeight = FontWeight.Medium,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                             )
-                        }
-                    } else if (isEditMode && canPasteCurrentSheet) {
-                        Surface(
-                            color = TealSoft,
-                            shape = RoundedCornerShape(6.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(start = 8.dp, end = 6.dp, top = 2.dp, bottom = 2.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(
-                                    "এডিট চালু — ঘরে ট্যাপ করে লিখুন (শেষে 'সম্পন্ন' চাপুন)",
-                                    fontSize = 10.5.sp,
-                                    color = TealPrimary,
-                                    fontWeight = FontWeight.Medium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                Row(
-                                    modifier = Modifier
-                                        .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(5.dp))
-                                        .clickable { applyClipboardPaste() }
-                                        .padding(horizontal = 6.dp, vertical = 2.dp)
-                                        .testTag("sheet_paste_btn"),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
-                                ) {
-                                    Icon(
-                                        Icons.Rounded.ContentPaste,
-                                        contentDescription = "ক্লিপবোর্ড পেস্ট",
-                                        tint = TealPrimary,
-                                        modifier = Modifier.size(13.dp)
-                                    )
-                                    Text("পেস্ট", fontSize = 10.5.sp, color = TealPrimary, fontWeight = FontWeight.Bold)
-                                }
-                            }
                         }
                     }
                 }

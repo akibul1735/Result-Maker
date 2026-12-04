@@ -2373,134 +2373,140 @@ private fun ResultMakerTopBar(
         return
     }
 
-    TopAppBar(
-        colors = TopAppBarDefaults.topAppBarColors(
-            containerColor = MaterialTheme.colorScheme.surface,
-            titleContentColor = SlateText
-        ),
-        navigationIcon = {},
-        title = {
-            Column {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                ) {
-                    Text(
-                        secondaryTitle ?: "Result Maker",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 16.5.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.testTag("top_bar_title")
-                    )
-                    if (isLocalPreviewMode) {
-                        Surface(
-                            color = TealSoft,
-                            border = BorderStroke(1.dp, EmeraldGrade.copy(alpha = 0.35f)),
-                            shape = RoundedCornerShape(50),
-                            modifier = Modifier.testTag("top_bar_last_sync_badge")
-                        ) {
-                            Text(
-                                text = "● প্রিভিউ",
-                                fontSize = 9.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = EmeraldGrade,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                            )
-                        }
-                    } else {
-                        val badgeColors = when (syncBadge.state) {
-                            TopSyncBadgeState.SYNCING -> Triple(TealSoft, TealPrimary.copy(alpha = 0.45f), TealDark)
-                            TopSyncBadgeState.PENDING -> Triple(AmberBg, AmberBorder, AmberNotice)
-                            TopSyncBadgeState.SYNCED -> Triple(TealSoft, EmeraldGrade.copy(alpha = 0.38f), EmeraldGrade)
-                            TopSyncBadgeState.ERROR -> Triple(RoseBg, RoseDanger.copy(alpha = 0.4f), RoseDanger)
-                            TopSyncBadgeState.DISABLED -> Triple(SlateBg, SlateOutline, SlateMuted)
-                            TopSyncBadgeState.NOT_SYNCED -> Triple(AmberBg, AmberBorder, AmberNotice)
-                        }
-                        val badgeIcon = when (syncBadge.state) {
-                            TopSyncBadgeState.SYNCING -> Icons.Rounded.Sync
-                            TopSyncBadgeState.PENDING -> Icons.Rounded.Schedule
-                            TopSyncBadgeState.SYNCED -> Icons.Rounded.CloudDone
-                            TopSyncBadgeState.ERROR -> Icons.Rounded.ErrorOutline
-                            TopSyncBadgeState.DISABLED -> Icons.Rounded.CloudOff
-                            TopSyncBadgeState.NOT_SYNCED -> Icons.Rounded.Sync
-                        }
-                        Surface(
-                            color = badgeColors.first,
-                            border = BorderStroke(1.dp, badgeColors.second),
-                            shape = RoundedCornerShape(50),
-                            modifier = Modifier.testTag("top_bar_last_sync_badge")
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 1.dp,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .height(50.dp)
+                    .padding(start = 12.dp, end = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Text(
+                            secondaryTitle ?: "Result Maker",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 15.5.sp,
+                            color = SlateText,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.testTag("top_bar_title")
+                        )
+                        if (isLocalPreviewMode) {
+                            Surface(
+                                color = TealSoft,
+                                border = BorderStroke(1.dp, EmeraldGrade.copy(alpha = 0.35f)),
+                                shape = RoundedCornerShape(50),
+                                modifier = Modifier.testTag("top_bar_last_sync_badge")
                             ) {
-                                if (syncBadge.state == TopSyncBadgeState.SYNCING) {
-                                    CircularProgressIndicator(
-                                        strokeWidth = 1.6.dp,
+                                Text(
+                                    text = "● প্রিভিউ",
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = EmeraldGrade,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.5.dp)
+                                )
+                            }
+                        } else {
+                            val badgeColors = when (syncBadge.state) {
+                                TopSyncBadgeState.SYNCING -> Triple(TealSoft, TealPrimary.copy(alpha = 0.45f), TealDark)
+                                TopSyncBadgeState.PENDING -> Triple(AmberBg, AmberBorder, AmberNotice)
+                                TopSyncBadgeState.SYNCED -> Triple(TealSoft, EmeraldGrade.copy(alpha = 0.38f), EmeraldGrade)
+                                TopSyncBadgeState.ERROR -> Triple(RoseBg, RoseDanger.copy(alpha = 0.4f), RoseDanger)
+                                TopSyncBadgeState.DISABLED -> Triple(SlateBg, SlateOutline, SlateMuted)
+                                TopSyncBadgeState.NOT_SYNCED -> Triple(AmberBg, AmberBorder, AmberNotice)
+                            }
+                            val badgeIcon = when (syncBadge.state) {
+                                TopSyncBadgeState.SYNCING -> Icons.Rounded.Sync
+                                TopSyncBadgeState.PENDING -> Icons.Rounded.Schedule
+                                TopSyncBadgeState.SYNCED -> Icons.Rounded.CloudDone
+                                TopSyncBadgeState.ERROR -> Icons.Rounded.ErrorOutline
+                                TopSyncBadgeState.DISABLED -> Icons.Rounded.CloudOff
+                                TopSyncBadgeState.NOT_SYNCED -> Icons.Rounded.Sync
+                            }
+                            Surface(
+                                color = badgeColors.first,
+                                border = BorderStroke(1.dp, badgeColors.second),
+                                shape = RoundedCornerShape(50),
+                                modifier = Modifier.testTag("top_bar_last_sync_badge")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    if (syncBadge.state == TopSyncBadgeState.SYNCING) {
+                                        CircularProgressIndicator(
+                                            strokeWidth = 1.5.dp,
+                                            color = badgeColors.third,
+                                            modifier = Modifier.size(9.dp)
+                                        )
+                                    } else {
+                                        Icon(
+                                            imageVector = badgeIcon,
+                                            contentDescription = "সর্বশেষ ড্রাইভ সিঙ্ক",
+                                            tint = badgeColors.third,
+                                            modifier = Modifier.size(10.dp)
+                                        )
+                                    }
+                                    Text(
+                                        text = syncBadge.labelBn,
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.SemiBold,
                                         color = badgeColors.third,
-                                        modifier = Modifier.size(10.dp)
-                                    )
-                                } else {
-                                    Icon(
-                                        imageVector = badgeIcon,
-                                        contentDescription = "সর্বশেষ ড্রাইভ সিঙ্ক",
-                                        tint = badgeColors.third,
-                                        modifier = Modifier.size(11.dp)
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
-                                Text(
-                                    text = syncBadge.labelBn,
-                                    fontSize = 9.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = badgeColors.third,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
                             }
                         }
                     }
+                    val subtitleSuffix = when {
+                        showCollaborationUi -> if (isAdmin) "অ্যাডমিন" else "শিক্ষক"
+                        isLocalPreviewMode -> "অফলাইন প্রিভিউ"
+                        else -> "লোকাল + Drive"
+                    }
+                    Text(
+                        "${settings.school.ifBlank { "প্রাথমিক বিদ্যালয়" }} · $subtitleSuffix",
+                        fontSize = 10.sp,
+                        color = SlateMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
-                val subtitleSuffix = when {
-                    showCollaborationUi -> if (isAdmin) "অ্যাডমিন" else "শিক্ষক"
-                    isLocalPreviewMode -> "অফলাইন প্রিভিউ"
-                    else -> "লোকাল + Drive"
-                }
-                Text(
-                    "${settings.school.ifBlank { "প্রাথমিক বিদ্যালয়" }} · $subtitleSuffix",
-                    fontSize = 10.5.sp,
-                    color = SlateMuted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        },
-        actions = {
-            if (!isSecondary) {
+
                 Surface(
                     onClick = onBackupNow,
                     color = if (latestBackupMs > 0L) TealSoft else SlateBg,
                     border = BorderStroke(1.dp, if (latestBackupMs > 0L) TealContainer else SlateOutline),
                     shape = RoundedCornerShape(50),
                     modifier = Modifier
-                        .padding(end = 2.dp)
+                        .padding(start = 4.dp)
                         .testTag("top_bar_backup_btn")
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
                         Icon(
                             imageVector = if (latestBackupMs > 0L) Icons.Rounded.CloudDone else Icons.Rounded.Backup,
                             contentDescription = "দ্রুত ব্যাকআপ",
                             tint = if (latestBackupMs > 0L) EmeraldGrade else TealPrimary,
-                            modifier = Modifier.size(15.dp)
+                            modifier = Modifier.size(14.dp)
                         )
                         Text(
                             text = "ব্যাকআপ",
-                            fontSize = 11.sp,
+                            fontSize = 10.5.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = if (latestBackupMs > 0L) TealDark else SlateText,
                             maxLines = 1
@@ -2511,9 +2517,9 @@ private fun ResultMakerTopBar(
                 Box {
                     IconButton(
                         onClick = { menuOpen = true },
-                        modifier = Modifier.size(48.dp).testTag("top_bar_menu_btn")
+                        modifier = Modifier.size(44.dp).testTag("top_bar_menu_btn")
                     ) {
-                        Icon(Icons.Rounded.MoreVert, contentDescription = "মেনু")
+                        Icon(Icons.Rounded.MoreVert, contentDescription = "মেনু", modifier = Modifier.size(20.dp))
                     }
                     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                         DropdownMenuItem(
@@ -2567,8 +2573,9 @@ private fun ResultMakerTopBar(
                     }
                 }
             }
+            HorizontalDivider(color = SlateOutline.copy(alpha = 0.4f), thickness = 0.75.dp)
         }
-    )
+    }
 }
 
 @Composable

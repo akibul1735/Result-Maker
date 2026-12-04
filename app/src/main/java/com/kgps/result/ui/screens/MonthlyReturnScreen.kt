@@ -185,7 +185,7 @@ fun MonthlyReturnScreen(
     var showFullscreenPreview by remember { mutableStateOf(false) }
     var showHiddenResetDialog by remember { mutableStateOf(false) }
 
-    var panelHeightFraction by remember { mutableFloatStateOf(0.42f) }
+    var panelHeightFraction by remember { mutableFloatStateOf(0.52f) }
     var isCustomPanelHeight by remember { mutableStateOf(false) }
     var previewViewportHeightPx by remember { mutableIntStateOf(0) }
     var previewZoomScale by remember { mutableFloatStateOf(1f) }
@@ -453,7 +453,7 @@ fun MonthlyReturnScreen(
                                 resolved = resolved,
                                 pageIndex = pageIdx,
                                 renderScale = 2.8f,
-                                pageAlignment = if (openTab != null) Alignment.TopCenter else Alignment.Center,
+                                pageAlignment = Alignment.Center,
                                 zoomScale = previewZoomScale,
                                 panOffset = previewPanOffset,
                                 isActivePage = pagerState.currentPage == pageIdx
@@ -569,10 +569,10 @@ fun MonthlyReturnScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .let { baseMod ->
-                                if (isCustomPanelHeight) {
+                                if (isCustomPanelHeight || previewZoomScale > 1.02f) {
                                     baseMod.height(overlayTargetHeight)
                                 } else {
-                                    baseMod.heightIn(max = overlayTargetHeight)
+                                    baseMod.heightIn(min = overlayTargetHeight, max = overlayTargetHeight)
                                 }
                             }
                             .testTag("monthly_return_slide_panel")
@@ -598,14 +598,14 @@ fun MonthlyReturnScreen(
                                             onDragEnd = {
                                                 if (panelHeightFraction < 0.22f) {
                                                     openTab = null
-                                                    panelHeightFraction = 0.42f
+                                                    panelHeightFraction = 0.52f
                                                     isCustomPanelHeight = false
                                                 }
                                             },
                                             onDragCancel = {
                                                 if (panelHeightFraction < 0.22f) {
                                                     openTab = null
-                                                    panelHeightFraction = 0.42f
+                                                    panelHeightFraction = 0.52f
                                                     isCustomPanelHeight = false
                                                 }
                                             }
@@ -685,7 +685,7 @@ fun MonthlyReturnScreen(
                                     IconButton(
                                         onClick = {
                                             isCustomPanelHeight = true
-                                            panelHeightFraction = if (isLargePanel) 0.42f else 0.84f
+                                            panelHeightFraction = if (isLargePanel) 0.52f else 0.84f
                                         },
                                         modifier = Modifier.size(32.dp).testTag("monthly_return_panel_resize_btn")
                                     ) {
@@ -739,9 +739,9 @@ fun MonthlyReturnScreen(
                                                 onToggleAllExpanded = { showAllGroupsExpanded = !showAllGroupsExpanded },
                                                 onSelectGroup = {
                                                     activeGroup = it
-                                                    if (panelHeightFraction < 0.48f) {
+                                                    if (panelHeightFraction < 0.56f) {
                                                         isCustomPanelHeight = true
-                                                        panelHeightFraction = 0.56f
+                                                        panelHeightFraction = 0.60f
                                                     }
                                                 },
                                                 onUpdateReport = ::updateReport
@@ -789,8 +789,8 @@ fun MonthlyReturnScreen(
                                     openTab = null
                                 } else {
                                     openTab = tab.index
-                                    isCustomPanelHeight = false
-                                    panelHeightFraction = 0.42f
+                                    isCustomPanelHeight = previewZoomScale > 1.02f
+                                    panelHeightFraction = 0.52f
                                 }
                             },
                             color = if (isSelected) TealSoft else Color.Transparent,
