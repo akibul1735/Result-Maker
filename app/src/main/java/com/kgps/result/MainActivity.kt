@@ -775,6 +775,10 @@ fun ResultMakerWorkspace(
     val includeSummaryTable by vm.includeSummaryTableInReport.collectAsStateWithLifecycle()
     val summaryColumns by vm.summaryTableColumns.collectAsStateWithLifecycle()
     val showCoverAddress by vm.showCoverAddressInReport.collectAsStateWithLifecycle()
+    val reportDesign by vm.reportDesign.collectAsStateWithLifecycle()
+    val singleTermReportTerm by vm.singleTermReportTerm.collectAsStateWithLifecycle()
+    val singleTermEstablishedYear by vm.singleTermEstablishedYear.collectAsStateWithLifecycle()
+    val singleTermShowHeadmasterSignature by vm.singleTermShowHeadmasterSignature.collectAsStateWithLifecycle()
 
     val workspaceScope = rememberCoroutineScope()
     var askSignOut by remember { mutableStateOf(false) }
@@ -948,17 +952,30 @@ fun ResultMakerWorkspace(
                 val result = runCatching {
                     withContext(Dispatchers.IO) {
                         ctx.contentResolver.openOutputStream(uri)?.use { out ->
-                            PdfGen.write(
-                                ctx = ctx,
-                                students = listToWrite,
-                                st = settings,
-                                out = out,
-                                allStudents = students,
-                                showClassHighest = includeClassHighest,
-                                showSummaryTable = includeSummaryTable,
-                                summaryColumns = summaryColumns,
-                                showCoverAddress = showCoverAddress
-                            )
+                            if (reportDesign == ReportCardDesign.SINGLE_TERM_PORTRAIT) {
+                                SingleTermReportPdfGen.write(
+                                    ctx = ctx,
+                                    students = listToWrite,
+                                    st = settings,
+                                    out = out,
+                                    term = singleTermReportTerm,
+                                    allStudents = students,
+                                    establishedYear = singleTermEstablishedYear,
+                                    showHeadmasterSignature = singleTermShowHeadmasterSignature
+                                )
+                            } else {
+                                PdfGen.write(
+                                    ctx = ctx,
+                                    students = listToWrite,
+                                    st = settings,
+                                    out = out,
+                                    allStudents = students,
+                                    showClassHighest = includeClassHighest,
+                                    showSummaryTable = includeSummaryTable,
+                                    summaryColumns = summaryColumns,
+                                    showCoverAddress = showCoverAddress
+                                )
+                            }
                         }
                     }
                 }
@@ -972,6 +989,33 @@ fun ResultMakerWorkspace(
         }
     }
 
+    val printReportsByDesign: (List<Student>, String) -> Unit = { list, jobName ->
+        if (reportDesign == ReportCardDesign.SINGLE_TERM_PORTRAIT) {
+            SingleTermReportPdfGen.printStudents(
+                ctx = ctx,
+                students = list,
+                st = settings,
+                jobName = jobName,
+                term = singleTermReportTerm,
+                allStudents = students,
+                establishedYear = singleTermEstablishedYear,
+                showHeadmasterSignature = singleTermShowHeadmasterSignature
+            )
+        } else {
+            PdfGen.printStudents(
+                ctx = ctx,
+                students = list,
+                st = settings,
+                jobName = jobName,
+                allStudents = students,
+                showClassHighest = includeClassHighest,
+                showSummaryTable = includeSummaryTable,
+                summaryColumns = summaryColumns,
+                showCoverAddress = showCoverAddress
+            )
+        }
+    }
+
     val makePdf: (List<Student>, String) -> Unit = { list, fileName ->
         if (!permissions.canExportPdf) {
             vm.showMessage("PDF তৈরি করার অনুমতি আপনার নেই")
@@ -979,7 +1023,13 @@ fun ResultMakerWorkspace(
             vm.showMessage("PDF তৈরির জন্য কোনো শিক্ষার্থী নেই")
         } else {
             pendingPdfStudents = list
-            pdfLauncher.launch(fileName)
+            val effectiveFileName = if (reportDesign == ReportCardDesign.SINGLE_TERM_PORTRAIT && !fileName.contains("প্রান্তিক")) {
+                val stem = fileName.removeSuffix(".pdf")
+                "$stem-${termNameBn(singleTermReportTerm)}.pdf"
+            } else {
+                fileName
+            }
+            pdfLauncher.launch(effectiveFileName)
         }
     }
 
@@ -1291,6 +1341,10 @@ fun ResultMakerWorkspace(
                                     summaryColumns = summaryColumns,
                                     onToggleSummaryTable = vm::setIncludeSummaryTableInReport,
                                     onUpdateSummaryColumns = vm::setSummaryTableColumns,
+                                    reportDesign = reportDesign,
+                                    onChangeReportDesign = vm::setReportDesign,
+                                    singleTerm = singleTermReportTerm,
+                                    onChangeSingleTerm = vm::setSingleTermReportTerm,
                                     onOpenApprovals = { vm.navigate(NavSection.SETTINGS) },
                                     onOpenSettings = { vm.navigate(NavSection.SETTINGS) },
                                     onCsvImport = { vm.openCsvImport("") },
@@ -1317,17 +1371,7 @@ fun ResultMakerWorkspace(
                                         } else if (batchList.isEmpty()) {
                                             vm.showMessage("প্রিন্ট করার জন্য কোনো শিক্ষার্থী নির্বাচিত নেই")
                                         } else {
-                                            PdfGen.printStudents(
-                                                ctx = ctx,
-                                                students = batchList,
-                                                st = settings,
-                                                jobName = jobName,
-                                                allStudents = students,
-                                                showClassHighest = includeClassHighest,
-                                                showSummaryTable = includeSummaryTable,
-                                                summaryColumns = summaryColumns,
-                                                showCoverAddress = showCoverAddress
-                                            )
+                                            printReportsByDesign(batchList, jobName)
                                         }
                                     },
                                     onExportBatchPdf = { batchList, fileName ->
@@ -1397,6 +1441,10 @@ fun ResultMakerWorkspace(
                                     summaryColumns = summaryColumns,
                                     onToggleSummaryTable = vm::setIncludeSummaryTableInReport,
                                     onUpdateSummaryColumns = vm::setSummaryTableColumns,
+                                    reportDesign = reportDesign,
+                                    onChangeReportDesign = vm::setReportDesign,
+                                    singleTerm = singleTermReportTerm,
+                                    onChangeSingleTerm = vm::setSingleTermReportTerm,
                                     onOpenStudio = { vm.openStudio(null) },
                                     onOpenTabulationPdf = vm::openTabulationPdf,
                                     onOpenAdmitCardPdf = vm::openAdmitCardPdf,
@@ -1410,17 +1458,7 @@ fun ResultMakerWorkspace(
                                         } else if (batchList.isEmpty()) {
                                             vm.showMessage("প্রিন্ট করার জন্য কোনো শিক্ষার্থী নির্বাচিত নেই")
                                         } else {
-                                            PdfGen.printStudents(
-                                                ctx = ctx,
-                                                students = batchList,
-                                                st = settings,
-                                                jobName = jobName,
-                                                allStudents = students,
-                                                showClassHighest = includeClassHighest,
-                                                showSummaryTable = includeSummaryTable,
-                                                summaryColumns = summaryColumns,
-                                                showCoverAddress = showCoverAddress
-                                            )
+                                            printReportsByDesign(batchList, jobName)
                                         }
                                     },
                                     onExportBatchPdf = { batchList, fileName ->
@@ -1470,37 +1508,29 @@ fun ResultMakerWorkspace(
                                         showCoverAddress = showCoverAddress,
                                         onToggleCoverAddress = vm::setShowCoverAddressInReport,
                                         onSaveCoverAddress = vm::updateCoverAddress,
+                                        reportDesign = reportDesign,
+                                        onChangeReportDesign = vm::setReportDesign,
+                                        singleTermReportTerm = singleTermReportTerm,
+                                        onChangeSingleTermReportTerm = vm::setSingleTermReportTerm,
+                                        singleTermEstablishedYear = singleTermEstablishedYear,
+                                        onSaveSingleTermEstablishedYear = vm::setSingleTermEstablishedYear,
+                                        singleTermShowHeadmasterSignature = singleTermShowHeadmasterSignature,
+                                        onToggleSingleTermHeadmasterSignature = vm::setSingleTermShowHeadmasterSignature,
                                         onSelectId = vm::selectStudioStudent,
                                         onUpdateSettings = vm::updateSettings,
                                         onPrintStudent = { s ->
-                                            PdfGen.printStudents(
-                                                ctx = ctx,
-                                                students = listOf(s),
-                                                st = settings,
-                                                jobName = "${s.name.ifBlank { "Report" }}_${s.roll}",
-                                                allStudents = students,
-                                                showClassHighest = includeClassHighest,
-                                                showSummaryTable = includeSummaryTable,
-                                                summaryColumns = summaryColumns,
-                                                showCoverAddress = showCoverAddress
-                                            )
+                                            val termSuffix = if (reportDesign == ReportCardDesign.SINGLE_TERM_PORTRAIT) "_${termNameBn(singleTermReportTerm)}" else ""
+                                            printReportsByDesign(listOf(s), "${s.name.ifBlank { "Report" }}_${s.roll}$termSuffix")
                                         },
-                                        onExportPdf = { s -> makePdf(listOf(s), "${s.name.ifBlank { "student" }}-report.pdf") },
+                                        onExportPdf = { s ->
+                                            val suffix = if (reportDesign == ReportCardDesign.SINGLE_TERM_PORTRAIT) "-${termNameBn(singleTermReportTerm)}.pdf" else "-report.pdf"
+                                            makePdf(listOf(s), "${s.name.ifBlank { "student" }}$suffix")
+                                        },
                                         onPrintBatch = { batchList, jobName ->
                                             if (batchList.isEmpty()) {
                                                 vm.showMessage("প্রিন্ট করার জন্য কোনো শিক্ষার্থী নির্বাচিত নেই")
                                             } else {
-                                                PdfGen.printStudents(
-                                                    ctx = ctx,
-                                                    students = batchList,
-                                                    st = settings,
-                                                    jobName = jobName,
-                                                    allStudents = students,
-                                                    showClassHighest = includeClassHighest,
-                                                    showSummaryTable = includeSummaryTable,
-                                                    summaryColumns = summaryColumns,
-                                                    showCoverAddress = showCoverAddress
-                                                )
+                                                printReportsByDesign(batchList, jobName)
                                             }
                                         },
                                         onExportBatchPdf = { batchList, fileName ->
@@ -2199,6 +2229,7 @@ fun ResultMakerWorkspace(
     }
 
     pendingPdfOptionPrompt?.let { (targetList, targetFileName) ->
+        val pagesPerStudent = if (reportDesign == ReportCardDesign.SINGLE_TERM_PORTRAIT) 1 else 2
         AlertDialog(
             onDismissRequest = { pendingPdfOptionPrompt = null },
             title = { Text("রিপোর্ট PDF অপশন", fontWeight = FontWeight.Bold, fontSize = 16.sp) },
@@ -2206,57 +2237,120 @@ fun ResultMakerWorkspace(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 380.dp)
+                        .heightIn(max = 420.dp)
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        "${bn(targetList.size.toString())} জন শিক্ষার্থীর (${bn((targetList.size * 2).toString())} পৃষ্ঠা) PDF তৈরি হবে।",
+                        "${bn(targetList.size.toString())} জন শিক্ষার্থীর (${bn((targetList.size * pagesPerStudent).toString())} পৃষ্ঠা) PDF তৈরি হবে।",
                         fontSize = 13.sp,
                         color = SlateText
                     )
-                    Surface(
-                        color = if (includeClassHighest) TealSoft else SlateBg,
-                        border = BorderStroke(1.dp, if (includeClassHighest) TealPrimary.copy(alpha = 0.45f) else SlateMuted.copy(alpha = 0.25f)),
-                        shape = RoundedCornerShape(9.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { vm.setIncludeClassHighestInReport(!includeClassHighest) }
-                    ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("রিপোর্ট কার্ড ডিজাইন", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = SlateMuted)
                         Row(
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Checkbox(
-                                checked = includeClassHighest,
-                                onCheckedChange = vm::setIncludeClassHighestInReport,
-                                modifier = Modifier.testTag("pdf_prompt_class_highest_checkbox")
-                            )
-                            Column(Modifier.weight(1f).padding(end = 6.dp)) {
-                                Text(
-                                    "৩য় পৃষ্ঠায় 'সর্বোচ্চ গড় নম্বর' কলাম যোগ করুন",
-                                    fontSize = 12.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = SlateText
-                                )
-                                Text(
-                                    "চূড়ান্ত ফলাফলের অধীনে সর্বোচ্চ গড় নম্বর দেখাবে",
-                                    fontSize = 11.sp,
-                                    color = SlateMuted
-                                )
+                            ReportCardDesign.entries.forEach { design ->
+                                val isSel = reportDesign == design
+                                Surface(
+                                    onClick = { vm.setReportDesign(design) },
+                                    color = if (isSel) TealPrimary else SlateBg,
+                                    border = BorderStroke(1.dp, if (isSel) TealPrimary else SlateOutline),
+                                    shape = RoundedCornerShape(8.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("pdf_prompt_design_${design.id}")
+                                ) {
+                                    Text(
+                                        text = design.shortBn,
+                                        fontSize = 11.sp,
+                                        fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (isSel) Color.White else SlateText,
+                                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                        maxLines = 1,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp)
+                                    )
+                                }
+                            }
+                        }
+                        if (reportDesign == ReportCardDesign.SINGLE_TERM_PORTRAIT) {
+                            Text("কোন প্রান্তিকের প্রতিবেদন?", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = SlateMuted)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                (1..3).forEach { termNum ->
+                                    val isSel = singleTermReportTerm == termNum
+                                    Surface(
+                                        onClick = { vm.setSingleTermReportTerm(termNum) },
+                                        color = if (isSel) TealSoft else SlateBg,
+                                        border = BorderStroke(1.dp, if (isSel) TealPrimary else SlateOutline),
+                                        shape = RoundedCornerShape(8.dp),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("pdf_prompt_term_$termNum")
+                                    ) {
+                                        Text(
+                                            text = termNameBn(termNum),
+                                            fontSize = 11.sp,
+                                            fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
+                                            color = if (isSel) TealDark else SlateText,
+                                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                            maxLines = 1,
+                                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 7.dp)
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
 
-                    SummaryTableConfigCard(
-                        includeSummaryTable = includeSummaryTable,
-                        selectedColumns = summaryColumns,
-                        onToggleInclude = vm::setIncludeSummaryTableInReport,
-                        onUpdateColumns = vm::setSummaryTableColumns,
-                        initiallyExpanded = true,
-                        collapsibleWhenEnabled = true,
-                        testTagPrefix = "pdf_prompt_summary"
-                    )
+                    if (reportDesign == ReportCardDesign.BOOKLET_4PAGE) {
+                        Surface(
+                            color = if (includeClassHighest) TealSoft else SlateBg,
+                            border = BorderStroke(1.dp, if (includeClassHighest) TealPrimary.copy(alpha = 0.45f) else SlateMuted.copy(alpha = 0.25f)),
+                            shape = RoundedCornerShape(9.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { vm.setIncludeClassHighestInReport(!includeClassHighest) }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Checkbox(
+                                    checked = includeClassHighest,
+                                    onCheckedChange = vm::setIncludeClassHighestInReport,
+                                    modifier = Modifier.testTag("pdf_prompt_class_highest_checkbox")
+                                )
+                                Column(Modifier.weight(1f).padding(end = 6.dp)) {
+                                    Text(
+                                        "৩য় পৃষ্ঠায় 'সর্বোচ্চ গড় নম্বর' কলাম যোগ করুন",
+                                        fontSize = 12.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = SlateText
+                                    )
+                                    Text(
+                                        "চূড়ান্ত ফলাফলের অধীনে সর্বোচ্চ গড় নম্বর দেখাবে",
+                                        fontSize = 11.sp,
+                                        color = SlateMuted
+                                    )
+                                }
+                            }
+                        }
+
+                        SummaryTableConfigCard(
+                            includeSummaryTable = includeSummaryTable,
+                            selectedColumns = summaryColumns,
+                            onToggleInclude = vm::setIncludeSummaryTableInReport,
+                            onUpdateColumns = vm::setSummaryTableColumns,
+                            initiallyExpanded = true,
+                            collapsibleWhenEnabled = true,
+                            testTagPrefix = "pdf_prompt_summary"
+                        )
+                    }
                 }
             },
             confirmButton = {
@@ -2277,6 +2371,7 @@ fun ResultMakerWorkspace(
     }
 
     pdfExportingCount?.let { count ->
+        val pagesPerStudent = if (reportDesign == ReportCardDesign.SINGLE_TERM_PORTRAIT) 1 else 2
         AlertDialog(
             onDismissRequest = {},
             title = { Text("PDF তৈরি হচ্ছে...", fontWeight = FontWeight.Bold, fontSize = 16.sp) },
@@ -2287,7 +2382,7 @@ fun ResultMakerWorkspace(
                 ) {
                     CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.5.dp, color = TealPrimary)
                     Text(
-                        "${bn(count.toString())} জন শিক্ষার্থীর (${bn((count * 2).toString())} পৃষ্ঠা) প্রতিবেদন প্রস্তুত করা হচ্ছে...",
+                        "${bn(count.toString())} জন শিক্ষার্থীর (${bn((count * pagesPerStudent).toString())} পৃষ্ঠা) প্রতিবেদন প্রস্তুত করা হচ্ছে...",
                         fontSize = 13.sp,
                         color = SlateText
                     )

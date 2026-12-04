@@ -96,16 +96,20 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.kgps.result.AdmitCardLocalStore
 import com.kgps.result.BENGALI_PDF_FONT_LIST
 import com.kgps.result.DPE_LOGO_LIST
 import com.kgps.result.ENGLISH_PDF_FONT_LIST
 import com.kgps.result.PdfGen
+import com.kgps.result.ReportCardDesign
 import com.kgps.result.ReportSummaryColumn
 import com.kgps.result.Settings
+import com.kgps.result.SingleTermReportPdfGen
 import com.kgps.result.Student
 import com.kgps.result.bn
 import com.kgps.result.classNameBn
 import com.kgps.result.fromBn
+import com.kgps.result.termNameBn
 import com.kgps.result.ui.components.BatchReportDialog
 import com.kgps.result.ui.components.SummaryTableConfigCard
 import com.kgps.result.ui.theme.SlateBg
@@ -148,6 +152,14 @@ fun ReportStudioScreen(
     showCoverAddress: Boolean = true,
     onToggleCoverAddress: (Boolean) -> Unit = {},
     onSaveCoverAddress: (String) -> Unit = { addr -> onUpdateSettings(settings.copy(schoolAddress = addr)) },
+    reportDesign: ReportCardDesign = ReportCardDesign.BOOKLET_4PAGE,
+    onChangeReportDesign: (ReportCardDesign) -> Unit = {},
+    singleTermReportTerm: Int = 1,
+    onChangeSingleTermReportTerm: (Int) -> Unit = {},
+    singleTermEstablishedYear: String = "",
+    onSaveSingleTermEstablishedYear: (String) -> Unit = {},
+    singleTermShowHeadmasterSignature: Boolean = true,
+    onToggleSingleTermHeadmasterSignature: (Boolean) -> Unit = {},
     onPrintStudent: (Student) -> Unit,
     onExportPdf: (Student) -> Unit,
     onPrintBatch: (List<Student>, String) -> Unit = { list, _ -> list.firstOrNull()?.let(onPrintStudent) },
@@ -184,7 +196,7 @@ fun ReportStudioScreen(
     var panOffset by remember { mutableStateOf(Offset.Zero) }
     var previewSize by remember { mutableStateOf(IntSize.Zero) }
 
-    LaunchedEffect(pageView, active?.id) {
+    LaunchedEffect(pageView, reportDesign, singleTermReportTerm, active?.id) {
         zoomScale = 1f
         panOffset = Offset.Zero
     }
@@ -212,6 +224,10 @@ fun ReportStudioScreen(
     }
     val classActiveIdx = remember(classStudents, active.id) {
         classStudents.indexOfFirst { it.id == active.id }.coerceAtLeast(0)
+    }
+
+    val signatureBmp = remember(showCustomizeSheet, singleTermShowHeadmasterSignature) {
+        if (singleTermShowHeadmasterSignature) AdmitCardLocalStore.loadSignatureBitmap(ctx) else null
     }
 
     val coverBmp = remember(active, settings, showFoldGuide, showCoverAddress) {
@@ -245,6 +261,30 @@ fun ReportStudioScreen(
             summaryColumns = summaryColumns
         )
     }
+    val singleTermBmp = remember(
+        reportDesign,
+        active,
+        settings,
+        singleTermReportTerm,
+        allSchoolStudents,
+        singleTermEstablishedYear,
+        singleTermShowHeadmasterSignature,
+        signatureBmp
+    ) {
+        if (reportDesign == ReportCardDesign.SINGLE_TERM_PORTRAIT) {
+            SingleTermReportPdfGen.renderPageBitmap(
+                ctx = ctx,
+                student = active,
+                st = settings,
+                term = singleTermReportTerm,
+                allStudents = allSchoolStudents,
+                establishedYear = singleTermEstablishedYear,
+                showHeadmasterSignature = singleTermShowHeadmasterSignature,
+                signatureBitmap = signatureBmp,
+                scale = 2.4f
+            )
+        } else null
+    }
 
     // Crop the two landscape A4 sheets into the 4 individual A5 pages
     val page4BackBmp = remember(coverBmp) {
@@ -266,6 +306,7 @@ fun ReportStudioScreen(
 
     val singlePageRatio = (PdfGen.W / 2f) / PdfGen.H.toFloat()
     val fullSheetRatio = PdfGen.W.toFloat() / PdfGen.H.toFloat()
+    val singleTermRatio = SingleTermReportPdfGen.W.toFloat() / SingleTermReportPdfGen.H.toFloat()
 
     Column(
         modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp, vertical = 4.dp),
@@ -275,7 +316,50 @@ fun ReportStudioScreen(
             Modifier.widthIn(max = 920.dp).fillMaxSize(),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            // Top Page Selector Chips Row (swapped to top above preview)
+            // Report Template Switcher (Booklet 4-Page vs New Single-Term Portrait)
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, SlateOutline),
+                shape = RoundedCornerShape(9.dp)
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 6.dp, vertical = 4.dp)
+                ) {
+                    ReportCardDesign.entries.forEach { design ->
+                        val isSel = reportDesign == design
+                        Surface(
+                            onClick = { onChangeReportDesign(design) },
+                            shape = RoundedCornerShape(7.dp),
+                            color = if (isSel) TealPrimary else SlateBg,
+                            border = BorderStroke(1.dp, if (isSel) TealPrimary else SlateOutline),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(32.dp)
+                                .testTag("studio_design_${design.id}")
+                        ) {
+                            Box(
+                                modifier = Modifier.padding(horizontal = 6.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    design.shortBn,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = if (isSel) FontWeight.Bold else FontWeight.SemiBold,
+                                    color = if (isSel) Color.White else SlateText,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Contextual Page / Term Selector Chips Row
             Surface(
                 color = MaterialTheme.colorScheme.surface,
                 border = BorderStroke(1.dp, SlateOutline),
@@ -289,33 +373,60 @@ fun ReportStudioScreen(
                         .horizontalScroll(rememberScrollState())
                         .padding(horizontal = 6.dp, vertical = 5.dp)
                 ) {
-                    listOf(
-                        "p1" to "১. কভার",
-                        "p2" to "২. ১ম-২য় ও গুণাবলি",
-                        "p3" to "৩. ৩য় ও চূড়ান্ত",
-                        "p4" to "৪. ব্যাক কভার",
-                        "both" to "পুরো শিট (২ পাতা)"
-                    ).forEach { (id, label) ->
-                        val selected = pageView == id
-                        Surface(
-                            onClick = { selectPage(id) },
-                            shape = RoundedCornerShape(7.dp),
-                            color = if (selected) TealPrimary else MaterialTheme.colorScheme.surface,
-                            border = BorderStroke(1.dp, if (selected) TealPrimary else SlateOutline),
-                            modifier = Modifier.height(30.dp).testTag("studio_page_chip_$id")
-                        ) {
-                            Box(
-                                modifier = Modifier.padding(horizontal = 9.dp),
-                                contentAlignment = Alignment.Center
+                    if (reportDesign == ReportCardDesign.BOOKLET_4PAGE) {
+                        listOf(
+                            "p1" to "১. কভার",
+                            "p2" to "২. ১ম-২য় ও গুণাবলি",
+                            "p3" to "৩. ৩য় ও চূড়ান্ত",
+                            "p4" to "৪. ব্যাক কভার",
+                            "both" to "পুরো শিট (২ পাতা)"
+                        ).forEach { (id, label) ->
+                            val selected = pageView == id
+                            Surface(
+                                onClick = { selectPage(id) },
+                                shape = RoundedCornerShape(7.dp),
+                                color = if (selected) TealPrimary else MaterialTheme.colorScheme.surface,
+                                border = BorderStroke(1.dp, if (selected) TealPrimary else SlateOutline),
+                                modifier = Modifier.height(30.dp).testTag("studio_page_chip_$id")
                             ) {
-                                Text(
-                                    label,
-                                    fontSize = 11.sp,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (selected) Color.White else SlateText,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
+                                Box(
+                                    modifier = Modifier.padding(horizontal = 9.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        label,
+                                        fontSize = 11.sp,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (selected) Color.White else SlateText,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        (1..3).forEach { termNum ->
+                            val selected = singleTermReportTerm == termNum
+                            Surface(
+                                onClick = { onChangeSingleTermReportTerm(termNum) },
+                                shape = RoundedCornerShape(7.dp),
+                                color = if (selected) TealPrimary else MaterialTheme.colorScheme.surface,
+                                border = BorderStroke(1.dp, if (selected) TealPrimary else SlateOutline),
+                                modifier = Modifier.height(30.dp).testTag("studio_single_term_chip_$termNum")
+                            ) {
+                                Box(
+                                    modifier = Modifier.padding(horizontal = 12.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        termNameBn(termNum),
+                                        fontSize = 11.5.sp,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (selected) Color.White else SlateText,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
                             }
                         }
                     }
@@ -340,12 +451,16 @@ fun ReportStudioScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            val pageCaption = when (pageView) {
-                                "p1" -> "পৃষ্ঠা ১/৪"
-                                "p2" -> "পৃষ্ঠা ২/৪"
-                                "p3" -> "পৃষ্ঠা ৩/৪"
-                                "p4" -> "পৃষ্ঠা ৪/৪"
-                                else -> "পুরো শিট"
+                            val pageCaption = if (reportDesign == ReportCardDesign.SINGLE_TERM_PORTRAIT) {
+                                "${termNameBn(singleTermReportTerm)} · পৃষ্ঠা ১/১"
+                            } else {
+                                when (pageView) {
+                                    "p1" -> "পৃষ্ঠা ১/৪"
+                                    "p2" -> "পৃষ্ঠা ২/৪"
+                                    "p3" -> "পৃষ্ঠা ৩/৪"
+                                    "p4" -> "পৃষ্ঠা ৪/৪"
+                                    else -> "পুরো শিট"
+                                }
                             }
                             Text(
                                 pageCaption,
@@ -357,45 +472,47 @@ fun ReportStudioScreen(
                                 modifier = Modifier.weight(1f)
                             )
 
-                            Surface(
-                                onClick = { onToggleClassHighest(!includeClassHighest) },
-                                shape = RoundedCornerShape(6.dp),
-                                color = if (includeClassHighest) TealPrimary else SlateBg,
-                                border = BorderStroke(1.dp, if (includeClassHighest) TealPrimary else SlateOutline),
-                                modifier = Modifier.height(28.dp).testTag("studio_toggle_class_highest_chip")
-                            ) {
-                                Box(
-                                    modifier = Modifier.padding(horizontal = 6.dp),
-                                    contentAlignment = Alignment.Center
+                            if (reportDesign == ReportCardDesign.BOOKLET_4PAGE) {
+                                Surface(
+                                    onClick = { onToggleClassHighest(!includeClassHighest) },
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = if (includeClassHighest) TealPrimary else SlateBg,
+                                    border = BorderStroke(1.dp, if (includeClassHighest) TealPrimary else SlateOutline),
+                                    modifier = Modifier.height(28.dp).testTag("studio_toggle_class_highest_chip")
                                 ) {
-                                    Text(
-                                        if (includeClassHighest) "✓ সর্বোচ্চ" else "+ সর্বোচ্চ",
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = if (includeClassHighest) Color.White else SlateText,
-                                        maxLines = 1
-                                    )
+                                    Box(
+                                        modifier = Modifier.padding(horizontal = 6.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            if (includeClassHighest) "✓ সর্বোচ্চ" else "+ সর্বোচ্চ",
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = if (includeClassHighest) Color.White else SlateText,
+                                            maxLines = 1
+                                        )
+                                    }
                                 }
-                            }
 
-                            Surface(
-                                onClick = { onToggleSummaryTable(!includeSummaryTable) },
-                                shape = RoundedCornerShape(6.dp),
-                                color = if (includeSummaryTable) TealPrimary else SlateBg,
-                                border = BorderStroke(1.dp, if (includeSummaryTable) TealPrimary else SlateOutline),
-                                modifier = Modifier.height(28.dp).testTag("studio_toggle_summary_chip")
-                            ) {
-                                Box(
-                                    modifier = Modifier.padding(horizontal = 6.dp),
-                                    contentAlignment = Alignment.Center
+                                Surface(
+                                    onClick = { onToggleSummaryTable(!includeSummaryTable) },
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = if (includeSummaryTable) TealPrimary else SlateBg,
+                                    border = BorderStroke(1.dp, if (includeSummaryTable) TealPrimary else SlateOutline),
+                                    modifier = Modifier.height(28.dp).testTag("studio_toggle_summary_chip")
                                 ) {
-                                    Text(
-                                        if (includeSummaryTable) "✓ সারাংশ" else "+ সারাংশ",
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = if (includeSummaryTable) Color.White else SlateText,
-                                        maxLines = 1
-                                    )
+                                    Box(
+                                        modifier = Modifier.padding(horizontal = 6.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            if (includeSummaryTable) "✓ সারাংশ" else "+ সারাংশ",
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = if (includeSummaryTable) Color.White else SlateText,
+                                            maxLines = 1
+                                        )
+                                    }
                                 }
                             }
 
@@ -492,7 +609,7 @@ fun ReportStudioScreen(
                             .fillMaxWidth()
                             .clipToBounds()
                             .onSizeChanged { previewSize = it }
-                            .pointerInput(pageView, active.id, previewSize) {
+                            .pointerInput(reportDesign, pageView, singleTermReportTerm, active.id, previewSize) {
                                 val pageOrder = listOf("p1", "p2", "p3", "p4")
                                 awaitEachGesture {
                                     awaitFirstDown(requireUnconsumed = false)
@@ -525,33 +642,47 @@ fun ReportStudioScreen(
                                             if (abs(swipeDx) > 75f && abs(swipeDx) > abs(swipeDy) * 1.4f) {
                                                 swipeTriggered = true
                                                 event.changes.forEach { it.consume() }
-                                                if (swipeDx < 0f) {
-                                                    // Swipe left -> Next page
-                                                    val nextPage = if (pageView == "both") "p1" else {
-                                                        val idx = pageOrder.indexOf(pageView).coerceAtLeast(0)
-                                                        pageOrder[(idx + 1).coerceAtMost(pageOrder.lastIndex)]
+                                                if (reportDesign == ReportCardDesign.BOOKLET_4PAGE) {
+                                                    if (swipeDx < 0f) {
+                                                        val nextPage = if (pageView == "both") "p1" else {
+                                                            val idx = pageOrder.indexOf(pageView).coerceAtLeast(0)
+                                                            pageOrder[(idx + 1).coerceAtMost(pageOrder.lastIndex)]
+                                                        }
+                                                        selectPage(nextPage)
+                                                    } else {
+                                                        val prevPage = if (pageView == "both") "p4" else {
+                                                            val idx = pageOrder.indexOf(pageView).coerceAtLeast(0)
+                                                            pageOrder[(idx - 1).coerceAtLeast(0)]
+                                                        }
+                                                        selectPage(prevPage)
                                                     }
-                                                    selectPage(nextPage)
                                                 } else {
-                                                    // Swipe right -> Previous page
-                                                    val prevPage = if (pageView == "both") "p4" else {
-                                                        val idx = pageOrder.indexOf(pageView).coerceAtLeast(0)
-                                                        pageOrder[(idx - 1).coerceAtLeast(0)]
+                                                    if (swipeDx < 0f && singleTermReportTerm < 3) {
+                                                        onChangeSingleTermReportTerm(singleTermReportTerm + 1)
+                                                    } else if (swipeDx > 0f && singleTermReportTerm > 1) {
+                                                        onChangeSingleTermReportTerm(singleTermReportTerm - 1)
                                                     }
-                                                    selectPage(prevPage)
                                                 }
                                             }
                                         }
                                     } while (event.changes.any { it.pressed })
                                 }
                             }
-                            .pointerInput(pageView, active.id) {
+                            .pointerInput(reportDesign, pageView, active.id) {
                                 detectTapGestures(
                                     onTap = {
                                         showFullscreenPreview = true
                                     },
                                     onDoubleTap = {
-                                        if (pageView == "both") {
+                                        if (reportDesign == ReportCardDesign.SINGLE_TERM_PORTRAIT) {
+                                            if (zoomScale > 1.05f) {
+                                                zoomScale = 1f
+                                                panOffset = Offset.Zero
+                                            } else {
+                                                zoomScale = 2.2f
+                                                panOffset = Offset.Zero
+                                            }
+                                        } else if (pageView == "both") {
                                             selectPage(lastSinglePage)
                                         } else {
                                             lastSinglePage = pageView
@@ -575,46 +706,54 @@ fun ReportStudioScreen(
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            when (pageView) {
-                                "p1" -> SingleReportPageCard(
-                                    bitmap = page1FrontBmp,
-                                    ratio = singlePageRatio,
-                                    description = "পৃষ্ঠা ১: ফ্রন্ট কভার প্রিভিউ"
+                            if (reportDesign == ReportCardDesign.SINGLE_TERM_PORTRAIT && singleTermBmp != null) {
+                                SingleReportPageCard(
+                                    bitmap = singleTermBmp,
+                                    ratio = singleTermRatio,
+                                    description = "${termNameBn(singleTermReportTerm)} একক প্রান্তিক প্রতিবেদন প্রিভিউ"
                                 )
-                                "p2" -> SingleReportPageCard(
-                                    bitmap = page2MarksBmp,
-                                    ratio = singlePageRatio,
-                                    description = "পৃষ্ঠা ২: ১ম ও ২য় প্রান্তিক এবং গুণাবলি প্রিভিউ"
-                                )
-                                "p3" -> SingleReportPageCard(
-                                    bitmap = page3SummaryBmp,
-                                    ratio = singlePageRatio,
-                                    description = "পৃষ্ঠা ৩: ৩য় প্রান্তিক, চূড়ান্ত ফলাফল ও উপস্থিতি প্রিভিউ"
-                                )
-                                "p4" -> SingleReportPageCard(
-                                    bitmap = page4BackBmp,
-                                    ratio = singlePageRatio,
-                                    description = "পৃষ্ঠা ৪: ব্যাক কভার প্রিভিউ"
-                                )
-                                else -> {
-                                    SheetOverviewCard(
-                                        title = "শিট-১ (বাম: পাতা-৪ ব্যাক কভার · ডান: পাতা-১ ফ্রন্ট কভার)",
-                                        bitmap = coverBmp,
-                                        ratio = fullSheetRatio,
-                                        onOpenLeft = { selectPage("p4") },
-                                        leftLabel = "পাতা-৪ বড় করুন",
-                                        onOpenRight = { selectPage("p1") },
-                                        rightLabel = "পাতা-১ বড় করুন"
+                            } else {
+                                when (pageView) {
+                                    "p1" -> SingleReportPageCard(
+                                        bitmap = page1FrontBmp,
+                                        ratio = singlePageRatio,
+                                        description = "পৃষ্ঠা ১: ফ্রন্ট কভার প্রিভিউ"
                                     )
-                                    SheetOverviewCard(
-                                        title = "শিট-২ (বাম: পাতা-২ নম্বর ও গুণাবলি · ডান: পাতা-৩ চূড়ান্ত ও উপস্থিতি)",
-                                        bitmap = marksBmp,
-                                        ratio = fullSheetRatio,
-                                        onOpenLeft = { selectPage("p2") },
-                                        leftLabel = "পাতা-২ বড় করুন",
-                                        onOpenRight = { selectPage("p3") },
-                                        rightLabel = "পাতা-৩ বড় করুন"
+                                    "p2" -> SingleReportPageCard(
+                                        bitmap = page2MarksBmp,
+                                        ratio = singlePageRatio,
+                                        description = "পৃষ্ঠা ২: ১ম ও ২য় প্রান্তিক এবং গুণাবলি প্রিভিউ"
                                     )
+                                    "p3" -> SingleReportPageCard(
+                                        bitmap = page3SummaryBmp,
+                                        ratio = singlePageRatio,
+                                        description = "পৃষ্ঠা ৩: ৩য় প্রান্তিক, চূড়ান্ত ফলাফল ও উপস্থিতি প্রিভিউ"
+                                    )
+                                    "p4" -> SingleReportPageCard(
+                                        bitmap = page4BackBmp,
+                                        ratio = singlePageRatio,
+                                        description = "পৃষ্ঠা ৪: ব্যাক কভার প্রিভিউ"
+                                    )
+                                    else -> {
+                                        SheetOverviewCard(
+                                            title = "শিট-১ (বাম: পাতা-৪ ব্যাক কভার · ডান: পাতা-১ ফ্রন্ট কভার)",
+                                            bitmap = coverBmp,
+                                            ratio = fullSheetRatio,
+                                            onOpenLeft = { selectPage("p4") },
+                                            leftLabel = "পাতা-৪ বড় করুন",
+                                            onOpenRight = { selectPage("p1") },
+                                            rightLabel = "পাতা-১ বড় করুন"
+                                        )
+                                        SheetOverviewCard(
+                                            title = "শিট-২ (বাম: পাতা-২ নম্বর ও গুণাবলি · ডান: পাতা-৩ চূড়ান্ত ও উপস্থিতি)",
+                                            bitmap = marksBmp,
+                                            ratio = fullSheetRatio,
+                                            onOpenLeft = { selectPage("p2") },
+                                            leftLabel = "পাতা-২ বড় করুন",
+                                            onOpenRight = { selectPage("p3") },
+                                            rightLabel = "পাতা-৩ বড় করুন"
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -875,6 +1014,10 @@ fun ReportStudioScreen(
         BatchReportDialog(
             sortedStudents = sorted,
             initialClass = active.cls,
+            reportDesign = reportDesign,
+            onChangeReportDesign = onChangeReportDesign,
+            singleTerm = singleTermReportTerm,
+            onChangeSingleTerm = onChangeSingleTermReportTerm,
             includeClassHighest = includeClassHighest,
             onToggleClassHighest = onToggleClassHighest,
             includeSummaryTable = includeSummaryTable,
@@ -1051,25 +1194,34 @@ fun ReportStudioScreen(
         }
     }
 
-    // Full-Screen Large Zoom Viewer (supports 1..4 pages AND full sheet, plus left/right swipe)
+    // Full-Screen Large Zoom Viewer (supports both Booklet 4-page and Single-Term Portrait)
     if (showFullscreenPreview) {
+        val isSingleTerm = reportDesign == ReportCardDesign.SINGLE_TERM_PORTRAIT && singleTermBmp != null
         val pageOrder = listOf("p1", "p2", "p3", "p4")
         val fsIdx = pageOrder.indexOf(pageView).coerceAtLeast(0)
-        val fsTitle = when (pageView) {
-            "p1" -> "পৃষ্ঠা ১/৪ · ফ্রন্ট কভার"
-            "p2" -> "পৃষ্ঠা ২/৪ · ১ম-২য় প্রান্তিক ও গুণাবলি"
-            "p3" -> "পৃষ্ঠা ৩/৪ · ৩য়, চূড়ান্ত ও উপস্থিতি"
-            "p4" -> "পৃষ্ঠা ৪/৪ · ব্যাক কভার"
-            else -> "পুরো শিট (২ পাতা)"
+        val fsTitle = if (isSingleTerm) {
+            "${termNameBn(singleTermReportTerm)} · একক প্রান্তিক"
+        } else {
+            when (pageView) {
+                "p1" -> "পৃষ্ঠা ১/৪ · ফ্রন্ট কভার"
+                "p2" -> "পৃষ্ঠা ২/৪ · ১ম-২য় প্রান্তিক ও গুণাবলি"
+                "p3" -> "পৃষ্ঠা ৩/৪ · ৩য়, চূড়ান্ত ও উপস্থিতি"
+                "p4" -> "পৃষ্ঠা ৪/৪ · ব্যাক কভার"
+                else -> "পুরো শিট (২ পাতা)"
+            }
         }
-        val fsBmp = when (pageView) {
-            "p1" -> page1FrontBmp
-            "p2" -> page2MarksBmp
-            "p3" -> page3SummaryBmp
-            else -> page4BackBmp
+        val fsBmp = if (isSingleTerm) {
+            singleTermBmp!!
+        } else {
+            when (pageView) {
+                "p1" -> page1FrontBmp
+                "p2" -> page2MarksBmp
+                "p3" -> page3SummaryBmp
+                else -> page4BackBmp
+            }
         }
-        var fsScale by remember(pageView) { mutableFloatStateOf(1f) }
-        var fsPan by remember(pageView) { mutableStateOf(Offset.Zero) }
+        var fsScale by remember(reportDesign, pageView, singleTermReportTerm) { mutableFloatStateOf(1f) }
+        var fsPan by remember(reportDesign, pageView, singleTermReportTerm) { mutableStateOf(Offset.Zero) }
         var fsBoxSize by remember { mutableStateOf(IntSize.Zero) }
 
         Dialog(
@@ -1147,7 +1299,7 @@ fun ReportStudioScreen(
                             .background(SlateBg)
                             .clipToBounds()
                             .onSizeChanged { fsBoxSize = it }
-                            .pointerInput(pageView, fsBoxSize) {
+                            .pointerInput(reportDesign, pageView, singleTermReportTerm, fsBoxSize) {
                                 awaitEachGesture {
                                     awaitFirstDown(requireUnconsumed = false)
                                     var swipeDx = 0f
@@ -1179,7 +1331,13 @@ fun ReportStudioScreen(
                                             if (abs(swipeDx) > 75f && abs(swipeDx) > abs(swipeDy) * 1.4f) {
                                                 swipeHandled = true
                                                 event.changes.forEach { it.consume() }
-                                                if (swipeDx < 0f) {
+                                                if (isSingleTerm) {
+                                                    if (swipeDx < 0f && singleTermReportTerm < 3) {
+                                                        onChangeSingleTermReportTerm(singleTermReportTerm + 1)
+                                                    } else if (swipeDx > 0f && singleTermReportTerm > 1) {
+                                                        onChangeSingleTermReportTerm(singleTermReportTerm - 1)
+                                                    }
+                                                } else if (swipeDx < 0f) {
                                                     val next = if (pageView == "both") "p1" else pageOrder[(fsIdx + 1).coerceAtMost(pageOrder.lastIndex)]
                                                     selectPage(next)
                                                 } else {
@@ -1191,7 +1349,7 @@ fun ReportStudioScreen(
                                     } while (event.changes.any { it.pressed })
                                 }
                             }
-                            .pointerInput(pageView) {
+                            .pointerInput(reportDesign, pageView, singleTermReportTerm) {
                                 detectTapGestures(
                                     onDoubleTap = {
                                         if (fsScale > 1.05f) {
@@ -1206,7 +1364,7 @@ fun ReportStudioScreen(
                             },
                         contentAlignment = Alignment.Center
                     ) {
-                        if (pageView == "both") {
+                        if (!isSingleTerm && pageView == "both") {
                             Column(
                                 modifier = Modifier
                                     .fillMaxSize()
@@ -1254,39 +1412,73 @@ fun ReportStudioScreen(
                         color = MaterialTheme.colorScheme.surface,
                         border = BorderStroke(1.dp, SlateOutline)
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            OutlinedButton(
-                                onClick = {
-                                    if (pageView == "both") selectPage("p4")
-                                    else if (fsIdx > 0) selectPage(pageOrder[fsIdx - 1])
-                                },
-                                enabled = pageView == "both" || fsIdx > 0
+                        if (isSingleTerm) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .navigationBarsPadding()
+                                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, contentDescription = null)
-                                Text("আগের পাতা")
-                            }
-                            Text(
-                                if (pageView == "both") "পুরো শিট" else "পৃষ্ঠা ${bn((fsIdx + 1).toString())} / ৪",
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 12.5.sp,
-                                color = TealPrimary,
-                                modifier = Modifier.clickable {
-                                    if (pageView == "both") selectPage(lastSinglePage) else pageView = "both"
+                                (1..3).forEach { termNum ->
+                                    val isSel = singleTermReportTerm == termNum
+                                    Surface(
+                                        onClick = { onChangeSingleTermReportTerm(termNum) },
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = if (isSel) TealPrimary else SlateBg,
+                                        border = BorderStroke(1.dp, if (isSel) TealPrimary else SlateOutline),
+                                        modifier = Modifier.weight(1f).height(36.dp)
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Text(
+                                                termNameBn(termNum),
+                                                fontSize = 12.sp,
+                                                fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
+                                                color = if (isSel) Color.White else SlateText
+                                            )
+                                        }
+                                    }
                                 }
-                            )
-                            OutlinedButton(
-                                onClick = {
-                                    if (pageView == "both") selectPage("p1")
-                                    else if (fsIdx < pageOrder.lastIndex) selectPage(pageOrder[fsIdx + 1])
-                                },
-                                enabled = pageView == "both" || fsIdx < pageOrder.lastIndex
+                            }
+                        } else {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .navigationBarsPadding()
+                                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text("পরের পাতা")
-                                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null)
+                                OutlinedButton(
+                                    onClick = {
+                                        if (pageView == "both") selectPage("p4")
+                                        else if (fsIdx > 0) selectPage(pageOrder[fsIdx - 1])
+                                    },
+                                    enabled = pageView == "both" || fsIdx > 0
+                                ) {
+                                    Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, contentDescription = null)
+                                    Text("আগের পাতা")
+                                }
+                                Text(
+                                    if (pageView == "both") "পুরো শিট" else "পৃষ্ঠা ${bn((fsIdx + 1).toString())} / ৪",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.5.sp,
+                                    color = TealPrimary,
+                                    modifier = Modifier.clickable {
+                                        if (pageView == "both") selectPage(lastSinglePage) else pageView = "both"
+                                    }
+                                )
+                                OutlinedButton(
+                                    onClick = {
+                                        if (pageView == "both") selectPage("p1")
+                                        else if (fsIdx < pageOrder.lastIndex) selectPage(pageOrder[fsIdx + 1])
+                                    },
+                                    enabled = pageView == "both" || fsIdx < pageOrder.lastIndex
+                                ) {
+                                    Text("পরের পাতা")
+                                    Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null)
+                                }
                             }
                         }
                     }
@@ -1402,7 +1594,7 @@ fun ReportStudioScreen(
                                 }
                             }
 
-                            Text("কভার লোগো (প্রাথমিক শিক্ষা অধিদপ্তর)", fontSize = 12.sp, color = SlateMuted)
+                            Text("লোগো / জলছাপ (প্রাথমিক শিক্ষা অধিদপ্তর)", fontSize = 12.sp, color = SlateMuted)
                             Row(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 modifier = Modifier.horizontalScroll(rememberScrollState())
@@ -1420,18 +1612,6 @@ fun ReportStudioScreen(
                                 }
                             }
 
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.fillMaxWidth().clickable { showFoldGuide = !showFoldGuide }
-                            ) {
-                                Checkbox(
-                                    checked = showFoldGuide,
-                                    onCheckedChange = { showFoldGuide = it },
-                                    modifier = Modifier.testTag("studio_fold_guide_checkbox")
-                                )
-                                Text("মাঝখানের ভাঁজ-রেখা দেখান (A4 → A5)", fontSize = 13.sp)
-                            }
-
                             var addressDraft by remember(showCustomizeSheet, settings.schoolAddress) {
                                 mutableStateOf(settings.schoolAddress)
                             }
@@ -1445,35 +1625,37 @@ fun ReportStudioScreen(
                                     modifier = Modifier.padding(10.dp),
                                     verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clickable { onToggleCoverAddress(!showCoverAddress) }
-                                    ) {
-                                        Checkbox(
-                                            checked = showCoverAddress,
-                                            onCheckedChange = onToggleCoverAddress,
-                                            modifier = Modifier.testTag("studio_cover_address_checkbox")
-                                        )
-                                        Column(Modifier.weight(1f)) {
-                                            Text(
-                                                "পাতা-১ প্রচ্ছদে বিদ্যালয়ের ঠিকানা দেখান",
-                                                fontSize = 13.sp,
-                                                fontWeight = FontWeight.Medium,
-                                                color = SlateText
+                                    if (reportDesign == ReportCardDesign.BOOKLET_4PAGE) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable { onToggleCoverAddress(!showCoverAddress) }
+                                        ) {
+                                            Checkbox(
+                                                checked = showCoverAddress,
+                                                onCheckedChange = onToggleCoverAddress,
+                                                modifier = Modifier.testTag("studio_cover_address_checkbox")
                                             )
-                                            Text(
-                                                "বিদ্যালয়ের নামের নিচে ২ সাইজ ছোট ফন্টে দেখাবে",
-                                                fontSize = 11.sp,
-                                                color = SlateMuted
-                                            )
+                                            Column(Modifier.weight(1f)) {
+                                                Text(
+                                                    "পাতা-১ প্রচ্ছদে বিদ্যালয়ের ঠিকানা দেখান",
+                                                    fontSize = 13.sp,
+                                                    fontWeight = FontWeight.Medium,
+                                                    color = SlateText
+                                                )
+                                                Text(
+                                                    "বিদ্যালয়ের নামের নিচে ২ সাইজ ছোট ফন্টে দেখাবে",
+                                                    fontSize = 11.sp,
+                                                    color = SlateMuted
+                                                )
+                                            }
                                         }
                                     }
                                     OutlinedTextField(
                                         value = addressDraft,
                                         onValueChange = { addressDraft = it },
-                                        label = { Text("বিদ্যালয়ের ঠিকানা (প্রচ্ছদ ও ব্যাক কভার)", fontSize = 12.sp) },
+                                        label = { Text("বিদ্যালয়ের ঠিকানা (রিপোর্ট কার্ড)", fontSize = 12.sp) },
                                         placeholder = { Text("যেমন: আলফাডাঙ্গা, ফরিদপুর", fontSize = 12.sp) },
                                         singleLine = true,
                                         modifier = Modifier
@@ -1495,34 +1677,114 @@ fun ReportStudioScreen(
                                 }
                             }
 
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.fillMaxWidth().clickable { onToggleClassHighest(!includeClassHighest) }
-                            ) {
-                                Checkbox(
-                                    checked = includeClassHighest,
-                                    onCheckedChange = onToggleClassHighest,
-                                    modifier = Modifier.testTag("studio_class_highest_checkbox")
-                                )
-                                Column(Modifier.weight(1f)) {
-                                    Text("৩য় পৃষ্ঠায় 'সর্বোচ্চ গড় নম্বর' কলাম যোগ করুন", fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                                    Text(
-                                        "চূড়ান্ত ফলাফলের অধীনে সর্বোচ্চ গড় নম্বর দেখাবে",
-                                        fontSize = 11.sp,
-                                        color = SlateMuted
-                                    )
+                            if (reportDesign == ReportCardDesign.SINGLE_TERM_PORTRAIT) {
+                                var estdDraft by remember(showCustomizeSheet, singleTermEstablishedYear) {
+                                    mutableStateOf(singleTermEstablishedYear)
                                 }
-                            }
+                                Surface(
+                                    color = SlateBg,
+                                    border = BorderStroke(1.dp, SlateOutline),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        OutlinedTextField(
+                                            value = estdDraft,
+                                            onValueChange = { estdDraft = it },
+                                            label = { Text("স্থাপিত সাল (ঐচ্ছিক)", fontSize = 12.sp) },
+                                            placeholder = { Text("যেমন: ১৯৭৩ খ্রি.", fontSize = 12.sp) },
+                                            singleLine = true,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("studio_estd_input")
+                                        )
+                                        val trimmedEstd = estdDraft.trim()
+                                        if (trimmedEstd != singleTermEstablishedYear.trim()) {
+                                            Button(
+                                                onClick = { onSaveSingleTermEstablishedYear(trimmedEstd) },
+                                                shape = RoundedCornerShape(8.dp),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .testTag("studio_save_estd_btn")
+                                            ) {
+                                                Text("স্থাপিত সাল সংরক্ষণ করুন")
+                                            }
+                                        }
 
-                            SummaryTableConfigCard(
-                                includeSummaryTable = includeSummaryTable,
-                                selectedColumns = summaryColumns,
-                                onToggleInclude = onToggleSummaryTable,
-                                onUpdateColumns = onUpdateSummaryColumns,
-                                initiallyExpanded = true,
-                                collapsibleWhenEnabled = false,
-                                testTagPrefix = "studio_summary"
-                            )
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable {
+                                                    onToggleSingleTermHeadmasterSignature(!singleTermShowHeadmasterSignature)
+                                                }
+                                        ) {
+                                            Checkbox(
+                                                checked = singleTermShowHeadmasterSignature,
+                                                onCheckedChange = onToggleSingleTermHeadmasterSignature,
+                                                modifier = Modifier.testTag("studio_single_term_hm_sig_checkbox")
+                                            )
+                                            Column(Modifier.weight(1f)) {
+                                                Text(
+                                                    "প্রধান শিক্ষকের সংরক্ষিত স্বাক্ষর দেখান",
+                                                    fontSize = 13.sp,
+                                                    fontWeight = FontWeight.Medium,
+                                                    color = SlateText
+                                                )
+                                                Text(
+                                                    "সংরক্ষিত স্বাক্ষর না থাকলে ফাঁকা স্বাক্ষর লাইন দেখাবে",
+                                                    fontSize = 11.sp,
+                                                    color = SlateMuted
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            } else {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.fillMaxWidth().clickable { showFoldGuide = !showFoldGuide }
+                                ) {
+                                    Checkbox(
+                                        checked = showFoldGuide,
+                                        onCheckedChange = { showFoldGuide = it },
+                                        modifier = Modifier.testTag("studio_fold_guide_checkbox")
+                                    )
+                                    Text("মাঝখানের ভাঁজ-রেখা দেখান (A4 → A5)", fontSize = 13.sp)
+                                }
+
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.fillMaxWidth().clickable { onToggleClassHighest(!includeClassHighest) }
+                                ) {
+                                    Checkbox(
+                                        checked = includeClassHighest,
+                                        onCheckedChange = onToggleClassHighest,
+                                        modifier = Modifier.testTag("studio_class_highest_checkbox")
+                                    )
+                                    Column(Modifier.weight(1f)) {
+                                        Text("৩য় পৃষ্ঠায় 'সর্বোচ্চ গড় নম্বর' কলাম যোগ করুন", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                                        Text(
+                                            "চূড়ান্ত ফলাফলের অধীনে সর্বোচ্চ গড় নম্বর দেখাবে",
+                                            fontSize = 11.sp,
+                                            color = SlateMuted
+                                        )
+                                    }
+                                }
+
+                                SummaryTableConfigCard(
+                                    includeSummaryTable = includeSummaryTable,
+                                    selectedColumns = summaryColumns,
+                                    onToggleInclude = onToggleSummaryTable,
+                                    onUpdateColumns = onUpdateSummaryColumns,
+                                    initiallyExpanded = true,
+                                    collapsibleWhenEnabled = false,
+                                    testTagPrefix = "studio_summary"
+                                )
+                            }
                         }
                     }
                 }

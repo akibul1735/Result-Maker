@@ -1,0 +1,136 @@
+package com.kgps.result
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class SingleTermReportPdfGenTest {
+
+    @Test
+    fun class1SummaryComputesExact7ColumnsAndSingleTermMeritRank() {
+        val stu1 = Student(
+            id = "c1-r1",
+            cls = 1,
+            roll = 1,
+            name = "তানভীর",
+            m = mapOf(
+                "BAN_1_TB" to 18.0, "BAN_1_ACT" to 5.0, "BAN_1_LANG" to 4.0, "BAN_1_CT" to 17.0, "BAN_1_WR" to 44.0,
+                "ENG_1_TB" to 17.0, "ENG_1_ACT" to 4.0, "ENG_1_LANG" to 4.0, "ENG_1_CT" to 16.0, "ENG_1_WR" to 41.0,
+                "MATH_1_TB" to 19.0, "MATH_1_ACT" to 5.0, "MATH_1_LANG" to 5.0, "MATH_1_CT" to 18.0, "MATH_1_WR" to 46.0,
+                "SOC_1_TB" to 18.0, "SOC_1_ACT" to 4.0, "SOC_1_LANG" to 5.0, "SOC_1_CT" to 17.0,
+                "REL_1_TB" to 19.0, "REL_1_ACT" to 5.0, "REL_1_LANG" to 4.0, "REL_1_CT" to 18.0,
+                "PE_1_TB" to 18.0, "PE_1_ACT" to 5.0, "PE_1_LANG" to 4.0, "PE_1_CT" to 18.0,
+                "ART_1_TB" to 18.0, "ART_1_ACT" to 5.0, "ART_1_LANG" to 4.0, "ART_1_CT" to 18.0
+            )
+        )
+        val stu2 = Student(
+            id = "c1-r2",
+            cls = 1,
+            roll = 2,
+            name = "মিম",
+            m = mapOf(
+                "BAN_1_TB" to 19.0, "BAN_1_ACT" to 5.0, "BAN_1_LANG" to 5.0, "BAN_1_CT" to 19.0, "BAN_1_WR" to 48.0,
+                "ENG_1_TB" to 15.0, "ENG_1_ACT" to 4.0, "ENG_1_LANG" to 4.0, "ENG_1_CT" to 15.0, "ENG_1_WR" to 38.0,
+                "MATH_1_TB" to 18.0, "MATH_1_ACT" to 5.0, "MATH_1_LANG" to 4.0, "MATH_1_CT" to 17.0, "MATH_1_WR" to 42.0,
+                "SOC_1_TB" to 17.0, "SOC_1_ACT" to 4.0, "SOC_1_LANG" to 4.0, "SOC_1_CT" to 16.0,
+                "REL_1_TB" to 18.0, "REL_1_ACT" to 4.0, "REL_1_LANG" to 4.0, "REL_1_CT" to 17.0,
+                "PE_1_TB" to 17.0, "PE_1_ACT" to 4.0, "PE_1_LANG" to 4.0, "PE_1_CT" to 17.0,
+                "ART_1_TB" to 17.0, "ART_1_ACT" to 4.0, "ART_1_LANG" to 4.0, "ART_1_CT" to 17.0
+            )
+        )
+
+        val summary1 = SingleTermReportPdfGen.computeTermSummary(
+            student = stu1,
+            term = 1,
+            settings = DEFAULT_SETTINGS,
+            allStudents = listOf(stu1, stu2)
+        )
+
+        assertEquals(7, summary1.rows.size)
+        assertEquals(500, summary1.totalFullMarks)
+        assertTrue(summary1.hasTermData)
+
+        // Bangla: stu1 = 44 cont + 44 wr = 88, stu2 = 48 cont + 48 wr = 96 -> class highest is 96
+        val banRow = summary1.rows[0]
+        assertEquals("বাংলা", banRow.subject.bn)
+        assertEquals("৪৪", banRow.continuousText)
+        assertEquals("৪৪", banRow.summativeText)
+        assertEquals("৮৮", banRow.totalText)
+        assertEquals("৯৬", banRow.classHighestText)
+
+        // Social Science (Class 1 written == 0): summative should be dotted "......"
+        val socRow = summary1.rows[3]
+        assertEquals(50, socRow.fullMarks)
+        assertEquals("৪৪", socRow.continuousText)
+        assertEquals("......", socRow.summativeText)
+        assertEquals("৪৪", socRow.totalText)
+
+        // stu1 total = 88 + 82 + 93 + 44 + 46 + 45 + 45 = 443 -> 88.6% -> অতি উত্তম -> rank 1
+        assertEquals("৪৪৩", summary1.totalObtainedText)
+        assertEquals("৮৮.৬%", summary1.percentageText)
+        assertEquals("অতি উত্তম", summary1.gradePositionText)
+        assertEquals("১", summary1.meritRankText)
+    }
+
+    @Test
+    fun class3SummaryScopesStrictlyToChosenTermAndHandlesAbsent() {
+        val stu = Student(
+            id = "c3-r1",
+            cls = 3,
+            roll = 1,
+            name = "রাফি",
+            m = mapOf(
+                // Term 1 strong
+                "BAN_1_CONT" to 25.0, "BAN_1_WR" to 60.0,
+                // Term 2 Bangla absent in written & lower in math
+                "BAN_2_CONT" to 20.0,
+                "ENG_2_CONT" to 22.0, "ENG_2_WR" to 55.0,
+                "MATH_2_CONT" to 24.0, "MATH_2_WR" to 60.0,
+                "BGW_2_CONT" to 21.0, "BGW_2_WR" to 50.0,
+                "SCI_2_CONT" to 22.0, "SCI_2_WR" to 52.0,
+                "REL_2_CONT" to 24.0, "REL_2_WR" to 58.0,
+                "PE_2_CONT" to 42.0,
+                "ART_2_CONT" to 44.0
+            ),
+            x = mapOf(
+                "ABS_BAN_2_WR" to "1"
+            )
+        )
+
+        val t2 = SingleTermReportPdfGen.computeTermSummary(
+            student = stu,
+            term = 2,
+            settings = DEFAULT_SETTINGS,
+            allStudents = listOf(stu)
+        )
+
+        assertEquals(8, t2.rows.size)
+        assertEquals(700, t2.totalFullMarks)
+        assertEquals("২০", t2.rows[0].continuousText)
+        assertEquals("A", t2.rows[0].summativeText)
+        assertTrue(t2.rows[0].summativeAbsent)
+        assertEquals("......", t2.rows[7].summativeText)
+    }
+
+    @Test
+    fun reportBackupPrefsRoundTripPreservesSingleTermDesignSettings() {
+        val prefs = ReportBackupPrefs(
+            includeClassHighest = true,
+            includeSummaryTable = true,
+            summaryTableColumns = listOf(ReportSummaryColumn.PERCENTAGE, ReportSummaryColumn.MERIT_RANK),
+            showCoverAddress = false,
+            reportDesign = ReportCardDesign.SINGLE_TERM_PORTRAIT,
+            singleTermReportTerm = 2,
+            singleTermEstablishedYear = "১৯৭৩ খ্রি.",
+            singleTermShowHeadmasterSignature = false
+        )
+
+        val json = Repo.toJson(emptyList(), DEFAULT_SETTINGS, reportPrefs = prefs)
+        val restored = Repo.fromBackupJson(json).reportPrefs
+
+        assertEquals(ReportCardDesign.SINGLE_TERM_PORTRAIT, restored?.reportDesign)
+        assertEquals(2, restored?.singleTermReportTerm)
+        assertEquals("১৯৭৩ খ্রি.", restored?.singleTermEstablishedYear)
+        assertEquals(false, restored?.singleTermShowHeadmasterSignature)
+    }
+}

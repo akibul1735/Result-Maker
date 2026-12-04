@@ -62,11 +62,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.kgps.result.ReportCardDesign
 import com.kgps.result.ReportSummaryColumn
 import com.kgps.result.Student
 import com.kgps.result.bn
 import com.kgps.result.classNameBn
 import com.kgps.result.fromBn
+import com.kgps.result.termNameBn
 import com.kgps.result.ui.theme.AmberBg
 import com.kgps.result.ui.theme.AmberBorder
 import com.kgps.result.ui.theme.AmberNotice
@@ -92,6 +94,10 @@ enum class BatchReportScope(val labelBn: String) {
 fun BatchReportDialog(
     sortedStudents: List<Student>,
     initialClass: Int,
+    reportDesign: ReportCardDesign = ReportCardDesign.BOOKLET_4PAGE,
+    onChangeReportDesign: (ReportCardDesign) -> Unit = {},
+    singleTerm: Int = 1,
+    onChangeSingleTerm: (Int) -> Unit = {},
     includeClassHighest: Boolean = false,
     onToggleClassHighest: (Boolean) -> Unit = {},
     includeSummaryTable: Boolean = false,
@@ -149,19 +155,23 @@ fun BatchReportDialog(
         }
     }
 
-    val pdfFileName = remember(scope, selectedClass, targetStudents.size) {
+    val pagesPerStudent = if (reportDesign == ReportCardDesign.SINGLE_TERM_PORTRAIT) 1 else 2
+
+    val pdfFileName = remember(scope, selectedClass, targetStudents.size, reportDesign, singleTerm) {
+        val termTag = if (reportDesign == ReportCardDesign.SINGLE_TERM_PORTRAIT) "-${termNameBn(singleTerm)}" else ""
         when (scope) {
-            BatchReportScope.CLASS -> "শ্রেণি-${selectedClass}-প্রতিবেদন.pdf"
-            BatchReportScope.CUSTOM -> "ব্যাচ-${targetStudents.size}জন-প্রতিবেদন.pdf"
-            BatchReportScope.ALL -> "সব-শ্রেণির-প্রতিবেদন.pdf"
+            BatchReportScope.CLASS -> "শ্রেণি-$selectedClass$termTag-প্রতিবেদন.pdf"
+            BatchReportScope.CUSTOM -> "ব্যাচ-${targetStudents.size}জন$termTag-প্রতিবেদন.pdf"
+            BatchReportScope.ALL -> "সব-শ্রেণির$termTag-প্রতিবেদন.pdf"
         }
     }
 
-    val printJobName = remember(scope, selectedClass, targetStudents.size) {
+    val printJobName = remember(scope, selectedClass, targetStudents.size, reportDesign, singleTerm) {
+        val termTag = if (reportDesign == ReportCardDesign.SINGLE_TERM_PORTRAIT) "_${termNameBn(singleTerm)}" else ""
         when (scope) {
-            BatchReportScope.CLASS -> "শ্রেণি_${selectedClass}_প্রতিবেদন_${targetStudents.size}জন"
-            BatchReportScope.CUSTOM -> "ব্যাচ_প্রতিবেদন_${targetStudents.size}জন"
-            BatchReportScope.ALL -> "সব_শ্রেণির_প্রতিবেদন_${targetStudents.size}জন"
+            BatchReportScope.CLASS -> "শ্রেণি_${selectedClass}${termTag}_প্রতিবেদন_${targetStudents.size}জন"
+            BatchReportScope.CUSTOM -> "ব্যাচ${termTag}_প্রতিবেদন_${targetStudents.size}জন"
+            BatchReportScope.ALL -> "সব_শ্রেণির${termTag}_প্রতিবেদন_${targetStudents.size}জন"
         }
     }
 
@@ -221,6 +231,77 @@ fun BatchReportDialog(
                         modifier = Modifier.size(48.dp).testTag("batch_report_close_btn")
                     ) {
                         Icon(Icons.Rounded.Close, contentDescription = "বন্ধ করুন", tint = SlateMuted)
+                    }
+                }
+
+                // Design & Single-Term Switcher
+                Surface(
+                    color = SlateBg,
+                    border = BorderStroke(1.dp, SlateOutline),
+                    shape = RoundedCornerShape(9.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            ReportCardDesign.entries.forEach { design ->
+                                val isSel = reportDesign == design
+                                Surface(
+                                    color = if (isSel) TealPrimary else MaterialTheme.colorScheme.surface,
+                                    border = BorderStroke(1.dp, if (isSel) TealPrimary else SlateOutline),
+                                    shape = RoundedCornerShape(7.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clickable { onChangeReportDesign(design) }
+                                        .testTag("batch_design_${design.id}")
+                                ) {
+                                    Text(
+                                        text = design.shortBn,
+                                        fontSize = 11.sp,
+                                        fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (isSel) Color.White else SlateText,
+                                        textAlign = TextAlign.Center,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 7.dp)
+                                    )
+                                }
+                            }
+                        }
+                        if (reportDesign == ReportCardDesign.SINGLE_TERM_PORTRAIT) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                (1..3).forEach { termNum ->
+                                    val isSel = singleTerm == termNum
+                                    Surface(
+                                        color = if (isSel) TealSoft else MaterialTheme.colorScheme.surface,
+                                        border = BorderStroke(1.dp, if (isSel) TealPrimary else SlateOutline),
+                                        shape = RoundedCornerShape(7.dp),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clickable { onChangeSingleTerm(termNum) }
+                                            .testTag("batch_single_term_$termNum")
+                                    ) {
+                                        Text(
+                                            text = termNameBn(termNum),
+                                            fontSize = 11.sp,
+                                            fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
+                                            color = if (isSel) TealDark else SlateText,
+                                            textAlign = TextAlign.Center,
+                                            maxLines = 1,
+                                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -313,8 +394,13 @@ fun BatchReportDialog(
                                                 color = TealDark
                                             )
                                         }
+                                        val formatDesc = if (reportDesign == ReportCardDesign.SINGLE_TERM_PORTRAIT) {
+                                            "A4 পোর্ট্রেট · ${termNameBn(singleTerm)}"
+                                        } else {
+                                            "A4 ডাবল-পেজ বুকলেট"
+                                        }
                                         Text(
-                                            "মোট ${bn(clsCount.toString())} জন শিক্ষার্থী · রোল ক্রমানুসারে মোট ${bn((clsCount * 2).toString())} পৃষ্ঠা (A4 ডাবল-পেজ বুকলেট)",
+                                            "মোট ${bn(clsCount.toString())} জন শিক্ষার্থী · রোল ক্রমানুসারে মোট ${bn((clsCount * pagesPerStudent).toString())} পৃষ্ঠা ($formatDesc)",
                                             fontSize = 12.sp,
                                             color = SlateText,
                                             lineHeight = 17.sp
@@ -563,7 +649,7 @@ fun BatchReportDialog(
                                             }
                                         }
                                         Text(
-                                            "সব শ্রেণির মোট ${bn(sortedStudents.size.toString())} জন শিক্ষার্থীর রিপোর্ট কার্ড (শ্রেণি ও রোল ক্রমে) মোট ${bn((sortedStudents.size * 2).toString())}টি A4 পৃষ্ঠায় তৈরি হবে।",
+                                            "সব শ্রেণির মোট ${bn(sortedStudents.size.toString())} জন শিক্ষার্থীর রিপোর্ট কার্ড (শ্রেণি ও রোল ক্রমে) মোট ${bn((sortedStudents.size * pagesPerStudent).toString())}টি A4 পৃষ্ঠায় তৈরি হবে।",
                                             fontSize = 12.sp,
                                             color = SlateText,
                                             lineHeight = 17.sp
@@ -611,7 +697,7 @@ fun BatchReportDialog(
                         )
                         Text(
                             text = if (targetStudents.isEmpty()) "কোনো শিক্ষার্থী নির্বাচিত নেই"
-                            else "নির্বাচিত: ${bn(targetStudents.size.toString())} জন (${bn((targetStudents.size * 2).toString())} পৃষ্ঠা)",
+                            else "নির্বাচিত: ${bn(targetStudents.size.toString())} জন (${bn((targetStudents.size * pagesPerStudent).toString())} পৃষ্ঠা)",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = if (targetStudents.isNotEmpty()) TealDark else SlateMuted
@@ -619,59 +705,61 @@ fun BatchReportDialog(
                     }
                 }
 
-                // Optional Page 3 Report Options (Scrollable when expanded so action buttons remain visible)
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 220.dp)
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Surface(
-                        color = if (includeClassHighest) TealSoft else SlateBg,
-                        border = BorderStroke(1.dp, if (includeClassHighest) TealPrimary.copy(alpha = 0.45f) else SlateOutline),
-                        shape = RoundedCornerShape(9.dp),
+                // Optional Page 3 Report Options (only for 4-page Booklet)
+                if (reportDesign == ReportCardDesign.BOOKLET_4PAGE) {
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { onToggleClassHighest(!includeClassHighest) }
-                            .testTag("batch_class_highest_row")
+                            .heightIn(max = 220.dp)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                        Surface(
+                            color = if (includeClassHighest) TealSoft else SlateBg,
+                            border = BorderStroke(1.dp, if (includeClassHighest) TealPrimary.copy(alpha = 0.45f) else SlateOutline),
+                            shape = RoundedCornerShape(9.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onToggleClassHighest(!includeClassHighest) }
+                                .testTag("batch_class_highest_row")
                         ) {
-                            Checkbox(
-                                checked = includeClassHighest,
-                                onCheckedChange = onToggleClassHighest,
-                                modifier = Modifier.testTag("batch_class_highest_checkbox")
-                            )
-                            Column(Modifier.weight(1f).padding(end = 6.dp)) {
-                                Text(
-                                    "৩য় পৃষ্ঠায় 'সর্বোচ্চ গড় নম্বর' কলাম যোগ করুন",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = SlateText
+                            Row(
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Checkbox(
+                                    checked = includeClassHighest,
+                                    onCheckedChange = onToggleClassHighest,
+                                    modifier = Modifier.testTag("batch_class_highest_checkbox")
                                 )
-                                Text(
-                                    "চূড়ান্ত ফলাফলের অধীনে বিষয়ভিত্তিক সর্বোচ্চ গড় নম্বর দেখাবে",
-                                    fontSize = 10.5.sp,
-                                    color = SlateMuted,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                Column(Modifier.weight(1f).padding(end = 6.dp)) {
+                                    Text(
+                                        "৩য় পৃষ্ঠায় 'সর্বোচ্চ গড় নম্বর' কলাম যোগ করুন",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = SlateText
+                                    )
+                                    Text(
+                                        "চূড়ান্ত ফলাফলের অধীনে বিষয়ভিত্তিক সর্বোচ্চ গড় নম্বর দেখাবে",
+                                        fontSize = 10.5.sp,
+                                        color = SlateMuted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
                         }
-                    }
 
-                    SummaryTableConfigCard(
-                        includeSummaryTable = includeSummaryTable,
-                        selectedColumns = summaryColumns,
-                        onToggleInclude = onToggleSummaryTable,
-                        onUpdateColumns = onUpdateSummaryColumns,
-                        initiallyExpanded = false,
-                        collapsibleWhenEnabled = true,
-                        testTagPrefix = "batch_summary"
-                    )
+                        SummaryTableConfigCard(
+                            includeSummaryTable = includeSummaryTable,
+                            selectedColumns = summaryColumns,
+                            onToggleInclude = onToggleSummaryTable,
+                            onUpdateColumns = onUpdateSummaryColumns,
+                            initiallyExpanded = false,
+                            collapsibleWhenEnabled = true,
+                            testTagPrefix = "batch_summary"
+                        )
+                    }
                 }
 
                 // Print + PDF Action Buttons

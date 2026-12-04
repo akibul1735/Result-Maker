@@ -428,6 +428,28 @@ enum class ReportSummaryColumn(
     }
 }
 
+enum class ReportCardDesign(
+    val id: String,
+    val labelBn: String,
+    val shortBn: String
+) {
+    BOOKLET_4PAGE(
+        id = "booklet_4page",
+        labelBn = "বুকলেট (৪ পাতা — বার্ষিক)",
+        shortBn = "বুকলেট (৪ পাতা)"
+    ),
+    SINGLE_TERM_PORTRAIT(
+        id = "single_term_portrait",
+        labelBn = "একক প্রান্তিক (১ পাতা — নতুন)",
+        shortBn = "একক প্রান্তিক (১ পাতা)"
+    );
+
+    companion object {
+        fun fromId(id: String?): ReportCardDesign =
+            entries.firstOrNull { it.id == id } ?: BOOKLET_4PAGE
+    }
+}
+
 val DEFAULT_SETTINGS = Settings(
     school = "কামারখালী সরকারি প্রাথমিক বিদ্যালয়",
     schoolAddress = "আলফাডাঙ্গা, ফরিদপুর",

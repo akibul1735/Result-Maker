@@ -45,7 +45,11 @@ data class ReportBackupPrefs(
     val includeClassHighest: Boolean = false,
     val includeSummaryTable: Boolean = false,
     val summaryTableColumns: List<ReportSummaryColumn> = ReportSummaryColumn.DEFAULT_SELECTED,
-    val showCoverAddress: Boolean = true
+    val showCoverAddress: Boolean = true,
+    val reportDesign: ReportCardDesign = ReportCardDesign.BOOKLET_4PAGE,
+    val singleTermReportTerm: Int = 1,
+    val singleTermEstablishedYear: String = "",
+    val singleTermShowHeadmasterSignature: Boolean = true
 )
 
 data class BackupBundle(
@@ -263,7 +267,11 @@ object Repo {
                 includeClassHighest = rpObj.optBoolean("includeClassHighest", false),
                 includeSummaryTable = rpObj.optBoolean("includeSummaryTable", false),
                 summaryTableColumns = ReportSummaryColumn.deserializeList(rpObj.optString("summaryTableColumns", "")),
-                showCoverAddress = rpObj.optBoolean("showCoverAddress", true)
+                showCoverAddress = rpObj.optBoolean("showCoverAddress", true),
+                reportDesign = ReportCardDesign.fromId(rpObj.optString("reportDesign", "")),
+                singleTermReportTerm = rpObj.optInt("singleTermReportTerm", 1).coerceIn(1, 3),
+                singleTermEstablishedYear = rpObj.optString("singleTermEstablishedYear", ""),
+                singleTermShowHeadmasterSignature = rpObj.optBoolean("singleTermShowHeadmasterSignature", true)
             )
         } else null
         val tmplArr = o.optJSONArray("sheetTemplates")
@@ -346,7 +354,11 @@ object Repo {
             includeClassHighest = rp.getBoolean("include_class_highest", false),
             includeSummaryTable = rp.getBoolean("include_summary_table", false),
             summaryTableColumns = ReportSummaryColumn.deserializeList(rp.getString("summary_table_columns", null)),
-            showCoverAddress = rp.getBoolean("show_cover_address", true)
+            showCoverAddress = rp.getBoolean("show_cover_address", true),
+            reportDesign = ReportCardDesign.fromId(rp.getString("report_design", null)),
+            singleTermReportTerm = rp.getInt("single_term_report_term", 1).coerceIn(1, 3),
+            singleTermEstablishedYear = rp.getString("single_term_established_year", "").orEmpty(),
+            singleTermShowHeadmasterSignature = rp.getBoolean("single_term_show_hm_sig", true)
         )
     }
 
@@ -358,6 +370,10 @@ object Repo {
         put("includeSummaryTable", prefs.includeSummaryTable)
         put("summaryTableColumns", ReportSummaryColumn.serializeList(cleanedCols))
         put("showCoverAddress", prefs.showCoverAddress)
+        put("reportDesign", prefs.reportDesign.id)
+        put("singleTermReportTerm", prefs.singleTermReportTerm.coerceIn(1, 3))
+        put("singleTermEstablishedYear", prefs.singleTermEstablishedYear)
+        put("singleTermShowHeadmasterSignature", prefs.singleTermShowHeadmasterSignature)
     }
 
     fun exportReportBackupPrefsJson(ctx: Context): JSONObject {
@@ -378,7 +394,11 @@ object Repo {
             includeClassHighest = obj.optBoolean("includeClassHighest", false),
             includeSummaryTable = obj.optBoolean("includeSummaryTable", false),
             summaryTableColumns = ReportSummaryColumn.deserializeList(obj.optString("summaryTableColumns", "")),
-            showCoverAddress = obj.optBoolean("showCoverAddress", true)
+            showCoverAddress = obj.optBoolean("showCoverAddress", true),
+            reportDesign = ReportCardDesign.fromId(obj.optString("reportDesign", "")),
+            singleTermReportTerm = obj.optInt("singleTermReportTerm", 1).coerceIn(1, 3),
+            singleTermEstablishedYear = obj.optString("singleTermEstablishedYear", ""),
+            singleTermShowHeadmasterSignature = obj.optBoolean("singleTermShowHeadmasterSignature", true)
         )
         LocalDataChangeBus.runWithoutEmitting {
             saveReportBackupPrefs(
@@ -402,6 +422,10 @@ object Repo {
             .putBoolean("include_summary_table", prefs.includeSummaryTable)
             .putString("summary_table_columns", ReportSummaryColumn.serializeList(cleanedCols))
             .putBoolean("show_cover_address", prefs.showCoverAddress)
+            .putString("report_design", prefs.reportDesign.id)
+            .putInt("single_term_report_term", prefs.singleTermReportTerm.coerceIn(1, 3))
+            .putString("single_term_established_year", prefs.singleTermEstablishedYear)
+            .putBoolean("single_term_show_hm_sig", prefs.singleTermShowHeadmasterSignature)
             .putLong(KEY_REPORT_PREFS_UPDATED_AT_MS, updatedAtMs)
             .apply()
         LocalDataChangeBus.emitAreaChanged(LocalDataArea.REPORT_PREFS)

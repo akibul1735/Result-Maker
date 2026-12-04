@@ -469,6 +469,26 @@ class ResultMakerViewModel(
     )
     val showCoverAddressInReport: StateFlow<Boolean> = _showCoverAddressInReport.asStateFlow()
 
+    private val _reportDesign = MutableStateFlow(
+        ReportCardDesign.fromId(reportPrefs.getString("report_design", null))
+    )
+    val reportDesign: StateFlow<ReportCardDesign> = _reportDesign.asStateFlow()
+
+    private val _singleTermReportTerm = MutableStateFlow(
+        reportPrefs.getInt("single_term_report_term", 1).coerceIn(1, 3)
+    )
+    val singleTermReportTerm: StateFlow<Int> = _singleTermReportTerm.asStateFlow()
+
+    private val _singleTermEstablishedYear = MutableStateFlow(
+        reportPrefs.getString("single_term_established_year", "").orEmpty()
+    )
+    val singleTermEstablishedYear: StateFlow<String> = _singleTermEstablishedYear.asStateFlow()
+
+    private val _singleTermShowHeadmasterSignature = MutableStateFlow(
+        reportPrefs.getBoolean("single_term_show_hm_sig", true)
+    )
+    val singleTermShowHeadmasterSignature: StateFlow<Boolean> = _singleTermShowHeadmasterSignature.asStateFlow()
+
     private val _snackbarMessage = MutableStateFlow<String?>(null)
     val snackbarMessage: StateFlow<String?> = _snackbarMessage.asStateFlow()
 
@@ -1362,6 +1382,28 @@ class ResultMakerViewModel(
         reportPrefs.edit().putBoolean("show_cover_address", enabled).apply()
     }
 
+    fun setReportDesign(design: ReportCardDesign) {
+        _reportDesign.value = design
+        reportPrefs.edit().putString("report_design", design.id).apply()
+    }
+
+    fun setSingleTermReportTerm(term: Int) {
+        val safe = term.coerceIn(1, 3)
+        _singleTermReportTerm.value = safe
+        reportPrefs.edit().putInt("single_term_report_term", safe).apply()
+    }
+
+    fun setSingleTermEstablishedYear(year: String) {
+        val clean = year.trim()
+        _singleTermEstablishedYear.value = clean
+        reportPrefs.edit().putString("single_term_established_year", clean).apply()
+    }
+
+    fun setSingleTermShowHeadmasterSignature(enabled: Boolean) {
+        _singleTermShowHeadmasterSignature.value = enabled
+        reportPrefs.edit().putBoolean("single_term_show_hm_sig", enabled).apply()
+    }
+
     fun openCsvImport(initialText: String = "") {
         if (!activePermissions.value.canManageStudents) {
             showMessage("CSV ইমপোর্টের অনুমতি শুধুমাত্র অনুমোদিত শিক্ষক বা অ্যাডমিনের")
@@ -2188,6 +2230,10 @@ class ResultMakerViewModel(
             setIncludeSummaryTableInReport(rp.includeSummaryTable)
             setSummaryTableColumns(rp.summaryTableColumns)
             setShowCoverAddressInReport(rp.showCoverAddress)
+            setReportDesign(rp.reportDesign)
+            setSingleTermReportTerm(rp.singleTermReportTerm)
+            setSingleTermEstablishedYear(rp.singleTermEstablishedYear)
+            setSingleTermShowHeadmasterSignature(rp.singleTermShowHeadmasterSignature)
         }
 
         val batchRes = cloudRepo.syncBatchStudents(school.id, prevList, snapshot.students, deleteRemoved = true)
