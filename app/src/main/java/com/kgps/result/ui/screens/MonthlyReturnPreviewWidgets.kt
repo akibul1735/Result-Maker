@@ -5,7 +5,7 @@ package com.kgps.result.ui.screens
 import android.content.Context
 import android.graphics.Bitmap
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -80,14 +80,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -121,9 +123,11 @@ import com.kgps.result.ui.theme.TealDark
 import com.kgps.result.ui.theme.TealPrimary
 import com.kgps.result.ui.theme.TealSoft
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 private val RETURN_PAGE_ASPECT_RATIO =
     MonthlyReturnPdfGen.PAGE_W.toFloat() / MonthlyReturnPdfGen.PAGE_H.toFloat()
@@ -138,6 +142,14 @@ private fun clampReturnPanOffset(offset: Offset, scale: Float, size: IntSize): O
     )
 }
 
+private data class ReturnDetailPatch(
+    val bitmap: ImageBitmap,
+    val u0: Float,
+    val v0: Float,
+    val u1: Float,
+    val v1: Float
+)
+
 @Composable
 internal fun MonthlyReturnRenderedPage(
     ctx: Context,
@@ -145,9 +157,12 @@ internal fun MonthlyReturnRenderedPage(
     pageIndex: Int,
     renderScale: Float,
     modifier: Modifier = Modifier,
-    pageAlignment: Alignment = Alignment.Center
+    pageAlignment: Alignment = Alignment.Center,
+    zoomScale: Float = 1f,
+    panOffset: Offset = Offset.Zero,
+    isActivePage: Boolean = true
 ) {
-    val bmp by produceState<Bitmap?>(
+    val baseBmp by produceState<ImageBitmap?>(
         initialValue = null,
         key1 = resolved,
         key2 = pageIndex,
@@ -159,20 +174,98 @@ internal fun MonthlyReturnRenderedPage(
                 resolved = resolved,
                 pageIndex = pageIndex,
                 scale = renderScale
-            )
+            ).asImageBitmap()
         }
     }
 
+    var detailPatch by remember(resolved, pageIndex) { mutableStateOf<ReturnDetailPatch?>(null) }
+
     BoxWithConstraints(
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier
+            .fillMaxSize()
+            .graphicsLayer(
+                scaleX = zoomScale,
+                scaleY = zoomScale,
+                translationX = panOffset.x,
+                translationY = panOffset.y
+            ),
         contentAlignment = pageAlignment
     ) {
-        val availableRatio = if (maxHeight.value > 0f) {
-            maxWidth.value / maxHeight.value
-        } else {
-            RETURN_PAGE_ASPECT_RATIO
+        val availW = constraints.maxWidth.toFloat().coerceAtLeast(1f)
+        val availH = constraints.maxHeight.toFloat().coerceAtLeast(1f)
+        val availableRatio = availW / availH
+        val isWidthConstrained = availableRatio <= RETURN_PAGE_ASPECT_RATIO
+        val paperW = if (isWidthConstrained) availW else availH * RETURN_PAGE_ASPECT_RATIO
+        val paperH = if (isWidthConstrained) availW / RETURN_PAGE_ASPECT_RATIO else availH
+        val paperLeft = (availW - paperW) / 2f
+        val paperTop = when (pageAlignment) {
+            Alignment.TopCenter -> 0f
+            Alignment.BottomCenter -> availH - paperH
+            else -> (availH - paperH) / 2f
         }
-        val paperModifier = if (availableRatio > RETURN_PAGE_ASPECT_RATIO) {
+
+        LaunchedEffect(
+            isActivePage,
+            zoomScale,
+            panOffset,
+            availW,
+            availH,
+            paperW,
+            paperH,
+            paperLeft,
+            paperTop,
+            resolved,
+            pageIndex,
+            renderScale
+        ) {
+            if (!isActivePage || zoomScale <= 1.2f || paperW <= 1f || paperH <= 1f) {
+                detailPatch = null
+                return@LaunchedEffect
+            }
+            val baseFitScale = (paperW / MonthlyReturnPdfGen.PAGE_W.toFloat()).coerceAtLeast(0.5f)
+            val targetScale = (baseFitScale * zoomScale * 1.35f).coerceIn(renderScale + 0.5f, 10.0f)
+            if (targetScale <= renderScale + 0.35f) {
+                detailPatch = null
+                return@LaunchedEffect
+            }
+            delay(85L)
+
+            val pivotX = availW / 2f
+            val pivotY = availH / 2f
+            val rawU0 = (((0f - pivotX - panOffset.x) / zoomScale + pivotX - paperLeft) / paperW).coerceIn(0f, 1f)
+            val rawU1 = (((availW - pivotX - panOffset.x) / zoomScale + pivotX - paperLeft) / paperW).coerceIn(0f, 1f)
+            val rawV0 = (((0f - pivotY - panOffset.y) / zoomScale + pivotY - paperTop) / paperH).coerceIn(0f, 1f)
+            val rawV1 = (((availH - pivotY - panOffset.y) / zoomScale + pivotY - paperTop) / paperH).coerceIn(0f, 1f)
+            if (rawU1 - rawU0 < 0.01f || rawV1 - rawV0 < 0.01f) {
+                detailPatch = null
+                return@LaunchedEffect
+            }
+
+            val padU = (rawU1 - rawU0) * 0.10f
+            val padV = (rawV1 - rawV0) * 0.10f
+            val mu0 = (rawU0 - padU).coerceIn(0f, 1f)
+            val mu1 = (rawU1 + padU).coerceIn(0f, 1f)
+            val mv0 = (rawV0 - padV).coerceIn(0f, 1f)
+            val mv1 = (rawV1 + padV).coerceIn(0f, 1f)
+
+            val rendered = withContext(Dispatchers.Default) {
+                MonthlyReturnPdfGen.renderPageRegionBitmap(
+                    ctx = ctx,
+                    resolved = resolved,
+                    pageIndex = pageIndex,
+                    srcLeftNorm = mu0,
+                    srcTopNorm = mv0,
+                    srcRightNorm = mu1,
+                    srcBottomNorm = mv1,
+                    scale = targetScale
+                )?.asImageBitmap()
+            }
+            detailPatch = rendered?.let {
+                ReturnDetailPatch(bitmap = it, u0 = mu0, v0 = mv0, u1 = mu1, v1 = mv1)
+            }
+        }
+
+        val paperModifier = if (!isWidthConstrained) {
             Modifier.fillMaxHeight().aspectRatio(RETURN_PAGE_ASPECT_RATIO)
         } else {
             Modifier.fillMaxWidth().aspectRatio(RETURN_PAGE_ASPECT_RATIO)
@@ -185,14 +278,33 @@ internal fun MonthlyReturnRenderedPage(
             shape = RoundedCornerShape(6.dp),
             modifier = paperModifier
         ) {
-            val loaded = bmp
+            val loaded = baseBmp
             if (loaded != null) {
-                Image(
-                    bitmap = loaded.asImageBitmap(),
-                    contentDescription = "মাসিক রিটার্ন পৃষ্ঠা ${bn((pageIndex + 1).toString())}",
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier.fillMaxSize()
-                )
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val cw = size.width.roundToInt().coerceAtLeast(1)
+                    val ch = size.height.roundToInt().coerceAtLeast(1)
+                    drawImage(
+                        image = loaded,
+                        dstOffset = IntOffset.Zero,
+                        dstSize = IntSize(cw, ch),
+                        filterQuality = FilterQuality.High
+                    )
+                    val patch = if (isActivePage && zoomScale > 1.2f) detailPatch else null
+                    if (patch != null) {
+                        val dstLeft = (patch.u0 * size.width).roundToInt()
+                        val dstTop = (patch.v0 * size.height).roundToInt()
+                        val dstRight = (patch.u1 * size.width).roundToInt()
+                        val dstBottom = (patch.v1 * size.height).roundToInt()
+                        val dw = (dstRight - dstLeft).coerceAtLeast(1)
+                        val dh = (dstBottom - dstTop).coerceAtLeast(1)
+                        drawImage(
+                            image = patch.bitmap,
+                            dstOffset = IntOffset(dstLeft, dstTop),
+                            dstSize = IntSize(dw, dh),
+                            filterQuality = FilterQuality.High
+                        )
+                    }
+                }
             } else {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(color = TealPrimary, modifier = Modifier.size(28.dp))
@@ -273,7 +385,7 @@ internal fun MonthlyReturnFullscreenPreviewDialog(
                                         val zoomChange = event.calculateZoom()
                                         val panChange = event.calculatePan()
                                         if (pointerCount >= 2 || fsScale > 1.02f) {
-                                            val nextScale = (fsScale * zoomChange).coerceIn(1f, 4.5f)
+                                            val nextScale = (fsScale * zoomChange).coerceIn(1f, 5.5f)
                                             fsScale = nextScale
                                             fsPan = clampReturnPanOffset(fsPan + panChange, nextScale, fsSize)
                                             if (pointerCount >= 2 || abs(zoomChange - 1f) > 0.01f || fsScale > 1.02f) {
@@ -289,13 +401,10 @@ internal fun MonthlyReturnFullscreenPreviewDialog(
                             ctx = ctx,
                             resolved = resolved,
                             pageIndex = pageIdx,
-                            renderScale = 2.4f,
-                            modifier = Modifier.graphicsLayer(
-                                scaleX = fsScale,
-                                scaleY = fsScale,
-                                translationX = fsPan.x,
-                                translationY = fsPan.y
-                            )
+                            renderScale = 3.0f,
+                            zoomScale = fsScale,
+                            panOffset = fsPan,
+                            isActivePage = fsPagerState.currentPage == pageIdx
                         )
                     }
                 }

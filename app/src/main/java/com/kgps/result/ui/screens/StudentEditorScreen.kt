@@ -186,9 +186,9 @@ fun StudentEditorScreen(
 
     // Tree expansion states
     var infoExpandedGroup by remember { mutableStateOf("identity") }
-    var expandedTerm by remember { mutableStateOf<Int?>(1) }
+    var expandedTerm by remember { mutableStateOf<Int?>(null) }
     var expandedSubKey by remember { mutableStateOf<String?>(null) }
-    var expandedTraitsTerm by remember { mutableStateOf<Int?>(1) }
+    var expandedTraitsTerm by remember { mutableStateOf<Int?>(null) }
 
     LaunchedEffect(s.m, s.x, permissions.canEditAttendance, manuallyLockedTerms) {
         if (!permissions.canEditAttendance) return@LaunchedEffect

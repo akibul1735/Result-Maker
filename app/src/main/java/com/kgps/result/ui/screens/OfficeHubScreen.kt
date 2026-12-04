@@ -17,14 +17,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.AccountBalance
-import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.Badge
-import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.EventSeat
 import androidx.compose.material.icons.rounded.LibraryBooks
@@ -68,7 +68,6 @@ import com.kgps.result.ReportSummaryColumn
 import com.kgps.result.Settings
 import com.kgps.result.Student
 import com.kgps.result.activeClassIds
-import com.kgps.result.backup.AutoBackupStatus
 import com.kgps.result.bn
 import com.kgps.result.cloud.TeacherPermissions
 import com.kgps.result.fiscalYearRangeLabelBn
@@ -109,7 +108,7 @@ fun OfficeHubScreen(
     settings: Settings,
     selectedClass: Int,
     permissions: TeacherPermissions,
-    backupStatus: AutoBackupStatus,
+    listState: LazyListState = rememberLazyListState(),
     includeClassHighest: Boolean = false,
     onToggleClassHighest: (Boolean) -> Unit = {},
     includeSummaryTable: Boolean = false,
@@ -125,8 +124,7 @@ fun OfficeHubScreen(
     onOpenTestimonialPdf: () -> Unit,
     onPrintBatch: (List<Student>, String) -> Unit,
     onExportBatchPdf: (List<Student>, String) -> Unit,
-    onOpenSettings: () -> Unit,
-    onBackupNowAll: () -> Unit
+    onOpenSettings: () -> Unit
 ) {
     val context = LocalContext.current
     var showBatchDialog by remember { mutableStateOf(false) }
@@ -146,11 +144,6 @@ fun OfficeHubScreen(
         MonthlyReturnLocalStore.loadFiscalYearStartMonth(context)
     }
     val canPrint = permissions.canExportPdf
-    val latestBackupMs = maxOf(
-        backupStatus.lastLocalBackupMs,
-        backupStatus.lastCsvBackupMs,
-        backupStatus.lastDriveBackupMs
-    )
 
     val examModules = remember(canPrint, onOpenAdmitCardPdf, onOpenSeatPlanPdf, onOpenBlankSheetPdf) {
         listOf(
@@ -228,7 +221,7 @@ fun OfficeHubScreen(
         )
     }
 
-    val adminModules = remember(canPrint, latestBackupMs, onOpenMonthlyReturnPdf, onOpenTestimonialPdf, onOpenSettings, onBackupNowAll) {
+    val adminModules = remember(canPrint, onOpenMonthlyReturnPdf, onOpenTestimonialPdf, onOpenSettings) {
         listOf(
             OfficeModuleItem(
                 title = "মাসিক রিটার্ন",
@@ -253,17 +246,6 @@ fun OfficeHubScreen(
                 onClick = onOpenTestimonialPdf
             ),
             OfficeModuleItem(
-                title = "দ্রুত ব্যাকআপ",
-                subtitle = if (latestBackupMs > 0L) "স্থানীয় ও Drive কপি সংরক্ষণ করুন" else "এখনই নিরাপদ ব্যাকআপ নিন",
-                badgeText = if (latestBackupMs > 0L) "সক্রিয়" else "ব্যাকআপ",
-                icon = if (latestBackupMs > 0L) Icons.Rounded.CloudDone else Icons.Rounded.Backup,
-                accent = TealPrimary,
-                softBg = TealSoft,
-                enabled = true,
-                testTag = "office_backup_now_btn",
-                onClick = onBackupNowAll
-            ),
-            OfficeModuleItem(
                 title = "বিদ্যালয় সেটিংস",
                 subtitle = "প্রোফাইল, শ্রেণি, লোগো, অর্থবছর ও সিঙ্ক",
                 badgeText = "সেটআপ",
@@ -286,6 +268,7 @@ fun OfficeHubScreen(
         val isWide = maxWidth >= 700.dp
 
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .widthIn(max = 960.dp)
                 .fillMaxSize(),
@@ -389,7 +372,7 @@ fun OfficeHubScreen(
                         ) {
                             Icon(Icons.Rounded.Lock, contentDescription = null, tint = AmberNotice, modifier = Modifier.size(18.dp))
                             Text(
-                                text = "বর্তমানে আপনার অ্যাকাউন্টে PDF ও প্রিন্ট অনুমতি বন্ধ আছে; নিচের সেটিংস ও ব্যাকআপ ব্যবহার করতে পারবেন।",
+                                text = "বর্তমানে আপনার অ্যাকাউন্টে PDF ও প্রিন্ট অনুমতি বন্ধ আছে; নিচের বিদ্যালয় সেটিংস ব্যবহার করতে পারবেন।",
                                 fontSize = 11.5.sp,
                                 color = SlateText
                             )
@@ -421,7 +404,7 @@ fun OfficeHubScreen(
             item(key = "office_admin_section") {
                 OfficeSectionCard(
                     title = "প্রশাসন, দপ্তর ও সেটআপ",
-                    subtitle = "সরকারি রিটার্ন, প্রশংসাপত্র, ব্যাকআপ ও বিদ্যালয় সেটিংস",
+                    subtitle = "সরকারি রিটার্ন, প্রশংসাপত্র ও বিদ্যালয় সেটিংস",
                     accentColor = EmeraldGrade,
                     items = adminModules,
                     twoColumns = isWide

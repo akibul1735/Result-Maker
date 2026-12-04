@@ -41,6 +41,8 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -70,6 +72,7 @@ import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.People
 import androidx.compose.material.icons.rounded.PersonAdd
+import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Settings
@@ -1011,6 +1014,7 @@ fun ResultMakerWorkspace(
         else -> null
     }
     val showPrimaryChrome = !isEditing && secondaryTitle == null
+    val officeHubListState = rememberLazyListState()
     var rosterFabMenuExpanded by remember { mutableStateOf(false) }
     var showRosterAddClassDialog by remember { mutableStateOf(false) }
 
@@ -1103,6 +1107,15 @@ fun ResultMakerWorkspace(
                                     )
                                 }
                                 if (canBasicImport) {
+                                    RosterFabOptionItem(
+                                        label = "জন্ম নিবন্ধন স্ক্যান",
+                                        icon = Icons.Rounded.QrCodeScanner,
+                                        testTag = "roster_fab_opt_birth_cert_scan",
+                                        onClick = {
+                                            rosterFabMenuExpanded = false
+                                            vm.openBirthCertScanner()
+                                        }
+                                    )
                                     RosterFabOptionItem(
                                         label = "বেসিক ইমপোর্ট",
                                         icon = Icons.Rounded.Badge,
@@ -1377,7 +1390,7 @@ fun ResultMakerWorkspace(
                                     settings = settings,
                                     selectedClass = cls,
                                     permissions = permissions,
-                                    backupStatus = backupStatus,
+                                    listState = officeHubListState,
                                     includeClassHighest = includeClassHighest,
                                     onToggleClassHighest = vm::setIncludeClassHighestInReport,
                                     includeSummaryTable = includeSummaryTable,
@@ -1413,8 +1426,7 @@ fun ResultMakerWorkspace(
                                     onExportBatchPdf = { batchList, fileName ->
                                         makePdf(batchList, fileName)
                                     },
-                                    onOpenSettings = { vm.navigate(NavSection.SETTINGS) },
-                                    onBackupNowAll = vm::backupNowAll
+                                    onOpenSettings = { vm.navigate(NavSection.SETTINGS) }
                                 )
 
                                 NavSection.STUDIO -> if (!permissions.canExportPdf) {

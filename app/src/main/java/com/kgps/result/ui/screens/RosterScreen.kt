@@ -166,7 +166,7 @@ fun RosterScreen(
 
     var query by remember { mutableStateOf("") }
     var expandedClass by remember(rosterClasses) {
-        mutableStateOf<Int?>(if (cls in rosterClasses) cls else rosterClasses.firstOrNull())
+        mutableStateOf<Int?>(null)
     }
     var expandedStudentIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var pendingDeleteStudent by remember { mutableStateOf<Student?>(null) }

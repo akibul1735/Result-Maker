@@ -59,6 +59,48 @@ object MonthlyReturnPdfGen {
         return bmp
     }
 
+    fun renderPageRegionBitmap(
+        ctx: Context,
+        resolved: ResolvedMonthlyReturn,
+        pageIndex: Int, // 0 or 1
+        srcLeftNorm: Float,
+        srcTopNorm: Float,
+        srcRightNorm: Float,
+        srcBottomNorm: Float,
+        scale: Float
+    ): Bitmap? {
+        val u0 = srcLeftNorm.coerceIn(0f, 1f)
+        val v0 = srcTopNorm.coerceIn(0f, 1f)
+        val u1 = srcRightNorm.coerceIn(0f, 1f)
+        val v1 = srcBottomNorm.coerceIn(0f, 1f)
+        if (u1 - u0 < 0.01f || v1 - v0 < 0.01f) return null
+
+        val srcX = u0 * PAGE_W
+        val srcY = v0 * PAGE_H
+        val srcW = (u1 - u0) * PAGE_W
+        val srcH = (v1 - v0) * PAGE_H
+
+        val rawW = (srcW * scale).toInt().coerceAtLeast(1)
+        val rawH = (srcH * scale).toInt().coerceAtLeast(1)
+        val maxDim = 3072f
+        val clampRatio = minOf(1f, maxDim / rawW.toFloat(), maxDim / rawH.toFloat())
+        val effScale = (scale * clampRatio).coerceAtLeast(1f)
+
+        val bmpW = (srcW * effScale).toInt().coerceAtLeast(1)
+        val bmpH = (srcH * effScale).toInt().coerceAtLeast(1)
+        val bmp = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawColor(Color.WHITE)
+        c.scale(effScale, effScale)
+        c.translate(-srcX, -srcY)
+        if (pageIndex == 0) {
+            drawPage1(ctx, c, resolved)
+        } else {
+            drawPage2(ctx, c, resolved)
+        }
+        return bmp
+    }
+
     fun write(
         ctx: Context,
         resolved: ResolvedMonthlyReturn,

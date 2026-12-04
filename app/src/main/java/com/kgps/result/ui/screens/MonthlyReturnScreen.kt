@@ -418,7 +418,7 @@ fun MonthlyReturnScreen(
                                             val zoomChange = event.calculateZoom()
                                             val panChange = event.calculatePan()
                                             if (pointerCount >= 2 || previewZoomScale > 1.02f) {
-                                                val nextScale = (previewZoomScale * zoomChange).coerceIn(1f, 4.5f)
+                                                val nextScale = (previewZoomScale * zoomChange).coerceIn(1f, 5.5f)
                                                 if (nextScale <= 1.02f) {
                                                     previewZoomScale = 1f
                                                     previewPanOffset = Offset.Zero
@@ -452,14 +452,11 @@ fun MonthlyReturnScreen(
                                 ctx = ctx,
                                 resolved = resolved,
                                 pageIndex = pageIdx,
-                                renderScale = 2.0f,
+                                renderScale = 2.8f,
                                 pageAlignment = if (openTab != null) Alignment.TopCenter else Alignment.Center,
-                                modifier = Modifier.graphicsLayer(
-                                    scaleX = previewZoomScale,
-                                    scaleY = previewZoomScale,
-                                    translationX = previewPanOffset.x,
-                                    translationY = previewPanOffset.y
-                                )
+                                zoomScale = previewZoomScale,
+                                panOffset = previewPanOffset,
+                                isActivePage = pagerState.currentPage == pageIdx
                             )
 
                             if (previewZoomScale > 1.02f) {
