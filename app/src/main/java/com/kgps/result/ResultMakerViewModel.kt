@@ -85,9 +85,10 @@ import kotlinx.coroutines.withContext
 import java.util.UUID
 
 enum class NavSection(val route: String, val labelBn: String) {
-    DASHBOARD("dashboard", "ড্যাশবোর্ড"),
-    ROSTER("roster", "শিক্ষার্থী তালিকা"),
-    SHEET("sheet", "ব্যাচ এন্ট্রি"),
+    DASHBOARD("dashboard", "হোম"),
+    ROSTER("roster", "শিক্ষার্থী"),
+    SHEET("sheet", "নম্বর"),
+    OFFICE_HUB("office", "অফিস"),
     STUDIO("studio", "রিপোর্ট স্টুডিও"),
     BLANK_SHEET("blank_sheet", "ফাঁকা ফর্ম / শিট PDF"),
     SEAT_PLAN("seat_plan", "আসন বিন্যাস (সিট প্ল্যান)"),
@@ -424,6 +425,8 @@ class ResultMakerViewModel(
 
     private val _editReturnSection = MutableStateFlow(NavSection.DASHBOARD)
     val editReturnSection: StateFlow<NavSection> = _editReturnSection.asStateFlow()
+
+    private val _toolReturnSection = MutableStateFlow(NavSection.DASHBOARD)
 
     private val _studioStudentId = MutableStateFlow<String?>(null)
     val studioStudentId: StateFlow<String?> = _studioStudentId.asStateFlow()
@@ -1125,9 +1128,30 @@ class ResultMakerViewModel(
         _currentSection.value = NavSection.SHEET
     }
 
+    private fun captureToolReturnSection() {
+        val cur = _currentSection.value
+        _toolReturnSection.value = when (cur) {
+            NavSection.DASHBOARD,
+            NavSection.ROSTER,
+            NavSection.SHEET,
+            NavSection.OFFICE_HUB,
+            NavSection.ASSISTANT -> cur
+            else -> NavSection.OFFICE_HUB
+        }
+    }
+
     fun navigate(section: NavSection) {
+        if (section == NavSection.SETTINGS && _currentSection.value != NavSection.SETTINGS) {
+            captureToolReturnSection()
+        }
         _editingStudent.value = null
         _currentSection.value = section
+    }
+
+    fun navigateBackFromTool() {
+        val target = _toolReturnSection.value
+        _editingStudent.value = null
+        _currentSection.value = target
     }
 
     fun openEditor(student: Student, returnTo: NavSection = _currentSection.value) {
@@ -1166,6 +1190,7 @@ class ResultMakerViewModel(
             showMessage("রিপোর্ট কার্ড প্রিভিউ/PDF দেখার অনুমতি আপনার নেই")
             return
         }
+        captureToolReturnSection()
         _editingStudent.value = null
         _studioStudentId.value = studentId
         _currentSection.value = NavSection.STUDIO
@@ -1176,6 +1201,7 @@ class ResultMakerViewModel(
             showMessage("PDF তৈরি করার অনুমতি আপনার নেই")
             return
         }
+        captureToolReturnSection()
         _editingStudent.value = null
         _currentSection.value = NavSection.BLANK_SHEET
     }
@@ -1185,6 +1211,7 @@ class ResultMakerViewModel(
             showMessage("PDF তৈরি করার অনুমতি আপনার নেই")
             return
         }
+        captureToolReturnSection()
         _editingStudent.value = null
         _currentSection.value = NavSection.SEAT_PLAN
     }
@@ -1194,6 +1221,7 @@ class ResultMakerViewModel(
             showMessage("PDF তৈরি করার অনুমতি আপনার নেই")
             return
         }
+        captureToolReturnSection()
         _editingStudent.value = null
         _currentSection.value = NavSection.TABULATION
     }
@@ -1203,6 +1231,7 @@ class ResultMakerViewModel(
             showMessage("PDF তৈরি করার অনুমতি আপনার নেই")
             return
         }
+        captureToolReturnSection()
         _editingStudent.value = null
         _currentSection.value = NavSection.ADMIT_CARD
     }
@@ -1212,6 +1241,7 @@ class ResultMakerViewModel(
             showMessage("PDF তৈরি করার অনুমতি আপনার নেই")
             return
         }
+        captureToolReturnSection()
         _editingStudent.value = null
         _currentSection.value = NavSection.TESTIMONIAL
     }
@@ -1221,6 +1251,7 @@ class ResultMakerViewModel(
             showMessage("PDF তৈরি করার অনুমতি আপনার নেই")
             return
         }
+        captureToolReturnSection()
         _editingStudent.value = null
         _currentSection.value = NavSection.MONTHLY_RETURN
     }

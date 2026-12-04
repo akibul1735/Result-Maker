@@ -47,6 +47,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.outlined.AccountBalance
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.EditNote
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.People
+import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AddCircleOutline
 import androidx.compose.material.icons.rounded.AutoAwesome
@@ -56,8 +62,10 @@ import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.GridOn
+import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.People
@@ -81,8 +89,10 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Snackbar
@@ -138,6 +148,7 @@ import com.kgps.result.ui.components.SummaryTableConfigCard
 import com.kgps.result.ui.screens.AdmitCardPdfScreen
 import com.kgps.result.ui.screens.AiAssistantScreen
 import com.kgps.result.ui.screens.AuthScreen
+import com.kgps.result.ui.screens.OfficeHubScreen
 import com.kgps.result.ui.screens.BasicStudentImportDialog
 import com.kgps.result.ui.screens.BatchStudentEditDialog
 import com.kgps.result.ui.screens.BirthCertScanDialog
@@ -224,15 +235,16 @@ class MainActivity : FragmentActivity() {
 private data class NavItem(
     val section: NavSection,
     val shortLabel: String,
-    val icon: ImageVector
+    val selectedIcon: ImageVector,
+    val unselectedIcon: ImageVector
 )
 
 private val PRIMARY_NAV_ITEMS = listOf(
-    NavItem(NavSection.DASHBOARD, "ড্যাশবোর্ড", Icons.Rounded.Dashboard),
-    NavItem(NavSection.ROSTER, "শিক্ষার্থী", Icons.Rounded.People),
-    NavItem(NavSection.SHEET, "ব্যাচ এন্ট্রি", Icons.Rounded.GridOn),
-    NavItem(NavSection.STUDIO, "রিপোর্ট", Icons.Rounded.Description),
-    NavItem(NavSection.ASSISTANT, "AI সহায়ক", Icons.Rounded.AutoAwesome)
+    NavItem(NavSection.DASHBOARD, "হোম", Icons.Rounded.Home, Icons.Outlined.Home),
+    NavItem(NavSection.ROSTER, "শিক্ষার্থী", Icons.Rounded.People, Icons.Outlined.People),
+    NavItem(NavSection.SHEET, "নম্বর", Icons.Rounded.EditNote, Icons.Outlined.EditNote),
+    NavItem(NavSection.OFFICE_HUB, "অফিস", Icons.Rounded.AccountBalance, Icons.Outlined.AccountBalance),
+    NavItem(NavSection.ASSISTANT, "AI সহায়ক", Icons.Rounded.AutoAwesome, Icons.Outlined.AutoAwesome)
 )
 
 private fun isPreviewEmulator(): Boolean {
@@ -1008,8 +1020,12 @@ fun ResultMakerWorkspace(
         }
     }
 
-    BackHandler(enabled = !isEditing && (section == NavSection.ROSTER || section == NavSection.SHEET || section == NavSection.ASSISTANT || section == NavSection.BLANK_SHEET || section == NavSection.SEAT_PLAN || section == NavSection.TABULATION || section == NavSection.ADMIT_CARD || section == NavSection.TESTIMONIAL || section == NavSection.MONTHLY_RETURN)) {
+    BackHandler(enabled = !isEditing && (section == NavSection.ROSTER || section == NavSection.SHEET || section == NavSection.OFFICE_HUB || section == NavSection.ASSISTANT)) {
         vm.navigate(NavSection.DASHBOARD)
+    }
+
+    BackHandler(enabled = !isEditing && (section == NavSection.STUDIO || section == NavSection.BLANK_SHEET || section == NavSection.SEAT_PLAN || section == NavSection.TABULATION || section == NavSection.ADMIT_CARD || section == NavSection.TESTIMONIAL || section == NavSection.MONTHLY_RETURN || section == NavSection.SETTINGS)) {
+        vm.navigateBackFromTool()
     }
 
     BackHandler(enabled = rosterFabMenuExpanded && !isEditing && section == NavSection.ROSTER) {
@@ -1041,7 +1057,7 @@ fun ResultMakerWorkspace(
                             isMonthlyReturn -> "monthly_return_back_btn"
                             else -> "settings_back_btn"
                         },
-                        onBackFromSecondary = { vm.navigate(NavSection.DASHBOARD) },
+                        onBackFromSecondary = vm::navigateBackFromTool,
                         onBackupNow = vm::backupNowAll,
                         onSyncNow = vm::syncDriveNow,
                         onOpenSettings = { vm.navigate(NavSection.SETTINGS) },
@@ -1128,24 +1144,44 @@ fun ResultMakerWorkspace(
             },
             bottomBar = {
                 if (showPrimaryChrome && !useRail) {
-                    NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
-                        PRIMARY_NAV_ITEMS.forEach { item ->
-                            val selected = section == item.section
-                            NavigationBarItem(
-                                selected = selected,
-                                onClick = { vm.navigate(item.section) },
-                                icon = { Icon(item.icon, contentDescription = item.section.labelBn) },
-                                label = {
-                                    Text(
-                                        item.shortLabel,
-                                        fontSize = 10.sp,
-                                        softWrap = false,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                },
-                                modifier = Modifier.testTag("nav_bar_${item.section.route}")
-                            )
+                    Column {
+                        HorizontalDivider(color = SlateOutline.copy(alpha = 0.7f), thickness = 0.75.dp)
+                        NavigationBar(
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            tonalElevation = 0.dp
+                        ) {
+                            PRIMARY_NAV_ITEMS.forEach { item ->
+                                val selected = section == item.section ||
+                                    (item.section == NavSection.OFFICE_HUB && section == NavSection.STUDIO)
+                                NavigationBarItem(
+                                    selected = selected,
+                                    onClick = { vm.navigate(item.section) },
+                                    icon = {
+                                        Icon(
+                                            imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
+                                            contentDescription = item.section.labelBn
+                                        )
+                                    },
+                                    label = {
+                                        Text(
+                                            text = item.shortLabel,
+                                            fontSize = 10.5.sp,
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                            softWrap = false,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    },
+                                    colors = NavigationBarItemDefaults.colors(
+                                        selectedIconColor = TealDark,
+                                        selectedTextColor = TealDark,
+                                        indicatorColor = TealContainer,
+                                        unselectedIconColor = SlateMuted,
+                                        unselectedTextColor = SlateMuted
+                                    ),
+                                    modifier = Modifier.testTag("nav_bar_${item.section.route}")
+                                )
+                            }
                         }
                     }
                 }
@@ -1159,11 +1195,32 @@ fun ResultMakerWorkspace(
                 if (showPrimaryChrome && useRail) {
                     NavigationRail(containerColor = MaterialTheme.colorScheme.surface) {
                         PRIMARY_NAV_ITEMS.forEach { item ->
+                            val selected = section == item.section ||
+                                (item.section == NavSection.OFFICE_HUB && section == NavSection.STUDIO)
                             NavigationRailItem(
-                                selected = section == item.section,
+                                selected = selected,
                                 onClick = { vm.navigate(item.section) },
-                                icon = { Icon(item.icon, contentDescription = item.section.labelBn) },
-                                label = { Text(item.shortLabel, fontSize = 11.sp, maxLines = 1) },
+                                icon = {
+                                    Icon(
+                                        imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
+                                        contentDescription = item.section.labelBn
+                                    )
+                                },
+                                label = {
+                                    Text(
+                                        item.shortLabel,
+                                        fontSize = 11.sp,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        maxLines = 1
+                                    )
+                                },
+                                colors = NavigationRailItemDefaults.colors(
+                                    selectedIconColor = TealDark,
+                                    selectedTextColor = TealDark,
+                                    indicatorColor = TealContainer,
+                                    unselectedIconColor = SlateMuted,
+                                    unselectedTextColor = SlateMuted
+                                ),
                                 modifier = Modifier.testTag("nav_rail_${item.section.route}")
                             )
                         }
@@ -1173,6 +1230,13 @@ fun ResultMakerWorkspace(
                             onClick = { vm.navigate(NavSection.SETTINGS) },
                             icon = { Icon(Icons.Rounded.Settings, contentDescription = "সেটিংস") },
                             label = { Text("সেটিংস", fontSize = 11.sp) },
+                            colors = NavigationRailItemDefaults.colors(
+                                selectedIconColor = TealDark,
+                                selectedTextColor = TealDark,
+                                indicatorColor = TealContainer,
+                                unselectedIconColor = SlateMuted,
+                                unselectedTextColor = SlateMuted
+                            ),
                             modifier = Modifier.testTag("nav_rail_settings")
                         )
                     }
@@ -1259,7 +1323,8 @@ fun ResultMakerWorkspace(
                                     onBackupNowAll = vm::backupNowAll,
                                     onOpenStudent = { vm.openEditor(it, NavSection.DASHBOARD) },
                                     onPreviewStudent = { vm.openStudio(it.id) },
-                                    onOpenSheetInClass = vm::openSheetForClass
+                                    onOpenSheetInClass = vm::openSheetForClass,
+                                    onOpenOfficeHub = { vm.navigate(NavSection.OFFICE_HUB) }
                                 )
 
                                 NavSection.ROSTER -> RosterScreen(
@@ -1276,7 +1341,11 @@ fun ResultMakerWorkspace(
                                     },
                                     onDeleteStudent = vm::deleteStudent,
                                     onPreviewStudent = { vm.openStudio(it.id) },
-                                    onSaveClassRolls = vm::saveClassRollAssignments
+                                    onSaveClassRolls = vm::saveClassRollAssignments,
+                                    onOpenBirthCertScan = vm::openBirthCertScanner,
+                                    onOpenCsvImport = { vm.openCsvImport("") },
+                                    onOpenBasicImport = { vm.openBasicStudentImport("") },
+                                    onBatchEdit = { vm.openBatchEdit(cls) }
                                 )
 
                                 NavSection.SHEET -> BulkSheetScreen(
@@ -1298,7 +1367,54 @@ fun ResultMakerWorkspace(
                                     onBatchPatchTraits = vm::batchUpdateTraits,
                                     onBatchPatchAttendance = vm::batchUpdateAttendance,
                                     onBatchPatchRemarks = vm::batchUpdateRemarks,
-                                    onShowMessage = vm::showMessage
+                                    onShowMessage = vm::showMessage,
+                                    onAiScan = vm::openAiScanner,
+                                    onOpenTabulationPdf = vm::openTabulationPdf
+                                )
+
+                                NavSection.OFFICE_HUB -> OfficeHubScreen(
+                                    students = students,
+                                    settings = settings,
+                                    selectedClass = cls,
+                                    permissions = permissions,
+                                    backupStatus = backupStatus,
+                                    includeClassHighest = includeClassHighest,
+                                    onToggleClassHighest = vm::setIncludeClassHighestInReport,
+                                    includeSummaryTable = includeSummaryTable,
+                                    summaryColumns = summaryColumns,
+                                    onToggleSummaryTable = vm::setIncludeSummaryTableInReport,
+                                    onUpdateSummaryColumns = vm::setSummaryTableColumns,
+                                    onOpenStudio = { vm.openStudio(null) },
+                                    onOpenTabulationPdf = vm::openTabulationPdf,
+                                    onOpenAdmitCardPdf = vm::openAdmitCardPdf,
+                                    onOpenSeatPlanPdf = vm::openSeatPlanPdf,
+                                    onOpenBlankSheetPdf = vm::openBlankSheetPdf,
+                                    onOpenMonthlyReturnPdf = vm::openMonthlyReturnPdf,
+                                    onOpenTestimonialPdf = vm::openTestimonialPdf,
+                                    onPrintBatch = { batchList, jobName ->
+                                        if (!permissions.canExportPdf) {
+                                            vm.showMessage("প্রিন্ট করার অনুমতি আপনার নেই")
+                                        } else if (batchList.isEmpty()) {
+                                            vm.showMessage("প্রিন্ট করার জন্য কোনো শিক্ষার্থী নির্বাচিত নেই")
+                                        } else {
+                                            PdfGen.printStudents(
+                                                ctx = ctx,
+                                                students = batchList,
+                                                st = settings,
+                                                jobName = jobName,
+                                                allStudents = students,
+                                                showClassHighest = includeClassHighest,
+                                                showSummaryTable = includeSummaryTable,
+                                                summaryColumns = summaryColumns,
+                                                showCoverAddress = showCoverAddress
+                                            )
+                                        }
+                                    },
+                                    onExportBatchPdf = { batchList, fileName ->
+                                        makePdf(batchList, fileName)
+                                    },
+                                    onOpenSettings = { vm.navigate(NavSection.SETTINGS) },
+                                    onBackupNowAll = vm::backupNowAll
                                 )
 
                                 NavSection.STUDIO -> if (!permissions.canExportPdf) {
@@ -1321,8 +1437,8 @@ fun ResultMakerWorkspace(
                                             color = SlateMuted,
                                             modifier = Modifier.padding(top = 4.dp, bottom = 12.dp)
                                         )
-                                        Button(onClick = { vm.navigate(NavSection.DASHBOARD) }) {
-                                            Text("ড্যাশবোর্ডে ফিরুন")
+                                        Button(onClick = { vm.navigateBackFromTool() }) {
+                                            Text("ফিরে যান")
                                         }
                                     }
                                 } else {
@@ -1378,7 +1494,7 @@ fun ResultMakerWorkspace(
                                         onExportBatchPdf = { batchList, fileName ->
                                             makePdf(batchList, fileName)
                                         },
-                                        onBack = { vm.navigate(NavSection.DASHBOARD) }
+                                        onBack = { vm.navigateBackFromTool() }
                                     )
                                 }
 
@@ -1402,8 +1518,8 @@ fun ResultMakerWorkspace(
                                             color = SlateMuted,
                                             modifier = Modifier.padding(top = 4.dp, bottom = 12.dp)
                                         )
-                                        Button(onClick = { vm.navigate(NavSection.DASHBOARD) }) {
-                                            Text("ড্যাশবোর্ডে ফিরুন")
+                                        Button(onClick = { vm.navigateBackFromTool() }) {
+                                            Text("ফিরে যান")
                                         }
                                     }
                                 } else {
@@ -1450,7 +1566,7 @@ fun ResultMakerWorkspace(
                                                     }
                                                 },
                                                 onCacheTemplates = vm::cacheBlankSheetTemplatesLocally,
-                                                onBack = { vm.navigate(NavSection.DASHBOARD) },
+                                                onBack = { vm.navigateBackFromTool() },
                                                 modifier = Modifier.fillMaxSize()
                                             )
                                         }
@@ -1477,8 +1593,8 @@ fun ResultMakerWorkspace(
                                             color = SlateMuted,
                                             modifier = Modifier.padding(top = 4.dp, bottom = 12.dp)
                                         )
-                                        Button(onClick = { vm.navigate(NavSection.DASHBOARD) }) {
-                                            Text("ড্যাশবোর্ডে ফিরুন")
+                                        Button(onClick = { vm.navigateBackFromTool() }) {
+                                            Text("ফিরে যান")
                                         }
                                     }
                                 } else {
@@ -1520,7 +1636,7 @@ fun ResultMakerWorkspace(
                                                         )
                                                     }
                                                 },
-                                                onBack = { vm.navigate(NavSection.DASHBOARD) },
+                                                onBack = { vm.navigateBackFromTool() },
                                                 modifier = Modifier.fillMaxSize()
                                             )
                                         }
@@ -1547,8 +1663,8 @@ fun ResultMakerWorkspace(
                                             color = SlateMuted,
                                             modifier = Modifier.padding(top = 4.dp, bottom = 12.dp)
                                         )
-                                        Button(onClick = { vm.navigate(NavSection.DASHBOARD) }) {
-                                            Text("ড্যাশবোর্ডে ফিরুন")
+                                        Button(onClick = { vm.navigateBackFromTool() }) {
+                                            Text("ফিরে যান")
                                         }
                                     }
                                 } else {
@@ -1590,7 +1706,7 @@ fun ResultMakerWorkspace(
                                                         )
                                                     }
                                                 },
-                                                onBack = { vm.navigate(NavSection.DASHBOARD) },
+                                                onBack = { vm.navigateBackFromTool() },
                                                 modifier = Modifier.fillMaxSize()
                                             )
                                         }
@@ -1617,8 +1733,8 @@ fun ResultMakerWorkspace(
                                             color = SlateMuted,
                                             modifier = Modifier.padding(top = 4.dp, bottom = 12.dp)
                                         )
-                                        Button(onClick = { vm.navigate(NavSection.DASHBOARD) }) {
-                                            Text("ড্যাশবোর্ডে ফিরুন")
+                                        Button(onClick = { vm.navigateBackFromTool() }) {
+                                            Text("ফিরে যান")
                                         }
                                     }
                                 } else {
@@ -1661,7 +1777,7 @@ fun ResultMakerWorkspace(
                                                         )
                                                     }
                                                 },
-                                                onBack = { vm.navigate(NavSection.DASHBOARD) },
+                                                onBack = { vm.navigateBackFromTool() },
                                                 modifier = Modifier.fillMaxSize()
                                             )
                                         }
@@ -1688,8 +1804,8 @@ fun ResultMakerWorkspace(
                                             color = SlateMuted,
                                             modifier = Modifier.padding(top = 4.dp, bottom = 12.dp)
                                         )
-                                        Button(onClick = { vm.navigate(NavSection.DASHBOARD) }) {
-                                            Text("ড্যাশবোর্ডে ফিরুন")
+                                        Button(onClick = { vm.navigateBackFromTool() }) {
+                                            Text("ফিরে যান")
                                         }
                                     }
                                 } else {
@@ -1744,7 +1860,7 @@ fun ResultMakerWorkspace(
                                                     )
                                                     vm.showMessage("${classNameBn(clsId, settings)} শ্রেণির শিক্ষক সংরক্ষিত হয়েছে")
                                                 },
-                                                onBack = { vm.navigate(NavSection.DASHBOARD) },
+                                                onBack = { vm.navigateBackFromTool() },
                                                 modifier = Modifier.fillMaxSize()
                                             )
                                         }
@@ -1771,8 +1887,8 @@ fun ResultMakerWorkspace(
                                             color = SlateMuted,
                                             modifier = Modifier.padding(top = 4.dp, bottom = 12.dp)
                                         )
-                                        Button(onClick = { vm.navigate(NavSection.DASHBOARD) }) {
-                                            Text("ড্যাশবোর্ডে ফিরুন")
+                                        Button(onClick = { vm.navigateBackFromTool() }) {
+                                            Text("ফিরে যান")
                                         }
                                     }
                                 } else {
@@ -1804,7 +1920,7 @@ fun ResultMakerWorkspace(
                                                     }
                                                 },
                                                 onShowMessage = vm::showMessage,
-                                                onBack = { vm.navigate(NavSection.DASHBOARD) },
+                                                onBack = { vm.navigateBackFromTool() },
                                                 modifier = Modifier.fillMaxSize()
                                             )
                                         }
@@ -1952,7 +2068,7 @@ fun ResultMakerWorkspace(
                                     onClearGeminiApiKey = vm::clearGeminiApiKey,
                                     onSignOut = onSignOut,
                                     onShowMessage = vm::showMessage,
-                                    onBack = { vm.navigate(NavSection.DASHBOARD) }
+                                    onBack = { vm.navigateBackFromTool() }
                                 )
                             }
                         }

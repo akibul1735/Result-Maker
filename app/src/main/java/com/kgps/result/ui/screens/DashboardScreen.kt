@@ -28,7 +28,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.Image
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.Badge
@@ -81,6 +87,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kgps.result.DashboardQuickToolId
 import com.kgps.result.DashboardToolUsageStore
+import com.kgps.result.MonthlyReturnLocalStore
+import com.kgps.result.PdfGen
 import com.kgps.result.ReportSummaryColumn
 import com.kgps.result.Settings
 import com.kgps.result.Student
@@ -89,6 +97,7 @@ import com.kgps.result.backup.AutoBackupStatus
 import com.kgps.result.bn
 import com.kgps.result.classNameBn
 import com.kgps.result.cloud.TeacherPermissions
+import com.kgps.result.fiscalYearRangeLabelBn
 import com.kgps.result.fmt
 import com.kgps.result.partitionQuickTools
 import com.kgps.result.ui.components.BatchReportDialog
@@ -96,6 +105,8 @@ import com.kgps.result.ui.theme.AmberBg
 import com.kgps.result.ui.theme.AmberBorder
 import com.kgps.result.ui.theme.AmberNotice
 import com.kgps.result.ui.theme.EmeraldGrade
+import com.kgps.result.ui.theme.IndigoOffice
+import com.kgps.result.ui.theme.SkyInfo
 import com.kgps.result.ui.theme.SlateBg
 import com.kgps.result.ui.theme.SlateMuted
 import com.kgps.result.ui.theme.SlateOutline
@@ -140,7 +151,8 @@ fun DashboardScreen(
     onBackupNowAll: () -> Unit,
     onOpenStudent: (Student) -> Unit,
     onPreviewStudent: (Student) -> Unit,
-    onOpenSheetInClass: (Int) -> Unit
+    onOpenSheetInClass: (Int) -> Unit,
+    onOpenOfficeHub: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val availableClassIds = remember(settings.customClasses) { activeClassIds(settings) }
@@ -216,7 +228,7 @@ fun DashboardScreen(
                         shortTitle = "ফলাফল টেবিল",
                         title = "ফলাফল টেবিল",
                         subtitle = "ট্যাবুলেশন PDF",
-                        tint = TealDark,
+                        tint = IndigoOffice,
                         testTag = "dash_tabulation_pdf_btn",
                         onClick = onOpenTabulationPdf
                     )
@@ -228,7 +240,7 @@ fun DashboardScreen(
                         shortTitle = "প্রবেশপত্র",
                         title = "প্রবেশপত্র",
                         subtitle = "রুটিনসহ Admit",
-                        tint = TealPrimary,
+                        tint = IndigoOffice,
                         testTag = "dash_admit_card_pdf_btn",
                         onClick = onOpenAdmitCardPdf
                     )
@@ -280,7 +292,7 @@ fun DashboardScreen(
                         shortTitle = "আসন বিন্যাস",
                         title = "আসন বিন্যাস",
                         subtitle = "সিট প্ল্যান PDF",
-                        tint = TealPrimary,
+                        tint = SkyInfo,
                         testTag = "dash_seat_plan_pdf_btn",
                         onClick = onOpenSeatPlanPdf
                     )
@@ -292,7 +304,7 @@ fun DashboardScreen(
                         shortTitle = "প্রশংসাপত্র",
                         title = "প্রশংসাপত্র মেকার",
                         subtitle = "প্রশংসাপত্র ও প্রত্যয়ন",
-                        tint = Color(0xFF0F766E),
+                        tint = EmeraldGrade,
                         testTag = "dash_testimonial_pdf_btn",
                         onClick = onOpenTestimonialPdf
                     )
@@ -304,7 +316,7 @@ fun DashboardScreen(
                         shortTitle = "মাসিক রিটার্ন",
                         title = "মাসিক রিটার্ন",
                         subtitle = "বিদ্যালয়ের বিবরণী PDF",
-                        tint = Color(0xFF1D4ED8),
+                        tint = IndigoOffice,
                         testTag = "dash_monthly_return_pdf_btn",
                         onClick = onOpenMonthlyReturnPdf
                     )
@@ -318,7 +330,7 @@ fun DashboardScreen(
                         shortTitle = "ব্যাচ আপডেট",
                         title = "ব্যাচ আপডেট",
                         subtitle = "একসাথে তথ্য",
-                        tint = Color(0xFF0369A1),
+                        tint = SkyInfo,
                         testTag = "dash_batch_edit_btn",
                         onClick = onBatchEdit
                     )
@@ -342,7 +354,7 @@ fun DashboardScreen(
                         shortTitle = "জন্ম নিবন্ধন",
                         title = "জন্ম নিবন্ধন স্ক্যান",
                         subtitle = "সনদ থেকে শিক্ষার্থী যোগ",
-                        tint = Color(0xFF0E7490),
+                        tint = SkyInfo,
                         testTag = "dash_birth_cert_scan_btn",
                         onClick = onOpenBirthCertScan
                     )
@@ -412,6 +424,7 @@ fun DashboardScreen(
                         moreTools = moreTools,
                         showMoreTools = showMoreTools,
                         onToggleMore = { showMoreTools = !showMoreTools },
+                        onOpenOfficeHub = onOpenOfficeHub,
                         onToolClick = handleToolClick
                     )
                 }
@@ -489,6 +502,7 @@ fun DashboardScreen(
                         moreTools = moreTools,
                         showMoreTools = showMoreTools,
                         onToggleMore = { showMoreTools = !showMoreTools },
+                        onOpenOfficeHub = onOpenOfficeHub,
                         onToolClick = handleToolClick
                     )
                 }
@@ -611,6 +625,13 @@ private fun DashboardHeroCard(
     isRestricted: Boolean,
     permissionsSummary: String
 ) {
+    val context = LocalContext.current
+    val logoBitmap = remember(context, settings.dpeLogo) {
+        PdfGen.resolveLogoBitmap(context, settings.dpeLogo)
+    }
+    val fiscalStartMonth = remember(context, settings.year) {
+        MonthlyReturnLocalStore.loadFiscalYearStartMonth(context)
+    }
     Surface(
         shape = RoundedCornerShape(18.dp),
         color = TealDark,
@@ -620,7 +641,7 @@ private fun DashboardHeroCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(Brush.linearGradient(colors = listOf(TealDark, TealPrimary)))
+                .background(Brush.linearGradient(colors = listOf(Color(0xFF0F4C5C), TealDark, TealPrimary)))
                 .drawBehind {
                     drawCircle(
                         color = Color.White.copy(alpha = 0.06f),
@@ -638,20 +659,36 @@ private fun DashboardHeroCard(
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(9.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Surface(
                     color = Color.White.copy(alpha = 0.16f),
-                    shape = RoundedCornerShape(10.dp)
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
+                    shape = RoundedCornerShape(11.dp),
+                    modifier = Modifier.size(42.dp)
                 ) {
-                    Icon(
-                        Icons.Rounded.School,
-                        contentDescription = "বিদ্যালয়",
-                        tint = Color.White,
-                        modifier = Modifier.padding(8.dp).size(20.dp)
-                    )
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                        if (logoBitmap != null) {
+                            Image(
+                                bitmap = logoBitmap.asImageBitmap(),
+                                contentDescription = "বিদ্যালয়ের লোগো",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(3.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                            )
+                        } else {
+                            Icon(
+                                Icons.Rounded.School,
+                                contentDescription = "বিদ্যালয়",
+                                tint = Color.White,
+                                modifier = Modifier.size(21.dp)
+                            )
+                        }
+                    }
                 }
-                Column(Modifier.weight(1f)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
                         text = settings.school.ifBlank { "বিদ্যালয়ের নাম নির্ধারিত নয়" },
                         fontWeight = FontWeight.Bold,
@@ -662,11 +699,11 @@ private fun DashboardHeroCard(
                     )
                     Text(
                         text = buildString {
-                            append("শিক্ষাবর্ষ ${bn(settings.year)}")
+                            append("শিক্ষাবর্ষ ${bn(settings.year)} · অর্থবছর ${fiscalYearRangeLabelBn(fiscalStartMonth)}")
                             if (settings.schoolAddress.isNotBlank()) append(" · ${settings.schoolAddress}")
                         },
-                        fontSize = 11.sp,
-                        color = Color.White.copy(alpha = 0.8f),
+                        fontSize = 10.5.sp,
+                        color = Color.White.copy(alpha = 0.84f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -871,6 +908,7 @@ private fun QuickActionsCard(
     moreTools: List<QuickToolSpec>,
     showMoreTools: Boolean,
     onToggleMore: () -> Unit,
+    onOpenOfficeHub: () -> Unit,
     onToolClick: (QuickToolSpec) -> Unit
 ) {
     Card(
@@ -894,7 +932,7 @@ private fun QuickActionsCard(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
-                        text = "কুইক অ্যাকশন",
+                        text = "দ্রুত কাজ",
                         fontWeight = FontWeight.Bold,
                         fontSize = 13.5.sp,
                         color = SlateText
@@ -924,33 +962,73 @@ private fun QuickActionsCard(
                     }
                 }
 
-                if (moreTools.isNotEmpty()) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
                     Surface(
-                        onClick = onToggleMore,
-                        color = if (showMoreTools) TealSoft else SlateBg,
-                        border = BorderStroke(1.dp, if (showMoreTools) TealContainer else SlateOutline),
+                        onClick = onOpenOfficeHub,
+                        color = TealSoft,
+                        border = BorderStroke(1.dp, TealContainer),
                         shape = RoundedCornerShape(50),
                         modifier = Modifier
                             .defaultMinSize(minHeight = 32.dp)
-                            .testTag("dash_more_tools_toggle")
+                            .testTag("dash_open_office_hub_btn")
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(3.dp)
                         ) {
+                            Icon(
+                                Icons.Rounded.AccountBalance,
+                                contentDescription = null,
+                                tint = TealDark,
+                                modifier = Modifier.size(13.dp)
+                            )
                             Text(
-                                text = if (showMoreTools) "কম দেখুন" else "আরও (${bn(moreTools.size.toString())})",
+                                text = "অফিস হাব",
                                 fontSize = 10.5.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = if (showMoreTools) TealDark else SlateText
+                                color = TealDark
                             )
                             Icon(
-                                if (showMoreTools) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                                 contentDescription = null,
-                                tint = if (showMoreTools) TealDark else SlateMuted,
-                                modifier = Modifier.size(15.dp)
+                                tint = TealDark,
+                                modifier = Modifier.size(14.dp)
                             )
+                        }
+                    }
+
+                    if (moreTools.isNotEmpty()) {
+                        Surface(
+                            onClick = onToggleMore,
+                            color = if (showMoreTools) TealSoft else SlateBg,
+                            border = BorderStroke(1.dp, if (showMoreTools) TealContainer else SlateOutline),
+                            shape = RoundedCornerShape(50),
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 32.dp)
+                                .testTag("dash_more_tools_toggle")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Text(
+                                    text = if (showMoreTools) "কম" else "আরও (${bn(moreTools.size.toString())})",
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (showMoreTools) TealDark else SlateText
+                                )
+                                Icon(
+                                    if (showMoreTools) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                    contentDescription = null,
+                                    tint = if (showMoreTools) TealDark else SlateMuted,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            }
                         }
                     }
                 }

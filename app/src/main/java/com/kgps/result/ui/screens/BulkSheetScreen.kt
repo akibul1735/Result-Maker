@@ -38,12 +38,14 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.DocumentScanner
 import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.TableView
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -130,6 +132,9 @@ import com.kgps.result.ui.components.TeacherRemarkPickerDialog
 import com.kgps.result.ui.theme.AmberBg
 import com.kgps.result.ui.theme.AmberNotice
 import com.kgps.result.ui.theme.EmeraldGrade
+import com.kgps.result.ui.theme.EmeraldSoft
+import com.kgps.result.ui.theme.IndigoOffice
+import com.kgps.result.ui.theme.IndigoSoft
 import com.kgps.result.ui.theme.RoseBg
 import com.kgps.result.ui.theme.RoseDanger
 import com.kgps.result.ui.theme.SlateBg
@@ -183,7 +188,9 @@ fun BulkSheetScreen(
     onBatchPatchTraits: (studentIds: Set<String>, xKeys: Set<String>, value: String?) -> Unit = { _, _, _ -> },
     onBatchPatchAttendance: (studentIds: Set<String>, term: Int, workingDays: Int?, presentDays: Int?) -> Unit = { _, _, _, _ -> },
     onBatchPatchRemarks: (term: Int, remarksByStudentId: Map<String, String?>) -> Unit = { _, _ -> },
-    onShowMessage: (String) -> Unit
+    onShowMessage: (String) -> Unit,
+    onAiScan: (() -> Unit)? = null,
+    onOpenTabulationPdf: (() -> Unit)? = null
 ) {
     val clipboard = LocalClipboardManager.current
     val focusManager = LocalFocusManager.current
@@ -1034,32 +1041,89 @@ fun BulkSheetScreen(
                             )
                         }
                     } else if (canPasteCurrentSheet && !isEditMode) {
-                        Surface(
-                            color = SlateBg,
-                            shape = RoundedCornerShape(6.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { isEditMode = true }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
+                            Surface(
+                                color = SlateBg,
+                                shape = RoundedCornerShape(6.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clickable { isEditMode = true }
                             ) {
-                                Text(
-                                    "নিরাপদ ভিউ চালু — লিখতে ডানের 'এডিট' চাপুন",
-                                    fontSize = 10.5.sp,
-                                    color = SlateMuted,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                Text(
-                                    "এডিট চালু",
-                                    fontSize = 10.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = TealPrimary
-                                )
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        "নিরাপদ ভিউ — লিখতে ডানের 'এডিট' চাপুন",
+                                        fontSize = 10.sp,
+                                        color = SlateMuted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            if ((mode == "subject" || mode == "all") && onAiScan != null) {
+                                Surface(
+                                    onClick = onAiScan,
+                                    color = EmeraldSoft,
+                                    border = BorderStroke(1.dp, EmeraldGrade.copy(alpha = 0.25f)),
+                                    shape = RoundedCornerShape(6.dp),
+                                    modifier = Modifier.testTag("sheet_ai_scan_btn")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.DocumentScanner,
+                                            contentDescription = "AI স্ক্যান",
+                                            tint = EmeraldGrade,
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                        Text(
+                                            "AI স্ক্যান",
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = EmeraldGrade,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
+                            if ((mode == "subject" || mode == "all") && onOpenTabulationPdf != null && permissions.canExportPdf) {
+                                Surface(
+                                    onClick = onOpenTabulationPdf,
+                                    color = IndigoSoft,
+                                    border = BorderStroke(1.dp, IndigoOffice.copy(alpha = 0.25f)),
+                                    shape = RoundedCornerShape(6.dp),
+                                    modifier = Modifier.testTag("sheet_tabulation_btn")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.TableView,
+                                            contentDescription = "ফলাফল টেবিল",
+                                            tint = IndigoOffice,
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                        Text(
+                                            "টেবিল",
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = IndigoOffice,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
                             }
                         }
                     } else if (isEditMode && mode == "traits") {

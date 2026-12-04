@@ -36,11 +36,15 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.FormatListNumbered
 import androidx.compose.material.icons.rounded.Info
@@ -49,7 +53,9 @@ import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PersonOutline
+import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -109,8 +115,13 @@ import com.kgps.result.ui.components.TreeGroupCard
 import com.kgps.result.ui.theme.AmberBg
 import com.kgps.result.ui.theme.AmberNotice
 import com.kgps.result.ui.theme.EmeraldGrade
+import com.kgps.result.ui.theme.EmeraldSoft
+import com.kgps.result.ui.theme.IndigoOffice
+import com.kgps.result.ui.theme.IndigoSoft
 import com.kgps.result.ui.theme.RoseBg
 import com.kgps.result.ui.theme.RoseDanger
+import com.kgps.result.ui.theme.SkyInfo
+import com.kgps.result.ui.theme.SkySoft
 import com.kgps.result.ui.theme.SlateBg
 import com.kgps.result.ui.theme.SlateMuted
 import com.kgps.result.ui.theme.SlateOutline
@@ -136,7 +147,11 @@ fun RosterScreen(
     onNewStudentInClass: (Int) -> Unit,
     onDeleteStudent: ((String) -> Unit)? = null,
     onPreviewStudent: ((Student) -> Unit)? = null,
-    onSaveClassRolls: ((Int, Map<String, Int>, () -> Unit) -> Unit)? = null
+    onSaveClassRolls: ((Int, Map<String, Int>, () -> Unit) -> Unit)? = null,
+    onOpenBirthCertScan: (() -> Unit)? = null,
+    onOpenCsvImport: (() -> Unit)? = null,
+    onOpenBasicImport: (() -> Unit)? = null,
+    onBatchEdit: (() -> Unit)? = null
 ) {
     val availableClassIds = remember(settings.customClasses) { activeClassIds(settings) }
     val visibleClasses = remember(permissions, availableClassIds) {
@@ -308,6 +323,61 @@ fun RosterScreen(
             }
 
             Spacer(Modifier.height(6.dp))
+
+            if (permissions.canManageStudents &&
+                (onOpenBirthCertScan != null || onBatchEdit != null || onOpenCsvImport != null || onOpenBasicImport != null)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(bottom = 6.dp)
+                        .testTag("roster_quick_tools_strip"),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (onOpenBirthCertScan != null) {
+                        RosterQuickToolPill(
+                            label = "জন্ম নিবন্ধন স্ক্যান",
+                            icon = Icons.Rounded.QrCodeScanner,
+                            tint = SkyInfo,
+                            bg = SkySoft,
+                            testTag = "roster_birth_cert_scan_btn",
+                            onClick = onOpenBirthCertScan
+                        )
+                    }
+                    if (onBatchEdit != null) {
+                        RosterQuickToolPill(
+                            label = "ব্যাচ আপডেট",
+                            icon = Icons.Rounded.EditNote,
+                            tint = TealDark,
+                            bg = TealSoft,
+                            testTag = "roster_batch_edit_btn",
+                            onClick = onBatchEdit
+                        )
+                    }
+                    if (onOpenCsvImport != null) {
+                        RosterQuickToolPill(
+                            label = "CSV ইমপোর্ট",
+                            icon = Icons.Rounded.UploadFile,
+                            tint = IndigoOffice,
+                            bg = IndigoSoft,
+                            testTag = "roster_csv_import_btn",
+                            onClick = onOpenCsvImport
+                        )
+                    }
+                    if (onOpenBasicImport != null) {
+                        RosterQuickToolPill(
+                            label = "বেসিক ইমপোর্ট",
+                            icon = Icons.Rounded.Badge,
+                            tint = EmeraldGrade,
+                            bg = EmeraldSoft,
+                            testTag = "roster_basic_import_btn",
+                            onClick = onOpenBasicImport
+                        )
+                    }
+                }
+            }
 
             val density = LocalDensity.current
             val headerHideThresholdPx = with(density) { 48.dp.roundToPx() }
@@ -1288,6 +1358,46 @@ private fun StudentDeckExpandedDetail(
                     Text("মুছুন", fontSize = 11.5.sp, color = RoseDanger, fontWeight = FontWeight.SemiBold)
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun RosterQuickToolPill(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    tint: Color,
+    bg: Color,
+    testTag: String,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        color = bg,
+        border = BorderStroke(1.dp, tint.copy(alpha = 0.28f)),
+        shape = RoundedCornerShape(50),
+        modifier = Modifier
+            .heightIn(min = 36.dp)
+            .testTag(testTag)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = tint,
+                modifier = Modifier.size(15.dp)
+            )
+            Text(
+                text = label,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = tint,
+                maxLines = 1
+            )
         }
     }
 }

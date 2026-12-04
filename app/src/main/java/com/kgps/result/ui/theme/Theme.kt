@@ -38,6 +38,11 @@ val SlateOutline = Color(0xFFE2E8F0)
 val SlateText = Color(0xFF0F172A)
 val SlateMuted = Color(0xFF64748B)
 val EmeraldGrade = Color(0xFF047857)
+val EmeraldSoft = Color(0xFFECFDF5)
+val IndigoOffice = Color(0xFF1D4ED8)
+val IndigoSoft = Color(0xFFEFF6FF)
+val SkyInfo = Color(0xFF0369A1)
+val SkySoft = Color(0xFFF0F9FF)
 val AmberNotice = Color(0xFFB45309)
 val AmberBg = Color(0xFFFFFBEB)
 val AmberBorder = Color(0xFFFCD34D)
@@ -105,12 +110,13 @@ fun appComposeFontFamily(
 ): FontFamily {
     val cleanBn = bnFontId.trim().ifBlank { "system" }
     val cleanEn = enFontId.trim().ifBlank { "system" }
-    if (cleanBn == "system" && cleanEn == "system") return FontFamily.Default
+    val resolvedBn = if (cleanBn == "system") "hind_siliguri" else cleanBn
+    val resolvedEn = if (cleanEn == "system") "plus_jakarta_sans" else cleanEn
 
     if (context != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
         try {
-            val enResId = fontResIdFor(if (cleanEn == "system") "roboto" else cleanEn)
-            val bnResId = fontResIdFor(cleanBn)
+            val enResId = fontResIdFor(resolvedEn)
+            val bnResId = fontResIdFor(resolvedBn)
             if (enResId != null) {
                 val enSysFamily = android.graphics.fonts.FontFamily.Builder(
                     android.graphics.fonts.Font.Builder(context.resources, enResId).build()
@@ -132,7 +138,7 @@ fun appComposeFontFamily(
     return when {
         cleanBn != "system" -> appComposeFontFamily(cleanBn)
         cleanEn != "system" -> appComposeFontFamily(cleanEn)
-        else -> FontFamily.Default
+        else -> appComposeFontFamily("hind_siliguri")
     }
 }
 
