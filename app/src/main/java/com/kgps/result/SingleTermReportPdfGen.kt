@@ -2,11 +2,11 @@ package com.kgps.result
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.DashPathEffect
 import android.graphics.Paint
-import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.pdf.PdfDocument
 import android.os.Bundle
@@ -19,6 +19,7 @@ import android.print.PrintDocumentInfo
 import android.print.PrintManager
 import java.io.FileOutputStream
 import java.io.OutputStream
+import java.lang.ref.WeakReference
 import kotlin.math.max
 import kotlin.math.min
 
@@ -31,12 +32,12 @@ object SingleTermReportPdfGen {
     const val W = 595
     const val H = 842
 
-    private const val INK_DARK = 0xFF0F172A.toInt()
-    private const val INK_MUTED = 0xFF1E293B.toInt()
+    private const val INK_DARK = 0xFF111827.toInt()
+    private const val INK_MUTED = 0xFF1F2937.toInt()
     private const val INK_FAIL = 0xFFB91C1C.toInt()
-    private const val HEADER_FILL = 0xFFE2E8F0.toInt()
-    private const val TOTAL_FILL = 0xFFF1F5F9.toInt()
-    private const val BANNER_FILL = 0xFFF8FAFC.toInt()
+
+    @Volatile
+    private var cachedBorderRef: WeakReference<Bitmap>? = null
 
     data class SubjectTermRowData(
         val serialNo: Int,
@@ -372,8 +373,8 @@ object SingleTermReportPdfGen {
         val fe = st.pdfEnglishFont.ifBlank { "times_new_roman" }
         val summary = computeTermSummary(student, safeTerm, st, allStudents)
 
-        // ১. চিরায়ত অলঙ্কৃত পোর্ট্রেট বর্ডার ফ্রেম
-        drawOrnamentalPortraitFrame(c, RectF(20f, 20f, W - 20f, H - 20f))
+        // ১. অলঙ্কৃত পোর্ট্রেট বর্ডার ফ্রেম (ব্যবহারকারীর ৩০০ ডিপিআই নমুনা বর্ডার)
+        drawOrnamentalPortraitFrame(ctx, c)
 
         val leftX = 42f
         val rightX = W - 42f
@@ -381,54 +382,47 @@ object SingleTermReportPdfGen {
         val cx = W / 2f
 
         // ২. শীর্ষ সরকারি ও বিদ্যালয়ের শিরোনাম
-        drawCenterText(ctx, c, "গণপ্রজাতন্ত্রী বাংলাদেশ সরকার", cx, 53f, 9.2f, false, 360f, f, fe, INK_MUTED)
-        drawCenterText(ctx, c, "প্রাথমিক শিক্ষা অধিদপ্তর", cx, 66.5f, 9.2f, false, 360f, f, fe, INK_MUTED)
-        drawCenterText(ctx, c, "প্রাথমিক ও গণশিক্ষা মন্ত্রণালয়", cx, 80f, 9.2f, false, 360f, f, fe, INK_MUTED)
+        drawCenterText(ctx, c, "গণপ্রজাতন্ত্রী বাংলাদেশ সরকার", cx, 45f, 9.5f, false, 360f, f, fe, INK_MUTED)
+        drawCenterText(ctx, c, "প্রাথমিক শিক্ষা অধিদপ্তর", cx, 58.5f, 9.5f, false, 360f, f, fe, INK_MUTED)
+        drawCenterText(ctx, c, "প্রাথমিক ও গণশিক্ষা মন্ত্রণালয়", cx, 72f, 9.5f, false, 360f, f, fe, INK_MUTED)
 
         val schoolName = st.school.trim().ifBlank { "সরকারি প্রাথমিক বিদ্যালয়" }
-        drawCenterText(ctx, c, schoolName, cx, 102f, 16.2f, true, contentW - 12f, f, fe, INK_DARK)
+        drawCenterText(ctx, c, schoolName, cx, 95f, 19.2f, true, contentW - 8f, f, fe, INK_DARK)
+
+        val legendW = 146f
+        val legendX = rightX - legendW
+        val legendY = 104f
+        val centerStripMaxW = max(160f, (legendX - cx) * 2f - 14f)
 
         val fallbackAddr = buildString {
             val u = student.upazila.trim().ifBlank { DEFAULT_UPAZILA }
             val d = student.district.trim().ifBlank { DEFAULT_DISTRICT }
-            append(u)
-            if (d.isNotBlank()) append(", ").append(d)
+            if (u.isNotBlank()) append("উপজেলা: ").append(u)
+            if (u.isNotBlank() && d.isNotBlank()) append(", ")
+            if (d.isNotBlank()) append("জেলা: ").append(d).append("।")
         }
         val addressLine = st.schoolAddress.trim().ifBlank { fallbackAddr }
         val estd = establishedYear.trim()
-        val subHeaderLine = when {
-            addressLine.isNotBlank() && estd.isNotBlank() -> "$addressLine  ·  স্থাপিত: ${bn(estd)}"
-            estd.isNotBlank() -> "স্থাপিত: ${bn(estd)}"
-            else -> addressLine
+        if (addressLine.isNotBlank()) {
+            drawCenterText(ctx, c, addressLine, cx, 112f, 9.4f, false, centerStripMaxW, f, fe, INK_MUTED)
         }
-        if (subHeaderLine.isNotBlank()) {
-            drawCenterText(ctx, c, subHeaderLine, cx, 118.5f, 9.0f, false, contentW - 24f, f, fe, INK_MUTED)
+        if (estd.isNotBlank()) {
+            val estdY = if (addressLine.isNotBlank()) 125.5f else 114f
+            drawCenterText(ctx, c, "স্থাপিত: ${bn(estd)}", cx, estdY, 9.4f, false, centerStripMaxW, f, fe, INK_MUTED)
         }
 
         // ৩. মাঝখানে প্রান্তিক মূল্যায়নের ক্যাপসুল ব্যানার ও ডানে গ্রেড স্কেল সারণি
         val bannerW = 192f
         val bannerLeft = cx - bannerW / 2f
-        val bannerTop = 138f
+        val bannerTop = 141f
         val bannerH = 44f
         val bannerRect = RectF(bannerLeft, bannerTop, bannerLeft + bannerW, bannerTop + bannerH)
-        val bannerFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = BANNER_FILL
-            style = Paint.Style.FILL
-        }
-        val bannerStrokeOuter = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        val bannerStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = INK_DARK
             style = Paint.Style.STROKE
-            strokeWidth = 1.6f
+            strokeWidth = 1.65f
         }
-        val bannerStrokeInner = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = INK_DARK
-            style = Paint.Style.STROKE
-            strokeWidth = 0.55f
-        }
-        c.drawRoundRect(bannerRect, 22f, 22f, bannerFillPaint)
-        c.drawRoundRect(bannerRect, 22f, 22f, bannerStrokeOuter)
-        val innerBanner = RectF(bannerRect.left + 2.4f, bannerRect.top + 2.4f, bannerRect.right - 2.4f, bannerRect.bottom - 2.4f)
-        c.drawRoundRect(innerBanner, 20f, 20f, bannerStrokeInner)
+        c.drawRoundRect(bannerRect, 22f, 22f, bannerStroke)
 
         drawCenterText(
             ctx,
@@ -436,7 +430,7 @@ object SingleTermReportPdfGen {
             "${termNameBn(safeTerm)} মূল্যায়নের",
             cx,
             bannerTop + 17.5f,
-            10.8f,
+            11.2f,
             true,
             bannerW - 18f,
             f,
@@ -449,7 +443,7 @@ object SingleTermReportPdfGen {
             "শিখন অগ্রগতি প্রতিবেদন",
             cx,
             bannerTop + 34.5f,
-            11.4f,
+            11.5f,
             true,
             bannerW - 18f,
             f,
@@ -458,15 +452,12 @@ object SingleTermReportPdfGen {
         )
 
         // ডান পাশের অবস্থানগত মান নির্দেশিকা বক্স
-        val legendW = 148f
-        val legendX = rightX - legendW
-        val legendY = 130f
-        val lCols = floatArrayOf(24f, 56f, 68f)
-        val lHdrH = 14.5f
-        val lRowH = 12.2f
-        drawCell(ctx, c, "ক্র.নং", legendX, legendY, lCols[0], lHdrH, 6.2f, true, HEADER_FILL, f, fe)
-        drawCell(ctx, c, "শতকরা নম্বর", legendX + lCols[0], legendY, lCols[1], lHdrH, 6.2f, true, HEADER_FILL, f, fe)
-        drawCell(ctx, c, "অবস্থানগত মান", legendX + lCols[0] + lCols[1], legendY, lCols[2], lHdrH, 6.2f, true, HEADER_FILL, f, fe)
+        val lCols = floatArrayOf(24f, 48f, 74f)
+        val lHdrH = 22f
+        val lRowH = 15.5f
+        drawCell(ctx, c, "ক্র.নং", legendX, legendY, lCols[0], lHdrH, 6.8f, true, null, f, fe, strokeW = 0.65f)
+        drawCell(ctx, c, "শতকরা\nনম্বর", legendX + lCols[0], legendY, lCols[1], lHdrH, 6.8f, true, null, f, fe, strokeW = 0.65f)
+        drawCell(ctx, c, "অবস্থানগত মান", legendX + lCols[0] + lCols[1], legendY, lCols[2], lHdrH, 6.8f, true, null, f, fe, strokeW = 0.65f)
 
         val legendRows = listOf(
             Triple("১", "৮০-১০০%", "অতি উত্তম"),
@@ -476,13 +467,13 @@ object SingleTermReportPdfGen {
         )
         legendRows.forEachIndexed { idx, (sl, range, pos) ->
             val ry = legendY + lHdrH + idx * lRowH
-            drawCell(ctx, c, sl, legendX, ry, lCols[0], lRowH, 6.2f, false, null, f, fe)
-            drawCell(ctx, c, range, legendX + lCols[0], ry, lCols[1], lRowH, 6.2f, false, null, f, fe)
-            drawCell(ctx, c, pos, legendX + lCols[0] + lCols[1], ry, lCols[2], lRowH, 6.2f, false, null, f, fe)
+            drawCell(ctx, c, sl, legendX, ry, lCols[0], lRowH, 6.8f, false, null, f, fe, strokeW = 0.65f)
+            drawCell(ctx, c, range, legendX + lCols[0], ry, lCols[1], lRowH, 6.8f, false, null, f, fe, strokeW = 0.65f)
+            drawCell(ctx, c, pos, legendX + lCols[0] + lCols[1], ry, lCols[2], lRowH, 6.8f, false, null, f, fe, strokeW = 0.65f)
         }
 
         // ৪. শিক্ষার্থীর তথ্য সারি (নাম, শ্রেণি, রোল নম্বর, শিক্ষাবর্ষ)
-        val infoY = 216f
+        val infoY = 219f
         val yearText = bn(st.year.trim().ifBlank { "২০২৬" })
         val rollText = bn(student.roll.toString().padStart(2, '0'))
         val classText = classNameBn(student.cls, st)
@@ -491,20 +482,20 @@ object SingleTermReportPdfGen {
         val rollLabel = "রোল নম্বর: $rollText"
         val classLabel = "শ্রেণি: $classText"
 
-        val metaPaint = PdfGen.dualPaint(ctx, 9.8f, true, f, fe, INK_DARK)
+        val metaPaint = PdfGen.dualPaint(ctx, 10.0f, true, f, fe, INK_DARK)
         val yearW = PdfGen.measureMixedText(yearLabel, metaPaint)
         val rollW = PdfGen.measureMixedText(rollLabel, metaPaint)
         val classW = PdfGen.measureMixedText(classLabel, metaPaint)
 
         val yearX = rightX - yearW
-        val rollX = yearX - 14f - rollW
-        val classX = rollX - 14f - classW
+        val rollX = yearX - 18f - rollW
+        val classX = rollX - 18f - classW
 
         PdfGen.drawMixedText(c, classLabel, classX, infoY, metaPaint, Paint.Align.LEFT)
         PdfGen.drawMixedText(c, rollLabel, rollX, infoY, metaPaint, Paint.Align.LEFT)
         PdfGen.drawMixedText(c, yearLabel, yearX, infoY, metaPaint, Paint.Align.LEFT)
 
-        val nameLabelPaint = PdfGen.dualPaint(ctx, 9.8f, true, f, fe, INK_DARK)
+        val nameLabelPaint = PdfGen.dualPaint(ctx, 10.0f, true, f, fe, INK_DARK)
         val namePrefix = "শিক্ষার্থীর নাম: "
         val prefixW = PdfGen.measureMixedText(namePrefix, nameLabelPaint)
         PdfGen.drawMixedText(c, namePrefix, leftX, infoY, nameLabelPaint, Paint.Align.LEFT)
@@ -514,38 +505,31 @@ object SingleTermReportPdfGen {
         PdfGen.shrinkMixedToFit(namePaint, nameVal, maxNameW, step = 0.3f, minSize = 6.5f)
         PdfGen.drawMixedText(c, nameVal, leftX + prefixW, infoY, namePaint, Paint.Align.LEFT)
 
-        val infoRulePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = INK_DARK
-            style = Paint.Style.STROKE
-            strokeWidth = 0.9f
-        }
-        c.drawLine(leftX, infoY + 6f, rightX, infoY + 6f, infoRulePaint)
-
         // ৫. মূল নম্বর সারণি ও জলছাপ (Watermark)
-        val tableTop = 234f
+        val tableTop = 236f
         val hdrH = 42f
         val rowCount = summary.rows.size.coerceAtLeast(1)
-        val rowH = (320f / rowCount).coerceIn(32f, 44f)
-        val totalRowH = 29f
+        val rowH = (232f / rowCount).coerceIn(26f, 33f)
+        val totalRowH = 30f
         val bodyHeight = rowCount * rowH
         val tableBottom = tableTop + hdrH + bodyHeight + totalRowH
 
-        // জলছাপ লোগো মূল নম্বর সারণির মাঝখানে হালকা আকারে
+        // জলছাপ লোগো মূল নম্বর সারণির মাঝখানে স্বচ্ছভাবে (সাদা ঘরের নিচে দেখা যাবে)
         PdfGen.resolveLogoBitmap(ctx, st.dpeLogo)?.let { logoBmp ->
             if (logoBmp.width > 0 && logoBmp.height > 0) {
-                val wmH = min(168f, bodyHeight * 0.62f)
+                val wmH = min(204f, bodyHeight * 0.88f)
                 val wmW = (logoBmp.width.toFloat() / logoBmp.height.toFloat()) * wmH
                 val wmCy = tableTop + hdrH + bodyHeight / 2f
                 val wmRect = RectF(cx - wmW / 2f, wmCy - wmH / 2f, cx + wmW / 2f, wmCy + wmH / 2f)
                 val wmPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
-                    alpha = 26
+                    alpha = 34
                 }
                 c.drawBitmap(logoBmp, null, wmRect, wmPaint)
             }
         }
 
-        // কলাম প্রস্থ (মোট = 511pt)
-        val colW = floatArrayOf(38f, 143f, 56f, 72f, 72f, 66f, 64f)
+        // ৭ কলাম প্রস্থ (মোট = 511pt)
+        val colW = floatArrayOf(34f, 145f, 52f, 76f, 76f, 66f, 62f)
         val colX = FloatArray(colW.size).apply {
             var acc = leftX
             for (i in colW.indices) {
@@ -572,76 +556,80 @@ object SingleTermReportPdfGen {
                 top = tableTop,
                 w = colW[idx],
                 h = hdrH,
-                size = 8.1f,
-                bold = true,
-                fillColor = HEADER_FILL,
+                size = 8.4f,
+                bold = false,
+                fillColor = null,
                 fontId = f,
-                enFontId = fe
+                enFontId = fe,
+                strokeW = 0.65f
             )
         }
 
         // বিষয়ভিত্তিক সারি
         summary.rows.forEachIndexed { idx, row ->
             val ry = tableTop + hdrH + idx * rowH
-            drawCell(ctx, c, bn(row.serialNo.toString()), colX[0], ry, colW[0], rowH, 9.2f, false, null, f, fe)
-            drawWrappedLeftCell(ctx, c, row.subject.bn, colX[1], ry, colW[1], rowH, 9.0f, true, f, fe)
-            drawCell(ctx, c, bn(row.fullMarks.toString()), colX[2], ry, colW[2], rowH, 9.2f, false, null, f, fe)
+            drawCell(ctx, c, bn(row.serialNo.toString()), colX[0], ry, colW[0], rowH, 9.2f, false, null, f, fe, strokeW = 0.65f)
+            drawWrappedLeftCell(ctx, c, row.subject.bn, colX[1], ry, colW[1], rowH, 9.0f, false, f, fe, strokeW = 0.65f)
+            drawCell(ctx, c, bn(row.fullMarks.toString()), colX[2], ry, colW[2], rowH, 9.2f, false, null, f, fe, strokeW = 0.65f)
             drawCell(
                 ctx, c, row.continuousText, colX[3], ry, colW[3], rowH, 9.2f,
                 row.contAbsent, null, f, fe,
-                textColor = if (row.contAbsent) INK_FAIL else INK_DARK
+                textColor = if (row.contAbsent) INK_FAIL else INK_DARK,
+                strokeW = 0.65f
             )
             drawCell(
                 ctx, c, row.summativeText, colX[4], ry, colW[4], rowH, 9.2f,
                 row.summativeAbsent, null, f, fe,
-                textColor = if (row.summativeAbsent) INK_FAIL else INK_DARK
+                textColor = if (row.summativeAbsent) INK_FAIL else INK_DARK,
+                strokeW = 0.65f
             )
             drawCell(
-                ctx, c, row.totalText, colX[5], ry, colW[5], rowH, 9.5f,
-                true, null, f, fe,
-                textColor = if (row.totalFailedOrAbsent) INK_FAIL else INK_DARK
+                ctx, c, row.totalText, colX[5], ry, colW[5], rowH, 9.3f,
+                row.totalFailedOrAbsent, null, f, fe,
+                textColor = if (row.totalFailedOrAbsent) INK_FAIL else INK_DARK,
+                strokeW = 0.65f
             )
-            drawCell(ctx, c, row.classHighestText, colX[6], ry, colW[6], rowH, 9.2f, false, null, f, fe)
+            drawCell(ctx, c, row.classHighestText, colX[6], ry, colW[6], rowH, 9.2f, false, null, f, fe, strokeW = 0.65f)
         }
 
-        // সর্বমোট সারি
+        // সর্বমোট সারি (সাদা ঘর, মাঝখানে 'সর্বমোট =' লেখা)
         val totalY = tableTop + hdrH + bodyHeight
         val mergedLabelW = colW[0] + colW[1]
-        drawCell(ctx, c, "সর্বমোট =", colX[0], totalY, mergedLabelW, totalRowH, 9.5f, true, TOTAL_FILL, f, fe, align = Paint.Align.RIGHT)
-        drawCell(ctx, c, bn(summary.totalFullMarks.toString()), colX[2], totalY, colW[2], totalRowH, 9.5f, true, TOTAL_FILL, f, fe)
-        drawCell(ctx, c, summary.totalContinuousText, colX[3], totalY, colW[3], totalRowH, 9.5f, true, TOTAL_FILL, f, fe)
-        drawCell(ctx, c, summary.totalSummativeText, colX[4], totalY, colW[4], totalRowH, 9.5f, true, TOTAL_FILL, f, fe)
-        drawCell(ctx, c, summary.totalObtainedText, colX[5], totalY, colW[5], totalRowH, 9.8f, true, TOTAL_FILL, f, fe)
-        drawCell(ctx, c, summary.totalClassHighestText, colX[6], totalY, colW[6], totalRowH, 9.5f, true, TOTAL_FILL, f, fe)
+        drawCell(ctx, c, "সর্বমোট =", colX[0], totalY, mergedLabelW, totalRowH, 9.4f, false, null, f, fe, align = Paint.Align.CENTER, strokeW = 0.65f)
+        drawCell(ctx, c, bn(summary.totalFullMarks.toString()), colX[2], totalY, colW[2], totalRowH, 9.4f, false, null, f, fe, strokeW = 0.65f)
+        drawCell(ctx, c, summary.totalContinuousText, colX[3], totalY, colW[3], totalRowH, 9.4f, false, null, f, fe, strokeW = 0.65f)
+        drawCell(ctx, c, summary.totalSummativeText, colX[4], totalY, colW[4], totalRowH, 9.4f, false, null, f, fe, strokeW = 0.65f)
+        drawCell(ctx, c, summary.totalObtainedText, colX[5], totalY, colW[5], totalRowH, 9.6f, false, null, f, fe, strokeW = 0.65f)
+        drawCell(ctx, c, summary.totalClassHighestText, colX[6], totalY, colW[6], totalRowH, 9.4f, false, null, f, fe, strokeW = 0.65f)
 
         // ৬. নিচে ৩-কলামের ফলাফল সারসংক্ষেপ টেবিল
-        val sumTop = max(tableBottom + 18f, 616f)
-        val sumHdrH = 27f
-        val sumValH = 29f
-        val sumCols = floatArrayOf(180f, 171f, 160f)
+        val sumTop = max(tableBottom + 24f, 578f)
+        val sumHdrH = 36f
+        val sumValH = 28f
+        val sumCols = floatArrayOf(175f, 173f, 163f)
         var sx = leftX
         listOf(
-            "প্রাপ্ত মোট নম্বরের শতকরা হার" to summary.percentageText,
+            "প্রাপ্ত মোট নম্বরের\nশতকরা হার" to summary.percentageText,
             "অবস্থানগত মান" to summary.gradePositionText,
             "শ্রেণিতে মেধাক্রম" to summary.meritRankText
         ).forEachIndexed { idx, (hdr, value) ->
             val cw = sumCols[idx]
-            drawCell(ctx, c, hdr, sx, sumTop, cw, sumHdrH, 8.6f, true, HEADER_FILL, f, fe)
-            drawCell(ctx, c, value, sx, sumTop + sumHdrH, cw, sumValH, 10.6f, true, null, f, fe)
+            drawCell(ctx, c, hdr, sx, sumTop, cw, sumHdrH, 9.0f, false, null, f, fe, strokeW = 0.65f)
+            drawCell(ctx, c, value, sx, sumTop + sumHdrH, cw, sumValH, 10.4f, false, null, f, fe, strokeW = 0.65f)
             sx += cw
         }
 
         // ৭. নিচে স্বাক্ষর অংশ (বামে শ্রেণি শিক্ষক, ডানে প্রধান শিক্ষক)
-        val sigLineY = 764f
-        val sigLabelY = 779f
+        val sigLineY = 758f
+        val sigLabelY = 774f
         val sigDashPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = INK_DARK
             style = Paint.Style.STROKE
-            strokeWidth = 0.9f
+            strokeWidth = 0.85f
             pathEffect = DashPathEffect(floatArrayOf(2.4f, 2.2f), 0f)
         }
-        val leftSigLeft = 56f
-        val leftSigRight = 198f
+        val leftSigLeft = 58f
+        val leftSigRight = 186f
         c.drawLine(leftSigLeft, sigLineY, leftSigRight, sigLineY, sigDashPaint)
         drawCenterText(
             ctx,
@@ -649,22 +637,22 @@ object SingleTermReportPdfGen {
             "শ্রেণি শিক্ষকের স্বাক্ষর",
             (leftSigLeft + leftSigRight) / 2f,
             sigLabelY,
-            9.2f,
-            true,
-            150f,
+            9.5f,
+            false,
+            148f,
             f,
             fe,
             INK_DARK
         )
 
-        val rightSigLeft = W - 198f
-        val rightSigRight = W - 56f
+        val rightSigLeft = W - 186f
+        val rightSigRight = W - 58f
         val rightSigCx = (rightSigLeft + rightSigRight) / 2f
         if (showHeadmasterSignature && signatureBitmap != null && !signatureBitmap.isRecycled &&
             signatureBitmap.width > 0 && signatureBitmap.height > 0
         ) {
-            val maxSigW = 112f
-            val maxSigH = 38f
+            val maxSigW = 122f
+            val maxSigH = 44f
             val ratio = signatureBitmap.width.toFloat() / signatureBitmap.height.toFloat()
             var drawW = maxSigW
             var drawH = drawW / ratio
@@ -674,9 +662,9 @@ object SingleTermReportPdfGen {
             }
             val sigRect = RectF(
                 rightSigCx - drawW / 2f,
-                sigLineY - 4f - drawH,
+                sigLineY - 2f - drawH,
                 rightSigCx + drawW / 2f,
-                sigLineY - 4f
+                sigLineY - 2f
             )
             c.drawBitmap(signatureBitmap, null, sigRect, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
         }
@@ -687,126 +675,58 @@ object SingleTermReportPdfGen {
             "প্রধান শিক্ষকের স্বাক্ষর",
             rightSigCx,
             sigLabelY,
-            9.2f,
-            true,
-            150f,
+            9.5f,
+            false,
+            148f,
             f,
             fe,
             INK_DARK
         )
     }
 
-    private fun drawOrnamentalPortraitFrame(c: Canvas, outerRect: RectF) {
+    private fun getOrLoadBorderBitmap(ctx: Context?): Bitmap? {
+        if (ctx == null) return null
+        cachedBorderRef?.get()?.let { cached ->
+            if (!cached.isRecycled) return cached
+        }
+        val decoded = runCatching {
+            val opts = BitmapFactory.Options().apply {
+                inScaled = false
+            }
+            BitmapFactory.decodeResource(ctx.resources, R.drawable.single_term_report_border, opts)
+        }.getOrNull()
+        if (decoded != null && !decoded.isRecycled) {
+            cachedBorderRef = WeakReference(decoded)
+        }
+        return decoded
+    }
+
+    private fun drawOrnamentalPortraitFrame(ctx: Context?, c: Canvas) {
+        val borderBmp = getOrLoadBorderBitmap(ctx)
+        if (borderBmp != null && borderBmp.width > 0 && borderBmp.height > 0) {
+            val dst = RectF(6f, 6f, W - 6f, H - 6f)
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+            c.drawBitmap(borderBmp, null, dst, paint)
+            return
+        }
+
+        // ব্যাকআপ ভেক্টর বর্ডার (যখন রিসোর্স কনটেক্সট অনুপলব্ধ থাকে)
+        val outerRect = RectF(16f, 16f, W - 16f, H - 16f)
         val outerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = INK_DARK
             style = Paint.Style.STROKE
-            strokeWidth = 2.1f
+            strokeWidth = 1.2f
         }
         val innerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = INK_DARK
             style = Paint.Style.STROKE
-            strokeWidth = 0.9f
+            strokeWidth = 0.75f
         }
-        val midAccentPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = INK_MUTED
-            style = Paint.Style.STROKE
-            strokeWidth = 1.25f
-            strokeCap = Paint.Cap.ROUND
-            strokeJoin = Paint.Join.ROUND
-        }
-        val fillInk = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = INK_DARK
-            style = Paint.Style.FILL
-        }
-
         c.drawRect(outerRect, outerPaint)
-        val inset = 5.5f
-        val innerRect = RectF(
-            outerRect.left + inset,
-            outerRect.top + inset,
-            outerRect.right - inset,
-            outerRect.bottom - inset
+        c.drawRect(
+            RectF(outerRect.left + 3.5f, outerRect.top + 3.5f, outerRect.right - 3.5f, outerRect.bottom - 3.5f),
+            innerPaint
         )
-
-        val notch = 14f
-        val notchedInner = Path().apply {
-            moveTo(innerRect.left + notch, innerRect.top)
-            lineTo(innerRect.right - notch, innerRect.top)
-            quadTo(innerRect.right - notch * 0.45f, innerRect.top + notch * 0.45f, innerRect.right, innerRect.top + notch)
-            lineTo(innerRect.right, innerRect.bottom - notch)
-            quadTo(innerRect.right - notch * 0.45f, innerRect.bottom - notch * 0.45f, innerRect.right - notch, innerRect.bottom)
-            lineTo(innerRect.left + notch, innerRect.bottom)
-            quadTo(innerRect.left + notch * 0.45f, innerRect.bottom - notch * 0.45f, innerRect.left, innerRect.bottom - notch)
-            lineTo(innerRect.left, innerRect.top + notch)
-            quadTo(innerRect.left + notch * 0.45f, innerRect.top + notch * 0.45f, innerRect.left + notch, innerRect.top)
-            close()
-        }
-        c.drawPath(notchedInner, innerPaint)
-
-        // কোণার অলঙ্করণ (৪ কোণ)
-        val corners = listOf(
-            Triple(innerRect.left, innerRect.top, 1f to 1f),
-            Triple(innerRect.right, innerRect.top, -1f to 1f),
-            Triple(innerRect.left, innerRect.bottom, 1f to -1f),
-            Triple(innerRect.right, innerRect.bottom, -1f to -1f)
-        )
-        corners.forEach { (ox, oy, dir) ->
-            c.save()
-            c.translate(ox, oy)
-            c.scale(dir.first, dir.second)
-
-            val cornerLeaf = Path().apply {
-                moveTo(5.5f, 5.5f)
-                cubicTo(11f, 4.5f, 19f, 11f, 22.5f, 22.5f)
-                cubicTo(11f, 19f, 4.5f, 11f, 5.5f, 5.5f)
-                close()
-            }
-            c.drawPath(cornerLeaf, fillInk)
-
-            val ribPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.WHITE
-                style = Paint.Style.STROKE
-                strokeWidth = 0.8f
-                strokeCap = Paint.Cap.ROUND
-            }
-            c.drawLine(8f, 8f, 16.5f, 16.5f, ribPaint)
-
-            val scrolls = Path().apply {
-                moveTo(3f, 52f)
-                cubicTo(3f, 36f, 15f, 31f, 13.5f, 21f)
-                cubicTo(12f, 15f, 5f, 16f, 6.5f, 23f)
-                moveTo(52f, 3f)
-                cubicTo(36f, 3f, 31f, 15f, 21f, 13.5f)
-                cubicTo(15f, 12f, 16f, 5f, 23f, 6.5f)
-            }
-            c.drawPath(scrolls, midAccentPaint)
-            c.restore()
-        }
-
-        // ৪ বাহুর মাঝখানে ডায়মন্ড/পাপড়ি অলঙ্করণ
-        fun drawSideDiamond(x: Float, y: Float, vertical: Boolean) {
-            c.save()
-            c.translate(x, y)
-            if (vertical) c.rotate(90f)
-            val diamond = Path().apply {
-                moveTo(-9f, 0f)
-                lineTo(0f, -4.2f)
-                lineTo(9f, 0f)
-                lineTo(0f, 4.2f)
-                close()
-            }
-            c.drawPath(diamond, Paint().apply { color = Color.WHITE; style = Paint.Style.FILL })
-            c.drawPath(diamond, innerPaint)
-            c.drawCircle(0f, 0f, 1.8f, fillInk)
-            c.restore()
-        }
-
-        val midX = (innerRect.left + innerRect.right) / 2f
-        val midY = (innerRect.top + innerRect.bottom) / 2f
-        drawSideDiamond(midX, innerRect.top, vertical = false)
-        drawSideDiamond(midX, innerRect.bottom, vertical = false)
-        drawSideDiamond(innerRect.left, midY, vertical = true)
-        drawSideDiamond(innerRect.right, midY, vertical = true)
     }
 
     private fun drawCenterText(
@@ -842,7 +762,8 @@ object SingleTermReportPdfGen {
         fontId: String,
         enFontId: String,
         textColor: Int = INK_DARK,
-        align: Paint.Align = Paint.Align.CENTER
+        align: Paint.Align = Paint.Align.CENTER,
+        strokeW: Float = 0.65f
     ) {
         if (fillColor != null) {
             c.drawRect(l, top, l + w, top + h, Paint().apply {
@@ -853,7 +774,7 @@ object SingleTermReportPdfGen {
         c.drawRect(l, top, l + w, top + h, Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = INK_DARK
             style = Paint.Style.STROKE
-            strokeWidth = 0.8f
+            strokeWidth = strokeW
         })
         if (text.isEmpty()) return
         val dp = PdfGen.dualPaint(ctx, size, bold, fontId, enFontId, textColor)
@@ -886,12 +807,13 @@ object SingleTermReportPdfGen {
         size: Float,
         bold: Boolean,
         fontId: String,
-        enFontId: String
+        enFontId: String,
+        strokeW: Float = 0.65f
     ) {
         c.drawRect(l, top, l + w, top + h, Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = INK_DARK
             style = Paint.Style.STROKE
-            strokeWidth = 0.8f
+            strokeWidth = strokeW
         })
         if (text.isEmpty()) return
         val dp = PdfGen.dualPaint(ctx, size, bold, fontId, enFontId, INK_DARK)
