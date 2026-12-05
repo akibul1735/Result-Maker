@@ -32,22 +32,18 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ExitToApp
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.AccountCircle
-import androidx.compose.material.icons.rounded.AddCircle
 import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Description
-import androidx.compose.material.icons.rounded.Draw
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Fingerprint
@@ -105,7 +101,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -503,12 +498,17 @@ fun SettingsScreen(
 
     LaunchedEffect(focusRequest) {
         val req = focusRequest ?: return@LaunchedEffect
+        val targetGroupKey = if (req.groupKey == "classes" || req.groupKey == "teachers") {
+            "signatures"
+        } else {
+            req.groupKey
+        }
         selectedSettingsTab = req.tabIndex
-        expandedGroup = req.groupKey
+        expandedGroup = targetGroupKey
         highlightedSigClassId = req.focusClassId
         // Give Compose 1-2 frames to lay out the tab and measure trackedGroups
         delay(120L)
-        val info = trackedGroups[req.groupKey]
+        val info = trackedGroups[targetGroupKey]
         if (info != null) {
             scrollState.animateScrollTo(info.topInContent.roundToInt().coerceAtLeast(0))
         }
@@ -1014,162 +1014,27 @@ fun SettingsScreen(
             }
 
             val allClassesList = remember(s.customClasses) { activeSchoolClasses(s) }
-            SettingsTrackedGroup(
-                groupKey = "classes",
-                title = "শ্রেণি ব্যবস্থাপনা ও নতুন শ্রেণি",
-                subtitle = if (s.customClasses.isEmpty()) {
-                    "মূল ১ম–৫ম শ্রেণি · প্রয়োজনে নতুন শ্রেণি যোগ করুন"
-                } else {
-                    "মোট ${bn(allClassesList.size.toString())}টি শ্রেণি (অতিরিক্ত ${bn(s.customClasses.size.toString())}টি)"
-                },
-                badgeText = "${bn(allClassesList.size.toString())}টি",
-                icon = Icons.Rounded.School,
-                headerTestTag = "settings_group_classes"
-            ) {
-                TreeBranchItem(isLast = true) {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        allClassesList.forEach { cDef ->
-                            val stuCnt = students.count { it.cls == cDef.id }
-                            Surface(
-                                color = SlateBg,
-                                border = BorderStroke(1.dp, SlateOutline),
-                                shape = RoundedCornerShape(8.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Surface(
-                                        color = if (cDef.isCustom) TealSoft else Color.White,
-                                        shape = RoundedCornerShape(6.dp),
-                                        border = BorderStroke(1.dp, if (cDef.isCustom) TealPrimary.copy(alpha = 0.4f) else SlateOutline)
-                                    ) {
-                                        Text(
-                                            cDef.shortBn,
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = if (cDef.isCustom) TealDark else SlateText,
-                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                                        )
-                                    }
-                                    Column(Modifier.weight(1f)) {
-                                        Text(
-                                            "${cDef.nameBn} শ্রেণি",
-                                            fontSize = 12.5.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = SlateText
-                                        )
-                                        val tierText = if (cDef.syllabusTier <= 2) "১ম–২য় ধরন (৫০/৫০)" else "৩য়–৫ম ধরন (৩০/৭০)"
-                                        Text(
-                                            "${bn(stuCnt.toString())} জন শিক্ষার্থী · $tierText",
-                                            fontSize = 10.5.sp,
-                                            color = SlateMuted
-                                        )
-                                    }
-                                    if (cDef.isCustom && isAdmin) {
-                                        IconButton(
-                                            onClick = {
-                                                pendingRemoveCustomClass = s.customClasses.find { it.id == cDef.id }
-                                            },
-                                            modifier = Modifier.size(48.dp).testTag("settings_remove_class_${cDef.id}")
-                                        ) {
-                                            Icon(
-                                                Icons.Rounded.DeleteOutline,
-                                                contentDescription = "${cDef.nameBn} মুছুন",
-                                                tint = RoseDanger,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        if (isAdmin) {
-                            OutlinedButton(
-                                onClick = { showAddCustomClassDialog = true },
-                                enabled = s.customClasses.size < 15,
-                                shape = RoundedCornerShape(8.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 48.dp)
-                                    .testTag("settings_add_custom_class_btn")
-                            ) {
-                                Icon(Icons.Rounded.AddCircle, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.size(6.dp))
-                                Text("নতুন শ্রেণি যোগ করুন (যেমন: প্রাক-প্রাথমিক, ষষ্ঠ)", fontSize = 12.sp)
-                            }
-                        }
-                    }
-                }
-            }
-
-            SettingsTrackedGroup(
-                groupKey = "teachers",
-                title = "শ্রেণি শিক্ষক ও মোবাইল",
-                subtitle = "${allClassesList.size.let { bn(it.toString()) }}টি শ্রেণির দায়িত্বপ্রাপ্ত শিক্ষক",
-                badgeText = "${bn(allClassesList.size.toString())} শ্রেণি",
-                icon = Icons.Rounded.Badge,
-                headerTestTag = "settings_group_teachers"
-            ) {
-                TreeBranchItem(isLast = true) {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        allClassesList.forEach { cDef ->
-                            val c = cDef.id
-                            Text("${cDef.nameBn} শ্রেণি", fontWeight = FontWeight.Medium, fontSize = 12.sp, color = SlateMuted)
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                                OutlinedTextField(
-                                    value = s.teachers[c] ?: "",
-                                    onValueChange = { v -> if (isAdmin) s = s.copy(teachers = s.teachers + (c to v)) },
-                                    enabled = isAdmin,
-                                    label = { Text("শিক্ষকের নাম", fontSize = 11.sp) },
-                                    singleLine = true,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                OutlinedTextField(
-                                    value = s.teacherMobiles[c] ?: "",
-                                    onValueChange = { v -> if (isAdmin) s = s.copy(teacherMobiles = s.teacherMobiles + (c to v)) },
-                                    enabled = isAdmin,
-                                    label = { Text("মোবাইল", fontSize = 11.sp) },
-                                    singleLine = true,
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                                    modifier = Modifier.weight(0.85f)
-                                )
-                            }
-                        }
-                        if (isAdmin && (s.teachers != settings.teachers || s.teacherMobiles != settings.teacherMobiles)) {
-                            Button(
-                                onClick = {
-                                    onUpdateSettings(s)
-                                    onShowMessage("শ্রেণি শিক্ষকের তথ্য সংরক্ষিত হয়েছে")
-                                },
-                                shape = RoundedCornerShape(8.dp),
-                                modifier = Modifier.fillMaxWidth().testTag("settings_save_teachers_btn")
-                            ) {
-                                Text("শিক্ষকের তথ্য সংরক্ষণ করুন")
-                            }
-                        }
-                    }
-                }
-            }
-
             val hmSigReady = remember(signatureVersion) { SignatureHubStore.hasHeadmasterSignature(ctx) }
-            val ctSigCount = remember(signatureVersion) { SignatureHubStore.configuredClassSignatureIds(ctx).size }
+            val ctSigCount = remember(signatureVersion, allClassesList) {
+                val activeIds = allClassesList.map { it.id }.toSet()
+                SignatureHubStore.configuredClassSignatureIds(ctx).count { it in activeIds }
+            }
+            val customSuffix = if (s.customClasses.isNotEmpty()) {
+                " (+${bn(s.customClasses.size.toString())} নতুন)"
+            } else {
+                ""
+            }
             SettingsTrackedGroup(
                 groupKey = "signatures",
-                title = "স্বাক্ষর হাব (প্রধান ও শ্রেণি শিক্ষক)",
-                subtitle = if (hmSigReady) {
-                    "প্রধান শিক্ষক যুক্ত · ${bn(ctSigCount.toString())}টি শ্রেণির স্বাক্ষর"
-                } else {
-                    "প্রধান ও শ্রেণি শিক্ষকের কমন স্বাক্ষর (সব ডকুমেন্টে)"
-                },
-                badgeText = if (hmSigReady || ctSigCount > 0) "স্বাক্ষর হাব" else "নতুন",
-                icon = Icons.Rounded.Draw,
+                title = "শ্রেণি, শিক্ষক ও স্বাক্ষর হাব",
+                subtitle = "${bn(allClassesList.size.toString())}টি শ্রেণি$customSuffix · প্রধান: ${if (hmSigReady) "✓" else "খালি"} · স্বাক্ষর: ${bn(ctSigCount.toString())}/${bn(allClassesList.size.toString())}",
+                badgeText = "${bn(allClassesList.size.toString())} শ্রেণি",
+                icon = Icons.Rounded.Badge,
                 headerTestTag = "settings_group_signatures"
             ) {
                 TreeBranchItem(isLast = true) {
                     SettingsSignatureHubContent(
+                        students = students,
                         settings = s,
                         isAdmin = isAdmin,
                         signatureVersion = signatureVersion,
@@ -1178,6 +1043,8 @@ fun SettingsScreen(
                             s = next
                             onUpdateSettings(next)
                         },
+                        onRequestAddCustomClass = { showAddCustomClassDialog = true },
+                        onRequestRemoveCustomClass = { cc -> pendingRemoveCustomClass = cc },
                         onSignatureChanged = onSignatureChanged,
                         onShowMessage = onShowMessage
                     )

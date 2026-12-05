@@ -1,14 +1,17 @@
 package com.kgps.result.ui.screens
 
-import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,11 +25,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AddCircle
 import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Draw
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material3.AlertDialog
@@ -34,12 +41,14 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -50,17 +59,21 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.kgps.result.CustomClassDef
 import com.kgps.result.Settings
 import com.kgps.result.SignatureHubStore
+import com.kgps.result.Student
 import com.kgps.result.activeSchoolClasses
 import com.kgps.result.bn
 import com.kgps.result.ui.theme.RoseDanger
@@ -82,11 +95,14 @@ private sealed interface SignaturePickTarget {
 
 @Composable
 internal fun SettingsSignatureHubContent(
+    students: List<Student>,
     settings: Settings,
     isAdmin: Boolean,
     signatureVersion: Int,
     highlightedClassId: Int?,
     onUpdateSettings: (Settings) -> Unit,
+    onRequestAddCustomClass: () -> Unit,
+    onRequestRemoveCustomClass: (CustomClassDef) -> Unit,
     onSignatureChanged: () -> Unit,
     onShowMessage: (String) -> Unit
 ) {
@@ -111,6 +127,15 @@ internal fun SettingsSignatureHubContent(
     }
 
     var teacherNamesDraft by remember(settings.teachers) { mutableStateOf(settings.teachers) }
+    var teacherMobilesDraft by remember(settings.teacherMobiles) { mutableStateOf(settings.teacherMobiles) }
+    var expandedClassId by remember { mutableStateOf<Int?>(highlightedClassId) }
+
+    LaunchedEffect(highlightedClassId) {
+        if (highlightedClassId != null) {
+            expandedClassId = highlightedClassId
+        }
+    }
+
     var pendingPickTarget by remember { mutableStateOf<SignaturePickTarget?>(null) }
     var pendingDeleteTarget by remember { mutableStateOf<SignaturePickTarget?>(null) }
 
@@ -178,8 +203,22 @@ internal fun SettingsSignatureHubContent(
             .onFailure { runCatching { docLauncher.launch(arrayOf("image/*")) } }
     }
 
+    fun saveTeacherNamesAndMobiles() {
+        onUpdateSettings(
+            settings.copy(
+                teachers = teacherNamesDraft,
+                teacherMobiles = teacherMobilesDraft
+            )
+        )
+        onSignatureChanged()
+        onShowMessage("শ্রেণি শিক্ষকদের নাম ও মোবাইল সংরক্ষিত হয়েছে")
+    }
+
+    val teacherInfoDirty = teacherNamesDraft != settings.teachers ||
+        teacherMobilesDraft != settings.teacherMobiles
+
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        // Connected documents summary banner
+        // Connected hub summary banner
         Surface(
             color = TealSoft,
             border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.30f)),
@@ -191,13 +230,13 @@ internal fun SettingsSignatureHubContent(
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 Text(
-                    text = "সব ডকুমেন্টের কমন স্বাক্ষর হাব",
+                    text = "একীভূত শ্রেণি, শিক্ষক ও স্বাক্ষর হাব",
                     fontSize = 11.5.sp,
                     fontWeight = FontWeight.Bold,
                     color = TealDark
                 )
                 Text(
-                    text = "এখানে যুক্ত স্বাক্ষর ও পদবি স্বয়ংক্রিয়ভাবে একক প্রান্তিক, বুকলেট পাতা-৪, প্রবেশপত্র ও প্রশংসাপত্রে ব্যবহৃত হয়।",
+                    text = "এখানকার শ্রেণি, শিক্ষকের নাম-মোবাইল ও ডিজিটাল স্বাক্ষর একসাথে রোস্টার, একক প্রান্তিক, বুকলেট পাতা-৪, প্রবেশপত্র ও প্রশংসাপত্রে ব্যবহৃত হয়।",
                     fontSize = 10.sp,
                     color = SlateText,
                     lineHeight = 14.sp
@@ -205,7 +244,7 @@ internal fun SettingsSignatureHubContent(
             }
         }
 
-        // 1. Headmaster Common Card
+        // Part 1: Universal Headmaster & Common Designation Card
         Surface(
             color = MaterialTheme.colorScheme.surface,
             border = BorderStroke(1.dp, SlateOutline.copy(alpha = 0.85f)),
@@ -223,11 +262,12 @@ internal fun SettingsSignatureHubContent(
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.weight(1f)
                     ) {
                         Icon(Icons.Rounded.Draw, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(18.dp))
                         Column {
-                            Text("প্রধান শিক্ষক", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = TealDark)
+                            Text("প্রধান শিক্ষক ও কমন পদবি", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = TealDark)
                             Text("সংযুক্ত: একক প্রান্তিক · বুকলেট · প্রবেশপত্র · প্রশংসাপত্র", fontSize = 9.5.sp, color = SlateMuted)
                         }
                     }
@@ -277,51 +317,11 @@ internal fun SettingsSignatureHubContent(
                         modifier = Modifier.weight(0.9f).testTag("settings_hub_hm_title_input")
                     )
                 }
-            }
-        }
-
-        // 2. Class Teachers Common Section
-        Surface(
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, SlateOutline.copy(alpha = 0.85f)),
-            shape = RoundedCornerShape(12.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(
-                modifier = Modifier.padding(10.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Icon(Icons.Rounded.Badge, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(18.dp))
-                        Column {
-                            Text("শ্রেণি শিক্ষকবৃন্দ (শ্রেণিভিত্তিক)", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = TealDark)
-                            Text("সংযুক্ত: একক প্রান্তিক · বুকলেট পাতা-৪ · প্রশংসাপত্র", fontSize = 9.5.sp, color = SlateMuted)
-                        }
-                    }
-                    val ctCount = classSigBitmaps.values.count { it != null }
-                    Surface(color = TealSoft, shape = RoundedCornerShape(999.dp)) {
-                        Text(
-                            text = "${bn(ctCount.toString())}/${bn(classList.size.toString())} স্বাক্ষর",
-                            fontSize = 9.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = TealDark,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                        )
-                    }
-                }
 
                 OutlinedTextField(
                     value = ctTitle,
                     onValueChange = { ctTitle = it },
-                    label = { Text("শ্রেণি শিক্ষকের কমন পদবি", fontSize = 11.sp) },
+                    label = { Text("শ্রেণি শিক্ষকের কমন পদবি (সব শ্রেণির জন্য)", fontSize = 11.sp) },
                     placeholder = { Text("শ্রেণি শিক্ষক", fontSize = 11.sp) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("settings_hub_ct_title_input")
@@ -344,120 +344,327 @@ internal fun SettingsSignatureHubContent(
                             hmTitle = nextPrefs.headTeacherTitle
                             ctTitle = nextPrefs.classTeacherTitle
                             onSignatureChanged()
-                            onShowMessage("স্বাক্ষর হাবের নাম ও পদবি সংরক্ষিত হয়েছে")
+                            onShowMessage("প্রধান শিক্ষক ও কমন পদবি সংরক্ষিত হয়েছে")
                         },
                         shape = RoundedCornerShape(8.dp),
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("settings_hub_save_meta_btn")
                     ) {
                         Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("প্রধান ও শ্রেণি শিক্ষকের পদবি/নাম সংরক্ষণ করুন", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text("প্রধান শিক্ষক ও কমন পদবি সংরক্ষণ করুন", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
                 }
+            }
+        }
 
-                HorizontalDivider(color = SlateOutline.copy(alpha = 0.45f))
+        // Part 2: Unified Per-Class Cards (Class Management + Teacher & Mobile + Class Teacher Signature)
+        Surface(
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, SlateOutline.copy(alpha = 0.85f)),
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Rounded.Badge, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(18.dp))
+                        Column {
+                            Text("শ্রেণি, শ্রেণি শিক্ষক ও স্বাক্ষর (শ্রেণিভিত্তিক)", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = TealDark)
+                            Text("কার্ডে ট্যাপ করে নাম, মোবাইল ও স্বাক্ষর পরিবর্তন করুন", fontSize = 9.5.sp, color = SlateMuted)
+                        }
+                    }
+                    val ctCount = classSigBitmaps.values.count { it != null }
+                    Surface(color = TealSoft, shape = RoundedCornerShape(999.dp)) {
+                        Text(
+                            text = "${bn(ctCount.toString())}/${bn(classList.size.toString())} স্বাক্ষর",
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = TealDark,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
+                }
 
                 classList.forEach { cDef ->
                     val cId = cDef.id
                     val isFocused = highlightedClassId == cId
+                    val isExpanded = expandedClassId == cId
                     val cSigBmp = classSigBitmaps[cId]
                     val teacherName = teacherNamesDraft[cId].orEmpty()
+                    val teacherMobile = teacherMobilesDraft[cId].orEmpty()
+                    val stuCnt = students.count { it.cls == cId }
+                    val tierText = if (cDef.syllabusTier <= 2) "১ম–২য় (৫০/৫০)" else "৩য়–৫ম (৩০/৭০)"
 
                     Surface(
-                        color = if (isFocused) TealSoft.copy(alpha = 0.65f) else SlateBg.copy(alpha = 0.55f),
+                        color = when {
+                            isFocused -> TealSoft.copy(alpha = 0.65f)
+                            isExpanded -> MaterialTheme.colorScheme.surface
+                            else -> SlateBg.copy(alpha = 0.60f)
+                        },
                         border = BorderStroke(
-                            width = if (isFocused) 1.5.dp else 1.dp,
-                            color = if (isFocused) TealPrimary else SlateOutline.copy(alpha = 0.75f)
+                            width = if (isFocused || isExpanded) 1.5.dp else 1.dp,
+                            color = if (isFocused || isExpanded) TealPrimary.copy(alpha = 0.75f) else SlateOutline.copy(alpha = 0.75f)
                         ),
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.fillMaxWidth().testTag("settings_hub_class_card_$cId")
                     ) {
-                        Column(
-                            modifier = Modifier.padding(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            // Always-visible summary header row (48dp+ min touch target)
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable {
+                                        expandedClassId = if (isExpanded) null else cId
+                                    }
+                                    .minimumInteractiveComponentSize()
+                                    .padding(horizontal = 10.dp, vertical = 8.dp)
+                                    .testTag("settings_hub_class_header_$cId"),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Text(
-                                    text = "${cDef.nameBn} শ্রেণি",
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 12.sp,
-                                    color = TealDark
-                                )
-                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    if (isFocused) {
-                                        Surface(color = TealPrimary, shape = RoundedCornerShape(999.dp)) {
-                                            Text(
-                                                text = "নির্বাচিত",
-                                                fontSize = 9.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = Color.White,
-                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                Surface(
+                                    color = if (cDef.isCustom) TealSoft else Color.White,
+                                    shape = RoundedCornerShape(7.dp),
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (cDef.isCustom) TealPrimary.copy(alpha = 0.45f) else SlateOutline
+                                    )
+                                ) {
+                                    Text(
+                                        text = cDef.shortBn,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (cDef.isCustom) TealDark else SlateText,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                                    )
+                                }
+
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(1.dp)
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                    ) {
+                                        Text(
+                                            text = "${cDef.nameBn} শ্রেণি",
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 12.5.sp,
+                                            color = TealDark,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        if (isFocused) {
+                                            Surface(color = TealPrimary, shape = RoundedCornerShape(999.dp)) {
+                                                Text(
+                                                    text = "নির্বাচিত",
+                                                    fontSize = 8.5.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = Color.White,
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                    Text(
+                                        text = "${bn(stuCnt.toString())} জন শিক্ষার্থী · $tierText",
+                                        fontSize = 10.sp,
+                                        color = SlateMuted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    val teacherSummary = buildString {
+                                        if (teacherName.isNotBlank()) {
+                                            append("শিক্ষক: ").append(teacherName.trim())
+                                            if (teacherMobile.isNotBlank()) {
+                                                append(" · ").append(teacherMobile.trim())
+                                            }
+                                        } else if (teacherMobile.isNotBlank()) {
+                                            append("মোবাইল: ").append(teacherMobile.trim())
+                                        } else {
+                                            append("শ্রেণি শিক্ষকের নাম যুক্ত নেই")
+                                        }
+                                    }
+                                    Text(
+                                        text = teacherSummary,
+                                        fontSize = 10.5.sp,
+                                        fontWeight = if (teacherName.isNotBlank()) FontWeight.Medium else FontWeight.Normal,
+                                        color = if (teacherName.isNotBlank()) SlateText else SlateMuted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+
+                                Surface(
+                                    color = if (cSigBmp != null) TealSoft else MaterialTheme.colorScheme.surface,
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (cSigBmp != null) TealPrimary.copy(alpha = 0.45f) else SlateOutline.copy(alpha = 0.6f)
+                                    ),
+                                    shape = RoundedCornerShape(999.dp)
+                                ) {
+                                    Text(
+                                        text = if (cSigBmp != null) "স্বাক্ষর ✓" else "খালি",
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (cSigBmp != null) TealDark else SlateMuted,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                    )
+                                }
+
+                                if (cDef.isCustom && isAdmin) {
+                                    val customClassDef = settings.customClasses.find { it.id == cId }
+                                    if (customClassDef != null) {
+                                        IconButton(
+                                            onClick = { onRequestRemoveCustomClass(customClassDef) },
+                                            modifier = Modifier.size(48.dp).testTag("settings_remove_class_$cId")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.DeleteOutline,
+                                                contentDescription = "${cDef.nameBn} শ্রেণি মুছুন",
+                                                tint = RoseDanger,
+                                                modifier = Modifier.size(18.dp)
                                             )
                                         }
                                     }
-                                    Surface(
-                                        color = if (cSigBmp != null) MaterialTheme.colorScheme.surface else SlateBg,
-                                        border = BorderStroke(1.dp, SlateOutline.copy(alpha = 0.6f)),
-                                        shape = RoundedCornerShape(999.dp)
-                                    ) {
+                                }
+
+                                Icon(
+                                    imageVector = if (isExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                    contentDescription = if (isExpanded) "সংকুচিত করুন" else "বিস্তারিত খুলুন",
+                                    tint = TealDark,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+
+                            AnimatedVisibility(
+                                visible = isExpanded,
+                                enter = expandVertically(),
+                                exit = shrinkVertically()
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 10.dp, end = 10.dp, bottom = 10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    HorizontalDivider(color = SlateOutline.copy(alpha = 0.45f))
+
+                                    if (isAdmin) {
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            OutlinedTextField(
+                                                value = teacherName,
+                                                onValueChange = { v ->
+                                                    teacherNamesDraft = teacherNamesDraft + (cId to v)
+                                                },
+                                                label = { Text("শিক্ষকের নাম", fontSize = 10.5.sp) },
+                                                singleLine = true,
+                                                modifier = Modifier.weight(1f).testTag("settings_hub_ct_name_$cId")
+                                            )
+                                            OutlinedTextField(
+                                                value = teacherMobile,
+                                                onValueChange = { v ->
+                                                    teacherMobilesDraft = teacherMobilesDraft + (cId to v)
+                                                },
+                                                label = { Text("মোবাইল", fontSize = 10.5.sp) },
+                                                singleLine = true,
+                                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                                                modifier = Modifier.weight(0.85f).testTag("settings_hub_ct_mobile_$cId")
+                                            )
+                                        }
+
+                                        val thisCardDirty = (teacherNamesDraft[cId].orEmpty() != settings.teachers[cId].orEmpty()) ||
+                                            (teacherMobilesDraft[cId].orEmpty() != settings.teacherMobiles[cId].orEmpty())
+                                        if (thisCardDirty) {
+                                            OutlinedButton(
+                                                onClick = { saveTeacherNamesAndMobiles() },
+                                                shape = RoundedCornerShape(8.dp),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .heightIn(min = 48.dp)
+                                                    .testTag("settings_hub_ct_save_$cId")
+                                            ) {
+                                                Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(15.dp))
+                                                Spacer(Modifier.width(5.dp))
+                                                Text("${cDef.nameBn} শ্রেণির শিক্ষক তথ্য সংরক্ষণ করুন", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                                            }
+                                        }
+                                    } else if (teacherName.isNotBlank() || teacherMobile.isNotBlank()) {
                                         Text(
-                                            text = if (cSigBmp != null) "স্বাক্ষর আছে" else "খালি",
-                                            fontSize = 9.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            color = if (cSigBmp != null) TealDark else SlateMuted,
-                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                            text = buildString {
+                                                append("দায়িত্বপ্রাপ্ত শিক্ষক: ")
+                                                append(teacherName.ifBlank { "—" })
+                                                if (teacherMobile.isNotBlank()) append(" (").append(teacherMobile).append(")")
+                                            },
+                                            fontSize = 11.sp,
+                                            color = SlateText,
+                                            fontWeight = FontWeight.Medium
                                         )
                                     }
+
+                                    SignaturePreviewBox(
+                                        bitmap = cSigBmp,
+                                        emptyText = "${cDef.nameBn} শ্রেণির শিক্ষকের স্বাক্ষর যুক্ত নেই",
+                                        contentDescription = "${cDef.nameBn} শ্রেণি শিক্ষকের স্বাক্ষর",
+                                        onPickGallery = { pickFromGallery(SignaturePickTarget.ClassTeacher(cId, cDef.nameBn)) },
+                                        onPickFile = { pickFromFiles(SignaturePickTarget.ClassTeacher(cId, cDef.nameBn)) },
+                                        onDelete = if (cSigBmp != null) {
+                                            { pendingDeleteTarget = SignaturePickTarget.ClassTeacher(cId, cDef.nameBn) }
+                                        } else null,
+                                        tagPrefix = "settings_hub_ct_$cId"
+                                    )
                                 }
                             }
-
-                            if (isAdmin) {
-                                OutlinedTextField(
-                                    value = teacherName,
-                                    onValueChange = { v -> teacherNamesDraft = teacherNamesDraft + (cId to v) },
-                                    label = { Text("${cDef.nameBn} শ্রেণি শিক্ষকের নাম", fontSize = 10.5.sp) },
-                                    singleLine = true,
-                                    modifier = Modifier.fillMaxWidth().testTag("settings_hub_ct_name_$cId")
-                                )
-                            } else if (teacherName.isNotBlank()) {
-                                Text(
-                                    text = "দায়িত্বপ্রাপ্ত শিক্ষক: $teacherName",
-                                    fontSize = 11.sp,
-                                    color = SlateText,
-                                    fontWeight = FontWeight.Medium
-                                )
-                            }
-
-                            SignaturePreviewBox(
-                                bitmap = cSigBmp,
-                                emptyText = "${cDef.nameBn} শ্রেণির শিক্ষকের স্বাক্ষর যুক্ত নেই",
-                                contentDescription = "${cDef.nameBn} শ্রেণি শিক্ষকের স্বাক্ষর",
-                                onPickGallery = { pickFromGallery(SignaturePickTarget.ClassTeacher(cId, cDef.nameBn)) },
-                                onPickFile = { pickFromFiles(SignaturePickTarget.ClassTeacher(cId, cDef.nameBn)) },
-                                onDelete = if (cSigBmp != null) {
-                                    { pendingDeleteTarget = SignaturePickTarget.ClassTeacher(cId, cDef.nameBn) }
-                                } else null,
-                                tagPrefix = "settings_hub_ct_$cId"
-                            )
                         }
                     }
                 }
 
-                if (isAdmin && teacherNamesDraft != settings.teachers) {
+                if (isAdmin && teacherInfoDirty) {
                     Button(
-                        onClick = {
-                            onUpdateSettings(settings.copy(teachers = teacherNamesDraft))
-                            onSignatureChanged()
-                            onShowMessage("শ্রেণি শিক্ষকদের নাম সংরক্ষিত হয়েছে")
-                        },
+                        onClick = { saveTeacherNamesAndMobiles() },
                         shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("settings_hub_save_teachers_btn")
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("settings_save_teachers_btn")
                     ) {
-                        Text("শ্রেণি শিক্ষকদের নাম সংরক্ষণ করুন", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("শ্রেণি শিক্ষকদের নাম ও মোবাইল সংরক্ষণ করুন", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    }
+                }
+
+                // Part 3: Add New Custom Class Button
+                if (isAdmin) {
+                    HorizontalDivider(color = SlateOutline.copy(alpha = 0.40f))
+                    OutlinedButton(
+                        onClick = onRequestAddCustomClass,
+                        enabled = settings.customClasses.size < 15,
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("settings_add_custom_class_btn")
+                    ) {
+                        Icon(Icons.Rounded.AddCircle, contentDescription = null, modifier = Modifier.size(17.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("নতুন শ্রেণি যোগ করুন (যেমন: প্রাক-প্রাথমিক, ষষ্ঠ)", fontSize = 12.sp, fontWeight = FontWeight.Medium)
                     }
                 }
             }
@@ -558,7 +765,7 @@ private fun SignaturePreviewBox(
                 onClick = onPickGallery,
                 shape = RoundedCornerShape(8.dp),
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                modifier = Modifier.weight(1f).heightIn(min = 38.dp).testTag("${tagPrefix}_gallery_btn")
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("${tagPrefix}_gallery_btn")
             ) {
                 Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, modifier = Modifier.size(14.dp))
                 Spacer(Modifier.width(4.dp))
@@ -568,7 +775,7 @@ private fun SignaturePreviewBox(
                 onClick = onPickFile,
                 shape = RoundedCornerShape(8.dp),
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                modifier = Modifier.weight(1.1f).heightIn(min = 38.dp).testTag("${tagPrefix}_file_btn")
+                modifier = Modifier.weight(1.1f).heightIn(min = 48.dp).testTag("${tagPrefix}_file_btn")
             ) {
                 Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(14.dp))
                 Spacer(Modifier.width(4.dp))
@@ -580,7 +787,7 @@ private fun SignaturePreviewBox(
                     shape = RoundedCornerShape(8.dp),
                     border = BorderStroke(1.dp, RoseDanger.copy(alpha = 0.45f)),
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                    modifier = Modifier.heightIn(min = 38.dp).testTag("${tagPrefix}_clear_btn")
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("${tagPrefix}_clear_btn")
                 ) {
                     Icon(Icons.Rounded.DeleteOutline, contentDescription = "স্বাক্ষর মুছুন", tint = RoseDanger, modifier = Modifier.size(15.dp))
                 }
