@@ -14,7 +14,6 @@ import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -56,7 +55,6 @@ import androidx.compose.material.icons.rounded.ZoomOutMap
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -67,15 +65,14 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedIconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -94,6 +91,7 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -106,9 +104,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.kgps.result.AdmitCardLocalStore
-import com.kgps.result.BENGALI_PDF_FONT_LIST
-import com.kgps.result.DPE_LOGO_LIST
-import com.kgps.result.ENGLISH_PDF_FONT_LIST
 import com.kgps.result.PdfGen
 import com.kgps.result.ReportCardDesign
 import com.kgps.result.ReportSummaryColumn
@@ -120,7 +115,6 @@ import com.kgps.result.classNameBn
 import com.kgps.result.fromBn
 import com.kgps.result.termNameBn
 import com.kgps.result.ui.components.BatchReportDialog
-import com.kgps.result.ui.components.SummaryTableConfigCard
 import com.kgps.result.ui.theme.SlateBg
 import com.kgps.result.ui.theme.SlateMuted
 import com.kgps.result.ui.theme.SlateOutline
@@ -269,7 +263,7 @@ fun ReportStudioScreen(
     onBack: () -> Unit
 ) {
     val ctx = LocalContext.current
-    BackHandler { onBack() }
+    val density = LocalDensity.current
 
     val sorted = remember(students) {
         students.sortedWith(compareBy({ it.cls }, { it.roll }))
@@ -291,12 +285,25 @@ fun ReportStudioScreen(
     var rollMenuOpen by remember { mutableStateOf(false) }
     var showSearchDialog by remember { mutableStateOf(false) }
     var showCustomizeSheet by remember { mutableStateOf(false) }
+    var panelHeightFraction by remember { mutableFloatStateOf(0.50f) }
+    var previewViewportHeightPx by remember { mutableIntStateOf(0) }
     var showFullscreenPreview by remember { mutableStateOf(false) }
     var showBatchDialog by remember { mutableStateOf(false) }
 
     var zoomScale by remember { mutableFloatStateOf(1f) }
     var panOffset by remember { mutableStateOf(Offset.Zero) }
     var previewSize by remember { mutableStateOf(IntSize.Zero) }
+
+    BackHandler(enabled = !showFullscreenPreview && zoomScale > 1.02f) {
+        zoomScale = 1f
+        panOffset = Offset.Zero
+    }
+    BackHandler(enabled = !showFullscreenPreview && zoomScale <= 1.02f && showCustomizeSheet) {
+        showCustomizeSheet = false
+    }
+    BackHandler(enabled = !showFullscreenPreview && zoomScale <= 1.02f && !showCustomizeSheet) {
+        onBack()
+    }
 
     LaunchedEffect(pageView, reportDesign, singleTermReportTerm, active?.id) {
         zoomScale = 1f
@@ -336,10 +343,17 @@ fun ReportStudioScreen(
     val fullSheetRatio = PdfGen.W.toFloat() / PdfGen.H.toFloat()
     val singleTermRatio = SingleTermReportPdfGen.W.toFloat() / SingleTermReportPdfGen.H.toFloat()
 
-    Column(
+    BoxWithConstraints(
         modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp, vertical = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+        contentAlignment = Alignment.TopCenter
     ) {
+        val maxPanelHeight = (maxHeight * 0.90f).coerceAtLeast(240.dp)
+        val overlayTargetHeight = if (previewViewportHeightPx > 0) {
+            with(density) { (previewViewportHeightPx * panelHeightFraction).toDp() }
+                .coerceIn(170.dp, maxPanelHeight)
+        } else {
+            (maxHeight * panelHeightFraction).coerceIn(170.dp, maxPanelHeight)
+        }
         Column(
             Modifier.widthIn(max = 920.dp).fillMaxSize(),
             verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -461,13 +475,19 @@ fun ReportStudioScreen(
                 }
             }
 
-            // Central Zoomable & Pannable Preview Area
-            Card(
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = SlateBg),
-                border = BorderStroke(1.dp, SlateOutline),
-                shape = RoundedCornerShape(12.dp)
+            // Central Zoomable & Pannable Preview Area + Resizable Bottom Settings Overlay
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .onSizeChanged { previewViewportHeightPx = it.height }
             ) {
+                Card(
+                    modifier = Modifier.fillMaxSize(),
+                    colors = CardDefaults.cardColors(containerColor = SlateBg),
+                    border = BorderStroke(1.dp, SlateOutline),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
                 Column(Modifier.fillMaxSize()) {
                     // Slim Zoom Control Strip
                     Surface(
@@ -989,6 +1009,52 @@ fun ReportStudioScreen(
                 }
             }
 
+            ReportStudioCompactSettingsOverlay(
+                    visible = showCustomizeSheet,
+                    reportDesign = reportDesign,
+                    settings = settings,
+                    showFoldGuide = showFoldGuide,
+                    onToggleFoldGuide = { showFoldGuide = it },
+                    showCoverAddress = showCoverAddress,
+                    onToggleCoverAddress = onToggleCoverAddress,
+                    onSaveCoverAddress = onSaveCoverAddress,
+                    includeClassHighest = includeClassHighest,
+                    onToggleClassHighest = onToggleClassHighest,
+                    includeSummaryTable = includeSummaryTable,
+                    summaryColumns = summaryColumns,
+                    onToggleSummaryTable = onToggleSummaryTable,
+                    onUpdateSummaryColumns = onUpdateSummaryColumns,
+                    singleTermEstablishedYear = singleTermEstablishedYear,
+                    onSaveSingleTermEstablishedYear = onSaveSingleTermEstablishedYear,
+                    singleTermShowHeadmasterSignature = singleTermShowHeadmasterSignature,
+                    onToggleSingleTermHeadmasterSignature = onToggleSingleTermHeadmasterSignature,
+                    onUpdateSettings = onUpdateSettings,
+                    panelHeight = overlayTargetHeight,
+                    panelHeightFraction = panelHeightFraction,
+                    previewViewportHeightPx = previewViewportHeightPx,
+                    onDragHeightDelta = { dragAmount ->
+                        val denom = if (previewViewportHeightPx > 0) {
+                            previewViewportHeightPx.toFloat()
+                        } else {
+                            540f
+                        }
+                        panelHeightFraction = (panelHeightFraction - dragAmount / denom)
+                            .coerceIn(0.18f, 0.94f)
+                    },
+                    onDragFinished = {
+                        if (panelHeightFraction < 0.24f) {
+                            showCustomizeSheet = false
+                            panelHeightFraction = 0.50f
+                        }
+                    },
+                    onToggleExpandShrink = {
+                        panelHeightFraction = if (panelHeightFraction >= 0.72f) 0.50f else 0.85f
+                    },
+                    onClose = { showCustomizeSheet = false },
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                )
+            }
+
             // Compact Single-Row Selection Bar (swapped below preview, right above Print/PDF bar): Class + Roll + Name(Search) + Prev/Next
             Surface(
                 color = MaterialTheme.colorScheme.surface,
@@ -1196,13 +1262,24 @@ fun ReportStudioScreen(
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    OutlinedIconButton(
-                        onClick = { showCustomizeSheet = true },
+                    Surface(
+                        onClick = { showCustomizeSheet = !showCustomizeSheet },
                         shape = RoundedCornerShape(8.dp),
-                        border = BorderStroke(1.dp, SlateOutline),
+                        color = if (showCustomizeSheet) TealSoft else MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(
+                            width = if (showCustomizeSheet) 1.5.dp else 1.dp,
+                            color = if (showCustomizeSheet) TealPrimary else SlateOutline
+                        ),
                         modifier = Modifier.size(44.dp).testTag("studio_customize_btn")
                     ) {
-                        Icon(Icons.Rounded.Tune, contentDescription = "ফন্ট ও লোগো সেটিংস", modifier = Modifier.size(18.dp))
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                Icons.Rounded.Tune,
+                                contentDescription = "ফন্ট ও লোগো সেটিংস",
+                                tint = if (showCustomizeSheet) TealPrimary else SlateText,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
                     OutlinedButton(
                         onClick = { showBatchDialog = true },
@@ -1908,311 +1985,6 @@ fun ReportStudioScreen(
                                     Text("পরের পাতা")
                                     Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null)
                                 }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    if (showCustomizeSheet) {
-        val customizeScrollState = rememberScrollState()
-        Dialog(
-            onDismissRequest = { showCustomizeSheet = false },
-            properties = DialogProperties(usePlatformDefaultWidth = false)
-        ) {
-            BoxWithConstraints(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.45f))
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = { showCustomizeSheet = false }
-                    ),
-                contentAlignment = Alignment.BottomCenter
-            ) {
-                val sheetMaxHeight = maxHeight * 0.88f
-                Surface(
-                    color = MaterialTheme.colorScheme.surface,
-                    shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
-                    tonalElevation = 4.dp,
-                    shadowElevation = 12.dp,
-                    modifier = Modifier
-                        .widthIn(max = 600.dp)
-                        .fillMaxWidth()
-                        .heightIn(max = sheetMaxHeight)
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = {}
-                        )
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .navigationBarsPadding()
-                    ) {
-                        // Fixed header bar so panel stays anchored and always has a 1-tap Done button
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                "রিপোর্ট কার্ড ফন্ট, লোগো ও টেবিল সেটিংস",
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 15.sp,
-                                color = SlateText,
-                                modifier = Modifier.weight(1f)
-                            )
-                            TextButton(
-                                onClick = { showCustomizeSheet = false },
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                modifier = Modifier.testTag("studio_customize_done_btn")
-                            ) {
-                                Text("সম্পন্ন", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = TealPrimary)
-                            }
-                        }
-                        HorizontalDivider(color = SlateOutline.copy(alpha = 0.7f))
-
-                        Column(
-                            Modifier
-                                .fillMaxWidth()
-                                .verticalScroll(customizeScrollState)
-                                .padding(horizontal = 16.dp, vertical = 10.dp)
-                                .padding(bottom = 16.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Text("বাংলা ফন্ট (PDF ডকুমেন্ট)", fontSize = 12.sp, color = SlateMuted)
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                modifier = Modifier.horizontalScroll(rememberScrollState())
-                            ) {
-                                BENGALI_PDF_FONT_LIST.forEach { font ->
-                                    val isSel = settings.pdfFont == font.id
-                                    FilterChip(
-                                        selected = isSel,
-                                        onClick = { onUpdateSettings(settings.copy(pdfFont = font.id)) },
-                                        colors = appFilterChipColors(),
-                                        border = appFilterChipBorder(isSel),
-                                        modifier = Modifier.testTag("studio_font_${font.id}"),
-                                        label = { Text(font.labelBn.substringBefore(" (")) }
-                                    )
-                                }
-                            }
-
-                            Text("ইংরেজি ফন্ট (PDF সংখ্যা ও কোড)", fontSize = 12.sp, color = SlateMuted)
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                modifier = Modifier.horizontalScroll(rememberScrollState())
-                            ) {
-                                ENGLISH_PDF_FONT_LIST.forEach { font ->
-                                    val isSel = settings.pdfEnglishFont == font.id
-                                    FilterChip(
-                                        selected = isSel,
-                                        onClick = { onUpdateSettings(settings.copy(pdfEnglishFont = font.id)) },
-                                        colors = appFilterChipColors(),
-                                        border = appFilterChipBorder(isSel),
-                                        modifier = Modifier.testTag("studio_font_${font.id}"),
-                                        label = { Text(font.labelBn.substringBefore(" (")) }
-                                    )
-                                }
-                            }
-
-                            Text("লোগো / জলছাপ (প্রাথমিক শিক্ষা অধিদপ্তর)", fontSize = 12.sp, color = SlateMuted)
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                modifier = Modifier.horizontalScroll(rememberScrollState())
-                            ) {
-                                DPE_LOGO_LIST.forEach { logo ->
-                                    val isSel = settings.dpeLogo == logo.id
-                                    FilterChip(
-                                        selected = isSel,
-                                        onClick = { onUpdateSettings(settings.copy(dpeLogo = logo.id)) },
-                                        colors = appFilterChipColors(),
-                                        border = appFilterChipBorder(isSel),
-                                        modifier = Modifier.testTag("studio_logo_${logo.id}"),
-                                        label = { Text(logo.labelBn.substringBefore(" (")) }
-                                    )
-                                }
-                            }
-
-                            var addressDraft by remember(showCustomizeSheet, settings.schoolAddress) {
-                                mutableStateOf(settings.schoolAddress)
-                            }
-                            Surface(
-                                color = SlateBg,
-                                border = BorderStroke(1.dp, SlateOutline),
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(10.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    if (reportDesign == ReportCardDesign.BOOKLET_4PAGE) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .clickable { onToggleCoverAddress(!showCoverAddress) }
-                                        ) {
-                                            Checkbox(
-                                                checked = showCoverAddress,
-                                                onCheckedChange = onToggleCoverAddress,
-                                                modifier = Modifier.testTag("studio_cover_address_checkbox")
-                                            )
-                                            Column(Modifier.weight(1f)) {
-                                                Text(
-                                                    "পাতা-১ প্রচ্ছদে বিদ্যালয়ের ঠিকানা দেখান",
-                                                    fontSize = 13.sp,
-                                                    fontWeight = FontWeight.Medium,
-                                                    color = SlateText
-                                                )
-                                                Text(
-                                                    "বিদ্যালয়ের নামের নিচে ২ সাইজ ছোট ফন্টে দেখাবে",
-                                                    fontSize = 11.sp,
-                                                    color = SlateMuted
-                                                )
-                                            }
-                                        }
-                                    }
-                                    OutlinedTextField(
-                                        value = addressDraft,
-                                        onValueChange = { addressDraft = it },
-                                        label = { Text("বিদ্যালয়ের ঠিকানা (রিপোর্ট কার্ড)", fontSize = 12.sp) },
-                                        placeholder = { Text("যেমন: আলফাডাঙ্গা, ফরিদপুর", fontSize = 12.sp) },
-                                        singleLine = true,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .testTag("studio_address_input")
-                                    )
-                                    val trimmedDraft = addressDraft.trim()
-                                    if (trimmedDraft != settings.schoolAddress.trim()) {
-                                        Button(
-                                            onClick = { onSaveCoverAddress(trimmedDraft) },
-                                            shape = RoundedCornerShape(8.dp),
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .testTag("studio_save_address_btn")
-                                        ) {
-                                            Text("ঠিকানা সংরক্ষণ করুন")
-                                        }
-                                    }
-                                }
-                            }
-
-                            if (reportDesign == ReportCardDesign.SINGLE_TERM_PORTRAIT) {
-                                var estdDraft by remember(showCustomizeSheet, singleTermEstablishedYear) {
-                                    mutableStateOf(singleTermEstablishedYear)
-                                }
-                                Surface(
-                                    color = SlateBg,
-                                    border = BorderStroke(1.dp, SlateOutline),
-                                    shape = RoundedCornerShape(10.dp),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Column(
-                                        modifier = Modifier.padding(10.dp),
-                                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        OutlinedTextField(
-                                            value = estdDraft,
-                                            onValueChange = { estdDraft = it },
-                                            label = { Text("স্থাপিত সাল (ঐচ্ছিক)", fontSize = 12.sp) },
-                                            placeholder = { Text("যেমন: ১৯৭৩ খ্রি.", fontSize = 12.sp) },
-                                            singleLine = true,
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .testTag("studio_estd_input")
-                                        )
-                                        val trimmedEstd = estdDraft.trim()
-                                        if (trimmedEstd != singleTermEstablishedYear.trim()) {
-                                            Button(
-                                                onClick = { onSaveSingleTermEstablishedYear(trimmedEstd) },
-                                                shape = RoundedCornerShape(8.dp),
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .testTag("studio_save_estd_btn")
-                                            ) {
-                                                Text("স্থাপিত সাল সংরক্ষণ করুন")
-                                            }
-                                        }
-
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .clickable {
-                                                    onToggleSingleTermHeadmasterSignature(!singleTermShowHeadmasterSignature)
-                                                }
-                                        ) {
-                                            Checkbox(
-                                                checked = singleTermShowHeadmasterSignature,
-                                                onCheckedChange = onToggleSingleTermHeadmasterSignature,
-                                                modifier = Modifier.testTag("studio_single_term_hm_sig_checkbox")
-                                            )
-                                            Column(Modifier.weight(1f)) {
-                                                Text(
-                                                    "প্রধান শিক্ষকের সংরক্ষিত স্বাক্ষর দেখান",
-                                                    fontSize = 13.sp,
-                                                    fontWeight = FontWeight.Medium,
-                                                    color = SlateText
-                                                )
-                                                Text(
-                                                    "সংরক্ষিত স্বাক্ষর না থাকলে ফাঁকা স্বাক্ষর লাইন দেখাবে",
-                                                    fontSize = 11.sp,
-                                                    color = SlateMuted
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            } else {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.fillMaxWidth().clickable { showFoldGuide = !showFoldGuide }
-                                ) {
-                                    Checkbox(
-                                        checked = showFoldGuide,
-                                        onCheckedChange = { showFoldGuide = it },
-                                        modifier = Modifier.testTag("studio_fold_guide_checkbox")
-                                    )
-                                    Text("মাঝখানের ভাঁজ-রেখা দেখান (A4 → A5)", fontSize = 13.sp)
-                                }
-
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.fillMaxWidth().clickable { onToggleClassHighest(!includeClassHighest) }
-                                ) {
-                                    Checkbox(
-                                        checked = includeClassHighest,
-                                        onCheckedChange = onToggleClassHighest,
-                                        modifier = Modifier.testTag("studio_class_highest_checkbox")
-                                    )
-                                    Column(Modifier.weight(1f)) {
-                                        Text("৩য় পৃষ্ঠায় 'সর্বোচ্চ গড় নম্বর' কলাম যোগ করুন", fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                                        Text(
-                                            "চূড়ান্ত ফলাফলের অধীনে সর্বোচ্চ গড় নম্বর দেখাবে",
-                                            fontSize = 11.sp,
-                                            color = SlateMuted
-                                        )
-                                    }
-                                }
-
-                                SummaryTableConfigCard(
-                                    includeSummaryTable = includeSummaryTable,
-                                    selectedColumns = summaryColumns,
-                                    onToggleInclude = onToggleSummaryTable,
-                                    onUpdateColumns = onUpdateSummaryColumns,
-                                    initiallyExpanded = true,
-                                    collapsibleWhenEnabled = false,
-                                    testTagPrefix = "studio_summary"
-                                )
                             }
                         }
                     }

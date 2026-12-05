@@ -1,0 +1,692 @@
+package com.kgps.result.ui.screens
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.UnfoldLess
+import androidx.compose.material.icons.rounded.UnfoldMore
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.kgps.result.BENGALI_PDF_FONT_LIST
+import com.kgps.result.DPE_LOGO_LIST
+import com.kgps.result.ENGLISH_PDF_FONT_LIST
+import com.kgps.result.ReportCardDesign
+import com.kgps.result.ReportSummaryColumn
+import com.kgps.result.Settings
+import com.kgps.result.ui.components.SummaryTableConfigCard
+import com.kgps.result.ui.theme.SlateBg
+import com.kgps.result.ui.theme.SlateMuted
+import com.kgps.result.ui.theme.SlateOutline
+import com.kgps.result.ui.theme.SlateText
+import com.kgps.result.ui.theme.TealDark
+import com.kgps.result.ui.theme.TealPrimary
+import com.kgps.result.ui.theme.TealSoft
+
+@Composable
+internal fun ReportStudioCompactSettingsOverlay(
+    visible: Boolean,
+    reportDesign: ReportCardDesign,
+    settings: Settings,
+    showFoldGuide: Boolean,
+    onToggleFoldGuide: (Boolean) -> Unit,
+    showCoverAddress: Boolean,
+    onToggleCoverAddress: (Boolean) -> Unit,
+    onSaveCoverAddress: (String) -> Unit,
+    includeClassHighest: Boolean,
+    onToggleClassHighest: (Boolean) -> Unit,
+    includeSummaryTable: Boolean,
+    summaryColumns: List<ReportSummaryColumn>,
+    onToggleSummaryTable: (Boolean) -> Unit,
+    onUpdateSummaryColumns: (List<ReportSummaryColumn>) -> Unit,
+    singleTermEstablishedYear: String,
+    onSaveSingleTermEstablishedYear: (String) -> Unit,
+    singleTermShowHeadmasterSignature: Boolean,
+    onToggleSingleTermHeadmasterSignature: (Boolean) -> Unit,
+    onUpdateSettings: (Settings) -> Unit,
+    panelHeight: Dp,
+    panelHeightFraction: Float,
+    previewViewportHeightPx: Int,
+    onDragHeightDelta: (Float) -> Unit,
+    onDragFinished: () -> Unit,
+    onToggleExpandShrink: () -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val tabTitles = remember(reportDesign) {
+        if (reportDesign == ReportCardDesign.SINGLE_TERM_PORTRAIT) {
+            listOf("ফন্ট ও লোগো", "ঠিকানা ও স্বাক্ষর")
+        } else {
+            listOf("ফন্ট ও লোগো", "ঠিকানা ও ভাঁজ", "নম্বর ও সারাংশ")
+        }
+    }
+    var selectedTab by remember { mutableIntStateOf(0) }
+    LaunchedEffect(reportDesign) {
+        if (selectedTab > tabTitles.lastIndex) {
+            selectedTab = tabTitles.lastIndex
+        }
+    }
+
+    AnimatedVisibility(
+        visible = visible,
+        enter = slideInVertically(tween(220)) { it } + fadeIn(tween(180)),
+        exit = slideOutVertically(tween(180)) { it } + fadeOut(tween(140)),
+        modifier = modifier
+    ) {
+        Surface(
+            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.98f),
+            border = BorderStroke(1.dp, SlateOutline),
+            tonalElevation = 3.dp,
+            shadowElevation = 12.dp,
+            shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
+            modifier = Modifier
+                .widthIn(max = 640.dp)
+                .fillMaxWidth()
+                .height(panelHeight)
+                .imePadding()
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {}
+                )
+                .testTag("studio_customize_slide_panel")
+        ) {
+            Column(Modifier.fillMaxSize()) {
+                // Draggable Top Handle + Compact Header + Quick Resize + Close
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .pointerInput(previewViewportHeightPx) {
+                            detectVerticalDragGestures(
+                                onVerticalDrag = { change, dragAmount ->
+                                    change.consume()
+                                    onDragHeightDelta(dragAmount)
+                                },
+                                onDragEnd = { onDragFinished() },
+                                onDragCancel = { onDragFinished() }
+                            )
+                        }
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 5.dp, bottom = 2.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .width(38.dp)
+                                .height(4.dp)
+                                .background(SlateOutline, RoundedCornerShape(999.dp))
+                        )
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 10.dp, end = 4.dp, bottom = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                text = if (reportDesign == ReportCardDesign.SINGLE_TERM_PORTRAIT) {
+                                    "একক প্রান্তিক সেটিংস"
+                                } else {
+                                    "বুকলেট রিপোর্ট সেটিংস"
+                                },
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp,
+                                color = TealDark,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "উপরে টেনে বড় করুন · নিচে নামিয়ে ছোট করুন",
+                                fontSize = 8.5.sp,
+                                color = SlateMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        val isLargePanel = panelHeightFraction >= 0.72f
+                        IconButton(
+                            onClick = onToggleExpandShrink,
+                            modifier = Modifier
+                                .size(34.dp)
+                                .testTag("studio_customize_resize_btn")
+                        ) {
+                            Icon(
+                                imageVector = if (isLargePanel) Icons.Rounded.UnfoldLess else Icons.Rounded.UnfoldMore,
+                                contentDescription = if (isLargePanel) "প্যানেল ছোট করুন" else "প্যানেল বড় করুন",
+                                tint = TealPrimary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+
+                        IconButton(
+                            onClick = onClose,
+                            modifier = Modifier
+                                .size(34.dp)
+                                .testTag("studio_customize_done_btn")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.KeyboardArrowDown,
+                                contentDescription = "প্যানেল বন্ধ করুন",
+                                tint = SlateMuted,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = SlateOutline.copy(alpha = 0.55f))
+
+                // Compact Sub-Tabs Strip (Admit Card / Seat Plan style)
+                Surface(
+                    color = SlateBg,
+                    shape = RoundedCornerShape(9.dp),
+                    border = BorderStroke(1.dp, SlateOutline.copy(alpha = 0.7f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 5.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        tabTitles.forEachIndexed { idx, title ->
+                            val isSel = selectedTab == idx
+                            Surface(
+                                onClick = { selectedTab = idx },
+                                shape = RoundedCornerShape(7.dp),
+                                color = if (isSel) TealPrimary else Color.Transparent,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(29.dp)
+                                    .testTag("studio_customize_tab_$idx")
+                            ) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier.padding(horizontal = 6.dp)
+                                ) {
+                                    Text(
+                                        text = title,
+                                        fontSize = 11.sp,
+                                        fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (isSel) Color.White else SlateText,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Compact Scrollable Tab Body
+                androidx.compose.runtime.key(reportDesign, selectedTab) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
+                            .padding(start = 8.dp, end = 8.dp, top = 2.dp, bottom = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(7.dp)
+                    ) {
+                        when (selectedTab) {
+                            0 -> StudioFontsAndLogoTab(
+                                settings = settings,
+                                onUpdateSettings = onUpdateSettings
+                            )
+
+                            1 -> if (reportDesign == ReportCardDesign.SINGLE_TERM_PORTRAIT) {
+                                StudioSingleTermInfoAndSigTab(
+                                    visible = visible,
+                                    settings = settings,
+                                    establishedYear = singleTermEstablishedYear,
+                                    showHeadmasterSignature = singleTermShowHeadmasterSignature,
+                                    onSaveAddress = onSaveCoverAddress,
+                                    onSaveEstablishedYear = onSaveSingleTermEstablishedYear,
+                                    onToggleHeadmasterSignature = onToggleSingleTermHeadmasterSignature
+                                )
+                            } else {
+                                StudioBookletAddressAndFoldTab(
+                                    visible = visible,
+                                    settings = settings,
+                                    showCoverAddress = showCoverAddress,
+                                    showFoldGuide = showFoldGuide,
+                                    onToggleCoverAddress = onToggleCoverAddress,
+                                    onSaveAddress = onSaveCoverAddress,
+                                    onToggleFoldGuide = onToggleFoldGuide
+                                )
+                            }
+
+                            else -> StudioBookletMarksAndSummaryTab(
+                                includeClassHighest = includeClassHighest,
+                                includeSummaryTable = includeSummaryTable,
+                                summaryColumns = summaryColumns,
+                                onToggleClassHighest = onToggleClassHighest,
+                                onToggleSummaryTable = onToggleSummaryTable,
+                                onUpdateSummaryColumns = onUpdateSummaryColumns
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StudioFontsAndLogoTab(
+    settings: Settings,
+    onUpdateSettings: (Settings) -> Unit
+) {
+    StudioCompactGroupCard(title = "বাংলা ও ইংরেজি ফন্ট (PDF)") {
+        Text("বাংলা ফন্ট", fontSize = 10.sp, color = SlateMuted, fontWeight = FontWeight.Medium)
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            modifier = Modifier.horizontalScroll(rememberScrollState())
+        ) {
+            BENGALI_PDF_FONT_LIST.forEach { font ->
+                val isSel = settings.pdfFont == font.id
+                StudioCompactPillChip(
+                    label = font.labelBn.substringBefore(" ("),
+                    selected = isSel,
+                    onClick = { onUpdateSettings(settings.copy(pdfFont = font.id)) },
+                    testTag = "studio_font_${font.id}"
+                )
+            }
+        }
+
+        Spacer(Modifier.height(2.dp))
+        Text("ইংরেজি ফন্ট (সংখ্যা ও কোড)", fontSize = 10.sp, color = SlateMuted, fontWeight = FontWeight.Medium)
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            modifier = Modifier.horizontalScroll(rememberScrollState())
+        ) {
+            ENGLISH_PDF_FONT_LIST.forEach { font ->
+                val isSel = settings.pdfEnglishFont == font.id
+                StudioCompactPillChip(
+                    label = font.labelBn.substringBefore(" ("),
+                    selected = isSel,
+                    onClick = { onUpdateSettings(settings.copy(pdfEnglishFont = font.id)) },
+                    testTag = "studio_font_${font.id}"
+                )
+            }
+        }
+    }
+
+    StudioCompactGroupCard(title = "লোগো / জলছাপ (প্রাথমিক শিক্ষা অধিদপ্তর)") {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            modifier = Modifier.horizontalScroll(rememberScrollState())
+        ) {
+            DPE_LOGO_LIST.forEach { logo ->
+                val isSel = settings.dpeLogo == logo.id
+                StudioCompactPillChip(
+                    label = logo.labelBn.substringBefore(" ("),
+                    selected = isSel,
+                    onClick = { onUpdateSettings(settings.copy(dpeLogo = logo.id)) },
+                    testTag = "studio_logo_${logo.id}"
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun StudioBookletAddressAndFoldTab(
+    visible: Boolean,
+    settings: Settings,
+    showCoverAddress: Boolean,
+    showFoldGuide: Boolean,
+    onToggleCoverAddress: (Boolean) -> Unit,
+    onSaveAddress: (String) -> Unit,
+    onToggleFoldGuide: (Boolean) -> Unit
+) {
+    var addressDraft by remember(visible, settings.schoolAddress) {
+        mutableStateOf(settings.schoolAddress)
+    }
+    StudioCompactGroupCard(title = "বিদ্যালয়ের ঠিকানা (পাতা-১ প্রচ্ছদ)") {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { onToggleCoverAddress(!showCoverAddress) }
+        ) {
+            Checkbox(
+                checked = showCoverAddress,
+                onCheckedChange = onToggleCoverAddress,
+                modifier = Modifier.testTag("studio_cover_address_checkbox")
+            )
+            Column(Modifier.weight(1f)) {
+                Text(
+                    "পাতা-১ প্রচ্ছদে বিদ্যালয়ের ঠিকানা দেখান",
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = SlateText
+                )
+                Text(
+                    "বিদ্যালয়ের নামের নিচে ছোট ফন্টে দেখাবে",
+                    fontSize = 9.5.sp,
+                    color = SlateMuted
+                )
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            OutlinedTextField(
+                value = addressDraft,
+                onValueChange = { addressDraft = it },
+                label = { Text("বিদ্যালয়ের ঠিকানা", fontSize = 11.sp) },
+                placeholder = { Text("যেমন: আলফাডাঙ্গা, ফরিদপুর", fontSize = 11.sp) },
+                singleLine = true,
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("studio_address_input")
+            )
+            val trimmedDraft = addressDraft.trim()
+            if (trimmedDraft != settings.schoolAddress.trim()) {
+                Button(
+                    onClick = { onSaveAddress(trimmedDraft) },
+                    colors = ButtonDefaults.buttonColors(containerColor = TealPrimary),
+                    shape = RoundedCornerShape(8.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                    modifier = Modifier
+                        .height(44.dp)
+                        .testTag("studio_save_address_btn")
+                ) {
+                    Text("সংরক্ষণ", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+
+    StudioCompactGroupCard(title = "পৃষ্ঠার ভাঁজ-রেখা") {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { onToggleFoldGuide(!showFoldGuide) }
+        ) {
+            Checkbox(
+                checked = showFoldGuide,
+                onCheckedChange = onToggleFoldGuide,
+                modifier = Modifier.testTag("studio_fold_guide_checkbox")
+            )
+            Text("মাঝখানের ভাঁজ-রেখা দেখান (A4 → A5)", fontSize = 11.5.sp, color = SlateText)
+        }
+    }
+}
+
+@Composable
+private fun StudioSingleTermInfoAndSigTab(
+    visible: Boolean,
+    settings: Settings,
+    establishedYear: String,
+    showHeadmasterSignature: Boolean,
+    onSaveAddress: (String) -> Unit,
+    onSaveEstablishedYear: (String) -> Unit,
+    onToggleHeadmasterSignature: (Boolean) -> Unit
+) {
+    var addressDraft by remember(visible, settings.schoolAddress) {
+        mutableStateOf(settings.schoolAddress)
+    }
+    var estdDraft by remember(visible, establishedYear) {
+        mutableStateOf(establishedYear)
+    }
+
+    StudioCompactGroupCard(title = "বিদ্যালয়ের ঠিকানা ও স্থাপিত সাল") {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            OutlinedTextField(
+                value = addressDraft,
+                onValueChange = { addressDraft = it },
+                label = { Text("বিদ্যালয়ের ঠিকানা", fontSize = 11.sp) },
+                placeholder = { Text("যেমন: উপজেলা: আলফাডাঙ্গা, জেলা: ফরিদপুর।", fontSize = 11.sp) },
+                singleLine = true,
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("studio_address_input")
+            )
+            val trimmedAddr = addressDraft.trim()
+            if (trimmedAddr != settings.schoolAddress.trim()) {
+                Button(
+                    onClick = { onSaveAddress(trimmedAddr) },
+                    colors = ButtonDefaults.buttonColors(containerColor = TealPrimary),
+                    shape = RoundedCornerShape(8.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                    modifier = Modifier
+                        .height(44.dp)
+                        .testTag("studio_save_address_btn")
+                ) {
+                    Text("সংরক্ষণ", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            OutlinedTextField(
+                value = estdDraft,
+                onValueChange = { estdDraft = it },
+                label = { Text("স্থাপিত সাল (ঐচ্ছিক)", fontSize = 11.sp) },
+                placeholder = { Text("যেমন: ১৯৭৩ খ্রি.", fontSize = 11.sp) },
+                singleLine = true,
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("studio_estd_input")
+            )
+            val trimmedEstd = estdDraft.trim()
+            if (trimmedEstd != establishedYear.trim()) {
+                Button(
+                    onClick = { onSaveEstablishedYear(trimmedEstd) },
+                    colors = ButtonDefaults.buttonColors(containerColor = TealPrimary),
+                    shape = RoundedCornerShape(8.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                    modifier = Modifier
+                        .height(44.dp)
+                        .testTag("studio_save_estd_btn")
+                ) {
+                    Text("সংরক্ষণ", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+
+    StudioCompactGroupCard(title = "স্বাক্ষর প্রদর্শন") {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { onToggleHeadmasterSignature(!showHeadmasterSignature) }
+        ) {
+            Checkbox(
+                checked = showHeadmasterSignature,
+                onCheckedChange = onToggleHeadmasterSignature,
+                modifier = Modifier.testTag("studio_single_term_hm_sig_checkbox")
+            )
+            Column(Modifier.weight(1f)) {
+                Text(
+                    "প্রধান শিক্ষকের সংরক্ষিত স্বাক্ষর দেখান",
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = SlateText
+                )
+                Text(
+                    "সংরক্ষিত স্বাক্ষর না থাকলে ফাঁকা স্বাক্ষর লাইন দেখাবে",
+                    fontSize = 9.5.sp,
+                    color = SlateMuted
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun StudioBookletMarksAndSummaryTab(
+    includeClassHighest: Boolean,
+    includeSummaryTable: Boolean,
+    summaryColumns: List<ReportSummaryColumn>,
+    onToggleClassHighest: (Boolean) -> Unit,
+    onToggleSummaryTable: (Boolean) -> Unit,
+    onUpdateSummaryColumns: (List<ReportSummaryColumn>) -> Unit
+) {
+    StudioCompactGroupCard(title = "৩য় পৃষ্ঠার সর্বোচ্চ গড় নম্বর") {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { onToggleClassHighest(!includeClassHighest) }
+        ) {
+            Checkbox(
+                checked = includeClassHighest,
+                onCheckedChange = onToggleClassHighest,
+                modifier = Modifier.testTag("studio_class_highest_checkbox")
+            )
+            Column(Modifier.weight(1f)) {
+                Text("৩য় পৃষ্ঠায় 'সর্বোচ্চ গড় নম্বর' কলাম যোগ করুন", fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+                Text(
+                    "চূড়ান্ত ফলাফলের অধীনে সর্বোচ্চ গড় নম্বর দেখাবে",
+                    fontSize = 9.5.sp,
+                    color = SlateMuted
+                )
+            }
+        }
+    }
+
+    SummaryTableConfigCard(
+        includeSummaryTable = includeSummaryTable,
+        selectedColumns = summaryColumns,
+        onToggleInclude = onToggleSummaryTable,
+        onUpdateColumns = onUpdateSummaryColumns,
+        initiallyExpanded = true,
+        collapsibleWhenEnabled = false,
+        testTagPrefix = "studio_summary"
+    )
+}
+
+@Composable
+private fun StudioCompactGroupCard(
+    title: String,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Surface(
+        color = SlateBg.copy(alpha = 0.65f),
+        border = BorderStroke(1.dp, SlateOutline.copy(alpha = 0.85f)),
+        shape = RoundedCornerShape(10.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Text(
+                text = title,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                color = TealDark
+            )
+            content()
+        }
+    }
+}
+
+@Composable
+private fun StudioCompactPillChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    testTag: String
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(8.dp),
+        color = if (selected) TealSoft else MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, if (selected) TealPrimary else SlateOutline),
+        modifier = Modifier
+            .height(30.dp)
+            .testTag(testTag)
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.padding(horizontal = 10.dp)
+        ) {
+            Text(
+                text = label,
+                fontSize = 11.sp,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                color = if (selected) TealDark else SlateText,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
+    }
+}
