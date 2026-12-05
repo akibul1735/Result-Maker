@@ -109,6 +109,7 @@ import com.kgps.result.ReportCardDesign
 import com.kgps.result.ReportSummaryColumn
 import com.kgps.result.Settings
 import com.kgps.result.SignatureHubStore
+import com.kgps.result.SingleTermFontConfig
 import com.kgps.result.SingleTermReportPdfGen
 import com.kgps.result.SingleTermWatermarkConfig
 import com.kgps.result.Student
@@ -234,6 +235,7 @@ private data class SingleTermPageRenderKey(
     val showHeadmasterSignature: Boolean,
     val showClassTeacherSignature: Boolean,
     val watermarkConfig: SingleTermWatermarkConfig,
+    val fontConfig: SingleTermFontConfig,
     val signatureVersion: Int,
     val signatureBmp: Bitmap?,
     val classTeacherSigBmp: Bitmap?,
@@ -270,6 +272,8 @@ fun ReportStudioScreen(
     onToggleSingleTermClassTeacherSignature: (Boolean) -> Unit = {},
     singleTermWatermarkConfig: SingleTermWatermarkConfig = SingleTermWatermarkConfig(),
     onUpdateSingleTermWatermarkConfig: (SingleTermWatermarkConfig) -> Unit = {},
+    singleTermFontConfig: SingleTermFontConfig = SingleTermFontConfig(),
+    onUpdateSingleTermFontConfig: (SingleTermFontConfig) -> Unit = {},
     bookletShowHeadmasterSignature: Boolean = false,
     onToggleBookletHeadmasterSignature: (Boolean) -> Unit = {},
     bookletShowClassTeacherSignature: Boolean = false,
@@ -804,6 +808,7 @@ fun ReportStudioScreen(
                                 showHeadmasterSignature = singleTermShowHeadmasterSignature,
                                 showClassTeacherSignature = singleTermShowClassTeacherSignature,
                                 watermarkConfig = singleTermWatermarkConfig,
+                                fontConfig = singleTermFontConfig,
                                 signatureVersion = signatureVersion,
                                 signatureBmp = signatureBmp,
                                 classTeacherSigBmp = classTeacherSigBmp,
@@ -834,6 +839,7 @@ fun ReportStudioScreen(
                                             customWatermarkBitmap = customWatermarkBmp,
                                             showClassTeacherSignature = singleTermShowClassTeacherSignature,
                                             classTeacherSignatureBitmap = classTeacherSigBmp,
+                                            fontConfig = singleTermFontConfig,
                                             scale = inlineBaseScale
                                         )
                                     },
@@ -855,7 +861,8 @@ fun ReportStudioScreen(
                                             watermarkConfig = singleTermWatermarkConfig,
                                             customWatermarkBitmap = customWatermarkBmp,
                                             showClassTeacherSignature = singleTermShowClassTeacherSignature,
-                                            classTeacherSignatureBitmap = classTeacherSigBmp
+                                            classTeacherSignatureBitmap = classTeacherSigBmp,
+                                            fontConfig = singleTermFontConfig
                                         )
                                     },
                                     zoomScale = zoomScale,
@@ -1125,6 +1132,8 @@ fun ReportStudioScreen(
                     onToggleSingleTermClassTeacherSignature = onToggleSingleTermClassTeacherSignature,
                     singleTermWatermarkConfig = singleTermWatermarkConfig,
                     onUpdateSingleTermWatermarkConfig = onUpdateSingleTermWatermarkConfig,
+                    singleTermFontConfig = singleTermFontConfig,
+                    onUpdateSingleTermFontConfig = onUpdateSingleTermFontConfig,
                     onWatermarkImageChanged = onSignaturesChanged,
                     bookletShowHeadmasterSignature = bookletShowHeadmasterSignature,
                     onToggleBookletHeadmasterSignature = onToggleBookletHeadmasterSignature,
@@ -1623,9 +1632,17 @@ fun ReportStudioScreen(
         var fsScale by remember(reportDesign, pageView, singleTermReportTerm) { mutableFloatStateOf(1f) }
         var fsPan by remember(reportDesign, pageView, singleTermReportTerm) { mutableStateOf(Offset.Zero) }
         var fsBoxSize by remember { mutableStateOf(IntSize.Zero) }
+        var showFsSettings by remember { mutableStateOf(false) }
+        var fsViewportHeightPx by remember { mutableIntStateOf(0) }
 
         Dialog(
-            onDismissRequest = { showFullscreenPreview = false },
+            onDismissRequest = {
+                if (showFsSettings) {
+                    showFsSettings = false
+                } else {
+                    showFullscreenPreview = false
+                }
+            },
             properties = DialogProperties(usePlatformDefaultWidth = false)
         ) {
             Surface(
@@ -1683,22 +1700,66 @@ fun ReportStudioScreen(
                             ) {
                                 Icon(Icons.Rounded.Add, contentDescription = "জুম ইন")
                             }
+                            Surface(
+                                onClick = { showFsSettings = !showFsSettings },
+                                shape = RoundedCornerShape(8.dp),
+                                color = if (showFsSettings) TealPrimary else TealSoft,
+                                border = BorderStroke(1.dp, if (showFsSettings) TealPrimary else TealContainer),
+                                modifier = Modifier
+                                    .height(34.dp)
+                                    .testTag("studio_fullscreen_settings_btn")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Tune,
+                                        contentDescription = "সেটিংস",
+                                        tint = if (showFsSettings) Color.White else TealPrimary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        "সেটিংস",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (showFsSettings) Color.White else TealPrimary
+                                    )
+                                }
+                            }
                             IconButton(
-                                onClick = { showFullscreenPreview = false },
-                                modifier = Modifier.size(36.dp)
+                                onClick = {
+                                    showFsSettings = false
+                                    showFullscreenPreview = false
+                                },
+                                modifier = Modifier.size(36.dp).testTag("studio_fullscreen_close_btn")
                             ) {
                                 Icon(Icons.Rounded.Close, contentDescription = "বন্ধ করুন")
                             }
                         }
                     }
 
-                    Box(
+                    BoxWithConstraints(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxWidth()
-                            .background(SlateBg)
-                            .clipToBounds()
-                            .onSizeChanged { fsBoxSize = it }
+                            .onSizeChanged { fsViewportHeightPx = it.height }
+                    ) {
+                        val maxFsPanelHeight = (maxHeight * 0.90f).coerceAtLeast(240.dp)
+                        val fsOverlayTargetHeight = if (fsViewportHeightPx > 0) {
+                            with(density) { (fsViewportHeightPx * panelHeightFraction).toDp() }
+                                .coerceIn(170.dp, maxFsPanelHeight)
+                        } else {
+                            (maxHeight * panelHeightFraction).coerceIn(170.dp, maxFsPanelHeight)
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(SlateBg)
+                                .clipToBounds()
+                                .onSizeChanged { fsBoxSize = it }
                             .pointerInput(reportDesign, pageView, singleTermReportTerm, fsBoxSize) {
                                 awaitEachGesture {
                                     awaitFirstDown(requireUnconsumed = false)
@@ -1919,6 +1980,7 @@ fun ReportStudioScreen(
                                 showHeadmasterSignature = singleTermShowHeadmasterSignature,
                                 showClassTeacherSignature = singleTermShowClassTeacherSignature,
                                 watermarkConfig = singleTermWatermarkConfig,
+                                fontConfig = singleTermFontConfig,
                                 signatureVersion = signatureVersion,
                                 signatureBmp = signatureBmp,
                                 classTeacherSigBmp = classTeacherSigBmp,
@@ -1949,6 +2011,7 @@ fun ReportStudioScreen(
                                             customWatermarkBitmap = customWatermarkBmp,
                                             showClassTeacherSignature = singleTermShowClassTeacherSignature,
                                             classTeacherSignatureBitmap = classTeacherSigBmp,
+                                            fontConfig = singleTermFontConfig,
                                             scale = fsBaseScale
                                         )
                                     },
@@ -1970,7 +2033,8 @@ fun ReportStudioScreen(
                                             watermarkConfig = singleTermWatermarkConfig,
                                             customWatermarkBitmap = customWatermarkBmp,
                                             showClassTeacherSignature = singleTermShowClassTeacherSignature,
-                                            classTeacherSignatureBitmap = classTeacherSigBmp
+                                            classTeacherSignatureBitmap = classTeacherSigBmp,
+                                            fontConfig = singleTermFontConfig
                                         )
                                     },
                                     zoomScale = fsScale,
@@ -2055,6 +2119,70 @@ fun ReportStudioScreen(
                                 )
                             }
                         }
+                        }
+
+                        ReportStudioCompactSettingsOverlay(
+                            visible = showFsSettings,
+                            reportDesign = reportDesign,
+                            settings = settings,
+                            showFoldGuide = showFoldGuide,
+                            onToggleFoldGuide = { showFoldGuide = it },
+                            showCoverAddress = showCoverAddress,
+                            onToggleCoverAddress = onToggleCoverAddress,
+                            onSaveCoverAddress = onSaveCoverAddress,
+                            includeClassHighest = includeClassHighest,
+                            onToggleClassHighest = onToggleClassHighest,
+                            includeSummaryTable = includeSummaryTable,
+                            summaryColumns = summaryColumns,
+                            onToggleSummaryTable = onToggleSummaryTable,
+                            onUpdateSummaryColumns = onUpdateSummaryColumns,
+                            singleTermEstablishedYear = singleTermEstablishedYear,
+                            onSaveSingleTermEstablishedYear = onSaveSingleTermEstablishedYear,
+                            singleTermShowHeadmasterSignature = singleTermShowHeadmasterSignature,
+                            onToggleSingleTermHeadmasterSignature = onToggleSingleTermHeadmasterSignature,
+                            singleTermShowClassTeacherSignature = singleTermShowClassTeacherSignature,
+                            onToggleSingleTermClassTeacherSignature = onToggleSingleTermClassTeacherSignature,
+                            singleTermWatermarkConfig = singleTermWatermarkConfig,
+                            onUpdateSingleTermWatermarkConfig = onUpdateSingleTermWatermarkConfig,
+                            singleTermFontConfig = singleTermFontConfig,
+                            onUpdateSingleTermFontConfig = onUpdateSingleTermFontConfig,
+                            onWatermarkImageChanged = onSignaturesChanged,
+                            bookletShowHeadmasterSignature = bookletShowHeadmasterSignature,
+                            onToggleBookletHeadmasterSignature = onToggleBookletHeadmasterSignature,
+                            bookletShowClassTeacherSignature = bookletShowClassTeacherSignature,
+                            onToggleBookletClassTeacherSignature = onToggleBookletClassTeacherSignature,
+                            activeStudentClassId = active.cls,
+                            signatureVersion = signatureVersion,
+                            onOpenSignatureHub = { clsId ->
+                                showFsSettings = false
+                                showFullscreenPreview = false
+                                onOpenSignatureHub(clsId)
+                            },
+                            onUpdateSettings = onUpdateSettings,
+                            panelHeight = fsOverlayTargetHeight,
+                            panelHeightFraction = panelHeightFraction,
+                            previewViewportHeightPx = fsViewportHeightPx,
+                            onDragHeightDelta = { dragAmount ->
+                                val denom = if (fsViewportHeightPx > 0) {
+                                    fsViewportHeightPx.toFloat()
+                                } else {
+                                    600f
+                                }
+                                panelHeightFraction = (panelHeightFraction - dragAmount / denom)
+                                    .coerceIn(0.18f, 0.94f)
+                            },
+                            onDragFinished = {
+                                if (panelHeightFraction < 0.24f) {
+                                    showFsSettings = false
+                                    panelHeightFraction = 0.50f
+                                }
+                            },
+                            onToggleExpandShrink = {
+                                panelHeightFraction = if (panelHeightFraction >= 0.72f) 0.50f else 0.85f
+                            },
+                            onClose = { showFsSettings = false },
+                            modifier = Modifier.align(Alignment.BottomCenter)
+                        )
                     }
 
                     Surface(

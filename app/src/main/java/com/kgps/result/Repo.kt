@@ -52,6 +52,7 @@ data class ReportBackupPrefs(
     val singleTermShowHeadmasterSignature: Boolean = true,
     val singleTermShowClassTeacherSignature: Boolean = true,
     val singleTermWatermarkConfig: SingleTermWatermarkConfig = SingleTermWatermarkConfig(),
+    val singleTermFontConfig: SingleTermFontConfig = SingleTermFontConfig(),
     val bookletShowHeadmasterSignature: Boolean = false,
     val bookletShowClassTeacherSignature: Boolean = false
 )
@@ -286,6 +287,7 @@ object Repo {
                 singleTermShowHeadmasterSignature = rpObj.optBoolean("singleTermShowHeadmasterSignature", true),
                 singleTermShowClassTeacherSignature = rpObj.optBoolean("singleTermShowClassTeacherSignature", true),
                 singleTermWatermarkConfig = SingleTermWatermarkConfig.fromJsonObject(rpObj.optJSONObject("singleTermWatermarkConfig")),
+                singleTermFontConfig = SingleTermFontConfig.fromJsonObject(rpObj.optJSONObject("singleTermFontConfig")),
                 bookletShowHeadmasterSignature = rpObj.optBoolean("bookletShowHeadmasterSignature", false),
                 bookletShowClassTeacherSignature = rpObj.optBoolean("bookletShowClassTeacherSignature", false)
             )
@@ -372,6 +374,11 @@ object Repo {
             if (!rawWm.isNullOrBlank()) SingleTermWatermarkConfig.fromJsonObject(JSONObject(rawWm))
             else SingleTermWatermarkConfig()
         }.getOrDefault(SingleTermWatermarkConfig())
+        val rawFont = rp.getString("single_term_font_json", null)
+        val fontCfg = runCatching {
+            if (!rawFont.isNullOrBlank()) SingleTermFontConfig.fromJsonObject(JSONObject(rawFont))
+            else SingleTermFontConfig()
+        }.getOrDefault(SingleTermFontConfig())
         return ReportBackupPrefs(
             includeClassHighest = rp.getBoolean("include_class_highest", false),
             includeSummaryTable = rp.getBoolean("include_summary_table", false),
@@ -383,6 +390,7 @@ object Repo {
             singleTermShowHeadmasterSignature = rp.getBoolean("single_term_show_hm_sig", true),
             singleTermShowClassTeacherSignature = rp.getBoolean("single_term_show_ct_sig", true),
             singleTermWatermarkConfig = wmCfg,
+            singleTermFontConfig = fontCfg,
             bookletShowHeadmasterSignature = rp.getBoolean("booklet_show_hm_sig", false),
             bookletShowClassTeacherSignature = rp.getBoolean("booklet_show_ct_sig", false)
         )
@@ -402,6 +410,7 @@ object Repo {
         put("singleTermShowHeadmasterSignature", prefs.singleTermShowHeadmasterSignature)
         put("singleTermShowClassTeacherSignature", prefs.singleTermShowClassTeacherSignature)
         put("singleTermWatermarkConfig", prefs.singleTermWatermarkConfig.toJsonObject())
+        put("singleTermFontConfig", prefs.singleTermFontConfig.toJsonObject())
         put("bookletShowHeadmasterSignature", prefs.bookletShowHeadmasterSignature)
         put("bookletShowClassTeacherSignature", prefs.bookletShowClassTeacherSignature)
     }
@@ -431,6 +440,7 @@ object Repo {
             singleTermShowHeadmasterSignature = obj.optBoolean("singleTermShowHeadmasterSignature", true),
             singleTermShowClassTeacherSignature = obj.optBoolean("singleTermShowClassTeacherSignature", true),
             singleTermWatermarkConfig = SingleTermWatermarkConfig.fromJsonObject(obj.optJSONObject("singleTermWatermarkConfig")),
+            singleTermFontConfig = SingleTermFontConfig.fromJsonObject(obj.optJSONObject("singleTermFontConfig")),
             bookletShowHeadmasterSignature = obj.optBoolean("bookletShowHeadmasterSignature", false),
             bookletShowClassTeacherSignature = obj.optBoolean("bookletShowClassTeacherSignature", false)
         )
@@ -462,6 +472,7 @@ object Repo {
             .putBoolean("single_term_show_hm_sig", prefs.singleTermShowHeadmasterSignature)
             .putBoolean("single_term_show_ct_sig", prefs.singleTermShowClassTeacherSignature)
             .putString("single_term_watermark_json", prefs.singleTermWatermarkConfig.toJsonObject().toString())
+            .putString("single_term_font_json", prefs.singleTermFontConfig.toJsonObject().toString())
             .putBoolean("booklet_show_hm_sig", prefs.bookletShowHeadmasterSignature)
             .putBoolean("booklet_show_ct_sig", prefs.bookletShowClassTeacherSignature)
             .putLong(KEY_REPORT_PREFS_UPDATED_AT_MS, updatedAtMs)

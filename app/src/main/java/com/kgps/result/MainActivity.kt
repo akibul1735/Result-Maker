@@ -782,6 +782,7 @@ fun ResultMakerWorkspace(
     val singleTermShowHeadmasterSignature by vm.singleTermShowHeadmasterSignature.collectAsStateWithLifecycle()
     val singleTermShowClassTeacherSignature by vm.singleTermShowClassTeacherSignature.collectAsStateWithLifecycle()
     val singleTermWatermarkConfig by vm.singleTermWatermarkConfig.collectAsStateWithLifecycle()
+    val singleTermFontConfig by vm.singleTermFontConfig.collectAsStateWithLifecycle()
     val bookletShowHeadmasterSignature by vm.bookletShowHeadmasterSignature.collectAsStateWithLifecycle()
     val bookletShowClassTeacherSignature by vm.bookletShowClassTeacherSignature.collectAsStateWithLifecycle()
     val signatureVersion by vm.signatureVersion.collectAsStateWithLifecycle()
@@ -970,7 +971,8 @@ fun ResultMakerWorkspace(
                                     establishedYear = singleTermEstablishedYear,
                                     showHeadmasterSignature = singleTermShowHeadmasterSignature,
                                     watermarkConfig = singleTermWatermarkConfig,
-                                    showClassTeacherSignature = singleTermShowClassTeacherSignature
+                                    showClassTeacherSignature = singleTermShowClassTeacherSignature,
+                                    fontConfig = singleTermFontConfig
                                 )
                             } else {
                                 PdfGen.write(
@@ -1012,7 +1014,8 @@ fun ResultMakerWorkspace(
                 establishedYear = singleTermEstablishedYear,
                 showHeadmasterSignature = singleTermShowHeadmasterSignature,
                 watermarkConfig = singleTermWatermarkConfig,
-                showClassTeacherSignature = singleTermShowClassTeacherSignature
+                showClassTeacherSignature = singleTermShowClassTeacherSignature,
+                fontConfig = singleTermFontConfig
             )
         } else {
             PdfGen.printStudents(
@@ -1508,6 +1511,7 @@ fun ResultMakerWorkspace(
                                     singleTermShowHeadmasterSignature = singleTermShowHeadmasterSignature,
                                     singleTermShowClassTeacherSignature = singleTermShowClassTeacherSignature,
                                     singleTermWatermarkConfig = singleTermWatermarkConfig,
+                                    singleTermFontConfig = singleTermFontConfig,
                                     bookletShowHeadmasterSignature = bookletShowHeadmasterSignature,
                                     bookletShowClassTeacherSignature = bookletShowClassTeacherSignature,
                                     signatureVersion = signatureVersion,
@@ -2226,6 +2230,7 @@ private fun WorkspaceSecondaryToolSection(
     singleTermShowHeadmasterSignature: Boolean,
     singleTermShowClassTeacherSignature: Boolean,
     singleTermWatermarkConfig: SingleTermWatermarkConfig,
+    singleTermFontConfig: SingleTermFontConfig,
     bookletShowHeadmasterSignature: Boolean,
     bookletShowClassTeacherSignature: Boolean,
     signatureVersion: Int,
@@ -2274,6 +2279,8 @@ private fun WorkspaceSecondaryToolSection(
                 onToggleSingleTermClassTeacherSignature = vm::setSingleTermShowClassTeacherSignature,
                 singleTermWatermarkConfig = singleTermWatermarkConfig,
                 onUpdateSingleTermWatermarkConfig = vm::setSingleTermWatermarkConfig,
+                singleTermFontConfig = singleTermFontConfig,
+                onUpdateSingleTermFontConfig = vm::setSingleTermFontConfig,
                 bookletShowHeadmasterSignature = bookletShowHeadmasterSignature,
                 onToggleBookletHeadmasterSignature = vm::setBookletShowHeadmasterSignature,
                 bookletShowClassTeacherSignature = bookletShowClassTeacherSignature,

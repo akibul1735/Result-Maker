@@ -34,6 +34,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Draw
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.UnfoldLess
 import androidx.compose.material.icons.rounded.UnfoldMore
 import androidx.compose.material3.Button
@@ -72,7 +73,9 @@ import com.kgps.result.ReportCardDesign
 import com.kgps.result.ReportSummaryColumn
 import com.kgps.result.Settings
 import com.kgps.result.SignatureHubStore
+import com.kgps.result.SingleTermFontConfig
 import com.kgps.result.SingleTermWatermarkConfig
+import com.kgps.result.bn
 import com.kgps.result.classShortBn
 import com.kgps.result.ui.components.SummaryTableConfigCard
 import com.kgps.result.ui.theme.SlateBg
@@ -82,6 +85,8 @@ import com.kgps.result.ui.theme.SlateText
 import com.kgps.result.ui.theme.TealDark
 import com.kgps.result.ui.theme.TealPrimary
 import com.kgps.result.ui.theme.TealSoft
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 @Composable
 internal fun ReportStudioCompactSettingsOverlay(
@@ -107,6 +112,8 @@ internal fun ReportStudioCompactSettingsOverlay(
     onToggleSingleTermClassTeacherSignature: (Boolean) -> Unit = {},
     singleTermWatermarkConfig: SingleTermWatermarkConfig = SingleTermWatermarkConfig(),
     onUpdateSingleTermWatermarkConfig: (SingleTermWatermarkConfig) -> Unit = {},
+    singleTermFontConfig: SingleTermFontConfig = SingleTermFontConfig(),
+    onUpdateSingleTermFontConfig: (SingleTermFontConfig) -> Unit = {},
     onWatermarkImageChanged: () -> Unit = {},
     bookletShowHeadmasterSignature: Boolean = false,
     onToggleBookletHeadmasterSignature: (Boolean) -> Unit = {},
@@ -310,7 +317,10 @@ internal fun ReportStudioCompactSettingsOverlay(
                     ) {
                         when (selectedTab) {
                             0 -> StudioFontsAndLogoTab(
+                                reportDesign = reportDesign,
                                 settings = settings,
+                                singleTermFontConfig = singleTermFontConfig,
+                                onUpdateSingleTermFontConfig = onUpdateSingleTermFontConfig,
                                 onUpdateSettings = onUpdateSettings
                             )
 
@@ -375,7 +385,10 @@ internal fun ReportStudioCompactSettingsOverlay(
 
 @Composable
 private fun StudioFontsAndLogoTab(
+    reportDesign: ReportCardDesign,
     settings: Settings,
+    singleTermFontConfig: SingleTermFontConfig,
+    onUpdateSingleTermFontConfig: (SingleTermFontConfig) -> Unit,
     onUpdateSettings: (Settings) -> Unit
 ) {
     StudioCompactGroupCard(title = "বাংলা ও ইংরেজি ফন্ট (PDF)") {
@@ -427,6 +440,142 @@ private fun StudioFontsAndLogoTab(
                     testTag = "studio_logo_${logo.id}"
                 )
             }
+        }
+    }
+
+    if (reportDesign == ReportCardDesign.SINGLE_TERM_PORTRAIT) {
+        val isModified = abs(singleTermFontConfig.safeHeaderScale - 1.0f) > 0.02f ||
+            abs(singleTermFontConfig.safeStudentInfoScale - 1.0f) > 0.02f ||
+            abs(singleTermFontConfig.safeTableScale - 1.0f) > 0.02f ||
+            abs(singleTermFontConfig.safeFooterScale - 1.0f) > 0.02f
+
+        StudioCompactGroupCard(title = "একক প্রান্তিক ফন্ট সাইজ (ভাগ অনুযায়ী)") {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState())
+                ) {
+                    listOf(
+                        "ছোট ৯০%" to 0.90f,
+                        "ডিফল্ট ১০০%" to 1.00f,
+                        "বড় ১১৫%" to 1.15f
+                    ).forEach { (label, presetScale) ->
+                        val active = abs(singleTermFontConfig.safeHeaderScale - presetScale) < 0.02f &&
+                            abs(singleTermFontConfig.safeStudentInfoScale - presetScale) < 0.02f &&
+                            abs(singleTermFontConfig.safeTableScale - presetScale) < 0.02f &&
+                            abs(singleTermFontConfig.safeFooterScale - presetScale) < 0.02f
+                        StudioCompactPillChip(
+                            label = label,
+                            selected = active,
+                            onClick = {
+                                onUpdateSingleTermFontConfig(
+                                    SingleTermFontConfig(
+                                        headerScale = presetScale,
+                                        studentInfoScale = presetScale,
+                                        tableScale = presetScale,
+                                        footerScale = presetScale
+                                    )
+                                )
+                            },
+                            testTag = "studio_font_preset_${(presetScale * 100).roundToInt()}"
+                        )
+                    }
+                }
+                if (isModified) {
+                    Spacer(Modifier.width(4.dp))
+                    Surface(
+                        onClick = { onUpdateSingleTermFontConfig(SingleTermFontConfig()) },
+                        color = TealSoft,
+                        border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.35f)),
+                        shape = RoundedCornerShape(6.dp),
+                        modifier = Modifier.testTag("studio_font_size_reset_all_btn")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Icon(Icons.Rounded.RestartAlt, contentDescription = null, tint = TealDark, modifier = Modifier.size(12.dp))
+                            Text("রিসেট", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = TealDark)
+                        }
+                    }
+                }
+            }
+
+            // Section 1: Header & Banner
+            StudioFontPartSliderCard(
+                partTitle = "ভাগ ১: শীর্ষ শিরোনাম, ঠিকানা ও ব্যানার",
+                partSubtitle = "সরকারি শিরোনাম, বিদ্যালয়, ঠিকানা, মূল্যায়ন ব্যানার ও গ্রেড সারণি",
+                value = singleTermFontConfig.safeHeaderScale,
+                onValueChange = { onUpdateSingleTermFontConfig(singleTermFontConfig.copy(headerScale = it)) },
+                tagSuffix = "header"
+            )
+
+            // Section 2: Student Info Row
+            StudioFontPartSliderCard(
+                partTitle = "ভাগ ২: শিক্ষার্থীর তথ্য সারি",
+                partSubtitle = "শিক্ষার্থীর নাম, শ্রেণি, রোল নম্বর ও শিক্ষাবর্ষ",
+                value = singleTermFontConfig.safeStudentInfoScale,
+                onValueChange = { onUpdateSingleTermFontConfig(singleTermFontConfig.copy(studentInfoScale = it)) },
+                tagSuffix = "student_info"
+            )
+
+            // Section 3: Main Marks & Summary Tables
+            StudioFontPartSliderCard(
+                partTitle = "ভাগ ৩: নম্বর ও ফলাফল সারণি",
+                partSubtitle = "মূল নম্বর সারণির কলাম, বিষয় নম্বর, সর্বমোট ও নিচের সারসংক্ষেপ",
+                value = singleTermFontConfig.safeTableScale,
+                onValueChange = { onUpdateSingleTermFontConfig(singleTermFontConfig.copy(tableScale = it)) },
+                tagSuffix = "table"
+            )
+
+            // Section 4: Footer Signatures
+            StudioFontPartSliderCard(
+                partTitle = "ভাগ ৪: স্বাক্ষরের পদবি",
+                partSubtitle = "শ্রেণি শিক্ষক ও প্রধান শিক্ষকের স্বাক্ষর লাইন লেখা",
+                value = singleTermFontConfig.safeFooterScale,
+                onValueChange = { onUpdateSingleTermFontConfig(singleTermFontConfig.copy(footerScale = it)) },
+                tagSuffix = "footer"
+            )
+        }
+    }
+}
+
+@Composable
+private fun StudioFontPartSliderCard(
+    partTitle: String,
+    partSubtitle: String,
+    value: Float,
+    onValueChange: (Float) -> Unit,
+    tagSuffix: String
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, SlateOutline.copy(alpha = 0.7f)),
+        shape = RoundedCornerShape(8.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(partSubtitle, fontSize = 9.sp, color = SlateMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            AdmitCompactSliderControl(
+                label = partTitle,
+                value = value,
+                defaultValue = 1.0f,
+                valueRange = 0.75f..1.40f,
+                snapStep = 0.05f,
+                resetThreshold = 0.03f,
+                valueFormatter = { "${bn((it * 100f).roundToInt().toString())}%" },
+                onValueChange = onValueChange,
+                sliderTestTag = "studio_font_${tagSuffix}_slider",
+                resetTestTag = "studio_font_${tagSuffix}_reset"
+            )
         }
     }
 }

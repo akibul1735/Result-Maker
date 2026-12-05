@@ -502,6 +502,44 @@ data class SingleTermWatermarkConfig(
     }
 }
 
+data class SingleTermFontConfig(
+    val headerScale: Float = 1.0f,
+    val studentInfoScale: Float = 1.0f,
+    val tableScale: Float = 1.0f,
+    val footerScale: Float = 1.0f
+) {
+    val safeHeaderScale: Float get() = headerScale.coerceIn(0.75f, 1.40f)
+    val safeStudentInfoScale: Float get() = studentInfoScale.coerceIn(0.75f, 1.40f)
+    val safeTableScale: Float get() = tableScale.coerceIn(0.75f, 1.40f)
+    val safeFooterScale: Float get() = footerScale.coerceIn(0.75f, 1.40f)
+
+    fun toJsonObject(): org.json.JSONObject = org.json.JSONObject().apply {
+        put("headerScale", safeHeaderScale.toDouble())
+        put("studentInfoScale", safeStudentInfoScale.toDouble())
+        put("tableScale", safeTableScale.toDouble())
+        put("footerScale", safeFooterScale.toDouble())
+    }
+
+    companion object {
+        fun fromJsonObject(obj: org.json.JSONObject?): SingleTermFontConfig {
+            if (obj == null) return SingleTermFontConfig()
+            return SingleTermFontConfig(
+                headerScale = obj.optDouble("headerScale", 1.0).toFloat().coerceIn(0.75f, 1.40f),
+                studentInfoScale = obj.optDouble("studentInfoScale", 1.0).toFloat().coerceIn(0.75f, 1.40f),
+                tableScale = obj.optDouble("tableScale", 1.0).toFloat().coerceIn(0.75f, 1.40f),
+                footerScale = obj.optDouble("footerScale", 1.0).toFloat().coerceIn(0.75f, 1.40f)
+            )
+        }
+
+        fun fromJsonString(raw: String?): SingleTermFontConfig {
+            val trimmed = raw?.trim().orEmpty()
+            if (trimmed.isEmpty()) return SingleTermFontConfig()
+            return runCatching { fromJsonObject(org.json.JSONObject(trimmed)) }
+                .getOrElse { SingleTermFontConfig() }
+        }
+    }
+}
+
 val DEFAULT_SETTINGS = Settings(
     school = "কামারখালী সরকারি প্রাথমিক বিদ্যালয়",
     schoolAddress = "আলফাডাঙ্গা, ফরিদপুর",

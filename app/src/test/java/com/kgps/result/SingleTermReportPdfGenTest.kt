@@ -276,5 +276,77 @@ class SingleTermReportPdfGenTest {
         assertTrue(restored.signatureHubJson!!.contains("আব্দুর রহমান"))
         assertTrue(restored.signatureHubJson!!.contains("ভারপ্রাপ্ত"))
     }
+
+    @Test
+    fun singleTermFontConfigClampsBoundsAndRoundTripsJsonSafely() {
+        val rawExtreme = SingleTermFontConfig(
+            headerScale = 0.25f,
+            studentInfoScale = 2.50f,
+            tableScale = 1.18f,
+            footerScale = 0.05f
+        )
+        assertEquals(0.75f, rawExtreme.safeHeaderScale, 0.001f)
+        assertEquals(1.40f, rawExtreme.safeStudentInfoScale, 0.001f)
+        assertEquals(1.18f, rawExtreme.safeTableScale, 0.001f)
+        assertEquals(0.75f, rawExtreme.safeFooterScale, 0.001f)
+
+        val serialized = rawExtreme.toJsonObject().toString()
+        val parsed = SingleTermFontConfig.fromJsonString(serialized)
+        assertEquals(0.75f, parsed.headerScale, 0.001f)
+        assertEquals(1.40f, parsed.studentInfoScale, 0.001f)
+        assertEquals(1.18f, parsed.tableScale, 0.001f)
+        assertEquals(0.75f, parsed.footerScale, 0.001f)
+
+        assertEquals(SingleTermFontConfig(), SingleTermFontConfig.fromJsonString("corrupt-json"))
+        assertEquals(SingleTermFontConfig(), SingleTermFontConfig.fromJsonString(""))
+    }
+
+    @Test
+    fun singleTermStudentInfoRowCentersHorizontallyWithinBounds() {
+        val pageW = SingleTermReportPdfGen.W.toFloat()
+        val minLeft = 42f
+
+        val normalStart = SingleTermReportPdfGen.computeCenteredRowX(
+            pageWidth = pageW,
+            totalRowWidth = 300f,
+            minLeftX = minLeft
+        )
+        assertEquals((pageW - 300f) / 2f, normalStart, 0.01f)
+        assertEquals(pageW - normalStart, normalStart + 300f, 0.01f)
+
+        val clampedStart = SingleTermReportPdfGen.computeCenteredRowX(
+            pageWidth = pageW,
+            totalRowWidth = 540f,
+            minLeftX = minLeft
+        )
+        assertEquals(minLeft, clampedStart, 0.01f)
+    }
+
+    @Test
+    fun backupJsonRoundTripsSingleTermFontConfig() {
+        val fontCfg = SingleTermFontConfig(
+            headerScale = 1.15f,
+            studentInfoScale = 0.90f,
+            tableScale = 1.25f,
+            footerScale = 0.85f
+        )
+        val prefs = ReportBackupPrefs(
+            reportDesign = ReportCardDesign.SINGLE_TERM_PORTRAIT,
+            singleTermReportTerm = 1,
+            singleTermFontConfig = fontCfg
+        )
+        val backupJson = Repo.toJson(
+            list = emptyList(),
+            st = DEFAULT_SETTINGS,
+            reportPrefs = prefs
+        )
+        val restored = Repo.fromBackupJson(backupJson).reportPrefs
+
+        assertNotNull(restored)
+        assertEquals(1.15f, restored!!.singleTermFontConfig.headerScale, 0.001f)
+        assertEquals(0.90f, restored.singleTermFontConfig.studentInfoScale, 0.001f)
+        assertEquals(1.25f, restored.singleTermFontConfig.tableScale, 0.001f)
+        assertEquals(0.85f, restored.singleTermFontConfig.footerScale, 0.001f)
+    }
 }
 

@@ -513,6 +513,11 @@ class ResultMakerViewModel(
     )
     val singleTermWatermarkConfig: StateFlow<SingleTermWatermarkConfig> = _singleTermWatermarkConfig.asStateFlow()
 
+    private val _singleTermFontConfig = MutableStateFlow(
+        SingleTermFontConfig.fromJsonString(reportPrefs.getString("single_term_font_json", null))
+    )
+    val singleTermFontConfig: StateFlow<SingleTermFontConfig> = _singleTermFontConfig.asStateFlow()
+
     private val _bookletShowHeadmasterSignature = MutableStateFlow(
         reportPrefs.getBoolean("booklet_show_hm_sig", false)
     )
@@ -1485,6 +1490,12 @@ class ResultMakerViewModel(
         LocalDataChangeBus.emitAreaChanged(LocalDataArea.REPORT_PREFS)
     }
 
+    fun setSingleTermFontConfig(cfg: SingleTermFontConfig) {
+        _singleTermFontConfig.value = cfg
+        reportPrefs.edit().putString("single_term_font_json", cfg.toJsonObject().toString()).apply()
+        LocalDataChangeBus.emitAreaChanged(LocalDataArea.REPORT_PREFS)
+    }
+
     fun setBookletShowHeadmasterSignature(enabled: Boolean) {
         _bookletShowHeadmasterSignature.value = enabled
         reportPrefs.edit().putBoolean("booklet_show_hm_sig", enabled).apply()
@@ -2329,6 +2340,7 @@ class ResultMakerViewModel(
             setSingleTermShowHeadmasterSignature(rp.singleTermShowHeadmasterSignature)
             setSingleTermShowClassTeacherSignature(rp.singleTermShowClassTeacherSignature)
             setSingleTermWatermarkConfig(rp.singleTermWatermarkConfig)
+            setSingleTermFontConfig(rp.singleTermFontConfig)
             setBookletShowHeadmasterSignature(rp.bookletShowHeadmasterSignature)
             setBookletShowClassTeacherSignature(rp.bookletShowClassTeacherSignature)
         }
