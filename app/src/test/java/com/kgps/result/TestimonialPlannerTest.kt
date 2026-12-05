@@ -670,4 +670,68 @@ class TestimonialPlannerTest {
             TestimonialPlanner.resolveClassTeacherFooterLines(cfgHiddenClassTeacher, settingsWithTeacher, itemCls = 6)
         )
     }
+
+    @Test
+    fun signatureHubFallbacksIntegrateCleanlyWithoutOverridingCustomTitles() {
+        val settingsWithTeacher = sampleSettings().copy(
+            teachers = mapOf(5 to "নাসরিন সুলতানা")
+        )
+        val defaultTitleCfg = TestimonialConfig(
+            showClassTeacherSignature = true,
+            showSignatureDateLine = true,
+            showSchoolNameInSignature = false,
+            showSchoolAddressInSignature = false,
+            headTeacherTitle = "প্রধান শিক্ষক",
+            headTeacherName = "",
+            classTeacherTitle = "শ্রেণি শিক্ষক",
+            classTeacherName = ""
+        )
+
+        // When using default titles and blank names, Hub fallback supplies both name and Hub designation
+        assertEquals(
+            listOf("স্বাক্ষর ও তারিখ", "ভারপ্রাপ্ত প্রধান শিক্ষক", "মোঃ সোহরাব হোসেন"),
+            TestimonialPlanner.resolveHeadTeacherFooterLines(
+                cfg = defaultTitleCfg,
+                schoolName = "স্কুল",
+                signPlace = "উপজেলা",
+                fallbackHeadTeacherName = "মোঃ সোহরাব হোসেন",
+                fallbackHeadTeacherTitle = "ভারপ্রাপ্ত প্রধান শিক্ষক"
+            )
+        )
+        assertEquals(
+            listOf("স্বাক্ষর ও তারিখ", "শ্রেণি তত্ত্বাবধায়ক", "নাসরিন সুলতানা"),
+            TestimonialPlanner.resolveClassTeacherFooterLines(
+                cfg = defaultTitleCfg,
+                settings = settingsWithTeacher,
+                itemCls = 5,
+                fallbackClassTeacherTitle = "শ্রেণি তত্ত্বাবধায়ক"
+            )
+        )
+
+        // Custom per-template override titles remain respected
+        val customTitleCfg = defaultTitleCfg.copy(
+            headTeacherTitle = "অধ্যক্ষ",
+            classTeacherTitle = "সহকারী শিক্ষক"
+        )
+        assertEquals(
+            listOf("স্বাক্ষর ও তারিখ", "অধ্যক্ষ", "মোঃ সোহরাব হোসেন"),
+            TestimonialPlanner.resolveHeadTeacherFooterLines(
+                cfg = customTitleCfg,
+                schoolName = "স্কুল",
+                signPlace = "উপজেলা",
+                fallbackHeadTeacherName = "মোঃ সোহরাব হোসেন",
+                fallbackHeadTeacherTitle = "ভারপ্রাপ্ত প্রধান শিক্ষক"
+            )
+        )
+        assertEquals(
+            listOf("স্বাক্ষর ও তারিখ", "সহকারী শিক্ষক", "নাসরিন সুলতানা"),
+            TestimonialPlanner.resolveClassTeacherFooterLines(
+                cfg = customTitleCfg,
+                settings = settingsWithTeacher,
+                itemCls = 5,
+                fallbackClassTeacherTitle = "শ্রেণি তত্ত্বাবধায়ক"
+            )
+        )
+    }
 }
+

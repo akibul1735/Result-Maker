@@ -108,7 +108,9 @@ import com.kgps.result.PdfGen
 import com.kgps.result.ReportCardDesign
 import com.kgps.result.ReportSummaryColumn
 import com.kgps.result.Settings
+import com.kgps.result.SignatureHubStore
 import com.kgps.result.SingleTermReportPdfGen
+import com.kgps.result.SingleTermWatermarkConfig
 import com.kgps.result.Student
 import com.kgps.result.bn
 import com.kgps.result.classNameBn
@@ -217,6 +219,9 @@ private data class BookletPageRenderKey(
     val includeClassHighest: Boolean,
     val includeSummaryTable: Boolean,
     val summaryColumns: List<ReportSummaryColumn>,
+    val showHeadmasterSignature: Boolean,
+    val showClassTeacherSignature: Boolean,
+    val signatureVersion: Int,
     val baseRenderScale: Float
 )
 
@@ -227,7 +232,12 @@ private data class SingleTermPageRenderKey(
     val allSchoolStudents: List<Student>,
     val establishedYear: String,
     val showHeadmasterSignature: Boolean,
+    val showClassTeacherSignature: Boolean,
+    val watermarkConfig: SingleTermWatermarkConfig,
+    val signatureVersion: Int,
     val signatureBmp: Bitmap?,
+    val classTeacherSigBmp: Bitmap?,
+    val customWatermarkBmp: Bitmap?,
     val baseRenderScale: Float
 )
 
@@ -256,6 +266,17 @@ fun ReportStudioScreen(
     onSaveSingleTermEstablishedYear: (String) -> Unit = {},
     singleTermShowHeadmasterSignature: Boolean = true,
     onToggleSingleTermHeadmasterSignature: (Boolean) -> Unit = {},
+    singleTermShowClassTeacherSignature: Boolean = true,
+    onToggleSingleTermClassTeacherSignature: (Boolean) -> Unit = {},
+    singleTermWatermarkConfig: SingleTermWatermarkConfig = SingleTermWatermarkConfig(),
+    onUpdateSingleTermWatermarkConfig: (SingleTermWatermarkConfig) -> Unit = {},
+    bookletShowHeadmasterSignature: Boolean = false,
+    onToggleBookletHeadmasterSignature: (Boolean) -> Unit = {},
+    bookletShowClassTeacherSignature: Boolean = false,
+    onToggleBookletClassTeacherSignature: (Boolean) -> Unit = {},
+    signatureVersion: Int = 0,
+    onSignaturesChanged: () -> Unit = {},
+    onOpenSignatureHub: (Int) -> Unit = {},
     onPrintStudent: (Student) -> Unit,
     onExportPdf: (Student) -> Unit,
     onPrintBatch: (List<Student>, String) -> Unit = { list, _ -> list.firstOrNull()?.let(onPrintStudent) },
@@ -335,8 +356,42 @@ fun ReportStudioScreen(
         classStudents.indexOfFirst { it.id == active.id }.coerceAtLeast(0)
     }
 
-    val signatureBmp = remember(showCustomizeSheet, singleTermShowHeadmasterSignature) {
-        if (singleTermShowHeadmasterSignature) AdmitCardLocalStore.loadSignatureBitmap(ctx) else null
+    val signatureBmp = remember(
+        signatureVersion,
+        showCustomizeSheet,
+        singleTermShowHeadmasterSignature,
+        bookletShowHeadmasterSignature
+    ) {
+        if (singleTermShowHeadmasterSignature || bookletShowHeadmasterSignature) {
+            AdmitCardLocalStore.loadSignatureBitmap(ctx)
+        } else {
+            null
+        }
+    }
+    val classTeacherSigBmp = remember(
+        signatureVersion,
+        showCustomizeSheet,
+        active.cls,
+        singleTermShowClassTeacherSignature,
+        bookletShowClassTeacherSignature
+    ) {
+        if (singleTermShowClassTeacherSignature || bookletShowClassTeacherSignature) {
+            SignatureHubStore.loadClassTeacherSignatureBitmap(ctx, active.cls)
+        } else {
+            null
+        }
+    }
+    val customWatermarkBmp = remember(
+        signatureVersion,
+        showCustomizeSheet,
+        singleTermWatermarkConfig.useCustomWatermark,
+        singleTermWatermarkConfig.showWatermark
+    ) {
+        if (singleTermWatermarkConfig.showWatermark && singleTermWatermarkConfig.useCustomWatermark) {
+            SignatureHubStore.loadSingleTermWatermarkBitmap(ctx)
+        } else {
+            null
+        }
     }
 
     val singlePageRatio = (PdfGen.W / 2f) / PdfGen.H.toFloat()
@@ -747,7 +802,12 @@ fun ReportStudioScreen(
                                 allSchoolStudents = allSchoolStudents,
                                 establishedYear = singleTermEstablishedYear,
                                 showHeadmasterSignature = singleTermShowHeadmasterSignature,
+                                showClassTeacherSignature = singleTermShowClassTeacherSignature,
+                                watermarkConfig = singleTermWatermarkConfig,
+                                signatureVersion = signatureVersion,
                                 signatureBmp = signatureBmp,
+                                classTeacherSigBmp = classTeacherSigBmp,
+                                customWatermarkBmp = customWatermarkBmp,
                                 baseRenderScale = inlineBaseScale
                             )
                             Box(
@@ -770,6 +830,10 @@ fun ReportStudioScreen(
                                             establishedYear = singleTermEstablishedYear,
                                             showHeadmasterSignature = singleTermShowHeadmasterSignature,
                                             signatureBitmap = signatureBmp,
+                                            watermarkConfig = singleTermWatermarkConfig,
+                                            customWatermarkBitmap = customWatermarkBmp,
+                                            showClassTeacherSignature = singleTermShowClassTeacherSignature,
+                                            classTeacherSignatureBitmap = classTeacherSigBmp,
                                             scale = inlineBaseScale
                                         )
                                     },
@@ -787,7 +851,11 @@ fun ReportStudioScreen(
                                             srcTopNorm = v0,
                                             srcRightNorm = u1,
                                             srcBottomNorm = v1,
-                                            scale = targetScale
+                                            scale = targetScale,
+                                            watermarkConfig = singleTermWatermarkConfig,
+                                            customWatermarkBitmap = customWatermarkBmp,
+                                            showClassTeacherSignature = singleTermShowClassTeacherSignature,
+                                            classTeacherSignatureBitmap = classTeacherSigBmp
                                         )
                                     },
                                     zoomScale = zoomScale,
@@ -814,6 +882,9 @@ fun ReportStudioScreen(
                                 includeClassHighest = includeClassHighest,
                                 includeSummaryTable = includeSummaryTable,
                                 summaryColumns = summaryColumns,
+                                showHeadmasterSignature = bookletShowHeadmasterSignature,
+                                showClassTeacherSignature = bookletShowClassTeacherSignature,
+                                signatureVersion = signatureVersion,
                                 baseRenderScale = inlineBaseScale
                             )
                             Box(
@@ -838,7 +909,11 @@ fun ReportStudioScreen(
                                             allStudents = allSchoolStudents,
                                             showClassHighest = includeClassHighest,
                                             showSummaryTable = includeSummaryTable,
-                                            summaryColumns = summaryColumns
+                                            summaryColumns = summaryColumns,
+                                            showHeadmasterSignature = bookletShowHeadmasterSignature,
+                                            showClassTeacherSignature = bookletShowClassTeacherSignature,
+                                            headmasterSignatureBitmap = signatureBmp,
+                                            classTeacherSignatureBitmap = classTeacherSigBmp
                                         )
                                     },
                                     renderRegionBitmap = { u0, v0, u1, v1, targetScale ->
@@ -857,7 +932,11 @@ fun ReportStudioScreen(
                                             allStudents = allSchoolStudents,
                                             showClassHighest = includeClassHighest,
                                             showSummaryTable = includeSummaryTable,
-                                            summaryColumns = summaryColumns
+                                            summaryColumns = summaryColumns,
+                                            showHeadmasterSignature = bookletShowHeadmasterSignature,
+                                            showClassTeacherSignature = bookletShowClassTeacherSignature,
+                                            headmasterSignatureBitmap = signatureBmp,
+                                            classTeacherSignatureBitmap = classTeacherSigBmp
                                         )
                                     },
                                     zoomScale = zoomScale,
@@ -879,6 +958,9 @@ fun ReportStudioScreen(
                                 includeClassHighest = includeClassHighest,
                                 includeSummaryTable = includeSummaryTable,
                                 summaryColumns = summaryColumns,
+                                showHeadmasterSignature = bookletShowHeadmasterSignature,
+                                showClassTeacherSignature = bookletShowClassTeacherSignature,
+                                signatureVersion = signatureVersion,
                                 baseRenderScale = inlineBaseScale
                             )
                             val sheet2Key = BookletPageRenderKey(
@@ -891,6 +973,9 @@ fun ReportStudioScreen(
                                 includeClassHighest = includeClassHighest,
                                 includeSummaryTable = includeSummaryTable,
                                 summaryColumns = summaryColumns,
+                                showHeadmasterSignature = bookletShowHeadmasterSignature,
+                                showClassTeacherSignature = bookletShowClassTeacherSignature,
+                                signatureVersion = signatureVersion,
                                 baseRenderScale = inlineBaseScale
                             )
                             Box(
@@ -925,7 +1010,11 @@ fun ReportStudioScreen(
                                                 pageKey = "sheet1",
                                                 showFoldGuide = showFoldGuide,
                                                 scale = inlineBaseScale,
-                                                showCoverAddress = showCoverAddress
+                                                showCoverAddress = showCoverAddress,
+                                                showHeadmasterSignature = bookletShowHeadmasterSignature,
+                                                showClassTeacherSignature = bookletShowClassTeacherSignature,
+                                                headmasterSignatureBitmap = signatureBmp,
+                                                classTeacherSignatureBitmap = classTeacherSigBmp
                                             )
                                         },
                                         renderRegionBitmap = { u0, v0, u1, v1, targetScale ->
@@ -940,7 +1029,11 @@ fun ReportStudioScreen(
                                                 srcBottomNorm = v1,
                                                 scale = targetScale,
                                                 showFoldGuide = showFoldGuide,
-                                                showCoverAddress = showCoverAddress
+                                                showCoverAddress = showCoverAddress,
+                                                showHeadmasterSignature = bookletShowHeadmasterSignature,
+                                                showClassTeacherSignature = bookletShowClassTeacherSignature,
+                                                headmasterSignatureBitmap = signatureBmp,
+                                                classTeacherSignatureBitmap = classTeacherSigBmp
                                             )
                                         },
                                         viewportSize = previewSize,
@@ -1028,6 +1121,18 @@ fun ReportStudioScreen(
                     onSaveSingleTermEstablishedYear = onSaveSingleTermEstablishedYear,
                     singleTermShowHeadmasterSignature = singleTermShowHeadmasterSignature,
                     onToggleSingleTermHeadmasterSignature = onToggleSingleTermHeadmasterSignature,
+                    singleTermShowClassTeacherSignature = singleTermShowClassTeacherSignature,
+                    onToggleSingleTermClassTeacherSignature = onToggleSingleTermClassTeacherSignature,
+                    singleTermWatermarkConfig = singleTermWatermarkConfig,
+                    onUpdateSingleTermWatermarkConfig = onUpdateSingleTermWatermarkConfig,
+                    onWatermarkImageChanged = onSignaturesChanged,
+                    bookletShowHeadmasterSignature = bookletShowHeadmasterSignature,
+                    onToggleBookletHeadmasterSignature = onToggleBookletHeadmasterSignature,
+                    bookletShowClassTeacherSignature = bookletShowClassTeacherSignature,
+                    onToggleBookletClassTeacherSignature = onToggleBookletClassTeacherSignature,
+                    activeStudentClassId = active.cls,
+                    signatureVersion = signatureVersion,
+                    onOpenSignatureHub = onOpenSignatureHub,
                     onUpdateSettings = onUpdateSettings,
                     panelHeight = overlayTargetHeight,
                     panelHeightFraction = panelHeightFraction,
@@ -1673,6 +1778,9 @@ fun ReportStudioScreen(
                                 includeClassHighest = includeClassHighest,
                                 includeSummaryTable = includeSummaryTable,
                                 summaryColumns = summaryColumns,
+                                showHeadmasterSignature = bookletShowHeadmasterSignature,
+                                showClassTeacherSignature = bookletShowClassTeacherSignature,
+                                signatureVersion = signatureVersion,
                                 baseRenderScale = fsBaseScale
                             )
                             val sheet2Key = BookletPageRenderKey(
@@ -1685,6 +1793,9 @@ fun ReportStudioScreen(
                                 includeClassHighest = includeClassHighest,
                                 includeSummaryTable = includeSummaryTable,
                                 summaryColumns = summaryColumns,
+                                showHeadmasterSignature = bookletShowHeadmasterSignature,
+                                showClassTeacherSignature = bookletShowClassTeacherSignature,
+                                signatureVersion = signatureVersion,
                                 baseRenderScale = fsBaseScale
                             )
                             Box(
@@ -1718,7 +1829,11 @@ fun ReportStudioScreen(
                                                 pageKey = "sheet1",
                                                 showFoldGuide = showFoldGuide,
                                                 scale = fsBaseScale,
-                                                showCoverAddress = showCoverAddress
+                                                showCoverAddress = showCoverAddress,
+                                                showHeadmasterSignature = bookletShowHeadmasterSignature,
+                                                showClassTeacherSignature = bookletShowClassTeacherSignature,
+                                                headmasterSignatureBitmap = signatureBmp,
+                                                classTeacherSignatureBitmap = classTeacherSigBmp
                                             )
                                         },
                                         renderRegionBitmap = { u0, v0, u1, v1, targetScale ->
@@ -1733,7 +1848,11 @@ fun ReportStudioScreen(
                                                 srcBottomNorm = v1,
                                                 scale = targetScale,
                                                 showFoldGuide = showFoldGuide,
-                                                showCoverAddress = showCoverAddress
+                                                showCoverAddress = showCoverAddress,
+                                                showHeadmasterSignature = bookletShowHeadmasterSignature,
+                                                showClassTeacherSignature = bookletShowClassTeacherSignature,
+                                                headmasterSignatureBitmap = signatureBmp,
+                                                classTeacherSignatureBitmap = classTeacherSigBmp
                                             )
                                         },
                                         viewportSize = fsBoxSize,
@@ -1798,7 +1917,12 @@ fun ReportStudioScreen(
                                 allSchoolStudents = allSchoolStudents,
                                 establishedYear = singleTermEstablishedYear,
                                 showHeadmasterSignature = singleTermShowHeadmasterSignature,
+                                showClassTeacherSignature = singleTermShowClassTeacherSignature,
+                                watermarkConfig = singleTermWatermarkConfig,
+                                signatureVersion = signatureVersion,
                                 signatureBmp = signatureBmp,
+                                classTeacherSigBmp = classTeacherSigBmp,
+                                customWatermarkBmp = customWatermarkBmp,
                                 baseRenderScale = fsBaseScale
                             )
                             Box(
@@ -1821,6 +1945,10 @@ fun ReportStudioScreen(
                                             establishedYear = singleTermEstablishedYear,
                                             showHeadmasterSignature = singleTermShowHeadmasterSignature,
                                             signatureBitmap = signatureBmp,
+                                            watermarkConfig = singleTermWatermarkConfig,
+                                            customWatermarkBitmap = customWatermarkBmp,
+                                            showClassTeacherSignature = singleTermShowClassTeacherSignature,
+                                            classTeacherSignatureBitmap = classTeacherSigBmp,
                                             scale = fsBaseScale
                                         )
                                     },
@@ -1838,7 +1966,11 @@ fun ReportStudioScreen(
                                             srcTopNorm = v0,
                                             srcRightNorm = u1,
                                             srcBottomNorm = v1,
-                                            scale = targetScale
+                                            scale = targetScale,
+                                            watermarkConfig = singleTermWatermarkConfig,
+                                            customWatermarkBitmap = customWatermarkBmp,
+                                            showClassTeacherSignature = singleTermShowClassTeacherSignature,
+                                            classTeacherSignatureBitmap = classTeacherSigBmp
                                         )
                                     },
                                     zoomScale = fsScale,
@@ -1859,6 +1991,9 @@ fun ReportStudioScreen(
                                 includeClassHighest = includeClassHighest,
                                 includeSummaryTable = includeSummaryTable,
                                 summaryColumns = summaryColumns,
+                                showHeadmasterSignature = bookletShowHeadmasterSignature,
+                                showClassTeacherSignature = bookletShowClassTeacherSignature,
+                                signatureVersion = signatureVersion,
                                 baseRenderScale = fsBaseScale
                             )
                             Box(
@@ -1883,7 +2018,11 @@ fun ReportStudioScreen(
                                             allStudents = allSchoolStudents,
                                             showClassHighest = includeClassHighest,
                                             showSummaryTable = includeSummaryTable,
-                                            summaryColumns = summaryColumns
+                                            summaryColumns = summaryColumns,
+                                            showHeadmasterSignature = bookletShowHeadmasterSignature,
+                                            showClassTeacherSignature = bookletShowClassTeacherSignature,
+                                            headmasterSignatureBitmap = signatureBmp,
+                                            classTeacherSignatureBitmap = classTeacherSigBmp
                                         )
                                     },
                                     renderRegionBitmap = { u0, v0, u1, v1, targetScale ->
@@ -1902,7 +2041,11 @@ fun ReportStudioScreen(
                                             allStudents = allSchoolStudents,
                                             showClassHighest = includeClassHighest,
                                             showSummaryTable = includeSummaryTable,
-                                            summaryColumns = summaryColumns
+                                            summaryColumns = summaryColumns,
+                                            showHeadmasterSignature = bookletShowHeadmasterSignature,
+                                            showClassTeacherSignature = bookletShowClassTeacherSignature,
+                                            headmasterSignatureBitmap = signatureBmp,
+                                            classTeacherSignatureBitmap = classTeacherSigBmp
                                         )
                                     },
                                     zoomScale = fsScale,

@@ -318,7 +318,15 @@ object AdmitCardPdfGen {
             PdfGen.drawMixedText(c, badgeText, leftCenterX, curY, badgeDp, Paint.Align.CENTER)
 
             // Reserve signature area at bottom-right of Left Panel (exact text-width line + clean non-overlapping gaps)
-            val sigLabelText = cfg.headTeacherTitle.trim().ifBlank { "প্রধান শিক্ষকের স্বাক্ষর" }
+            val customHubTitle = ctx?.let {
+                SignatureHubStore.loadHubPrefs(it).headTeacherTitle.trim()
+            }?.takeIf { it.isNotBlank() && it != "প্রধান শিক্ষক" }
+            val rawLocalTitle = cfg.headTeacherTitle.trim()
+            val sigLabelText = when {
+                rawLocalTitle.isNotBlank() && rawLocalTitle != "প্রধান শিক্ষকের স্বাক্ষর" -> rawLocalTitle
+                customHubTitle != null -> customHubTitle
+                else -> "প্রধান শিক্ষকের স্বাক্ষর"
+            }
             val sigLabelDp = PdfGen.dualPaint(
                 ctx,
                 cfg.safeSignatureTitleFontPt * densityScale,

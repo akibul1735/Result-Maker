@@ -90,14 +90,15 @@ internal fun AdmitCardRenderedPage(
     settings: Settings,
     signatureBitmap: Bitmap?,
     renderScale: Float,
+    signatureVersion: Int = 0,
     modifier: Modifier = Modifier,
     pageAlignment: Alignment = Alignment.Center
 ) {
     val bmp by produceState<Bitmap?>(
         initialValue = null,
-        key1 = page,
-        key2 = settings,
-        key3 = signatureBitmap
+        key1 = Triple(page, settings, signatureVersion),
+        key2 = signatureBitmap,
+        key3 = renderScale
     ) {
         value = withContext(Dispatchers.Default) {
             AdmitCardPdfGen.renderPageBitmap(
@@ -152,6 +153,7 @@ internal fun AdmitCardFullscreenDialog(
     initialPageIndex: Int,
     settings: Settings,
     signatureBitmap: Bitmap?,
+    signatureVersion: Int = 0,
     onPageChanged: (Int) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -238,6 +240,7 @@ internal fun AdmitCardFullscreenDialog(
                             settings = settings,
                             signatureBitmap = signatureBitmap,
                             renderScale = 2.2f,
+                            signatureVersion = signatureVersion,
                             modifier = Modifier.graphicsLayer(
                                 scaleX = fsScale,
                                 scaleY = fsScale,

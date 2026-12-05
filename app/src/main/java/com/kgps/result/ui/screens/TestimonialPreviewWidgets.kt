@@ -85,14 +85,15 @@ internal fun TestimonialRenderedPage(
     signatureBitmap: Bitmap?,
     customAssets: TestimonialCustomAssets = TestimonialCustomAssets(),
     renderScale: Float,
+    signatureVersion: Int = 0,
     modifier: Modifier = Modifier,
     pageAlignment: Alignment = Alignment.Center
 ) {
     val bmp by produceState<Bitmap?>(
         initialValue = null,
         key1 = Triple(page, signatureBitmap, customAssets),
-        key2 = settings,
-        key3 = students
+        key2 = Triple(settings, students, signatureVersion),
+        key3 = renderScale
     ) {
         value = withContext(Dispatchers.Default) {
             TestimonialPdfGen.renderPageBitmap(
@@ -152,6 +153,7 @@ internal fun TestimonialFullscreenDialog(
     students: List<Student>,
     signatureBitmap: Bitmap?,
     customAssets: TestimonialCustomAssets = TestimonialCustomAssets(),
+    signatureVersion: Int = 0,
     onPageChanged: (Int) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -240,6 +242,7 @@ internal fun TestimonialFullscreenDialog(
                             signatureBitmap = signatureBitmap,
                             customAssets = customAssets,
                             renderScale = 2.2f,
+                            signatureVersion = signatureVersion,
                             modifier = Modifier.graphicsLayer(
                                 scaleX = fsScale,
                                 scaleY = fsScale,

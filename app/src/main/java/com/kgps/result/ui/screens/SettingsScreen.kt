@@ -47,6 +47,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Draw
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Fingerprint
@@ -122,6 +123,8 @@ import com.kgps.result.PdfGen
 import com.kgps.result.RETURN_MONTH_NAMES_BN
 import com.kgps.result.Repo
 import com.kgps.result.Settings
+import com.kgps.result.SettingsFocusRequest
+import com.kgps.result.SignatureHubStore
 import com.kgps.result.Student
 import com.kgps.result.activeClassIds
 import com.kgps.result.activeSchoolClasses
@@ -180,6 +183,7 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -265,6 +269,10 @@ fun SettingsScreen(
     onClearGeminiApiKey: () -> Unit,
     onSignOut: () -> Unit,
     onShowMessage: (String) -> Unit,
+    signatureVersion: Int = 0,
+    focusRequest: SettingsFocusRequest? = null,
+    onConsumeFocusRequest: () -> Unit = {},
+    onSignatureChanged: () -> Unit = {},
     onBack: () -> Unit
 ) {
     val ctx = LocalContext.current
@@ -279,6 +287,7 @@ fun SettingsScreen(
     var selectedSettingsTab by remember { mutableIntStateOf(0) }
     // All settings groups start collapsed by default
     var expandedGroup by remember { mutableStateOf("") }
+    var highlightedSigClassId by remember { mutableStateOf<Int?>(null) }
     var newFieldLabel by remember { mutableStateOf("") }
     var apiKeyInput by remember(geminiApiKey) { mutableStateOf(geminiApiKey) }
     var showApiKey by remember { mutableStateOf(false) }
@@ -490,6 +499,20 @@ fun SettingsScreen(
                 }
                 .maxByOrNull { it.topInContent }
         }
+    }
+
+    LaunchedEffect(focusRequest) {
+        val req = focusRequest ?: return@LaunchedEffect
+        selectedSettingsTab = req.tabIndex
+        expandedGroup = req.groupKey
+        highlightedSigClassId = req.focusClassId
+        // Give Compose 1-2 frames to lay out the tab and measure trackedGroups
+        delay(120L)
+        val info = trackedGroups[req.groupKey]
+        if (info != null) {
+            scrollState.animateScrollTo(info.topInContent.roundToInt().coerceAtLeast(0))
+        }
+        onConsumeFocusRequest()
     }
 
     @Composable
@@ -1128,6 +1151,36 @@ fun SettingsScreen(
                             }
                         }
                     }
+                }
+            }
+
+            val hmSigReady = remember(signatureVersion) { SignatureHubStore.hasHeadmasterSignature(ctx) }
+            val ctSigCount = remember(signatureVersion) { SignatureHubStore.configuredClassSignatureIds(ctx).size }
+            SettingsTrackedGroup(
+                groupKey = "signatures",
+                title = "স্বাক্ষর হাব (প্রধান ও শ্রেণি শিক্ষক)",
+                subtitle = if (hmSigReady) {
+                    "প্রধান শিক্ষক যুক্ত · ${bn(ctSigCount.toString())}টি শ্রেণির স্বাক্ষর"
+                } else {
+                    "প্রধান ও শ্রেণি শিক্ষকের কমন স্বাক্ষর (সব ডকুমেন্টে)"
+                },
+                badgeText = if (hmSigReady || ctSigCount > 0) "স্বাক্ষর হাব" else "নতুন",
+                icon = Icons.Rounded.Draw,
+                headerTestTag = "settings_group_signatures"
+            ) {
+                TreeBranchItem(isLast = true) {
+                    SettingsSignatureHubContent(
+                        settings = s,
+                        isAdmin = isAdmin,
+                        signatureVersion = signatureVersion,
+                        highlightedClassId = highlightedSigClassId,
+                        onUpdateSettings = { next ->
+                            s = next
+                            onUpdateSettings(next)
+                        },
+                        onSignatureChanged = onSignatureChanged,
+                        onShowMessage = onShowMessage
+                    )
                 }
             }
 

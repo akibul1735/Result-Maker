@@ -149,6 +149,13 @@ data class AiAssistantState(
     val savingClassSheet: Boolean = false
 )
 
+data class SettingsFocusRequest(
+    val groupKey: String,
+    val tabIndex: Int = 0,
+    val focusClassId: Int? = null,
+    val nonce: Long = System.currentTimeMillis()
+)
+
 data class StartupDriveRestorePromptState(
     val discovery: RemoteDriveBackupDiscovery? = null,
     val needsDriveConsentFirst: Boolean = false,
@@ -427,6 +434,13 @@ class ResultMakerViewModel(
     val editReturnSection: StateFlow<NavSection> = _editReturnSection.asStateFlow()
 
     private val _toolReturnSection = MutableStateFlow(NavSection.DASHBOARD)
+    private val _settingsReturnSection = MutableStateFlow<NavSection?>(null)
+
+    private val _settingsFocusRequest = MutableStateFlow<SettingsFocusRequest?>(null)
+    val settingsFocusRequest: StateFlow<SettingsFocusRequest?> = _settingsFocusRequest.asStateFlow()
+
+    private val _signatureVersion = MutableStateFlow(0)
+    val signatureVersion: StateFlow<Int> = _signatureVersion.asStateFlow()
 
     private val _studioStudentId = MutableStateFlow<String?>(null)
     val studioStudentId: StateFlow<String?> = _studioStudentId.asStateFlow()
@@ -488,6 +502,26 @@ class ResultMakerViewModel(
         reportPrefs.getBoolean("single_term_show_hm_sig", true)
     )
     val singleTermShowHeadmasterSignature: StateFlow<Boolean> = _singleTermShowHeadmasterSignature.asStateFlow()
+
+    private val _singleTermShowClassTeacherSignature = MutableStateFlow(
+        reportPrefs.getBoolean("single_term_show_ct_sig", true)
+    )
+    val singleTermShowClassTeacherSignature: StateFlow<Boolean> = _singleTermShowClassTeacherSignature.asStateFlow()
+
+    private val _singleTermWatermarkConfig = MutableStateFlow(
+        SingleTermWatermarkConfig.fromJsonString(reportPrefs.getString("single_term_watermark_json", null))
+    )
+    val singleTermWatermarkConfig: StateFlow<SingleTermWatermarkConfig> = _singleTermWatermarkConfig.asStateFlow()
+
+    private val _bookletShowHeadmasterSignature = MutableStateFlow(
+        reportPrefs.getBoolean("booklet_show_hm_sig", false)
+    )
+    val bookletShowHeadmasterSignature: StateFlow<Boolean> = _bookletShowHeadmasterSignature.asStateFlow()
+
+    private val _bookletShowClassTeacherSignature = MutableStateFlow(
+        reportPrefs.getBoolean("booklet_show_ct_sig", false)
+    )
+    val bookletShowClassTeacherSignature: StateFlow<Boolean> = _bookletShowClassTeacherSignature.asStateFlow()
 
     private val _snackbarMessage = MutableStateFlow<String?>(null)
     val snackbarMessage: StateFlow<String?> = _snackbarMessage.asStateFlow()
@@ -760,7 +794,12 @@ class ResultMakerViewModel(
         // Save local snapshot fast, then schedule modular Drive sync after the user stops editing for idleDelaySec
         viewModelScope.launch {
             LocalDataChangeBus.events
-                .onEach {
+                .onEach { evt ->
+                    if (evt is LocalDataEvent.AreaChanged &&
+                        (evt.area == LocalDataArea.SIGNATURES || evt.area == LocalDataArea.ADMIT_CARD)
+                    ) {
+                        _signatureVersion.value = _signatureVersion.value + 1
+                    }
                     if (modularDriveSyncJob?.isActive == true) {
                         modularDriveSyncJob?.cancel()
                     }
@@ -1162,14 +1201,43 @@ class ResultMakerViewModel(
 
     fun navigate(section: NavSection) {
         if (section == NavSection.SETTINGS && _currentSection.value != NavSection.SETTINGS) {
+            _settingsReturnSection.value = null
             captureToolReturnSection()
+        } else if (section != NavSection.SETTINGS) {
+            _settingsReturnSection.value = null
         }
         _editingStudent.value = null
         _currentSection.value = section
     }
 
+    fun openSignatureHubSettings(focusClassId: Int? = null) {
+        val cur = _currentSection.value
+        if (cur != NavSection.SETTINGS) {
+            _settingsReturnSection.value = cur
+            captureToolReturnSection()
+        }
+        _settingsFocusRequest.value = SettingsFocusRequest(
+            groupKey = "signatures",
+            tabIndex = 0,
+            focusClassId = focusClassId
+        )
+        _editingStudent.value = null
+        _currentSection.value = NavSection.SETTINGS
+    }
+
+    fun consumeSettingsFocusRequest() {
+        _settingsFocusRequest.value = null
+    }
+
+    fun notifySignaturesChanged() {
+        _signatureVersion.value = _signatureVersion.value + 1
+    }
+
     fun navigateBackFromTool() {
-        val target = _toolReturnSection.value
+        val cur = _currentSection.value
+        val directReturn = if (cur == NavSection.SETTINGS) _settingsReturnSection.value else null
+        _settingsReturnSection.value = null
+        val target = directReturn ?: _toolReturnSection.value
         _editingStudent.value = null
         _currentSection.value = target
     }
@@ -1402,6 +1470,31 @@ class ResultMakerViewModel(
     fun setSingleTermShowHeadmasterSignature(enabled: Boolean) {
         _singleTermShowHeadmasterSignature.value = enabled
         reportPrefs.edit().putBoolean("single_term_show_hm_sig", enabled).apply()
+        LocalDataChangeBus.emitAreaChanged(LocalDataArea.REPORT_PREFS)
+    }
+
+    fun setSingleTermShowClassTeacherSignature(enabled: Boolean) {
+        _singleTermShowClassTeacherSignature.value = enabled
+        reportPrefs.edit().putBoolean("single_term_show_ct_sig", enabled).apply()
+        LocalDataChangeBus.emitAreaChanged(LocalDataArea.REPORT_PREFS)
+    }
+
+    fun setSingleTermWatermarkConfig(cfg: SingleTermWatermarkConfig) {
+        _singleTermWatermarkConfig.value = cfg
+        reportPrefs.edit().putString("single_term_watermark_json", cfg.toJsonObject().toString()).apply()
+        LocalDataChangeBus.emitAreaChanged(LocalDataArea.REPORT_PREFS)
+    }
+
+    fun setBookletShowHeadmasterSignature(enabled: Boolean) {
+        _bookletShowHeadmasterSignature.value = enabled
+        reportPrefs.edit().putBoolean("booklet_show_hm_sig", enabled).apply()
+        LocalDataChangeBus.emitAreaChanged(LocalDataArea.REPORT_PREFS)
+    }
+
+    fun setBookletShowClassTeacherSignature(enabled: Boolean) {
+        _bookletShowClassTeacherSignature.value = enabled
+        reportPrefs.edit().putBoolean("booklet_show_ct_sig", enabled).apply()
+        LocalDataChangeBus.emitAreaChanged(LocalDataArea.REPORT_PREFS)
     }
 
     fun openCsvImport(initialText: String = "") {
@@ -2234,7 +2327,12 @@ class ResultMakerViewModel(
             setSingleTermReportTerm(rp.singleTermReportTerm)
             setSingleTermEstablishedYear(rp.singleTermEstablishedYear)
             setSingleTermShowHeadmasterSignature(rp.singleTermShowHeadmasterSignature)
+            setSingleTermShowClassTeacherSignature(rp.singleTermShowClassTeacherSignature)
+            setSingleTermWatermarkConfig(rp.singleTermWatermarkConfig)
+            setBookletShowHeadmasterSignature(rp.bookletShowHeadmasterSignature)
+            setBookletShowClassTeacherSignature(rp.bookletShowClassTeacherSignature)
         }
+        notifySignaturesChanged()
 
         val batchRes = cloudRepo.syncBatchStudents(school.id, prevList, snapshot.students, deleteRemoved = true)
         if (batchRes.isFailure) return batchRes

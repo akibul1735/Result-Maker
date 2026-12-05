@@ -429,11 +429,18 @@ object TestimonialPlanner {
     fun resolveClassTeacherFooterLines(
         cfg: TestimonialConfig,
         settings: Settings,
-        itemCls: Int
+        itemCls: Int,
+        fallbackClassTeacherTitle: String = ""
     ): List<String> {
         if (!cfg.showClassTeacherSignature) return emptyList()
         val ctName = resolveClassTeacherDisplayName(cfg, settings, itemCls)
-        val ctRole = cfg.classTeacherTitle.trim().ifBlank { "শ্রেণি শিক্ষক" }
+        val rawTitle = cfg.classTeacherTitle.trim()
+        val customFallback = fallbackClassTeacherTitle.trim()
+        val ctRole = when {
+            rawTitle.isBlank() -> customFallback.ifBlank { "শ্রেণি শিক্ষক" }
+            rawTitle == "শ্রেণি শিক্ষক" && customFallback.isNotBlank() -> customFallback
+            else -> rawTitle
+        }
         return buildList {
             if (cfg.showSignatureDateLine) {
                 add("স্বাক্ষর ও তারিখ")
@@ -448,10 +455,18 @@ object TestimonialPlanner {
     fun resolveHeadTeacherFooterLines(
         cfg: TestimonialConfig,
         schoolName: String,
-        signPlace: String
+        signPlace: String,
+        fallbackHeadTeacherName: String = "",
+        fallbackHeadTeacherTitle: String = ""
     ): List<String> {
-        val htName = cfg.headTeacherName.trim()
-        val htRole = cfg.headTeacherTitle.trim().ifBlank { "প্রধান শিক্ষক" }
+        val htName = cfg.headTeacherName.trim().ifBlank { fallbackHeadTeacherName.trim() }
+        val rawTitle = cfg.headTeacherTitle.trim()
+        val customFallback = fallbackHeadTeacherTitle.trim()
+        val htRole = when {
+            rawTitle.isBlank() -> customFallback.ifBlank { "প্রধান শিক্ষক" }
+            rawTitle == "প্রধান শিক্ষক" && customFallback.isNotBlank() -> customFallback
+            else -> rawTitle
+        }
         return buildList {
             if (cfg.showSignatureDateLine) {
                 add("স্বাক্ষর ও তারিখ")

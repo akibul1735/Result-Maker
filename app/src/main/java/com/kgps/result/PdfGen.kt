@@ -395,13 +395,28 @@ object PdfGen {
         st: Settings,
         showFoldGuide: Boolean = true,
         scale: Float = 2f,
-        showCoverAddress: Boolean = true
+        showCoverAddress: Boolean = true,
+        showHeadmasterSignature: Boolean = false,
+        showClassTeacherSignature: Boolean = false,
+        headmasterSignatureBitmap: Bitmap? = if (showHeadmasterSignature) AdmitCardLocalStore.loadSignatureBitmap(ctx) else null,
+        classTeacherSignatureBitmap: Bitmap? = if (showClassTeacherSignature) SignatureHubStore.loadClassTeacherSignatureBitmap(ctx, s.cls) else null
     ): Bitmap {
         val bmp = Bitmap.createBitmap((W * scale).toInt(), (H * scale).toInt(), Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         c.drawColor(Color.WHITE)
         c.scale(scale, scale)
-        cover(ctx, c, s, st, showFoldGuide, showCoverAddress)
+        cover(
+            ctx = ctx,
+            c = c,
+            s = s,
+            st = st,
+            showFoldGuide = showFoldGuide,
+            showCoverAddress = showCoverAddress,
+            showHeadmasterSignature = showHeadmasterSignature,
+            showClassTeacherSignature = showClassTeacherSignature,
+            headmasterSignatureBitmap = headmasterSignatureBitmap,
+            classTeacherSignatureBitmap = classTeacherSignatureBitmap
+        )
         return bmp
     }
 
@@ -435,7 +450,11 @@ object PdfGen {
         allStudents: List<Student> = listOf(s),
         showClassHighest: Boolean = false,
         showSummaryTable: Boolean = false,
-        summaryColumns: List<ReportSummaryColumn> = ReportSummaryColumn.DEFAULT_SELECTED
+        summaryColumns: List<ReportSummaryColumn> = ReportSummaryColumn.DEFAULT_SELECTED,
+        showHeadmasterSignature: Boolean = false,
+        showClassTeacherSignature: Boolean = false,
+        headmasterSignatureBitmap: Bitmap? = if (showHeadmasterSignature) AdmitCardLocalStore.loadSignatureBitmap(ctx) else null,
+        classTeacherSignatureBitmap: Bitmap? = if (showClassTeacherSignature) SignatureHubStore.loadClassTeacherSignatureBitmap(ctx, s.cls) else null
     ): Bitmap {
         val baseX = when (pageKey) {
             "p1", "p3" -> FOLD_X
@@ -457,7 +476,18 @@ object PdfGen {
         c.translate(-baseX, 0f)
         c.clipRect(baseX, 0f, baseX + baseW, H.toFloat())
         if (pageKey == "p1" || pageKey == "p4" || pageKey == "sheet1") {
-            cover(ctx, c, s, st, showFoldGuide, showCoverAddress)
+            cover(
+                ctx = ctx,
+                c = c,
+                s = s,
+                st = st,
+                showFoldGuide = showFoldGuide,
+                showCoverAddress = showCoverAddress,
+                showHeadmasterSignature = showHeadmasterSignature,
+                showClassTeacherSignature = showClassTeacherSignature,
+                headmasterSignatureBitmap = headmasterSignatureBitmap,
+                classTeacherSignatureBitmap = classTeacherSignatureBitmap
+            )
         } else {
             marks(ctx, c, s, st, showFoldGuide, allStudents, showClassHighest, showSummaryTable, summaryColumns)
         }
@@ -479,7 +509,11 @@ object PdfGen {
         allStudents: List<Student> = listOf(s),
         showClassHighest: Boolean = false,
         showSummaryTable: Boolean = false,
-        summaryColumns: List<ReportSummaryColumn> = ReportSummaryColumn.DEFAULT_SELECTED
+        summaryColumns: List<ReportSummaryColumn> = ReportSummaryColumn.DEFAULT_SELECTED,
+        showHeadmasterSignature: Boolean = false,
+        showClassTeacherSignature: Boolean = false,
+        headmasterSignatureBitmap: Bitmap? = if (showHeadmasterSignature) AdmitCardLocalStore.loadSignatureBitmap(ctx) else null,
+        classTeacherSignatureBitmap: Bitmap? = if (showClassTeacherSignature) SignatureHubStore.loadClassTeacherSignatureBitmap(ctx, s.cls) else null
     ): Bitmap? {
         val u0 = srcLeftNorm.coerceIn(0f, 1f)
         val v0 = srcTopNorm.coerceIn(0f, 1f)
@@ -515,7 +549,18 @@ object PdfGen {
         c.translate(-srcX, -srcY)
         c.clipRect(baseX, 0f, baseX + baseW, H.toFloat())
         if (pageKey == "p1" || pageKey == "p4" || pageKey == "sheet1") {
-            cover(ctx, c, s, st, showFoldGuide, showCoverAddress)
+            cover(
+                ctx = ctx,
+                c = c,
+                s = s,
+                st = st,
+                showFoldGuide = showFoldGuide,
+                showCoverAddress = showCoverAddress,
+                showHeadmasterSignature = showHeadmasterSignature,
+                showClassTeacherSignature = showClassTeacherSignature,
+                headmasterSignatureBitmap = headmasterSignatureBitmap,
+                classTeacherSignatureBitmap = classTeacherSignatureBitmap
+            )
         } else {
             marks(ctx, c, s, st, showFoldGuide, allStudents, showClassHighest, showSummaryTable, summaryColumns)
         }
@@ -531,14 +576,36 @@ object PdfGen {
         showClassHighest: Boolean = false,
         showSummaryTable: Boolean = false,
         summaryColumns: List<ReportSummaryColumn> = ReportSummaryColumn.DEFAULT_SELECTED,
-        showCoverAddress: Boolean = true
+        showCoverAddress: Boolean = true,
+        showHeadmasterSignature: Boolean = false,
+        showClassTeacherSignature: Boolean = false
     ) {
+        val hmBmp = if (showHeadmasterSignature) AdmitCardLocalStore.loadSignatureBitmap(ctx) else null
+        val ctSigCache = mutableMapOf<Int, Bitmap?>()
         val doc = PdfDocument()
         try {
             var n = 1
             students.forEach { s ->
+                val ctBmp = if (showClassTeacherSignature) {
+                    ctSigCache.getOrPut(s.cls) {
+                        SignatureHubStore.loadClassTeacherSignatureBitmap(ctx, s.cls)
+                    }
+                } else {
+                    null
+                }
                 val p1 = doc.startPage(PdfDocument.PageInfo.Builder(W, H, n++).create())
-                cover(ctx, p1.canvas, s, st, showFoldGuide = false, showCoverAddress = showCoverAddress)
+                cover(
+                    ctx = ctx,
+                    c = p1.canvas,
+                    s = s,
+                    st = st,
+                    showFoldGuide = false,
+                    showCoverAddress = showCoverAddress,
+                    showHeadmasterSignature = showHeadmasterSignature,
+                    showClassTeacherSignature = showClassTeacherSignature,
+                    headmasterSignatureBitmap = hmBmp,
+                    classTeacherSignatureBitmap = ctBmp
+                )
                 doc.finishPage(p1)
 
                 val p2 = doc.startPage(PdfDocument.PageInfo.Builder(W, H, n++).create())
@@ -570,7 +637,9 @@ object PdfGen {
         showClassHighest: Boolean = false,
         showSummaryTable: Boolean = false,
         summaryColumns: List<ReportSummaryColumn> = ReportSummaryColumn.DEFAULT_SELECTED,
-        showCoverAddress: Boolean = true
+        showCoverAddress: Boolean = true,
+        showHeadmasterSignature: Boolean = false,
+        showClassTeacherSignature: Boolean = false
     ) {
         if (students.isEmpty()) return
         val printManager = ctx.getSystemService(Context.PRINT_SERVICE) as? PrintManager ?: return
@@ -614,7 +683,9 @@ object PdfGen {
                             showClassHighest = showClassHighest,
                             showSummaryTable = showSummaryTable,
                             summaryColumns = summaryColumns,
-                            showCoverAddress = showCoverAddress
+                            showCoverAddress = showCoverAddress,
+                            showHeadmasterSignature = showHeadmasterSignature,
+                            showClassTeacherSignature = showClassTeacherSignature
                         )
                     }
                     callback.onWriteFinished(arrayOf(PageRange.ALL_PAGES))
@@ -637,7 +708,11 @@ object PdfGen {
         s: Student,
         st: Settings,
         showFoldGuide: Boolean,
-        showCoverAddress: Boolean = true
+        showCoverAddress: Boolean = true,
+        showHeadmasterSignature: Boolean = false,
+        showClassTeacherSignature: Boolean = false,
+        headmasterSignatureBitmap: Bitmap? = null,
+        classTeacherSignatureBitmap: Bitmap? = null
     ) {
         val f = st.pdfFont
         val fe = st.pdfEnglishFont
@@ -666,6 +741,33 @@ object PdfGen {
             box(ctx, c, s.x["REM_$t"] ?: "", x, y, bCw[1], 66f, 7.5f, f, fe); x += bCw[1]
             for (i in 2..4) {
                 cell(ctx, c, "", x, y, bCw[i], 66f, 9f, false, false, f, fe)
+                val sigBmp = when {
+                    i == 2 && s.hasTerm(t) && showClassTeacherSignature -> classTeacherSignatureBitmap
+                    i == 3 && s.hasTerm(t) && showHeadmasterSignature -> headmasterSignatureBitmap
+                    else -> null
+                }
+                if (sigBmp != null && !sigBmp.isRecycled && sigBmp.width > 0 && sigBmp.height > 0) {
+                    val padX = 5f
+                    val padY = 8f
+                    val boxW = (bCw[i] - padX * 2f).coerceAtLeast(10f)
+                    val boxH = (66f - padY * 2f).coerceAtLeast(10f)
+                    val ratio = sigBmp.width.toFloat() / sigBmp.height.toFloat()
+                    var drawW = boxW
+                    var drawH = drawW / ratio
+                    if (drawH > boxH) {
+                        drawH = boxH
+                        drawW = drawH * ratio
+                    }
+                    val cxCell = x + bCw[i] / 2f
+                    val cyCell = y + 33f
+                    val dst = RectF(
+                        cxCell - drawW / 2f,
+                        cyCell - drawH / 2f,
+                        cxCell + drawW / 2f,
+                        cyCell + drawH / 2f
+                    )
+                    c.drawBitmap(sigBmp, null, dst, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+                }
                 x += bCw[i]
             }
         }

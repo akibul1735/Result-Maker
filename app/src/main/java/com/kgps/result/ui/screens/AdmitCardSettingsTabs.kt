@@ -785,7 +785,8 @@ internal fun AdmitSignatureAndInfoTab(
     onUpdateConfig: (AdmitCardConfig) -> Unit,
     onPickFromGallery: () -> Unit,
     onPickFromFileManager: () -> Unit,
-    onClearSignatureImage: () -> Unit
+    onClearSignatureImage: () -> Unit,
+    onOpenSignatureHub: () -> Unit = {}
 ) {
     var showClearSigConfirm by remember { mutableStateOf(false) }
 
@@ -958,6 +959,26 @@ internal fun AdmitSignatureAndInfoTab(
                 placeholder = "প্রধান শিক্ষকের স্বাক্ষর",
                 testTag = "admit_card_sig_title_input"
             )
+            OutlinedButton(
+                onClick = onOpenSignatureHub,
+                shape = RoundedCornerShape(8.dp),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("admit_open_sig_hub_btn")
+            ) {
+                Icon(Icons.Rounded.Draw, contentDescription = null, modifier = Modifier.size(16.dp), tint = TealPrimary)
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = "মূল সেটিংস (স্বাক্ষর হাব)-এ পরিবর্তন করুন",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = TealDark,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
 
         // 2. Term & Card/Exam Titles

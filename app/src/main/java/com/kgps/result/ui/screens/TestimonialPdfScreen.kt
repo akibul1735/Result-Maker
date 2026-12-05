@@ -153,6 +153,8 @@ fun TestimonialPdfScreen(
     onSaveStudentProfiles: (updatedStudents: List<Student>, nextSettings: Settings) -> Unit = { _, _ -> },
     isAdmin: Boolean = true,
     onSaveClassTeacher: ((clsId: Int, teacherName: String) -> Unit)? = null,
+    signatureVersion: Int = 0,
+    onOpenSignatureHub: (Int) -> Unit = {},
     onBack: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
@@ -196,6 +198,9 @@ fun TestimonialPdfScreen(
     }
     var overrides by remember { mutableStateOf(TestimonialLocalStore.loadOverrides(ctx)) }
     var signatureBitmap by remember { mutableStateOf(AdmitCardLocalStore.loadSignatureBitmap(ctx)) }
+    LaunchedEffect(signatureVersion) {
+        signatureBitmap = AdmitCardLocalStore.loadSignatureBitmap(ctx)
+    }
     var customAssets by remember { mutableStateOf(TestimonialLocalStore.loadCustomAssets(ctx)) }
     var pendingAssetSlot by remember { mutableStateOf<TestimonialAssetSlot?>(null) }
 
@@ -686,6 +691,7 @@ fun TestimonialPdfScreen(
                                     signatureBitmap = signatureBitmap,
                                     customAssets = customAssets,
                                     renderScale = 2.2f,
+                                    signatureVersion = signatureVersion,
                                     pageAlignment = Alignment.TopCenter,
                                     modifier = Modifier.graphicsLayer(
                                         scaleX = previewZoomScale,
@@ -948,7 +954,9 @@ fun TestimonialPdfScreen(
                                             },
                                             onPickCustomAssetFromGallery = { slot -> launchImageGalleryFor(slot) },
                                             onPickCustomAssetFromFiles = { slot -> launchImageFilesFor(slot) },
-                                            onClearCustomAsset = clearCustomAssetSlot
+                                            onClearCustomAsset = clearCustomAssetSlot,
+                                            signatureVersion = signatureVersion,
+                                            onOpenSignatureHub = { onOpenSignatureHub(config.selectedClass) }
                                         )
                                         3 -> TestimonialDesignAndFontTab(
                                             config = config,
@@ -1053,6 +1061,7 @@ fun TestimonialPdfScreen(
             students = students,
             signatureBitmap = signatureBitmap,
             customAssets = customAssets,
+            signatureVersion = signatureVersion,
             onPageChanged = { idx ->
                 scope.launch { pagerState.scrollToPage(idx) }
             },

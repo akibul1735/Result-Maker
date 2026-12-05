@@ -32,6 +32,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Draw
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.UnfoldLess
 import androidx.compose.material.icons.rounded.UnfoldMore
@@ -42,6 +43,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -56,6 +58,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -68,6 +71,9 @@ import com.kgps.result.ENGLISH_PDF_FONT_LIST
 import com.kgps.result.ReportCardDesign
 import com.kgps.result.ReportSummaryColumn
 import com.kgps.result.Settings
+import com.kgps.result.SignatureHubStore
+import com.kgps.result.SingleTermWatermarkConfig
+import com.kgps.result.classShortBn
 import com.kgps.result.ui.components.SummaryTableConfigCard
 import com.kgps.result.ui.theme.SlateBg
 import com.kgps.result.ui.theme.SlateMuted
@@ -97,6 +103,18 @@ internal fun ReportStudioCompactSettingsOverlay(
     onSaveSingleTermEstablishedYear: (String) -> Unit,
     singleTermShowHeadmasterSignature: Boolean,
     onToggleSingleTermHeadmasterSignature: (Boolean) -> Unit,
+    singleTermShowClassTeacherSignature: Boolean = true,
+    onToggleSingleTermClassTeacherSignature: (Boolean) -> Unit = {},
+    singleTermWatermarkConfig: SingleTermWatermarkConfig = SingleTermWatermarkConfig(),
+    onUpdateSingleTermWatermarkConfig: (SingleTermWatermarkConfig) -> Unit = {},
+    onWatermarkImageChanged: () -> Unit = {},
+    bookletShowHeadmasterSignature: Boolean = false,
+    onToggleBookletHeadmasterSignature: (Boolean) -> Unit = {},
+    bookletShowClassTeacherSignature: Boolean = false,
+    onToggleBookletClassTeacherSignature: (Boolean) -> Unit = {},
+    activeStudentClassId: Int = 1,
+    signatureVersion: Int = 0,
+    onOpenSignatureHub: (Int) -> Unit = {},
     onUpdateSettings: (Settings) -> Unit,
     panelHeight: Dp,
     panelHeightFraction: Float,
@@ -109,7 +127,7 @@ internal fun ReportStudioCompactSettingsOverlay(
 ) {
     val tabTitles = remember(reportDesign) {
         if (reportDesign == ReportCardDesign.SINGLE_TERM_PORTRAIT) {
-            listOf("ফন্ট ও লোগো", "ঠিকানা ও স্বাক্ষর")
+            listOf("ফন্ট ও লোগো", "জলছাপ", "ঠিকানা ও স্বাক্ষর")
         } else {
             listOf("ফন্ট ও লোগো", "ঠিকানা ও ভাঁজ", "নম্বর ও সারাংশ")
         }
@@ -297,35 +315,56 @@ internal fun ReportStudioCompactSettingsOverlay(
                             )
 
                             1 -> if (reportDesign == ReportCardDesign.SINGLE_TERM_PORTRAIT) {
-                                StudioSingleTermInfoAndSigTab(
-                                    visible = visible,
-                                    settings = settings,
-                                    establishedYear = singleTermEstablishedYear,
-                                    showHeadmasterSignature = singleTermShowHeadmasterSignature,
-                                    onSaveAddress = onSaveCoverAddress,
-                                    onSaveEstablishedYear = onSaveSingleTermEstablishedYear,
-                                    onToggleHeadmasterSignature = onToggleSingleTermHeadmasterSignature
+                                StudioSingleTermWatermarkTab(
+                                    config = singleTermWatermarkConfig,
+                                    signatureVersion = signatureVersion,
+                                    onUpdateConfig = onUpdateSingleTermWatermarkConfig,
+                                    onWatermarkImageChanged = onWatermarkImageChanged
                                 )
                             } else {
                                 StudioBookletAddressAndFoldTab(
                                     visible = visible,
                                     settings = settings,
+                                    activeStudentClassId = activeStudentClassId,
+                                    signatureVersion = signatureVersion,
                                     showCoverAddress = showCoverAddress,
                                     showFoldGuide = showFoldGuide,
+                                    showHeadmasterSignature = bookletShowHeadmasterSignature,
+                                    showClassTeacherSignature = bookletShowClassTeacherSignature,
                                     onToggleCoverAddress = onToggleCoverAddress,
                                     onSaveAddress = onSaveCoverAddress,
-                                    onToggleFoldGuide = onToggleFoldGuide
+                                    onToggleFoldGuide = onToggleFoldGuide,
+                                    onToggleHeadmasterSignature = onToggleBookletHeadmasterSignature,
+                                    onToggleClassTeacherSignature = onToggleBookletClassTeacherSignature,
+                                    onOpenSignatureHub = onOpenSignatureHub
                                 )
                             }
 
-                            else -> StudioBookletMarksAndSummaryTab(
-                                includeClassHighest = includeClassHighest,
-                                includeSummaryTable = includeSummaryTable,
-                                summaryColumns = summaryColumns,
-                                onToggleClassHighest = onToggleClassHighest,
-                                onToggleSummaryTable = onToggleSummaryTable,
-                                onUpdateSummaryColumns = onUpdateSummaryColumns
-                            )
+                            else -> if (reportDesign == ReportCardDesign.SINGLE_TERM_PORTRAIT) {
+                                StudioSingleTermInfoAndSigTab(
+                                    visible = visible,
+                                    settings = settings,
+                                    activeStudentClassId = activeStudentClassId,
+                                    signatureVersion = signatureVersion,
+                                    establishedYear = singleTermEstablishedYear,
+                                    showHeadmasterSignature = singleTermShowHeadmasterSignature,
+                                    showClassTeacherSignature = singleTermShowClassTeacherSignature,
+                                    onSaveAddress = onSaveCoverAddress,
+                                    onSaveEstablishedYear = onSaveSingleTermEstablishedYear,
+                                    onToggleHeadmasterSignature = onToggleSingleTermHeadmasterSignature,
+                                    onToggleClassTeacherSignature = onToggleSingleTermClassTeacherSignature,
+                                    onOpenSignatureHub = onOpenSignatureHub
+                                )
+                            } else {
+                                StudioBookletMarksAndSummaryTab(
+                                    includeClassHighest = includeClassHighest,
+                                    includeSummaryTable = includeSummaryTable,
+                                    summaryColumns = summaryColumns,
+                                    onToggleClassHighest = onToggleClassHighest,
+                                    onToggleSummaryTable = onToggleSummaryTable,
+                                    onUpdateSummaryColumns = onUpdateSummaryColumns
+                                )
+                            }
                         }
                     }
                 }
@@ -396,12 +435,24 @@ private fun StudioFontsAndLogoTab(
 private fun StudioBookletAddressAndFoldTab(
     visible: Boolean,
     settings: Settings,
+    activeStudentClassId: Int,
+    signatureVersion: Int,
     showCoverAddress: Boolean,
     showFoldGuide: Boolean,
+    showHeadmasterSignature: Boolean,
+    showClassTeacherSignature: Boolean,
     onToggleCoverAddress: (Boolean) -> Unit,
     onSaveAddress: (String) -> Unit,
-    onToggleFoldGuide: (Boolean) -> Unit
+    onToggleFoldGuide: (Boolean) -> Unit,
+    onToggleHeadmasterSignature: (Boolean) -> Unit,
+    onToggleClassTeacherSignature: (Boolean) -> Unit,
+    onOpenSignatureHub: (Int) -> Unit
 ) {
+    val ctx = LocalContext.current
+    val hmReady = remember(signatureVersion) { SignatureHubStore.hasHeadmasterSignature(ctx) }
+    val ctReady = remember(signatureVersion, activeStudentClassId) {
+        SignatureHubStore.hasClassTeacherSignature(ctx, activeStudentClassId)
+    }
     var addressDraft by remember(visible, settings.schoolAddress) {
         mutableStateOf(settings.schoolAddress)
     }
@@ -478,18 +529,81 @@ private fun StudioBookletAddressAndFoldTab(
             Text("মাঝখানের ভাঁজ-রেখা দেখান (A4 → A5)", fontSize = 11.5.sp, color = SlateText)
         }
     }
+
+    StudioCompactGroupCard(title = "ব্যাক কভার (পাতা-৪) ডিজিটাল স্বাক্ষর") {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { onToggleHeadmasterSignature(!showHeadmasterSignature) }
+        ) {
+            Checkbox(
+                checked = showHeadmasterSignature,
+                onCheckedChange = onToggleHeadmasterSignature,
+                modifier = Modifier.testTag("studio_booklet_hm_sig_checkbox")
+            )
+            Column(Modifier.weight(1f)) {
+                Text("প্রধান শিক্ষকের স্বাক্ষর (ডান কলাম)", fontSize = 11.5.sp, fontWeight = FontWeight.Medium, color = SlateText)
+                Text(
+                    if (hmReady) "স্বাক্ষর হাব থেকে যুক্ত আছে" else "স্বাক্ষর ছবি যুক্ত নেই",
+                    fontSize = 9.5.sp,
+                    color = if (hmReady) TealDark else SlateMuted
+                )
+            }
+        }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { onToggleClassTeacherSignature(!showClassTeacherSignature) }
+        ) {
+            Checkbox(
+                checked = showClassTeacherSignature,
+                onCheckedChange = onToggleClassTeacherSignature,
+                modifier = Modifier.testTag("studio_booklet_ct_sig_checkbox")
+            )
+            Column(Modifier.weight(1f)) {
+                Text("শ্রেণি শিক্ষকের স্বাক্ষর (মাঝের কলাম)", fontSize = 11.5.sp, fontWeight = FontWeight.Medium, color = SlateText)
+                Text(
+                    if (ctReady) "${classShortBn(activeStudentClassId, settings)} শ্রেণির স্বাক্ষর যুক্ত আছে" else "${classShortBn(activeStudentClassId, settings)} শ্রেণির স্বাক্ষর নেই",
+                    fontSize = 9.5.sp,
+                    color = if (ctReady) TealDark else SlateMuted
+                )
+            }
+        }
+        OutlinedButton(
+            onClick = { onOpenSignatureHub(activeStudentClassId) },
+            shape = RoundedCornerShape(8.dp),
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 38.dp).testTag("studio_booklet_open_sig_hub_btn")
+        ) {
+            Icon(Icons.Rounded.Draw, contentDescription = null, modifier = Modifier.size(15.dp))
+            Spacer(Modifier.width(5.dp))
+            Text("মূল সেটিংস (স্বাক্ষর হাব)-এ পরিবর্তন করুন", fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
+        }
+    }
 }
 
 @Composable
 private fun StudioSingleTermInfoAndSigTab(
     visible: Boolean,
     settings: Settings,
+    activeStudentClassId: Int,
+    signatureVersion: Int,
     establishedYear: String,
     showHeadmasterSignature: Boolean,
+    showClassTeacherSignature: Boolean,
     onSaveAddress: (String) -> Unit,
     onSaveEstablishedYear: (String) -> Unit,
-    onToggleHeadmasterSignature: (Boolean) -> Unit
+    onToggleHeadmasterSignature: (Boolean) -> Unit,
+    onToggleClassTeacherSignature: (Boolean) -> Unit,
+    onOpenSignatureHub: (Int) -> Unit
 ) {
+    val ctx = LocalContext.current
+    val hmReady = remember(signatureVersion) { SignatureHubStore.hasHeadmasterSignature(ctx) }
+    val ctReady = remember(signatureVersion, activeStudentClassId) {
+        SignatureHubStore.hasClassTeacherSignature(ctx, activeStudentClassId)
+    }
     var addressDraft by remember(visible, settings.schoolAddress) {
         mutableStateOf(settings.schoolAddress)
     }
@@ -561,7 +675,32 @@ private fun StudioSingleTermInfoAndSigTab(
         }
     }
 
-    StudioCompactGroupCard(title = "স্বাক্ষর প্রদর্শন") {
+    StudioCompactGroupCard(title = "স্বাক্ষর প্রদর্শন (স্বাক্ষর হাব)") {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { onToggleClassTeacherSignature(!showClassTeacherSignature) }
+        ) {
+            Checkbox(
+                checked = showClassTeacherSignature,
+                onCheckedChange = onToggleClassTeacherSignature,
+                modifier = Modifier.testTag("studio_single_term_ct_sig_checkbox")
+            )
+            Column(Modifier.weight(1f)) {
+                Text(
+                    "শ্রেণি শিক্ষকের ডিজিটাল স্বাক্ষর দেখান",
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = SlateText
+                )
+                Text(
+                    if (ctReady) "${classShortBn(activeStudentClassId, settings)} শ্রেণির স্বাক্ষর যুক্ত আছে" else "${classShortBn(activeStudentClassId, settings)} শ্রেণির স্বাক্ষর যুক্ত নেই",
+                    fontSize = 9.5.sp,
+                    color = if (ctReady) TealDark else SlateMuted
+                )
+            }
+        }
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
@@ -575,17 +714,27 @@ private fun StudioSingleTermInfoAndSigTab(
             )
             Column(Modifier.weight(1f)) {
                 Text(
-                    "প্রধান শিক্ষকের সংরক্ষিত স্বাক্ষর দেখান",
+                    "প্রধান শিক্ষকের ডিজিটাল স্বাক্ষর দেখান",
                     fontSize = 11.5.sp,
                     fontWeight = FontWeight.Medium,
                     color = SlateText
                 )
                 Text(
-                    "সংরক্ষিত স্বাক্ষর না থাকলে ফাঁকা স্বাক্ষর লাইন দেখাবে",
+                    if (hmReady) "স্বাক্ষর হাব থেকে যুক্ত আছে" else "স্বাক্ষর ছবি যুক্ত নেই",
                     fontSize = 9.5.sp,
-                    color = SlateMuted
+                    color = if (hmReady) TealDark else SlateMuted
                 )
             }
+        }
+        OutlinedButton(
+            onClick = { onOpenSignatureHub(activeStudentClassId) },
+            shape = RoundedCornerShape(8.dp),
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 38.dp).testTag("studio_single_term_open_sig_hub_btn")
+        ) {
+            Icon(Icons.Rounded.Draw, contentDescription = null, modifier = Modifier.size(15.dp))
+            Spacer(Modifier.width(5.dp))
+            Text("মূল সেটিংস (স্বাক্ষর হাব)-এ পরিবর্তন করুন", fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
         }
     }
 }

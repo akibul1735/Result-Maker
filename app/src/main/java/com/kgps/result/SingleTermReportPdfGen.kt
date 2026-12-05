@@ -22,6 +22,7 @@ import java.io.OutputStream
 import java.lang.ref.WeakReference
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 /**
  * একক প্রান্তিক (১ম / ২য় / ৩য় প্রান্তিক) A4 Portrait শিখন অগ্রগতি প্রতিবেদন জেনারেটর।
@@ -177,7 +178,11 @@ object SingleTermReportPdfGen {
         establishedYear: String = "",
         showHeadmasterSignature: Boolean = true,
         signatureBitmap: Bitmap? = AdmitCardLocalStore.loadSignatureBitmap(ctx),
-        scale: Float = 2.4f
+        scale: Float = 2.4f,
+        watermarkConfig: SingleTermWatermarkConfig = SingleTermWatermarkConfig(),
+        customWatermarkBitmap: Bitmap? = SignatureHubStore.loadSingleTermWatermarkBitmap(ctx),
+        showClassTeacherSignature: Boolean = true,
+        classTeacherSignatureBitmap: Bitmap? = SignatureHubStore.loadClassTeacherSignatureBitmap(ctx, student.cls)
     ): Bitmap {
         val bmp = Bitmap.createBitmap(
             (W * scale).toInt(),
@@ -196,7 +201,11 @@ object SingleTermReportPdfGen {
             allStudents = allStudents,
             establishedYear = establishedYear,
             showHeadmasterSignature = showHeadmasterSignature,
-            signatureBitmap = signatureBitmap
+            signatureBitmap = signatureBitmap,
+            watermarkConfig = watermarkConfig,
+            customWatermarkBitmap = customWatermarkBitmap,
+            showClassTeacherSignature = showClassTeacherSignature,
+            classTeacherSignatureBitmap = classTeacherSignatureBitmap
         )
         return bmp
     }
@@ -214,7 +223,11 @@ object SingleTermReportPdfGen {
         srcTopNorm: Float,
         srcRightNorm: Float,
         srcBottomNorm: Float,
-        scale: Float
+        scale: Float,
+        watermarkConfig: SingleTermWatermarkConfig = SingleTermWatermarkConfig(),
+        customWatermarkBitmap: Bitmap? = SignatureHubStore.loadSingleTermWatermarkBitmap(ctx),
+        showClassTeacherSignature: Boolean = true,
+        classTeacherSignatureBitmap: Bitmap? = SignatureHubStore.loadClassTeacherSignatureBitmap(ctx, student.cls)
     ): Bitmap? {
         val u0 = srcLeftNorm.coerceIn(0f, 1f)
         val v0 = srcTopNorm.coerceIn(0f, 1f)
@@ -249,7 +262,11 @@ object SingleTermReportPdfGen {
             allStudents = allStudents,
             establishedYear = establishedYear,
             showHeadmasterSignature = showHeadmasterSignature,
-            signatureBitmap = signatureBitmap
+            signatureBitmap = signatureBitmap,
+            watermarkConfig = watermarkConfig,
+            customWatermarkBitmap = customWatermarkBitmap,
+            showClassTeacherSignature = showClassTeacherSignature,
+            classTeacherSignatureBitmap = classTeacherSignatureBitmap
         )
         return bmp
     }
@@ -263,12 +280,23 @@ object SingleTermReportPdfGen {
         allStudents: List<Student> = students,
         establishedYear: String = "",
         showHeadmasterSignature: Boolean = true,
-        signatureBitmap: Bitmap? = AdmitCardLocalStore.loadSignatureBitmap(ctx)
+        signatureBitmap: Bitmap? = AdmitCardLocalStore.loadSignatureBitmap(ctx),
+        watermarkConfig: SingleTermWatermarkConfig = SingleTermWatermarkConfig(),
+        customWatermarkBitmap: Bitmap? = SignatureHubStore.loadSingleTermWatermarkBitmap(ctx),
+        showClassTeacherSignature: Boolean = true
     ) {
         if (students.isEmpty()) return
+        val classSigCache = mutableMapOf<Int, Bitmap?>()
         val doc = PdfDocument()
         try {
             students.forEachIndexed { idx, s ->
+                val ctSigBmp = if (showClassTeacherSignature) {
+                    classSigCache.getOrPut(s.cls) {
+                        SignatureHubStore.loadClassTeacherSignatureBitmap(ctx, s.cls)
+                    }
+                } else {
+                    null
+                }
                 val page = doc.startPage(PdfDocument.PageInfo.Builder(W, H, idx + 1).create())
                 page.canvas.drawColor(Color.WHITE)
                 drawSingleTermPage(
@@ -280,7 +308,11 @@ object SingleTermReportPdfGen {
                     allStudents = allStudents,
                     establishedYear = establishedYear,
                     showHeadmasterSignature = showHeadmasterSignature,
-                    signatureBitmap = signatureBitmap
+                    signatureBitmap = signatureBitmap,
+                    watermarkConfig = watermarkConfig,
+                    customWatermarkBitmap = customWatermarkBitmap,
+                    showClassTeacherSignature = showClassTeacherSignature,
+                    classTeacherSignatureBitmap = ctSigBmp
                 )
                 doc.finishPage(page)
             }
@@ -299,7 +331,10 @@ object SingleTermReportPdfGen {
         allStudents: List<Student> = students,
         establishedYear: String = "",
         showHeadmasterSignature: Boolean = true,
-        signatureBitmap: Bitmap? = AdmitCardLocalStore.loadSignatureBitmap(ctx)
+        signatureBitmap: Bitmap? = AdmitCardLocalStore.loadSignatureBitmap(ctx),
+        watermarkConfig: SingleTermWatermarkConfig = SingleTermWatermarkConfig(),
+        customWatermarkBitmap: Bitmap? = SignatureHubStore.loadSingleTermWatermarkBitmap(ctx),
+        showClassTeacherSignature: Boolean = true
     ) {
         if (students.isEmpty()) return
         val printManager = ctx.getSystemService(Context.PRINT_SERVICE) as? PrintManager ?: return
@@ -339,7 +374,10 @@ object SingleTermReportPdfGen {
                             allStudents = allStudents,
                             establishedYear = establishedYear,
                             showHeadmasterSignature = showHeadmasterSignature,
-                            signatureBitmap = signatureBitmap
+                            signatureBitmap = signatureBitmap,
+                            watermarkConfig = watermarkConfig,
+                            customWatermarkBitmap = customWatermarkBitmap,
+                            showClassTeacherSignature = showClassTeacherSignature
                         )
                     }
                     callback.onWriteFinished(arrayOf(PageRange.ALL_PAGES))
@@ -366,7 +404,11 @@ object SingleTermReportPdfGen {
         allStudents: List<Student> = listOf(student),
         establishedYear: String = "",
         showHeadmasterSignature: Boolean = true,
-        signatureBitmap: Bitmap? = null
+        signatureBitmap: Bitmap? = null,
+        watermarkConfig: SingleTermWatermarkConfig = SingleTermWatermarkConfig(),
+        customWatermarkBitmap: Bitmap? = null,
+        showClassTeacherSignature: Boolean = true,
+        classTeacherSignatureBitmap: Bitmap? = null
     ) {
         val safeTerm = term.coerceIn(1, 3)
         val f = st.pdfFont.ifBlank { "noto_serif" }
@@ -514,17 +556,29 @@ object SingleTermReportPdfGen {
         val bodyHeight = rowCount * rowH
         val tableBottom = tableTop + hdrH + bodyHeight + totalRowH
 
-        // জলছাপ লোগো মূল নম্বর সারণির মাঝখানে স্বচ্ছভাবে (সাদা ঘরের নিচে দেখা যাবে)
-        PdfGen.resolveLogoBitmap(ctx, st.dpeLogo)?.let { logoBmp ->
-            if (logoBmp.width > 0 && logoBmp.height > 0) {
-                val wmH = min(204f, bodyHeight * 0.88f)
-                val wmW = (logoBmp.width.toFloat() / logoBmp.height.toFloat()) * wmH
-                val wmCy = tableTop + hdrH + bodyHeight / 2f
-                val wmRect = RectF(cx - wmW / 2f, wmCy - wmH / 2f, cx + wmW / 2f, wmCy + wmH / 2f)
+        // জলছাপ লোগো মূল নম্বর সারণির মাঝখানে কাস্টমাইজেবল আকার, অবস্থান ও স্ট্রেচসহ
+        if (watermarkConfig.showWatermark) {
+            val resolvedCustomWm = if (watermarkConfig.useCustomWatermark) {
+                customWatermarkBitmap ?: ctx?.let { SignatureHubStore.loadSingleTermWatermarkBitmap(it) }
+            } else {
+                null
+            }
+            val logoBmp = resolvedCustomWm ?: PdfGen.resolveLogoBitmap(ctx, st.dpeLogo)
+            if (logoBmp != null && !logoBmp.isRecycled && logoBmp.width > 0 && logoBmp.height > 0) {
+                val baseWmH = min(204f, bodyHeight * 0.88f)
+                val aspect = logoBmp.width.toFloat() / logoBmp.height.toFloat()
+                val wmH = (baseWmH * watermarkConfig.safeScale * watermarkConfig.safeStretchY).coerceIn(28f, 540f)
+                val wmW = (aspect * baseWmH * watermarkConfig.safeScale * watermarkConfig.safeStretchX).coerceIn(28f, 500f)
+                val wmCx = cx + watermarkConfig.safeOffsetXPt
+                val wmCy = (tableTop + hdrH + bodyHeight / 2f) + watermarkConfig.safeOffsetYPt
+                val wmRect = RectF(wmCx - wmW / 2f, wmCy - wmH / 2f, wmCx + wmW / 2f, wmCy + wmH / 2f)
                 val wmPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
-                    alpha = 34
+                    alpha = (watermarkConfig.safeAlpha * 255f).roundToInt().coerceIn(8, 130)
                 }
+                c.save()
+                c.clipRect(24f, 24f, W - 24f, H - 24f)
                 c.drawBitmap(logoBmp, null, wmRect, wmPaint)
+                c.restore()
             }
         }
 
@@ -622,6 +676,10 @@ object SingleTermReportPdfGen {
         // ৭. নিচে স্বাক্ষর অংশ (বামে শ্রেণি শিক্ষক, ডানে প্রধান শিক্ষক)
         val sigLineY = 758f
         val sigLabelY = 774f
+        val hubPrefs = ctx?.let { SignatureHubStore.loadHubPrefs(it) }
+        val customCtTitle = hubPrefs?.classTeacherTitle?.trim()?.takeIf { it.isNotBlank() && it != "শ্রেণি শিক্ষক" }
+        val customHmTitle = hubPrefs?.headTeacherTitle?.trim()?.takeIf { it.isNotBlank() && it != "প্রধান শিক্ষক" }
+
         val sigDashPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = INK_DARK
             style = Paint.Style.STROKE
@@ -630,12 +688,36 @@ object SingleTermReportPdfGen {
         }
         val leftSigLeft = 58f
         val leftSigRight = 186f
+        val leftSigCx = (leftSigLeft + leftSigRight) / 2f
+        val resolvedCtSig = classTeacherSignatureBitmap ?: ctx?.let {
+            SignatureHubStore.loadClassTeacherSignatureBitmap(it, student.cls)
+        }
+        if (showClassTeacherSignature && resolvedCtSig != null && !resolvedCtSig.isRecycled &&
+            resolvedCtSig.width > 0 && resolvedCtSig.height > 0
+        ) {
+            val maxSigW = 122f
+            val maxSigH = 44f
+            val ratio = resolvedCtSig.width.toFloat() / resolvedCtSig.height.toFloat()
+            var drawW = maxSigW
+            var drawH = drawW / ratio
+            if (drawH > maxSigH) {
+                drawH = maxSigH
+                drawW = drawH * ratio
+            }
+            val sigRect = RectF(
+                leftSigCx - drawW / 2f,
+                sigLineY - 2f - drawH,
+                leftSigCx + drawW / 2f,
+                sigLineY - 2f
+            )
+            c.drawBitmap(resolvedCtSig, null, sigRect, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+        }
         c.drawLine(leftSigLeft, sigLineY, leftSigRight, sigLineY, sigDashPaint)
         drawCenterText(
             ctx,
             c,
-            "শ্রেণি শিক্ষকের স্বাক্ষর",
-            (leftSigLeft + leftSigRight) / 2f,
+            customCtTitle ?: "শ্রেণি শিক্ষকের স্বাক্ষর",
+            leftSigCx,
             sigLabelY,
             9.5f,
             false,
@@ -672,7 +754,7 @@ object SingleTermReportPdfGen {
         drawCenterText(
             ctx,
             c,
-            "প্রধান শিক্ষকের স্বাক্ষর",
+            customHmTitle ?: "প্রধান শিক্ষকের স্বাক্ষর",
             rightSigCx,
             sigLabelY,
             9.5f,

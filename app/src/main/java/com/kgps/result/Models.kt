@@ -450,6 +450,58 @@ enum class ReportCardDesign(
     }
 }
 
+data class SingleTermWatermarkConfig(
+    val showWatermark: Boolean = true,
+    val alpha: Float = 0.13f,
+    val scale: Float = 1.0f,
+    val offsetXPt: Float = 0f,
+    val offsetYPt: Float = 0f,
+    val stretchX: Float = 1.0f,
+    val stretchY: Float = 1.0f,
+    val useCustomWatermark: Boolean = false
+) {
+    val safeAlpha: Float get() = alpha.coerceIn(0.03f, 0.45f)
+    val safeScale: Float get() = scale.coerceIn(0.35f, 2.20f)
+    val safeOffsetXPt: Float get() = offsetXPt.coerceIn(-160f, 160f)
+    val safeOffsetYPt: Float get() = offsetYPt.coerceIn(-220f, 220f)
+    val safeStretchX: Float get() = stretchX.coerceIn(0.40f, 2.20f)
+    val safeStretchY: Float get() = stretchY.coerceIn(0.40f, 2.20f)
+
+    fun toJsonObject(): org.json.JSONObject = org.json.JSONObject().apply {
+        put("showWatermark", showWatermark)
+        put("alpha", safeAlpha.toDouble())
+        put("scale", safeScale.toDouble())
+        put("offsetXPt", safeOffsetXPt.toDouble())
+        put("offsetYPt", safeOffsetYPt.toDouble())
+        put("stretchX", safeStretchX.toDouble())
+        put("stretchY", safeStretchY.toDouble())
+        put("useCustomWatermark", useCustomWatermark)
+    }
+
+    companion object {
+        fun fromJsonObject(obj: org.json.JSONObject?): SingleTermWatermarkConfig {
+            if (obj == null) return SingleTermWatermarkConfig()
+            return SingleTermWatermarkConfig(
+                showWatermark = obj.optBoolean("showWatermark", true),
+                alpha = obj.optDouble("alpha", 0.13).toFloat().coerceIn(0.03f, 0.45f),
+                scale = obj.optDouble("scale", 1.0).toFloat().coerceIn(0.35f, 2.20f),
+                offsetXPt = obj.optDouble("offsetXPt", 0.0).toFloat().coerceIn(-160f, 160f),
+                offsetYPt = obj.optDouble("offsetYPt", 0.0).toFloat().coerceIn(-220f, 220f),
+                stretchX = obj.optDouble("stretchX", 1.0).toFloat().coerceIn(0.40f, 2.20f),
+                stretchY = obj.optDouble("stretchY", 1.0).toFloat().coerceIn(0.40f, 2.20f),
+                useCustomWatermark = obj.optBoolean("useCustomWatermark", false)
+            )
+        }
+
+        fun fromJsonString(raw: String?): SingleTermWatermarkConfig {
+            val trimmed = raw?.trim().orEmpty()
+            if (trimmed.isEmpty()) return SingleTermWatermarkConfig()
+            return runCatching { fromJsonObject(org.json.JSONObject(trimmed)) }
+                .getOrElse { SingleTermWatermarkConfig() }
+        }
+    }
+}
+
 val DEFAULT_SETTINGS = Settings(
     school = "কামারখালী সরকারি প্রাথমিক বিদ্যালয়",
     schoolAddress = "আলফাডাঙ্গা, ফরিদপুর",

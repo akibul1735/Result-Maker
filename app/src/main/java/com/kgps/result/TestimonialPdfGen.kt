@@ -918,8 +918,20 @@ object TestimonialPdfGen {
         }
 
         val signPlace = TestimonialPlanner.resolvedSignPlace(cfg, settings, students)
-        val rightFooterLines = TestimonialPlanner.resolveHeadTeacherFooterLines(cfg, schoolName, signPlace)
-        val leftFooterLines = TestimonialPlanner.resolveClassTeacherFooterLines(cfg, settings, item.cls)
+        val hubPrefs = ctx?.let { SignatureHubStore.loadHubPrefs(it) }
+        val rightFooterLines = TestimonialPlanner.resolveHeadTeacherFooterLines(
+            cfg = cfg,
+            schoolName = schoolName,
+            signPlace = signPlace,
+            fallbackHeadTeacherName = hubPrefs?.headTeacherName.orEmpty(),
+            fallbackHeadTeacherTitle = hubPrefs?.headTeacherTitle?.takeIf { it != "প্রধান শিক্ষক" }.orEmpty()
+        )
+        val leftFooterLines = TestimonialPlanner.resolveClassTeacherFooterLines(
+            cfg = cfg,
+            settings = settings,
+            itemCls = item.cls,
+            fallbackClassTeacherTitle = hubPrefs?.classTeacherTitle?.takeIf { it != "শ্রেণি শিক্ষক" }.orEmpty()
+        )
 
         val maxSigW = min(240f, contentW * 0.45f)
         val sigLineStep = sigTextPt * 1.32f
@@ -964,7 +976,8 @@ object TestimonialPdfGen {
             sigTextTopY - cfg.safeSignatureLineToImageGapPt
         }
 
-        val hasSigImg = cfg.showSignatureImage && signatureBitmap != null && signatureBitmap.width > 0 && signatureBitmap.height > 0
+        val hasSigImg = cfg.showSignatureImage && signatureBitmap != null && !signatureBitmap.isRecycled &&
+            signatureBitmap.width > 0 && signatureBitmap.height > 0
         var sigDrawW = 0f
         var sigDrawH = 0f
         if (hasSigImg && signatureBitmap != null) {
@@ -974,7 +987,23 @@ object TestimonialPdfGen {
             sigDrawW = (signatureBitmap.width * scaleRatio).coerceAtLeast(14f)
             sigDrawH = (signatureBitmap.height * scaleRatio).coerceAtLeast(8f)
         }
-        val sigBlockTop = sigAreaBottom - sigDrawH
+        val classTeacherSigBmp = if (cfg.showClassTeacherSignature && cfg.showSignatureImage) {
+            ctx?.let { SignatureHubStore.loadClassTeacherSignatureBitmap(it, item.cls) }
+        } else {
+            null
+        }
+        val hasCtSigImg = classTeacherSigBmp != null && !classTeacherSigBmp.isRecycled &&
+            classTeacherSigBmp.width > 0 && classTeacherSigBmp.height > 0
+        var ctSigDrawW = 0f
+        var ctSigDrawH = 0f
+        if (hasCtSigImg && classTeacherSigBmp != null) {
+            val maxW = 92f * cfg.safeSignatureScale
+            val maxH = 34f * cfg.safeSignatureScale
+            val scaleRatio = min(maxW / classTeacherSigBmp.width, maxH / classTeacherSigBmp.height)
+            ctSigDrawW = (classTeacherSigBmp.width * scaleRatio).coerceAtLeast(14f)
+            ctSigDrawH = (classTeacherSigBmp.height * scaleRatio).coerceAtLeast(8f)
+        }
+        val sigBlockTop = sigAreaBottom - max(sigDrawH, ctSigDrawH)
         val bodyBottomLimit = (sigBlockTop - 20f).coerceAtMost(frameBottomClearY - 96f)
 
         // Certificate Body with Exact Reference Inline Dashed Underlines & Stretch Justification
@@ -1015,6 +1044,18 @@ object TestimonialPdfGen {
 
         val roleLineIdx = if (cfg.showSignatureDateLine) 1 else 0
         if (cfg.showClassTeacherSignature) {
+            if (hasCtSigImg && classTeacherSigBmp != null) {
+                val dst = RectF(
+                    leftCenterX - ctSigDrawW / 2f,
+                    sigAreaBottom - ctSigDrawH,
+                    leftCenterX + ctSigDrawW / 2f,
+                    sigAreaBottom
+                )
+                val sigPaint = Paint(Paint.FILTER_BITMAP_FLAG).apply {
+                    if (bwFilter != null) colorFilter = bwFilter
+                }
+                c.drawBitmap(classTeacherSigBmp, null, dst, sigPaint)
+            }
             leftFooterLines.forEachIndexed { idx, line ->
                 val p = styledDualPaint(
                     ctx = ctx,
@@ -1801,8 +1842,20 @@ object TestimonialPdfGen {
         // Pre-compute Footer Height so middle body fits cleanly without collision (no seal circle)
         val sigTextPt = (cfg.safeSignatureTextFontPt * 0.90f * (0.88f + 0.12f * hScale)).coerceIn(6.8f, 15.5f)
         val signPlace = TestimonialPlanner.resolvedSignPlace(cfg, settings, students)
-        val rightFooterLines = TestimonialPlanner.resolveHeadTeacherFooterLines(cfg, schoolName, signPlace)
-        val leftFooterLines = TestimonialPlanner.resolveClassTeacherFooterLines(cfg, settings, item.cls)
+        val hubPrefs = ctx?.let { SignatureHubStore.loadHubPrefs(it) }
+        val rightFooterLines = TestimonialPlanner.resolveHeadTeacherFooterLines(
+            cfg = cfg,
+            schoolName = schoolName,
+            signPlace = signPlace,
+            fallbackHeadTeacherName = hubPrefs?.headTeacherName.orEmpty(),
+            fallbackHeadTeacherTitle = hubPrefs?.headTeacherTitle?.takeIf { it != "প্রধান শিক্ষক" }.orEmpty()
+        )
+        val leftFooterLines = TestimonialPlanner.resolveClassTeacherFooterLines(
+            cfg = cfg,
+            settings = settings,
+            itemCls = item.cls,
+            fallbackClassTeacherTitle = hubPrefs?.classTeacherTitle?.takeIf { it != "শ্রেণি শিক্ষক" }.orEmpty()
+        )
 
         val maxSigW = min(230f, contentW * 0.45f)
         val sigLineStep = sigTextPt * 1.30f
@@ -1847,7 +1900,8 @@ object TestimonialPdfGen {
             sigTextTopY - cfg.safeSignatureLineToImageGapPt
         }
 
-        val hasSigImg = cfg.showSignatureImage && signatureBitmap != null && signatureBitmap.width > 0 && signatureBitmap.height > 0
+        val hasSigImg = cfg.showSignatureImage && signatureBitmap != null && !signatureBitmap.isRecycled &&
+            signatureBitmap.width > 0 && signatureBitmap.height > 0
         var sigDrawW = 0f
         var sigDrawH = 0f
         if (hasSigImg && signatureBitmap != null) {
@@ -1857,7 +1911,23 @@ object TestimonialPdfGen {
             sigDrawW = (signatureBitmap.width * scaleRatio).coerceAtLeast(14f)
             sigDrawH = (signatureBitmap.height * scaleRatio).coerceAtLeast(8f)
         }
-        val sigBlockTop = sigAreaBottom - sigDrawH
+        val classTeacherSigBmp = if (cfg.showClassTeacherSignature && cfg.showSignatureImage) {
+            ctx?.let { SignatureHubStore.loadClassTeacherSignatureBitmap(it, item.cls) }
+        } else {
+            null
+        }
+        val hasCtSigImg = classTeacherSigBmp != null && !classTeacherSigBmp.isRecycled &&
+            classTeacherSigBmp.width > 0 && classTeacherSigBmp.height > 0
+        var ctSigDrawW = 0f
+        var ctSigDrawH = 0f
+        if (hasCtSigImg && classTeacherSigBmp != null) {
+            val maxW = 86f * cfg.safeSignatureScale
+            val maxH = 30f * cfg.safeSignatureScale
+            val scaleRatio = min(maxW / classTeacherSigBmp.width, maxH / classTeacherSigBmp.height)
+            ctSigDrawW = (classTeacherSigBmp.width * scaleRatio).coerceAtLeast(14f)
+            ctSigDrawH = (classTeacherSigBmp.height * scaleRatio).coerceAtLeast(8f)
+        }
+        val sigBlockTop = sigAreaBottom - max(sigDrawH, ctSigDrawH)
         val footerTopLimit = sigBlockTop - 10f
 
         // Compute middle content sizes based on selected CornerAcademicDisplayStyle
@@ -2382,6 +2452,18 @@ object TestimonialPdfGen {
         // Bottom-left Class Teacher Signature (when enabled)
         val roleLineIdx = if (cfg.showSignatureDateLine) 1 else 0
         if (cfg.showClassTeacherSignature) {
+            if (hasCtSigImg && classTeacherSigBmp != null) {
+                val dst = RectF(
+                    leftCenterX - ctSigDrawW / 2f,
+                    sigAreaBottom - ctSigDrawH,
+                    leftCenterX + ctSigDrawW / 2f,
+                    sigAreaBottom
+                )
+                val sigPaint = Paint(Paint.FILTER_BITMAP_FLAG).apply {
+                    if (bwFilter != null) colorFilter = bwFilter
+                }
+                c.drawBitmap(classTeacherSigBmp, null, dst, sigPaint)
+            }
             leftFooterLines.forEachIndexed { idx, line ->
                 val isRoleLine = idx == roleLineIdx
                 val p = styledDualPaint(

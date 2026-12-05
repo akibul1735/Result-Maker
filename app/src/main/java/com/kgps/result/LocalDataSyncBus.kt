@@ -14,7 +14,8 @@ enum class LocalDataArea {
     BLANK_SHEET,
     REPORT_PREFS,
     APP_UI_PREFS,
-    TOOL_USAGE
+    TOOL_USAGE,
+    SIGNATURES
 }
 
 sealed class LocalDataEvent {

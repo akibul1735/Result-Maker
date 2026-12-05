@@ -412,6 +412,7 @@ object AdmitCardLocalStore {
                 .putLong(KEY_UPDATED_AT_MS, System.currentTimeMillis())
                 .apply()
             LocalDataChangeBus.emitAreaChanged(LocalDataArea.ADMIT_CARD)
+            LocalDataChangeBus.emitAreaChanged(LocalDataArea.SIGNATURES)
         }
     }
 
@@ -420,6 +421,29 @@ object AdmitCardLocalStore {
      * removes bright white paper background cleanly for crisp PDF stamping, and persists PNG.
      */
     fun saveSignatureFromUri(ctx: Context, uri: Uri): Bitmap? {
+        return try {
+            val cleaned = decodeAndCleanSignatureFromUri(ctx, uri) ?: return null
+            FileOutputStream(signatureFile(ctx)).use { out ->
+                cleaned.compress(Bitmap.CompressFormat.PNG, 100, out)
+            }
+            ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putLong(KEY_UPDATED_AT_MS, System.currentTimeMillis())
+                .apply()
+            LocalDataChangeBus.emitAreaChanged(LocalDataArea.ADMIT_CARD)
+            LocalDataChangeBus.emitAreaChanged(LocalDataArea.SIGNATURES)
+            cleaned
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    internal fun decodeAndCleanSignatureFromUri(
+        ctx: Context,
+        uri: Uri,
+        maxW: Int = 480,
+        maxH: Int = 240
+    ): Bitmap? {
         return try {
             val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             ctx.contentResolver.openInputStream(uri)?.use { inp ->
@@ -430,7 +454,7 @@ object AdmitCardLocalStore {
             if (srcW <= 0 || srcH <= 0) return null
 
             var sample = 1
-            while ((srcW / sample) > 960 || (srcH / sample) > 480) {
+            while ((srcW / sample) > maxW * 2 || (srcH / sample) > maxH * 2) {
                 sample *= 2
             }
             val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sample }
@@ -438,8 +462,6 @@ object AdmitCardLocalStore {
                 BitmapFactory.decodeStream(inp, null, decodeOpts)
             } ?: return null
 
-            val maxW = 480
-            val maxH = 240
             val scale = min(maxW.toFloat() / rawBmp.width, maxH.toFloat() / rawBmp.height).coerceAtMost(1f)
             val targetW = (rawBmp.width * scale).toInt().coerceAtLeast(1)
             val targetH = (rawBmp.height * scale).toInt().coerceAtLeast(1)
@@ -453,22 +475,13 @@ object AdmitCardLocalStore {
 
             val cleaned = stripWhitePaperBackground(scaled)
             if (cleaned !== scaled) scaled.recycle()
-
-            FileOutputStream(signatureFile(ctx)).use { out ->
-                cleaned.compress(Bitmap.CompressFormat.PNG, 100, out)
-            }
-            ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                .edit()
-                .putLong(KEY_UPDATED_AT_MS, System.currentTimeMillis())
-                .apply()
-            LocalDataChangeBus.emitAreaChanged(LocalDataArea.ADMIT_CARD)
             cleaned
         } catch (_: Exception) {
             null
         }
     }
 
-    private fun stripWhitePaperBackground(src: Bitmap): Bitmap {
+    internal fun stripWhitePaperBackground(src: Bitmap): Bitmap {
         val w = src.width
         val h = src.height
         val pixels = IntArray(w * h)

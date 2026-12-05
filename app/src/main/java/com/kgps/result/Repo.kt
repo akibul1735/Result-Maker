@@ -49,7 +49,11 @@ data class ReportBackupPrefs(
     val reportDesign: ReportCardDesign = ReportCardDesign.BOOKLET_4PAGE,
     val singleTermReportTerm: Int = 1,
     val singleTermEstablishedYear: String = "",
-    val singleTermShowHeadmasterSignature: Boolean = true
+    val singleTermShowHeadmasterSignature: Boolean = true,
+    val singleTermShowClassTeacherSignature: Boolean = true,
+    val singleTermWatermarkConfig: SingleTermWatermarkConfig = SingleTermWatermarkConfig(),
+    val bookletShowHeadmasterSignature: Boolean = false,
+    val bookletShowClassTeacherSignature: Boolean = false
 )
 
 data class BackupBundle(
@@ -62,7 +66,8 @@ data class BackupBundle(
     val seatPlanJson: String? = null,
     val testimonialJson: String? = null,
     val blankSheetJson: String? = null,
-    val appPrefsJson: String? = null
+    val appPrefsJson: String? = null,
+    val signatureHubJson: String? = null
 )
 
 object Repo {
@@ -101,7 +106,8 @@ object Repo {
         seatPlanJson: String? = null,
         testimonialJson: String? = null,
         blankSheetJson: String? = null,
-        appPrefsJson: String? = null
+        appPrefsJson: String? = null,
+        signatureHubJson: String? = null
     ): String {
         val hasV3Sections = listOf(
             monthlyReturnsJson,
@@ -109,7 +115,8 @@ object Repo {
             seatPlanJson,
             testimonialJson,
             blankSheetJson,
-            appPrefsJson
+            appPrefsJson,
+            signatureHubJson
         ).any { !it.isNullOrBlank() }
         val o = JSONObject()
         o.put("version", if (hasV3Sections) 3 else 2)
@@ -165,6 +172,9 @@ object Repo {
         appPrefsJson?.takeIf { it.isNotBlank() }?.let { raw ->
             runCatching { o.put("appPrefs", JSONObject(raw)) }
         }
+        signatureHubJson?.takeIf { it.isNotBlank() }?.let { raw ->
+            runCatching { o.put("signatureHub", JSONObject(raw)) }
+        }
         val a = JSONArray()
         list.forEach { s ->
             a.put(JSONObject().apply {
@@ -193,6 +203,7 @@ object Repo {
         val seatJson = runCatching { SeatPlanLocalStore.exportAllJson(ctx).toString() }.getOrNull()
         val testimonialJson = runCatching { TestimonialLocalStore.exportAllJson(ctx, includeAssetsBase64 = includeBinaryAssets).toString() }.getOrNull()
         val blankJson = runCatching { BlankSheetLocalStore.exportAllJson(ctx).toString() }.getOrNull()
+        val signatureHubJson = runCatching { SignatureHubStore.exportHubJson(ctx, includeBinaryAssets = includeBinaryAssets).toString() }.getOrNull()
         val appPrefsJson = runCatching {
             JSONObject().apply {
                 val ui = exportAppUiPrefsJson(ctx)
@@ -214,7 +225,8 @@ object Repo {
             seatPlanJson = seatJson,
             testimonialJson = testimonialJson,
             blankSheetJson = blankJson,
-            appPrefsJson = appPrefsJson
+            appPrefsJson = appPrefsJson,
+            signatureHubJson = signatureHubJson
         )
     }
 
@@ -271,7 +283,11 @@ object Repo {
                 reportDesign = ReportCardDesign.fromId(rpObj.optString("reportDesign", "")),
                 singleTermReportTerm = rpObj.optInt("singleTermReportTerm", 1).coerceIn(1, 3),
                 singleTermEstablishedYear = rpObj.optString("singleTermEstablishedYear", ""),
-                singleTermShowHeadmasterSignature = rpObj.optBoolean("singleTermShowHeadmasterSignature", true)
+                singleTermShowHeadmasterSignature = rpObj.optBoolean("singleTermShowHeadmasterSignature", true),
+                singleTermShowClassTeacherSignature = rpObj.optBoolean("singleTermShowClassTeacherSignature", true),
+                singleTermWatermarkConfig = SingleTermWatermarkConfig.fromJsonObject(rpObj.optJSONObject("singleTermWatermarkConfig")),
+                bookletShowHeadmasterSignature = rpObj.optBoolean("bookletShowHeadmasterSignature", false),
+                bookletShowClassTeacherSignature = rpObj.optBoolean("bookletShowClassTeacherSignature", false)
             )
         } else null
         val tmplArr = o.optJSONArray("sheetTemplates")
@@ -326,7 +342,8 @@ object Repo {
             seatPlanJson = o.optJSONObject("seatPlan")?.toString(),
             testimonialJson = o.optJSONObject("testimonial")?.toString(),
             blankSheetJson = o.optJSONObject("blankSheet")?.toString(),
-            appPrefsJson = o.optJSONObject("appPrefs")?.toString()
+            appPrefsJson = o.optJSONObject("appPrefs")?.toString(),
+            signatureHubJson = o.optJSONObject("signatureHub")?.toString()
         )
     }
 
@@ -350,6 +367,11 @@ object Repo {
 
     fun loadReportBackupPrefs(ctx: Context): ReportBackupPrefs {
         val rp = ctx.applicationContext.getSharedPreferences("kgps_report_prefs", Context.MODE_PRIVATE)
+        val rawWm = rp.getString("single_term_watermark_json", null)
+        val wmCfg = runCatching {
+            if (!rawWm.isNullOrBlank()) SingleTermWatermarkConfig.fromJsonObject(JSONObject(rawWm))
+            else SingleTermWatermarkConfig()
+        }.getOrDefault(SingleTermWatermarkConfig())
         return ReportBackupPrefs(
             includeClassHighest = rp.getBoolean("include_class_highest", false),
             includeSummaryTable = rp.getBoolean("include_summary_table", false),
@@ -358,7 +380,11 @@ object Repo {
             reportDesign = ReportCardDesign.fromId(rp.getString("report_design", null)),
             singleTermReportTerm = rp.getInt("single_term_report_term", 1).coerceIn(1, 3),
             singleTermEstablishedYear = rp.getString("single_term_established_year", "").orEmpty(),
-            singleTermShowHeadmasterSignature = rp.getBoolean("single_term_show_hm_sig", true)
+            singleTermShowHeadmasterSignature = rp.getBoolean("single_term_show_hm_sig", true),
+            singleTermShowClassTeacherSignature = rp.getBoolean("single_term_show_ct_sig", true),
+            singleTermWatermarkConfig = wmCfg,
+            bookletShowHeadmasterSignature = rp.getBoolean("booklet_show_hm_sig", false),
+            bookletShowClassTeacherSignature = rp.getBoolean("booklet_show_ct_sig", false)
         )
     }
 
@@ -374,6 +400,10 @@ object Repo {
         put("singleTermReportTerm", prefs.singleTermReportTerm.coerceIn(1, 3))
         put("singleTermEstablishedYear", prefs.singleTermEstablishedYear)
         put("singleTermShowHeadmasterSignature", prefs.singleTermShowHeadmasterSignature)
+        put("singleTermShowClassTeacherSignature", prefs.singleTermShowClassTeacherSignature)
+        put("singleTermWatermarkConfig", prefs.singleTermWatermarkConfig.toJsonObject())
+        put("bookletShowHeadmasterSignature", prefs.bookletShowHeadmasterSignature)
+        put("bookletShowClassTeacherSignature", prefs.bookletShowClassTeacherSignature)
     }
 
     fun exportReportBackupPrefsJson(ctx: Context): JSONObject {
@@ -398,7 +428,11 @@ object Repo {
             reportDesign = ReportCardDesign.fromId(obj.optString("reportDesign", "")),
             singleTermReportTerm = obj.optInt("singleTermReportTerm", 1).coerceIn(1, 3),
             singleTermEstablishedYear = obj.optString("singleTermEstablishedYear", ""),
-            singleTermShowHeadmasterSignature = obj.optBoolean("singleTermShowHeadmasterSignature", true)
+            singleTermShowHeadmasterSignature = obj.optBoolean("singleTermShowHeadmasterSignature", true),
+            singleTermShowClassTeacherSignature = obj.optBoolean("singleTermShowClassTeacherSignature", true),
+            singleTermWatermarkConfig = SingleTermWatermarkConfig.fromJsonObject(obj.optJSONObject("singleTermWatermarkConfig")),
+            bookletShowHeadmasterSignature = obj.optBoolean("bookletShowHeadmasterSignature", false),
+            bookletShowClassTeacherSignature = obj.optBoolean("bookletShowClassTeacherSignature", false)
         )
         LocalDataChangeBus.runWithoutEmitting {
             saveReportBackupPrefs(
@@ -426,6 +460,10 @@ object Repo {
             .putInt("single_term_report_term", prefs.singleTermReportTerm.coerceIn(1, 3))
             .putString("single_term_established_year", prefs.singleTermEstablishedYear)
             .putBoolean("single_term_show_hm_sig", prefs.singleTermShowHeadmasterSignature)
+            .putBoolean("single_term_show_ct_sig", prefs.singleTermShowClassTeacherSignature)
+            .putString("single_term_watermark_json", prefs.singleTermWatermarkConfig.toJsonObject().toString())
+            .putBoolean("booklet_show_hm_sig", prefs.bookletShowHeadmasterSignature)
+            .putBoolean("booklet_show_ct_sig", prefs.bookletShowClassTeacherSignature)
             .putLong(KEY_REPORT_PREFS_UPDATED_AT_MS, updatedAtMs)
             .apply()
         LocalDataChangeBus.emitAreaChanged(LocalDataArea.REPORT_PREFS)
@@ -1906,6 +1944,9 @@ object Repo {
                         DashboardToolUsageStore.importAllJson(ctx, usageObj, replaceExisting = replaceToolUsage)
                     }
                 }
+            }
+            bundle.signatureHubJson?.takeIf { it.isNotBlank() }?.let { raw ->
+                runCatching { SignatureHubStore.importHubJson(ctx, JSONObject(raw), onlyIfNewer = false) }
             }
         }
     }

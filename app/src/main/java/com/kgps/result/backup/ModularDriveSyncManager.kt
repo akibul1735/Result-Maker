@@ -19,6 +19,7 @@ import com.kgps.result.ReportBackupPrefs
 import com.kgps.result.ResultEvaluationRules
 import com.kgps.result.SeatPlanLocalStore
 import com.kgps.result.Settings
+import com.kgps.result.SignatureHubStore
 import com.kgps.result.Student
 import com.kgps.result.TestimonialLocalStore
 import com.kgps.result.activeClassIds
@@ -103,6 +104,7 @@ object ModularDriveSyncManager {
     const val CHUNK_TOOL_PREFS = "tool_prefs.json"
     const val CHUNK_ASSET_SIGNATURE = "asset_signature.json"
     const val CHUNK_ASSET_CUSTOM_LOGOS = "asset_custom_logos.json"
+    const val CHUNK_ASSET_SIGNATURES_HUB = "asset_signatures_hub.json"
 
     private const val PREFS_HASHES_PREFIX = "rm_modular_sync_hashes_"
 
@@ -492,6 +494,9 @@ object ModularDriveSyncManager {
         TestimonialLocalStore.exportCustomLogosAssetJson(ctx)?.let { logosObj ->
             list += makeChunk(CHUNK_ASSET_CUSTOM_LOGOS, "asset_custom_logos", logosObj.toString(), nowMs)
         }
+        SignatureHubStore.exportModularAssetsJson(ctx)?.let { hubObj ->
+            list += makeChunk(CHUNK_ASSET_SIGNATURES_HUB, "asset_signatures_hub", hubObj.toString(), nowMs)
+        }
 
         return list
     }
@@ -827,6 +832,9 @@ object ModularDriveSyncManager {
             }
             contentByName[CHUNK_ASSET_CUSTOM_LOGOS]?.let { raw ->
                 runCatching { TestimonialLocalStore.importCustomLogosAssetJson(ctx, JSONObject(raw)) }
+            }
+            contentByName[CHUNK_ASSET_SIGNATURES_HUB]?.let { raw ->
+                runCatching { SignatureHubStore.importHubJson(ctx, JSONObject(raw), onlyIfNewer = false) }
             }
         }
 

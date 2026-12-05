@@ -157,6 +157,8 @@ fun AdmitCardPdfScreen(
     initialClass: Int,
     onExportPdf: (pages: List<AdmitCardPageSpec>, signatureBitmap: Bitmap?, fileName: String) -> Unit,
     onPrint: (pages: List<AdmitCardPageSpec>, signatureBitmap: Bitmap?, jobName: String) -> Unit,
+    signatureVersion: Int = 0,
+    onOpenSignatureHub: (Int) -> Unit = {},
     onBack: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
@@ -209,6 +211,9 @@ fun AdmitCardPdfScreen(
     }
     var activeBaseId by remember { mutableStateOf<String?>(null) }
     var signatureBitmap by remember { mutableStateOf(AdmitCardLocalStore.loadSignatureBitmap(ctx)) }
+    LaunchedEffect(signatureVersion) {
+        signatureBitmap = AdmitCardLocalStore.loadSignatureBitmap(ctx)
+    }
     var openTab by remember { mutableStateOf<Int?>(null) } // null = collapsed; 0..3 = compact bottom sheet panel open
     var rollFromText by remember { mutableStateOf("") }
     var rollToText by remember { mutableStateOf("") }
@@ -691,6 +696,7 @@ fun AdmitCardPdfScreen(
                                     settings = settings,
                                     signatureBitmap = signatureBitmap,
                                     renderScale = 2.4f,
+                                    signatureVersion = signatureVersion,
                                     pageAlignment = Alignment.TopCenter,
                                     modifier = Modifier.graphicsLayer(
                                         scaleX = previewZoomScale,
@@ -1069,7 +1075,8 @@ fun AdmitCardPdfScreen(
                                             onClearSignatureImage = {
                                                 AdmitCardLocalStore.clearSignature(ctx)
                                                 signatureBitmap = null
-                                            }
+                                            },
+                                            onOpenSignatureHub = { onOpenSignatureHub(config.selectedClass) }
                                         )
 
                                         else -> AdmitLayoutAndStyleTab(
@@ -1152,6 +1159,7 @@ fun AdmitCardPdfScreen(
             initialPageIndex = pagerState.currentPage,
             settings = settings,
             signatureBitmap = signatureBitmap,
+            signatureVersion = signatureVersion,
             onPageChanged = { newPage ->
                 scope.launch {
                     if (newPage in pages.indices && pagerState.currentPage != newPage) {

@@ -70,6 +70,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -83,6 +84,7 @@ import com.kgps.result.ENGLISH_PDF_FONT_LIST
 import com.kgps.result.SeatPlanNumeralMode
 import com.kgps.result.SeatPlanRollOrder
 import com.kgps.result.Settings
+import com.kgps.result.SignatureHubStore
 import com.kgps.result.Student
 import com.kgps.result.TestimonialAssetSlot
 import com.kgps.result.TestimonialBodyPreset
@@ -1016,8 +1018,11 @@ internal fun TestimonialSchoolAndSignTab(
     onClearSignature: () -> Unit,
     onPickCustomAssetFromGallery: (TestimonialAssetSlot) -> Unit,
     onPickCustomAssetFromFiles: (TestimonialAssetSlot) -> Unit,
-    onClearCustomAsset: (TestimonialAssetSlot) -> Unit
+    onClearCustomAsset: (TestimonialAssetSlot) -> Unit,
+    signatureVersion: Int = 0,
+    onOpenSignatureHub: () -> Unit = {}
 ) {
+    val ctx = LocalContext.current
     AdmitCollapsibleGroupCard(
         title = "বিদ্যালয় ও সরকারি শিরোনাম",
         summary = TestimonialPlanner.resolvedSchoolName(config, settings),
@@ -1414,6 +1419,76 @@ internal fun TestimonialSchoolAndSignTab(
                     )
                 }
             }
+            val classTeacherSigBmp = remember(signatureVersion, config.selectedClass) {
+                SignatureHubStore.loadClassTeacherSignatureBitmap(ctx, config.selectedClass)
+            }
+            Surface(
+                color = TealSoft.copy(alpha = 0.45f),
+                border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.25f)),
+                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "${classShortBn(config.selectedClass, settings)} শ্রেণি শিক্ষকের স্বাক্ষর হাব",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = TealDark
+                        )
+                        Text(
+                            text = if (classTeacherSigBmp != null) {
+                                "ডিজিটাল স্বাক্ষর যুক্ত আছে"
+                            } else {
+                                "স্বাক্ষরের ছবি যুক্ত নেই (মূল সেটিংস থেকে যোগ করুন)"
+                            },
+                            fontSize = 9.2.sp,
+                            color = SlateMuted
+                        )
+                    }
+                    if (classTeacherSigBmp != null) {
+                        Box(
+                            modifier = Modifier
+                                .width(72.dp)
+                                .height(28.dp)
+                                .background(Color.White, RoundedCornerShape(5.dp))
+                                .padding(2.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Image(
+                                bitmap = classTeacherSigBmp.asImageBitmap(),
+                                contentDescription = "${classShortBn(config.selectedClass, settings)} শ্রেণি শিক্ষকের স্বাক্ষর",
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier.fillMaxWidth().height(24.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        OutlinedButton(
+            onClick = onOpenSignatureHub,
+            shape = RoundedCornerShape(8.dp),
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .testTag("testimonial_open_sig_hub_btn")
+        ) {
+            Icon(Icons.Rounded.Draw, contentDescription = null, modifier = Modifier.size(16.dp), tint = TealPrimary)
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text = "মূল সেটিংস (স্বাক্ষর হাব)-এ প্রধান ও শ্রেণি শিক্ষকের স্বাক্ষর পরিবর্তন",
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = TealDark,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
         if (signatureBitmap != null) {
             Surface(

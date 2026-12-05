@@ -138,6 +138,7 @@ import com.kgps.result.backup.AutoBackupStatus
 import com.kgps.result.backup.TopSyncBadgeState
 import com.kgps.result.backup.resolveTopSyncBadgeInfo
 import com.kgps.result.cloud.CloudSessionState
+import com.kgps.result.cloud.JoinRequestItem
 import com.kgps.result.cloud.LocalPreviewSchoolGateway
 import com.kgps.result.cloud.LocalUserSchoolGateway
 import com.kgps.result.cloud.SchoolWorkspace
@@ -779,6 +780,12 @@ fun ResultMakerWorkspace(
     val singleTermReportTerm by vm.singleTermReportTerm.collectAsStateWithLifecycle()
     val singleTermEstablishedYear by vm.singleTermEstablishedYear.collectAsStateWithLifecycle()
     val singleTermShowHeadmasterSignature by vm.singleTermShowHeadmasterSignature.collectAsStateWithLifecycle()
+    val singleTermShowClassTeacherSignature by vm.singleTermShowClassTeacherSignature.collectAsStateWithLifecycle()
+    val singleTermWatermarkConfig by vm.singleTermWatermarkConfig.collectAsStateWithLifecycle()
+    val bookletShowHeadmasterSignature by vm.bookletShowHeadmasterSignature.collectAsStateWithLifecycle()
+    val bookletShowClassTeacherSignature by vm.bookletShowClassTeacherSignature.collectAsStateWithLifecycle()
+    val signatureVersion by vm.signatureVersion.collectAsStateWithLifecycle()
+    val settingsFocusRequest by vm.settingsFocusRequest.collectAsStateWithLifecycle()
 
     val workspaceScope = rememberCoroutineScope()
     var askSignOut by remember { mutableStateOf(false) }
@@ -961,7 +968,9 @@ fun ResultMakerWorkspace(
                                     term = singleTermReportTerm,
                                     allStudents = students,
                                     establishedYear = singleTermEstablishedYear,
-                                    showHeadmasterSignature = singleTermShowHeadmasterSignature
+                                    showHeadmasterSignature = singleTermShowHeadmasterSignature,
+                                    watermarkConfig = singleTermWatermarkConfig,
+                                    showClassTeacherSignature = singleTermShowClassTeacherSignature
                                 )
                             } else {
                                 PdfGen.write(
@@ -973,7 +982,9 @@ fun ResultMakerWorkspace(
                                     showClassHighest = includeClassHighest,
                                     showSummaryTable = includeSummaryTable,
                                     summaryColumns = summaryColumns,
-                                    showCoverAddress = showCoverAddress
+                                    showCoverAddress = showCoverAddress,
+                                    showHeadmasterSignature = bookletShowHeadmasterSignature,
+                                    showClassTeacherSignature = bookletShowClassTeacherSignature
                                 )
                             }
                         }
@@ -999,7 +1010,9 @@ fun ResultMakerWorkspace(
                 term = singleTermReportTerm,
                 allStudents = students,
                 establishedYear = singleTermEstablishedYear,
-                showHeadmasterSignature = singleTermShowHeadmasterSignature
+                showHeadmasterSignature = singleTermShowHeadmasterSignature,
+                watermarkConfig = singleTermWatermarkConfig,
+                showClassTeacherSignature = singleTermShowClassTeacherSignature
             )
         } else {
             PdfGen.printStudents(
@@ -1011,7 +1024,9 @@ fun ResultMakerWorkspace(
                 showClassHighest = includeClassHighest,
                 showSummaryTable = includeSummaryTable,
                 summaryColumns = summaryColumns,
-                showCoverAddress = showCoverAddress
+                showCoverAddress = showCoverAddress,
+                showHeadmasterSignature = bookletShowHeadmasterSignature,
+                showClassTeacherSignature = bookletShowClassTeacherSignature
             )
         }
     }
@@ -1467,598 +1482,83 @@ fun ResultMakerWorkspace(
                                     onOpenSettings = { vm.navigate(NavSection.SETTINGS) }
                                 )
 
-                                NavSection.STUDIO -> if (!permissions.canExportPdf) {
-                                    Column(
-                                        Modifier.fillMaxSize().padding(24.dp),
-                                        verticalArrangement = Arrangement.Center,
-                                        horizontalAlignment = Alignment.CenterHorizontally
-                                    ) {
-                                        Icon(Icons.Rounded.Lock, contentDescription = null, tint = AmberNotice, modifier = Modifier.size(36.dp))
-                                        Text(
-                                            "রিপোর্ট কার্ড প্রিভিউ ও PDF তৈরির অনুমতি আপনার নেই",
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 15.sp,
-                                            color = SlateText,
-                                            modifier = Modifier.padding(top = 10.dp)
-                                        )
-                                        Text(
-                                            "অ্যাডমিন আপনার জন্য PDF ও রিপোর্ট কার্ড অনুমতি চালু করলে এখানে প্রিভিউ ও প্রিন্ট করতে পারবেন।",
-                                            fontSize = 12.sp,
-                                            color = SlateMuted,
-                                            modifier = Modifier.padding(top = 4.dp, bottom = 12.dp)
-                                        )
-                                        Button(onClick = { vm.navigateBackFromTool() }) {
-                                            Text("ফিরে যান")
-                                        }
-                                    }
-                                } else {
-                                    val allowedCls = permissions.effectiveClasses().toSet()
-                                    val allowedStudents = students.filter { it.cls in allowedCls }
-                                    ReportStudioScreen(
-                                        students = allowedStudents,
-                                        allSchoolStudents = students,
-                                        settings = settings,
-                                        selectedId = studioStudentId,
-                                        includeClassHighest = includeClassHighest,
-                                        onToggleClassHighest = vm::setIncludeClassHighestInReport,
-                                        includeSummaryTable = includeSummaryTable,
-                                        summaryColumns = summaryColumns,
-                                        onToggleSummaryTable = vm::setIncludeSummaryTableInReport,
-                                        onUpdateSummaryColumns = vm::setSummaryTableColumns,
-                                        showCoverAddress = showCoverAddress,
-                                        onToggleCoverAddress = vm::setShowCoverAddressInReport,
-                                        onSaveCoverAddress = vm::updateCoverAddress,
-                                        reportDesign = reportDesign,
-                                        onChangeReportDesign = vm::setReportDesign,
-                                        singleTermReportTerm = singleTermReportTerm,
-                                        onChangeSingleTermReportTerm = vm::setSingleTermReportTerm,
-                                        singleTermEstablishedYear = singleTermEstablishedYear,
-                                        onSaveSingleTermEstablishedYear = vm::setSingleTermEstablishedYear,
-                                        singleTermShowHeadmasterSignature = singleTermShowHeadmasterSignature,
-                                        onToggleSingleTermHeadmasterSignature = vm::setSingleTermShowHeadmasterSignature,
-                                        onSelectId = vm::selectStudioStudent,
-                                        onUpdateSettings = vm::updateSettings,
-                                        onPrintStudent = { s ->
-                                            val termSuffix = if (reportDesign == ReportCardDesign.SINGLE_TERM_PORTRAIT) "_${termNameBn(singleTermReportTerm)}" else ""
-                                            printReportsByDesign(listOf(s), "${s.name.ifBlank { "Report" }}_${s.roll}$termSuffix")
-                                        },
-                                        onExportPdf = { s ->
-                                            val suffix = if (reportDesign == ReportCardDesign.SINGLE_TERM_PORTRAIT) "-${termNameBn(singleTermReportTerm)}.pdf" else "-report.pdf"
-                                            makePdf(listOf(s), "${s.name.ifBlank { "student" }}$suffix")
-                                        },
-                                        onPrintBatch = { batchList, jobName ->
-                                            if (batchList.isEmpty()) {
-                                                vm.showMessage("প্রিন্ট করার জন্য কোনো শিক্ষার্থী নির্বাচিত নেই")
-                                            } else {
-                                                printReportsByDesign(batchList, jobName)
-                                            }
-                                        },
-                                        onExportBatchPdf = { batchList, fileName ->
-                                            makePdf(batchList, fileName)
-                                        },
-                                        onBack = { vm.navigateBackFromTool() }
-                                    )
-                                }
-
-                                NavSection.BLANK_SHEET -> if (!permissions.canExportPdf) {
-                                    Column(
-                                        Modifier.fillMaxSize().padding(24.dp),
-                                        verticalArrangement = Arrangement.Center,
-                                        horizontalAlignment = Alignment.CenterHorizontally
-                                    ) {
-                                        Icon(Icons.Rounded.Lock, contentDescription = null, tint = AmberNotice, modifier = Modifier.size(36.dp))
-                                        Text(
-                                            "ফাঁকা ফর্ম / শিট PDF তৈরির অনুমতি আপনার নেই",
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 15.sp,
-                                            color = SlateText,
-                                            modifier = Modifier.padding(top = 10.dp)
-                                        )
-                                        Text(
-                                            "অ্যাডমিন আপনার জন্য PDF অনুমতি চালু করলে এখান থেকে ফাঁকা ফর্ম / শিট PDF তৈরি করতে পারবেন।",
-                                            fontSize = 12.sp,
-                                            color = SlateMuted,
-                                            modifier = Modifier.padding(top = 4.dp, bottom = 12.dp)
-                                        )
-                                        Button(onClick = { vm.navigateBackFromTool() }) {
-                                            Text("ফিরে যান")
-                                        }
-                                    }
-                                } else {
-                                    val allowedCls = permissions.effectiveClasses().toSet()
-                                    val allowedStudents = students
-                                        .filter { it.cls in allowedCls }
-                                        .sortedWith(compareBy({ it.cls }, { it.roll }))
-                                    Column(
-                                        modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally
-                                    ) {
-                                        Box(Modifier.widthIn(max = 920.dp).fillMaxSize()) {
-                                            BlankSheetPdfScreen(
-                                                students = allowedStudents,
-                                                settings = settings,
-                                                permissions = permissions,
-                                                initialClass = cls,
-                                                onExportPdf = { pages, orientation, fileName ->
-                                                    if (!permissions.canExportPdf) {
-                                                        vm.showMessage("PDF তৈরি করার অনুমতি আপনার নেই")
-                                                    } else if (pages.isEmpty()) {
-                                                        vm.showMessage("PDF তৈরির জন্য কোনো পৃষ্ঠা নেই")
-                                                    } else {
-                                                        vm.syncBlankSheetTemplates(pages)
-                                                        pendingBlankPdfPages = pages
-                                                        pendingBlankPdfOrientation = orientation
-                                                        blankPdfLauncher.launch(fileName)
-                                                    }
-                                                },
-                                                onPrint = { pages, orientation, jobName ->
-                                                    if (!permissions.canExportPdf) {
-                                                        vm.showMessage("প্রিন্ট করার অনুমতি আপনার নেই")
-                                                    } else if (pages.isEmpty()) {
-                                                        vm.showMessage("প্রিন্ট করার জন্য কোনো পৃষ্ঠা নেই")
-                                                    } else {
-                                                        vm.syncBlankSheetTemplates(pages)
-                                                        BlankSheetPdfGen.print(
-                                                            ctx = ctx,
-                                                            pages = pages,
-                                                            settings = settings,
-                                                            orientation = orientation,
-                                                            jobName = jobName
-                                                        )
-                                                    }
-                                                },
-                                                onCacheTemplates = vm::cacheBlankSheetTemplatesLocally,
-                                                onBack = { vm.navigateBackFromTool() },
-                                                modifier = Modifier.fillMaxSize()
-                                            )
-                                        }
-                                    }
-                                }
-
-                                NavSection.SEAT_PLAN -> if (!permissions.canExportPdf) {
-                                    Column(
-                                        Modifier.fillMaxSize().padding(24.dp),
-                                        verticalArrangement = Arrangement.Center,
-                                        horizontalAlignment = Alignment.CenterHorizontally
-                                    ) {
-                                        Icon(Icons.Rounded.Lock, contentDescription = null, tint = AmberNotice, modifier = Modifier.size(36.dp))
-                                        Text(
-                                            "আসন বিন্যাস PDF তৈরির অনুমতি আপনার নেই",
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 15.sp,
-                                            color = SlateText,
-                                            modifier = Modifier.padding(top = 10.dp)
-                                        )
-                                        Text(
-                                            "অ্যাডমিন আপনার জন্য PDF অনুমতি চালু করলে এখান থেকে পরীক্ষার আসন বিন্যাস তৈরি ও প্রিন্ট করতে পারবেন।",
-                                            fontSize = 12.sp,
-                                            color = SlateMuted,
-                                            modifier = Modifier.padding(top = 4.dp, bottom = 12.dp)
-                                        )
-                                        Button(onClick = { vm.navigateBackFromTool() }) {
-                                            Text("ফিরে যান")
-                                        }
-                                    }
-                                } else {
-                                    val allowedCls = permissions.effectiveClasses().toSet()
-                                    val allowedStudents = students
-                                        .filter { it.cls in allowedCls }
-                                        .sortedWith(compareBy({ it.cls }, { it.roll }))
-                                    Column(
-                                        modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally
-                                    ) {
-                                        Box(Modifier.widthIn(max = 920.dp).fillMaxSize()) {
-                                            SeatPlanPdfScreen(
-                                                students = allowedStudents,
-                                                settings = settings,
-                                                permissions = permissions,
-                                                initialClass = cls,
-                                                onExportPdf = { pages, fileName ->
-                                                    if (!permissions.canExportPdf) {
-                                                        vm.showMessage("PDF তৈরি করার অনুমতি আপনার নেই")
-                                                    } else if (pages.isEmpty()) {
-                                                        vm.showMessage("PDF তৈরির জন্য কোনো পৃষ্ঠা নেই")
-                                                    } else {
-                                                        pendingSeatPlanPdfPages = pages
-                                                        seatPlanPdfLauncher.launch(fileName)
-                                                    }
-                                                },
-                                                onPrint = { pages, jobName ->
-                                                    if (!permissions.canExportPdf) {
-                                                        vm.showMessage("প্রিন্ট করার অনুমতি আপনার নেই")
-                                                    } else if (pages.isEmpty()) {
-                                                        vm.showMessage("প্রিন্ট করার জন্য কোনো পৃষ্ঠা নেই")
-                                                    } else {
-                                                        SeatPlanPdfGen.print(
-                                                            ctx = ctx,
-                                                            pages = pages,
-                                                            settings = settings,
-                                                            jobName = jobName
-                                                        )
-                                                    }
-                                                },
-                                                onBack = { vm.navigateBackFromTool() },
-                                                modifier = Modifier.fillMaxSize()
-                                            )
-                                        }
-                                    }
-                                }
-
-                                NavSection.TABULATION -> if (!permissions.canExportPdf) {
-                                    Column(
-                                        Modifier.fillMaxSize().padding(24.dp),
-                                        verticalArrangement = Arrangement.Center,
-                                        horizontalAlignment = Alignment.CenterHorizontally
-                                    ) {
-                                        Icon(Icons.Rounded.Lock, contentDescription = null, tint = AmberNotice, modifier = Modifier.size(36.dp))
-                                        Text(
-                                            "ফলাফল টেবিল PDF তৈরির অনুমতি আপনার নেই",
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 15.sp,
-                                            color = SlateText,
-                                            modifier = Modifier.padding(top = 10.dp)
-                                        )
-                                        Text(
-                                            "অ্যাডমিন আপনার জন্য PDF অনুমতি চালু করলে এখান থেকে ট্যাবুলেশন শিট তৈরি ও প্রিন্ট করতে পারবেন।",
-                                            fontSize = 12.sp,
-                                            color = SlateMuted,
-                                            modifier = Modifier.padding(top = 4.dp, bottom = 12.dp)
-                                        )
-                                        Button(onClick = { vm.navigateBackFromTool() }) {
-                                            Text("ফিরে যান")
-                                        }
-                                    }
-                                } else {
-                                    val allowedCls = permissions.effectiveClasses().toSet()
-                                    val allowedStudents = students
-                                        .filter { it.cls in allowedCls }
-                                        .sortedWith(compareBy({ it.cls }, { it.roll }))
-                                    Column(
-                                        modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally
-                                    ) {
-                                        Box(Modifier.widthIn(max = 980.dp).fillMaxSize()) {
-                                            TabulationPdfScreen(
-                                                students = allowedStudents,
-                                                settings = settings,
-                                                permissions = permissions,
-                                                initialClass = cls,
-                                                onExportPdf = { pages, fileName ->
-                                                    if (!permissions.canExportPdf) {
-                                                        vm.showMessage("PDF তৈরি করার অনুমতি আপনার নেই")
-                                                    } else if (pages.isEmpty()) {
-                                                        vm.showMessage("PDF তৈরির জন্য কোনো পৃষ্ঠা নেই")
-                                                    } else {
-                                                        pendingTabulationPdfPages = pages
-                                                        tabulationPdfLauncher.launch(fileName)
-                                                    }
-                                                },
-                                                onPrint = { pages, jobName ->
-                                                    if (!permissions.canExportPdf) {
-                                                        vm.showMessage("প্রিন্ট করার অনুমতি আপনার নেই")
-                                                    } else if (pages.isEmpty()) {
-                                                        vm.showMessage("প্রিন্ট করার জন্য কোনো পৃষ্ঠা নেই")
-                                                    } else {
-                                                        TabulationPdfGen.print(
-                                                            ctx = ctx,
-                                                            pages = pages,
-                                                            settings = settings,
-                                                            jobName = jobName
-                                                        )
-                                                    }
-                                                },
-                                                onBack = { vm.navigateBackFromTool() },
-                                                modifier = Modifier.fillMaxSize()
-                                            )
-                                        }
-                                    }
-                                }
-
-                                NavSection.ADMIT_CARD -> if (!permissions.canExportPdf) {
-                                    Column(
-                                        Modifier.fillMaxSize().padding(24.dp),
-                                        verticalArrangement = Arrangement.Center,
-                                        horizontalAlignment = Alignment.CenterHorizontally
-                                    ) {
-                                        Icon(Icons.Rounded.Lock, contentDescription = null, tint = AmberNotice, modifier = Modifier.size(36.dp))
-                                        Text(
-                                            "প্রবেশপত্র PDF তৈরির অনুমতি আপনার নেই",
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 15.sp,
-                                            color = SlateText,
-                                            modifier = Modifier.padding(top = 10.dp)
-                                        )
-                                        Text(
-                                            "অ্যাডমিন আপনার জন্য PDF অনুমতি চালু করলে এখান থেকে প্রবেশপত্র তৈরি ও প্রিন্ট করতে পারবেন।",
-                                            fontSize = 12.sp,
-                                            color = SlateMuted,
-                                            modifier = Modifier.padding(top = 4.dp, bottom = 12.dp)
-                                        )
-                                        Button(onClick = { vm.navigateBackFromTool() }) {
-                                            Text("ফিরে যান")
-                                        }
-                                    }
-                                } else {
-                                    val allowedCls = permissions.effectiveClasses().toSet()
-                                    val allowedStudents = students
-                                        .filter { it.cls in allowedCls }
-                                        .sortedWith(compareBy({ it.cls }, { it.roll }))
-                                    Column(
-                                        modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally
-                                    ) {
-                                        Box(Modifier.widthIn(max = 920.dp).fillMaxSize()) {
-                                            AdmitCardPdfScreen(
-                                                students = allowedStudents,
-                                                settings = settings,
-                                                permissions = permissions,
-                                                initialClass = cls,
-                                                onExportPdf = { pages, sigBmp, fileName ->
-                                                    if (!permissions.canExportPdf) {
-                                                        vm.showMessage("PDF তৈরি করার অনুমতি আপনার নেই")
-                                                    } else if (pages.isEmpty()) {
-                                                        vm.showMessage("PDF তৈরির জন্য কোনো পৃষ্ঠা নেই")
-                                                    } else {
-                                                        pendingAdmitCardPdf = pages to sigBmp
-                                                        admitCardPdfLauncher.launch(fileName)
-                                                    }
-                                                },
-                                                onPrint = { pages, sigBmp, jobName ->
-                                                    if (!permissions.canExportPdf) {
-                                                        vm.showMessage("প্রিন্ট করার অনুমতি আপনার নেই")
-                                                    } else if (pages.isEmpty()) {
-                                                        vm.showMessage("প্রিন্ট করার জন্য কোনো পৃষ্ঠা নেই")
-                                                    } else {
-                                                        AdmitCardPdfGen.print(
-                                                            ctx = ctx,
-                                                            pages = pages,
-                                                            settings = settings,
-                                                            signatureBitmap = sigBmp,
-                                                            jobName = jobName
-                                                        )
-                                                    }
-                                                },
-                                                onBack = { vm.navigateBackFromTool() },
-                                                modifier = Modifier.fillMaxSize()
-                                            )
-                                        }
-                                    }
-                                }
-
-                                NavSection.TESTIMONIAL -> if (!permissions.canExportPdf) {
-                                    Column(
-                                        Modifier.fillMaxSize().padding(24.dp),
-                                        verticalArrangement = Arrangement.Center,
-                                        horizontalAlignment = Alignment.CenterHorizontally
-                                    ) {
-                                        Icon(Icons.Rounded.Lock, contentDescription = null, tint = AmberNotice, modifier = Modifier.size(36.dp))
-                                        Text(
-                                            "প্রশংসাপত্র PDF তৈরির অনুমতি আপনার নেই",
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 15.sp,
-                                            color = SlateText,
-                                            modifier = Modifier.padding(top = 10.dp)
-                                        )
-                                        Text(
-                                            "অ্যাডমিন আপনার জন্য PDF অনুমতি চালু করলে এখান থেকে প্রশংসাপত্র তৈরি ও প্রিন্ট করতে পারবেন।",
-                                            fontSize = 12.sp,
-                                            color = SlateMuted,
-                                            modifier = Modifier.padding(top = 4.dp, bottom = 12.dp)
-                                        )
-                                        Button(onClick = { vm.navigateBackFromTool() }) {
-                                            Text("ফিরে যান")
-                                        }
-                                    }
-                                } else {
-                                    val allowedCls = permissions.effectiveClasses().toSet()
-                                    val allowedStudents = students
-                                        .filter { it.cls in allowedCls }
-                                        .sortedWith(compareBy({ it.cls }, { it.roll }))
-                                    Column(
-                                        modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally
-                                    ) {
-                                        Box(Modifier.widthIn(max = 920.dp).fillMaxSize()) {
-                                            TestimonialPdfScreen(
-                                                students = allowedStudents,
-                                                settings = settings,
-                                                permissions = permissions,
-                                                initialClass = cls,
-                                                onExportPdf = { pages, sigBmp, customAssets, fileName ->
-                                                    if (!permissions.canExportPdf) {
-                                                        vm.showMessage("PDF তৈরি করার অনুমতি আপনার নেই")
-                                                    } else if (pages.isEmpty()) {
-                                                        vm.showMessage("PDF তৈরির জন্য কোনো পৃষ্ঠা নেই")
-                                                    } else {
-                                                        pendingTestimonialPdf = Triple(pages, sigBmp, customAssets)
-                                                        testimonialPdfLauncher.launch(fileName)
-                                                    }
-                                                },
-                                                onPrint = { pages, sigBmp, customAssets, jobName ->
-                                                    if (!permissions.canExportPdf) {
-                                                        vm.showMessage("প্রিন্ট করার অনুমতি আপনার নেই")
-                                                    } else if (pages.isEmpty()) {
-                                                        vm.showMessage("প্রিন্ট করার জন্য কোনো পৃষ্ঠা নেই")
-                                                    } else {
-                                                        TestimonialPdfGen.print(
-                                                            ctx = ctx,
-                                                            pages = pages,
-                                                            settings = settings,
-                                                            students = allowedStudents,
-                                                            signatureBitmap = sigBmp,
-                                                            jobName = jobName,
-                                                            customAssets = customAssets
-                                                        )
-                                                    }
-                                                },
-                                                onSaveStudentProfiles = vm::saveTestimonialStudentProfiles,
-                                                isAdmin = activeSchool?.isAdmin(vm.currentUserId) ?: true,
-                                                onSaveClassTeacher = { clsId, teacherName ->
-                                                    vm.updateSettings(
-                                                        settings.copy(
-                                                            teachers = settings.teachers + (clsId to teacherName)
-                                                        )
-                                                    )
-                                                    vm.showMessage("${classNameBn(clsId, settings)} শ্রেণির শিক্ষক সংরক্ষিত হয়েছে")
-                                                },
-                                                onBack = { vm.navigateBackFromTool() },
-                                                modifier = Modifier.fillMaxSize()
-                                            )
-                                        }
-                                    }
-                                }
-
-                                NavSection.MONTHLY_RETURN -> if (!permissions.canExportPdf) {
-                                    Column(
-                                        Modifier.fillMaxSize().padding(24.dp),
-                                        verticalArrangement = Arrangement.Center,
-                                        horizontalAlignment = Alignment.CenterHorizontally
-                                    ) {
-                                        Icon(Icons.Rounded.Lock, contentDescription = null, tint = AmberNotice, modifier = Modifier.size(36.dp))
-                                        Text(
-                                            "মাসিক রিটার্ন PDF তৈরির অনুমতি আপনার নেই",
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 15.sp,
-                                            color = SlateText,
-                                            modifier = Modifier.padding(top = 10.dp)
-                                        )
-                                        Text(
-                                            "অ্যাডমিন আপনার জন্য PDF অনুমতি চালু করলে এখান থেকে বিদ্যালয়ের মাসিক বিবরণী তৈরি ও প্রিন্ট করতে পারবেন।",
-                                            fontSize = 12.sp,
-                                            color = SlateMuted,
-                                            modifier = Modifier.padding(top = 4.dp, bottom = 12.dp)
-                                        )
-                                        Button(onClick = { vm.navigateBackFromTool() }) {
-                                            Text("ফিরে যান")
-                                        }
-                                    }
-                                } else {
-                                    Column(
-                                        modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally
-                                    ) {
-                                        Box(Modifier.widthIn(max = 960.dp).fillMaxSize()) {
-                                            MonthlyReturnScreen(
-                                                students = students,
-                                                settings = settings,
-                                                onExportPdf = { resolved, fileName ->
-                                                    if (!permissions.canExportPdf) {
-                                                        vm.showMessage("PDF তৈরি করার অনুমতি আপনার নেই")
-                                                    } else {
-                                                        pendingMonthlyReturnPdf = resolved
-                                                        monthlyReturnPdfLauncher.launch(fileName)
-                                                    }
-                                                },
-                                                onPrint = { resolved, jobName ->
-                                                    if (!permissions.canExportPdf) {
-                                                        vm.showMessage("প্রিন্ট করার অনুমতি আপনার নেই")
-                                                    } else {
-                                                        MonthlyReturnPdfGen.print(
-                                                            ctx = ctx,
-                                                            resolved = resolved,
-                                                            jobName = jobName
-                                                        )
-                                                    }
-                                                },
-                                                onShowMessage = vm::showMessage,
-                                                onBack = { vm.navigateBackFromTool() },
-                                                modifier = Modifier.fillMaxSize()
-                                            )
-                                        }
-                                    }
-                                }
-
-                                NavSection.ASSISTANT -> AiAssistantScreen(
-                                    state = aiState,
-                                    students = students,
-                                    selectedClass = cls,
-                                    permissions = permissions,
-                                    isGeminiConfigured = isGeminiConfigured,
-                                    orderedModels = geminiOrderedModels,
-                                    availableModels = geminiAvailableModels,
-                                    customModels = geminiCustomModels,
-                                    newModelIds = geminiNewModelIds,
-                                    refreshingModels = geminiRefreshingModels,
-                                    modelsError = geminiModelsError,
-                                    onToggleOrderedModel = vm::toggleOrderedGeminiModel,
-                                    onRefreshModels = { vm.refreshGeminiModels(silent = false) },
-                                    onSetOrderedModelSlot = vm::setOrderedGeminiModelSlot,
-                                    onMoveOrderedModelSlot = vm::moveOrderedGeminiModel,
-                                    onAddCustomModel = vm::addCustomGeminiModel,
-                                    onRemoveCustomModel = vm::removeCustomGeminiModel,
-                                    onOpenAiSettings = { vm.navigate(NavSection.SETTINGS) },
-                                    onSetActiveTab = vm::setAiAssistantTab,
-                                    onSetModelMode = vm::setAiModelMode,
-                                    onSetContextStudent = vm::setAiContextStudent,
-                                    onClearChat = vm::clearAiChat,
-                                    onSendChat = vm::sendChatMessage,
-                                    onOpenCsvImport = { vm.openCsvImport("") },
-                                    onPickMarksheetUri = vm::loadMarksheetImage,
-                                    onClearImage = vm::clearMarksheetImage,
-                                    onToggleDocumentEnhance = vm::setDocumentEnhanceMode,
-                                    onRotateImage = vm::rotateMarksheetImage90,
-                                    onCropImage = vm::cropMarksheetImage,
-                                    onRestoreOriginalImage = vm::restoreOriginalMarksheetImage,
-                                    onAnalyzeImage = vm::analyzeSelectedMarksheet,
-                                    onApplyExtracted = { ext -> vm.applyExtractedMarksheet(ext) },
-                                    onAnalyzeAutoSheet = { c, t, s, note, scope, kind ->
-                                        vm.analyzeAutoSheet(c, t, s, note, scope, kind)
-                                    },
-                                    onAnalyzeClassSheet = { c, t, s, note, scope, kind ->
-                                        vm.analyzeClassSheet(c, t, s, note, scope, kind)
-                                    },
-                                    onLoadSampleClassPreview = { c, t, s, scope, kind ->
-                                        vm.loadSampleClassSheetPreview(c, t, s, scope, kind)
-                                    },
-                                    onUpdateClassSheetMeta = vm::updateClassSheetMeta,
-                                    onUpdateClassSheetScope = vm::updateClassSheetScope,
-                                    onUpdateClassSheetKind = vm::updateClassSheetKind,
-                                    onUpdateClassSheetSharedWorkingDays = vm::updateClassSheetSharedWorkingDays,
-                                    onToggleScannedRowSelected = vm::toggleScannedRowSelected,
-                                    onSetAllScannedRowsSelected = vm::setAllScannedRowsSelected,
-                                    onUpdateScannedRowField = vm::updateScannedRowField,
-                                    onAddBlankScannedRow = vm::addBlankScannedRow,
-                                    onRemoveScannedRow = vm::removeScannedRow,
-                                    onMarkAllScannedIssuesVerified = vm::markAllScannedIssuesVerified,
-                                    onDismissClassSheetPreview = vm::dismissClassSheetPreview,
-                                    onCommitClassSheet = vm::commitScannedClassSheet
-                                )
-
-                                NavSection.SETTINGS -> SettingsScreen(
+                                NavSection.STUDIO,
+                                NavSection.BLANK_SHEET,
+                                NavSection.SEAT_PLAN,
+                                NavSection.TABULATION,
+                                NavSection.ADMIT_CARD,
+                                NavSection.TESTIMONIAL,
+                                NavSection.MONTHLY_RETURN -> WorkspaceSecondaryToolSection(
+                                    section = section,
+                                    vm = vm,
+                                    ctx = ctx,
                                     students = students,
                                     settings = settings,
-                                    currentUserId = vm.currentUserId,
+                                    activeSchool = activeSchool,
+                                    permissions = permissions,
+                                    cls = cls,
+                                    studioStudentId = studioStudentId,
+                                    includeClassHighest = includeClassHighest,
+                                    includeSummaryTable = includeSummaryTable,
+                                    summaryColumns = summaryColumns,
+                                    showCoverAddress = showCoverAddress,
+                                    reportDesign = reportDesign,
+                                    singleTermReportTerm = singleTermReportTerm,
+                                    singleTermEstablishedYear = singleTermEstablishedYear,
+                                    singleTermShowHeadmasterSignature = singleTermShowHeadmasterSignature,
+                                    singleTermShowClassTeacherSignature = singleTermShowClassTeacherSignature,
+                                    singleTermWatermarkConfig = singleTermWatermarkConfig,
+                                    bookletShowHeadmasterSignature = bookletShowHeadmasterSignature,
+                                    bookletShowClassTeacherSignature = bookletShowClassTeacherSignature,
+                                    signatureVersion = signatureVersion,
+                                    onPrintReportsByDesign = printReportsByDesign,
+                                    onMakePdf = makePdf,
+                                    onLaunchBlankPdf = { pages, orientation, fileName ->
+                                        pendingBlankPdfPages = pages
+                                        pendingBlankPdfOrientation = orientation
+                                        blankPdfLauncher.launch(fileName)
+                                    },
+                                    onLaunchSeatPlanPdf = { pages, fileName ->
+                                        pendingSeatPlanPdfPages = pages
+                                        seatPlanPdfLauncher.launch(fileName)
+                                    },
+                                    onLaunchTabulationPdf = { pages, fileName ->
+                                        pendingTabulationPdfPages = pages
+                                        tabulationPdfLauncher.launch(fileName)
+                                    },
+                                    onLaunchAdmitPdf = { pages, sigBmp, fileName ->
+                                        pendingAdmitCardPdf = pages to sigBmp
+                                        admitCardPdfLauncher.launch(fileName)
+                                    },
+                                    onLaunchTestimonialPdf = { pages, sigBmp, customAssets, fileName ->
+                                        pendingTestimonialPdf = Triple(pages, sigBmp, customAssets)
+                                        testimonialPdfLauncher.launch(fileName)
+                                    },
+                                    onLaunchMonthlyReturnPdf = { resolved, fileName ->
+                                        pendingMonthlyReturnPdf = resolved
+                                        monthlyReturnPdfLauncher.launch(fileName)
+                                    }
+                                )
+
+                                NavSection.ASSISTANT -> WorkspaceAssistantSection(
+                                    vm = vm,
+                                    students = students,
+                                    cls = cls,
+                                    permissions = permissions
+                                )
+
+                                NavSection.SETTINGS -> WorkspaceSettingsSection(
+                                    vm = vm,
+                                    students = students,
+                                    settings = settings,
                                     activeSchool = activeSchool,
                                     permissions = permissions,
                                     joinRequests = joinRequests,
                                     backupStatus = backupStatus,
-                                    driveFiles = driveFiles,
-                                    driveFilesLoading = driveFilesLoading,
-                                    geminiApiKey = geminiApiKey,
-                                    geminiOrderedModels = geminiOrderedModels,
-                                    geminiAvailableModels = geminiAvailableModels,
-                                    geminiCustomModels = geminiCustomModels,
-                                    geminiNewModelIds = geminiNewModelIds,
-                                    geminiRefreshingModels = geminiRefreshingModels,
-                                    geminiModelsError = geminiModelsError,
-                                    geminiTesting = geminiTesting,
-                                    geminiTestStatus = geminiTestStatus,
-                                    geminiTestSuccess = geminiTestSuccess,
                                     appFontId = appFontId,
                                     appEnglishFontId = appEnglishFontId,
                                     onSelectAppFont = onSelectAppFont,
                                     onSelectAppEnglishFont = onSelectAppEnglishFont,
-                                    onUpdateSettings = vm::updateSettings,
-                                    onUpdateResultRules = vm::updateResultRules,
-                                    onAddCustomField = vm::addCustomField,
-                                    onRemoveCustomField = vm::removeCustomField,
-                                    onAddCustomClass = vm::addCustomClass,
-                                    onRemoveCustomClass = vm::removeCustomClass,
-                                    onOpenCsvImport = { txt -> vm.openCsvImport(txt) },
-                                    onOpenBasicImport = { vm.openBasicStudentImport("") },
-                                    onRestoreBackupJson = vm::restoreBackupJson,
-                                    onBuildBackupJson = vm::buildFullBackupJson,
                                     onExportAllPdf = {
                                         val allowedCls = permissions.effectiveClasses().toSet()
                                         requestPdfWithOption(
@@ -2066,51 +1566,9 @@ fun ResultMakerWorkspace(
                                             "সব-শ্রেণির-প্রতিবেদন.pdf"
                                         )
                                     },
-                                    onResetSampleData = vm::resetSampleData,
-                                    onClearAllStudents = vm::clearAllStudents,
-                                    onExecuteDataReset = vm::executeDataReset,
-                                    onRegenerateJoinCode = vm::regenerateJoinCode,
-                                    onApproveJoinRequest = vm::approveJoinRequest,
-                                    onRejectJoinRequest = vm::rejectJoinRequest,
-                                    onUpdateMemberPermissions = vm::updateMemberPermissions,
-                                    onUpdateMemberRole = vm::updateMemberRole,
-                                    onRemoveMember = vm::removeMember,
-                                    onLeaveSchool = vm::leaveActiveSchool,
-                                    onToggleLocalAutoBackup = vm::toggleLocalAutoBackup,
-                                    onSetLocalBackupFolder = vm::setLocalBackupFolder,
-                                    onToggleDriveSync = vm::toggleDriveSync,
-                                    onSelectDriveSyncIdleDelaySec = vm::setDriveSyncIdleDelaySec,
-                                    onSyncDriveNow = vm::syncDriveNow,
-                                    onRestoreAllFromDrive = vm::restoreAllFromDriveNow,
-                                    onToggleDriveAutoBackup = vm::toggleDriveAutoBackup,
-                                    onToggleSecondaryDriveBackup = vm::toggleSecondaryDriveBackup,
-                                    onSelectSecondaryDriveAccount = vm::setSecondaryDriveAccount,
-                                    onBackupSecondaryDriveNow = { vm.backupSecondaryDriveNow(enableOnSuccess = false) },
-                                    onToggleCsvAutoBackup = vm::toggleCsvAutoBackup,
-                                    onSetCsvBackupFolder = vm::setCsvBackupFolder,
-                                    onSelectCsvHeaderStyle = vm::setCsvHeaderStyle,
-                                    onSelectCsvBackupFormat = vm::setCsvBackupFormat,
-                                    onUpdateBackupSchedule = vm::updateBackupSchedule,
-                                    onUpdateBackupRetentionMode = vm::setBackupRetentionMode,
-                                    onBackupNowAll = vm::backupNowAll,
-                                    onBackupLocalNow = vm::backupLocalNow,
-                                    onBackupDriveNow = vm::backupDriveNow,
-                                    onBackupCsvNow = vm::backupCsvNow,
-                                    onRestoreLocalSnapshot = vm::restoreLocalSnapshot,
-                                    onLoadDriveBackups = vm::loadDriveBackupList,
-                                    onRestoreFromDriveFile = vm::restoreFromDriveFile,
-                                    onSaveGeminiConfig = { rawKey -> vm.saveGeminiConfig(rawKey) },
-                                    onTestGeminiConnection = vm::testGeminiConnection,
-                                    onRefreshGeminiModels = { rawKey -> vm.refreshGeminiModels(rawKey, silent = false) },
-                                    onToggleOrderedGeminiModel = vm::toggleOrderedGeminiModel,
-                                    onSetOrderedGeminiModelSlot = vm::setOrderedGeminiModelSlot,
-                                    onMoveOrderedGeminiModel = vm::moveOrderedGeminiModel,
-                                    onAddCustomGeminiModel = vm::addCustomGeminiModel,
-                                    onRemoveCustomGeminiModel = vm::removeCustomGeminiModel,
-                                    onClearGeminiApiKey = vm::clearGeminiApiKey,
-                                    onSignOut = onSignOut,
-                                    onShowMessage = vm::showMessage,
-                                    onBack = { vm.navigateBackFromTool() }
+                                    signatureVersion = signatureVersion,
+                                    settingsFocusRequest = settingsFocusRequest,
+                                    onSignOut = onSignOut
                                 )
                             }
                         }
@@ -2715,4 +2173,649 @@ private fun RosterFabOptionItem(
         }
     }
 }
+
+@Composable
+private fun WorkspacePdfPermissionBlocked(
+    title: String,
+    body: String,
+    onBack: () -> Unit
+) {
+    Column(
+        Modifier.fillMaxSize().padding(24.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Icon(Icons.Rounded.Lock, contentDescription = null, tint = AmberNotice, modifier = Modifier.size(36.dp))
+        Text(
+            text = title,
+            fontWeight = FontWeight.Bold,
+            fontSize = 15.sp,
+            color = SlateText,
+            modifier = Modifier.padding(top = 10.dp)
+        )
+        Text(
+            text = body,
+            fontSize = 12.sp,
+            color = SlateMuted,
+            modifier = Modifier.padding(top = 4.dp, bottom = 12.dp)
+        )
+        Button(onClick = onBack) {
+            Text("ফিরে যান")
+        }
+    }
+}
+
+@Composable
+private fun WorkspaceSecondaryToolSection(
+    section: NavSection,
+    vm: ResultMakerViewModel,
+    ctx: android.content.Context,
+    students: List<Student>,
+    settings: Settings,
+    activeSchool: SchoolWorkspace?,
+    permissions: TeacherPermissions,
+    cls: Int,
+    studioStudentId: String?,
+    includeClassHighest: Boolean,
+    includeSummaryTable: Boolean,
+    summaryColumns: List<ReportSummaryColumn>,
+    showCoverAddress: Boolean,
+    reportDesign: ReportCardDesign,
+    singleTermReportTerm: Int,
+    singleTermEstablishedYear: String,
+    singleTermShowHeadmasterSignature: Boolean,
+    singleTermShowClassTeacherSignature: Boolean,
+    singleTermWatermarkConfig: SingleTermWatermarkConfig,
+    bookletShowHeadmasterSignature: Boolean,
+    bookletShowClassTeacherSignature: Boolean,
+    signatureVersion: Int,
+    onPrintReportsByDesign: (List<Student>, String) -> Unit,
+    onMakePdf: (List<Student>, String) -> Unit,
+    onLaunchBlankPdf: (List<BlankSheetPageSpec>, BlankSheetOrientation, String) -> Unit,
+    onLaunchSeatPlanPdf: (List<SeatPlanPageSpec>, String) -> Unit,
+    onLaunchTabulationPdf: (List<TabulationPageSpec>, String) -> Unit,
+    onLaunchAdmitPdf: (List<AdmitCardPageSpec>, Bitmap?, String) -> Unit,
+    onLaunchTestimonialPdf: (List<TestimonialPageSpec>, Bitmap?, TestimonialCustomAssets, String) -> Unit,
+    onLaunchMonthlyReturnPdf: (ResolvedMonthlyReturn, String) -> Unit
+) {
+    when (section) {
+        NavSection.STUDIO -> if (!permissions.canExportPdf) {
+            WorkspacePdfPermissionBlocked(
+                title = "রিপোর্ট কার্ড প্রিভিউ ও PDF তৈরির অনুমতি আপনার নেই",
+                body = "অ্যাডমিন আপনার জন্য PDF ও রিপোর্ট কার্ড অনুমতি চালু করলে এখানে প্রিভিউ ও প্রিন্ট করতে পারবেন।",
+                onBack = { vm.navigateBackFromTool() }
+            )
+        } else {
+            val allowedCls = permissions.effectiveClasses().toSet()
+            val allowedStudents = students.filter { it.cls in allowedCls }
+            ReportStudioScreen(
+                students = allowedStudents,
+                allSchoolStudents = students,
+                settings = settings,
+                selectedId = studioStudentId,
+                includeClassHighest = includeClassHighest,
+                onToggleClassHighest = vm::setIncludeClassHighestInReport,
+                includeSummaryTable = includeSummaryTable,
+                summaryColumns = summaryColumns,
+                onToggleSummaryTable = vm::setIncludeSummaryTableInReport,
+                onUpdateSummaryColumns = vm::setSummaryTableColumns,
+                showCoverAddress = showCoverAddress,
+                onToggleCoverAddress = vm::setShowCoverAddressInReport,
+                onSaveCoverAddress = vm::updateCoverAddress,
+                reportDesign = reportDesign,
+                onChangeReportDesign = vm::setReportDesign,
+                singleTermReportTerm = singleTermReportTerm,
+                onChangeSingleTermReportTerm = vm::setSingleTermReportTerm,
+                singleTermEstablishedYear = singleTermEstablishedYear,
+                onSaveSingleTermEstablishedYear = vm::setSingleTermEstablishedYear,
+                singleTermShowHeadmasterSignature = singleTermShowHeadmasterSignature,
+                onToggleSingleTermHeadmasterSignature = vm::setSingleTermShowHeadmasterSignature,
+                singleTermShowClassTeacherSignature = singleTermShowClassTeacherSignature,
+                onToggleSingleTermClassTeacherSignature = vm::setSingleTermShowClassTeacherSignature,
+                singleTermWatermarkConfig = singleTermWatermarkConfig,
+                onUpdateSingleTermWatermarkConfig = vm::setSingleTermWatermarkConfig,
+                bookletShowHeadmasterSignature = bookletShowHeadmasterSignature,
+                onToggleBookletHeadmasterSignature = vm::setBookletShowHeadmasterSignature,
+                bookletShowClassTeacherSignature = bookletShowClassTeacherSignature,
+                onToggleBookletClassTeacherSignature = vm::setBookletShowClassTeacherSignature,
+                signatureVersion = signatureVersion,
+                onSignaturesChanged = vm::notifySignaturesChanged,
+                onOpenSignatureHub = { clsId -> vm.openSignatureHubSettings(clsId) },
+                onSelectId = vm::selectStudioStudent,
+                onUpdateSettings = vm::updateSettings,
+                onPrintStudent = { s ->
+                    val termSuffix = if (reportDesign == ReportCardDesign.SINGLE_TERM_PORTRAIT) "_${termNameBn(singleTermReportTerm)}" else ""
+                    onPrintReportsByDesign(listOf(s), "${s.name.ifBlank { "Report" }}_${s.roll}$termSuffix")
+                },
+                onExportPdf = { s ->
+                    val suffix = if (reportDesign == ReportCardDesign.SINGLE_TERM_PORTRAIT) "-${termNameBn(singleTermReportTerm)}.pdf" else "-report.pdf"
+                    onMakePdf(listOf(s), "${s.name.ifBlank { "student" }}$suffix")
+                },
+                onPrintBatch = { batchList, jobName ->
+                    if (batchList.isEmpty()) {
+                        vm.showMessage("প্রিন্ট করার জন্য কোনো শিক্ষার্থী নির্বাচিত নেই")
+                    } else {
+                        onPrintReportsByDesign(batchList, jobName)
+                    }
+                },
+                onExportBatchPdf = { batchList, fileName ->
+                    onMakePdf(batchList, fileName)
+                },
+                onBack = { vm.navigateBackFromTool() }
+            )
+        }
+
+        NavSection.BLANK_SHEET -> if (!permissions.canExportPdf) {
+            WorkspacePdfPermissionBlocked(
+                title = "ফাঁকা ফর্ম / শিট PDF তৈরির অনুমতি আপনার নেই",
+                body = "অ্যাডমিন আপনার জন্য PDF অনুমতি চালু করলে এখান থেকে ফাঁকা ফর্ম / শিট PDF তৈরি করতে পারবেন।",
+                onBack = { vm.navigateBackFromTool() }
+            )
+        } else {
+            val allowedCls = permissions.effectiveClasses().toSet()
+            val allowedStudents = students
+                .filter { it.cls in allowedCls }
+                .sortedWith(compareBy({ it.cls }, { it.roll }))
+            Column(
+                modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Box(Modifier.widthIn(max = 920.dp).fillMaxSize()) {
+                    BlankSheetPdfScreen(
+                        students = allowedStudents,
+                        settings = settings,
+                        permissions = permissions,
+                        initialClass = cls,
+                        onExportPdf = { pages, orientation, fileName ->
+                            if (!permissions.canExportPdf) {
+                                vm.showMessage("PDF তৈরি করার অনুমতি আপনার নেই")
+                            } else if (pages.isEmpty()) {
+                                vm.showMessage("PDF তৈরির জন্য কোনো পৃষ্ঠা নেই")
+                            } else {
+                                vm.syncBlankSheetTemplates(pages)
+                                onLaunchBlankPdf(pages, orientation, fileName)
+                            }
+                        },
+                        onPrint = { pages, orientation, jobName ->
+                            if (!permissions.canExportPdf) {
+                                vm.showMessage("প্রিন্ট করার অনুমতি আপনার নেই")
+                            } else if (pages.isEmpty()) {
+                                vm.showMessage("প্রিন্ট করার জন্য কোনো পৃষ্ঠা নেই")
+                            } else {
+                                vm.syncBlankSheetTemplates(pages)
+                                BlankSheetPdfGen.print(
+                                    ctx = ctx,
+                                    pages = pages,
+                                    settings = settings,
+                                    orientation = orientation,
+                                    jobName = jobName
+                                )
+                            }
+                        },
+                        onCacheTemplates = vm::cacheBlankSheetTemplatesLocally,
+                        onBack = { vm.navigateBackFromTool() },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            }
+        }
+
+        NavSection.SEAT_PLAN -> if (!permissions.canExportPdf) {
+            WorkspacePdfPermissionBlocked(
+                title = "আসন বিন্যাস PDF তৈরির অনুমতি আপনার নেই",
+                body = "অ্যাডমিন আপনার জন্য PDF অনুমতি চালু করলে এখান থেকে পরীক্ষার আসন বিন্যাস তৈরি ও প্রিন্ট করতে পারবেন।",
+                onBack = { vm.navigateBackFromTool() }
+            )
+        } else {
+            val allowedCls = permissions.effectiveClasses().toSet()
+            val allowedStudents = students
+                .filter { it.cls in allowedCls }
+                .sortedWith(compareBy({ it.cls }, { it.roll }))
+            Column(
+                modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Box(Modifier.widthIn(max = 920.dp).fillMaxSize()) {
+                    SeatPlanPdfScreen(
+                        students = allowedStudents,
+                        settings = settings,
+                        permissions = permissions,
+                        initialClass = cls,
+                        onExportPdf = { pages, fileName ->
+                            if (!permissions.canExportPdf) {
+                                vm.showMessage("PDF তৈরি করার অনুমতি আপনার নেই")
+                            } else if (pages.isEmpty()) {
+                                vm.showMessage("PDF তৈরির জন্য কোনো পৃষ্ঠা নেই")
+                            } else {
+                                onLaunchSeatPlanPdf(pages, fileName)
+                            }
+                        },
+                        onPrint = { pages, jobName ->
+                            if (!permissions.canExportPdf) {
+                                vm.showMessage("প্রিন্ট করার অনুমতি আপনার নেই")
+                            } else if (pages.isEmpty()) {
+                                vm.showMessage("প্রিন্ট করার জন্য কোনো পৃষ্ঠা নেই")
+                            } else {
+                                SeatPlanPdfGen.print(
+                                    ctx = ctx,
+                                    pages = pages,
+                                    settings = settings,
+                                    jobName = jobName
+                                )
+                            }
+                        },
+                        onBack = { vm.navigateBackFromTool() },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            }
+        }
+
+        NavSection.TABULATION -> if (!permissions.canExportPdf) {
+            WorkspacePdfPermissionBlocked(
+                title = "ফলাফল টেবিল PDF তৈরির অনুমতি আপনার নেই",
+                body = "অ্যাডমিন আপনার জন্য PDF অনুমতি চালু করলে এখান থেকে ট্যাবুলেশন শিট তৈরি ও প্রিন্ট করতে পারবেন।",
+                onBack = { vm.navigateBackFromTool() }
+            )
+        } else {
+            val allowedCls = permissions.effectiveClasses().toSet()
+            val allowedStudents = students
+                .filter { it.cls in allowedCls }
+                .sortedWith(compareBy({ it.cls }, { it.roll }))
+            Column(
+                modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Box(Modifier.widthIn(max = 980.dp).fillMaxSize()) {
+                    TabulationPdfScreen(
+                        students = allowedStudents,
+                        settings = settings,
+                        permissions = permissions,
+                        initialClass = cls,
+                        onExportPdf = { pages, fileName ->
+                            if (!permissions.canExportPdf) {
+                                vm.showMessage("PDF তৈরি করার অনুমতি আপনার নেই")
+                            } else if (pages.isEmpty()) {
+                                vm.showMessage("PDF তৈরির জন্য কোনো পৃষ্ঠা নেই")
+                            } else {
+                                onLaunchTabulationPdf(pages, fileName)
+                            }
+                        },
+                        onPrint = { pages, jobName ->
+                            if (!permissions.canExportPdf) {
+                                vm.showMessage("প্রিন্ট করার অনুমতি আপনার নেই")
+                            } else if (pages.isEmpty()) {
+                                vm.showMessage("প্রিন্ট করার জন্য কোনো পৃষ্ঠা নেই")
+                            } else {
+                                TabulationPdfGen.print(
+                                    ctx = ctx,
+                                    pages = pages,
+                                    settings = settings,
+                                    jobName = jobName
+                                )
+                            }
+                        },
+                        onBack = { vm.navigateBackFromTool() },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            }
+        }
+
+        NavSection.ADMIT_CARD -> if (!permissions.canExportPdf) {
+            WorkspacePdfPermissionBlocked(
+                title = "প্রবেশপত্র PDF তৈরির অনুমতি আপনার নেই",
+                body = "অ্যাডমিন আপনার জন্য PDF অনুমতি চালু করলে এখান থেকে প্রবেশপত্র তৈরি ও প্রিন্ট করতে পারবেন।",
+                onBack = { vm.navigateBackFromTool() }
+            )
+        } else {
+            val allowedCls = permissions.effectiveClasses().toSet()
+            val allowedStudents = students
+                .filter { it.cls in allowedCls }
+                .sortedWith(compareBy({ it.cls }, { it.roll }))
+            Column(
+                modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Box(Modifier.widthIn(max = 920.dp).fillMaxSize()) {
+                    AdmitCardPdfScreen(
+                        students = allowedStudents,
+                        settings = settings,
+                        permissions = permissions,
+                        initialClass = cls,
+                        onExportPdf = { pages, sigBmp, fileName ->
+                            if (!permissions.canExportPdf) {
+                                vm.showMessage("PDF তৈরি করার অনুমতি আপনার নেই")
+                            } else if (pages.isEmpty()) {
+                                vm.showMessage("PDF তৈরির জন্য কোনো পৃষ্ঠা নেই")
+                            } else {
+                                onLaunchAdmitPdf(pages, sigBmp, fileName)
+                            }
+                        },
+                        onPrint = { pages, sigBmp, jobName ->
+                            if (!permissions.canExportPdf) {
+                                vm.showMessage("প্রিন্ট করার অনুমতি আপনার নেই")
+                            } else if (pages.isEmpty()) {
+                                vm.showMessage("প্রিন্ট করার জন্য কোনো পৃষ্ঠা নেই")
+                            } else {
+                                AdmitCardPdfGen.print(
+                                    ctx = ctx,
+                                    pages = pages,
+                                    settings = settings,
+                                    signatureBitmap = sigBmp,
+                                    jobName = jobName
+                                )
+                            }
+                        },
+                        signatureVersion = signatureVersion,
+                        onOpenSignatureHub = { clsId -> vm.openSignatureHubSettings(clsId) },
+                        onBack = { vm.navigateBackFromTool() },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            }
+        }
+
+        NavSection.TESTIMONIAL -> if (!permissions.canExportPdf) {
+            WorkspacePdfPermissionBlocked(
+                title = "প্রশংসাপত্র PDF তৈরির অনুমতি আপনার নেই",
+                body = "অ্যাডমিন আপনার জন্য PDF অনুমতি চালু করলে এখান থেকে প্রশংসাপত্র তৈরি ও প্রিন্ট করতে পারবেন।",
+                onBack = { vm.navigateBackFromTool() }
+            )
+        } else {
+            val allowedCls = permissions.effectiveClasses().toSet()
+            val allowedStudents = students
+                .filter { it.cls in allowedCls }
+                .sortedWith(compareBy({ it.cls }, { it.roll }))
+            Column(
+                modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Box(Modifier.widthIn(max = 920.dp).fillMaxSize()) {
+                    TestimonialPdfScreen(
+                        students = allowedStudents,
+                        settings = settings,
+                        permissions = permissions,
+                        initialClass = cls,
+                        onExportPdf = { pages, sigBmp, customAssets, fileName ->
+                            if (!permissions.canExportPdf) {
+                                vm.showMessage("PDF তৈরি করার অনুমতি আপনার নেই")
+                            } else if (pages.isEmpty()) {
+                                vm.showMessage("PDF তৈরির জন্য কোনো পৃষ্ঠা নেই")
+                            } else {
+                                onLaunchTestimonialPdf(pages, sigBmp, customAssets, fileName)
+                            }
+                        },
+                        onPrint = { pages, sigBmp, customAssets, jobName ->
+                            if (!permissions.canExportPdf) {
+                                vm.showMessage("প্রিন্ট করার অনুমতি আপনার নেই")
+                            } else if (pages.isEmpty()) {
+                                vm.showMessage("প্রিন্ট করার জন্য কোনো পৃষ্ঠা নেই")
+                            } else {
+                                TestimonialPdfGen.print(
+                                    ctx = ctx,
+                                    pages = pages,
+                                    settings = settings,
+                                    students = allowedStudents,
+                                    signatureBitmap = sigBmp,
+                                    jobName = jobName,
+                                    customAssets = customAssets
+                                )
+                            }
+                        },
+                        onSaveStudentProfiles = vm::saveTestimonialStudentProfiles,
+                        isAdmin = activeSchool?.isAdmin(vm.currentUserId) ?: true,
+                        onSaveClassTeacher = { clsId, teacherName ->
+                            vm.updateSettings(
+                                settings.copy(
+                                    teachers = settings.teachers + (clsId to teacherName)
+                                )
+                            )
+                            vm.showMessage("${classNameBn(clsId, settings)} শ্রেণির শিক্ষক সংরক্ষিত হয়েছে")
+                        },
+                        signatureVersion = signatureVersion,
+                        onOpenSignatureHub = { clsId -> vm.openSignatureHubSettings(clsId) },
+                        onBack = { vm.navigateBackFromTool() },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            }
+        }
+
+        NavSection.MONTHLY_RETURN -> if (!permissions.canExportPdf) {
+            WorkspacePdfPermissionBlocked(
+                title = "মাসিক রিটার্ন PDF তৈরির অনুমতি আপনার নেই",
+                body = "অ্যাডমিন আপনার জন্য PDF অনুমতি চালু করলে এখান থেকে বিদ্যালয়ের মাসিক বিবরণী তৈরি ও প্রিন্ট করতে পারবেন।",
+                onBack = { vm.navigateBackFromTool() }
+            )
+        } else {
+            Column(
+                modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Box(Modifier.widthIn(max = 960.dp).fillMaxSize()) {
+                    MonthlyReturnScreen(
+                        students = students,
+                        settings = settings,
+                        onExportPdf = { resolved, fileName ->
+                            if (!permissions.canExportPdf) {
+                                vm.showMessage("PDF তৈরি করার অনুমতি আপনার নেই")
+                            } else {
+                                onLaunchMonthlyReturnPdf(resolved, fileName)
+                            }
+                        },
+                        onPrint = { resolved, jobName ->
+                            if (!permissions.canExportPdf) {
+                                vm.showMessage("প্রিন্ট করার অনুমতি আপনার নেই")
+                            } else {
+                                MonthlyReturnPdfGen.print(
+                                    ctx = ctx,
+                                    resolved = resolved,
+                                    jobName = jobName
+                                )
+                            }
+                        },
+                        onShowMessage = vm::showMessage,
+                        onBack = { vm.navigateBackFromTool() },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            }
+        }
+
+        else -> Unit
+    }
+}
+
+@Composable
+private fun WorkspaceAssistantSection(
+    vm: ResultMakerViewModel,
+    students: List<Student>,
+    cls: Int,
+    permissions: TeacherPermissions
+) {
+    val aiState by vm.aiState.collectAsStateWithLifecycle()
+    val isGeminiConfigured by vm.isGeminiConfigured.collectAsStateWithLifecycle()
+    val geminiOrderedModels by vm.geminiOrderedModels.collectAsStateWithLifecycle()
+    val geminiAvailableModels by vm.geminiAvailableModels.collectAsStateWithLifecycle()
+    val geminiCustomModels by vm.geminiCustomModels.collectAsStateWithLifecycle()
+    val geminiNewModelIds by vm.geminiNewModelIds.collectAsStateWithLifecycle()
+    val geminiRefreshingModels by vm.geminiRefreshingModels.collectAsStateWithLifecycle()
+    val geminiModelsError by vm.geminiModelsError.collectAsStateWithLifecycle()
+
+    AiAssistantScreen(
+        state = aiState,
+        students = students,
+        selectedClass = cls,
+        permissions = permissions,
+        isGeminiConfigured = isGeminiConfigured,
+        orderedModels = geminiOrderedModels,
+        availableModels = geminiAvailableModels,
+        customModels = geminiCustomModels,
+        newModelIds = geminiNewModelIds,
+        refreshingModels = geminiRefreshingModels,
+        modelsError = geminiModelsError,
+        onToggleOrderedModel = vm::toggleOrderedGeminiModel,
+        onRefreshModels = { vm.refreshGeminiModels(silent = false) },
+        onSetOrderedModelSlot = vm::setOrderedGeminiModelSlot,
+        onMoveOrderedModelSlot = vm::moveOrderedGeminiModel,
+        onAddCustomModel = vm::addCustomGeminiModel,
+        onRemoveCustomModel = vm::removeCustomGeminiModel,
+        onOpenAiSettings = { vm.navigate(NavSection.SETTINGS) },
+        onSetActiveTab = vm::setAiAssistantTab,
+        onSetModelMode = vm::setAiModelMode,
+        onSetContextStudent = vm::setAiContextStudent,
+        onClearChat = vm::clearAiChat,
+        onSendChat = vm::sendChatMessage,
+        onOpenCsvImport = { vm.openCsvImport("") },
+        onPickMarksheetUri = vm::loadMarksheetImage,
+        onClearImage = vm::clearMarksheetImage,
+        onToggleDocumentEnhance = vm::setDocumentEnhanceMode,
+        onRotateImage = vm::rotateMarksheetImage90,
+        onCropImage = vm::cropMarksheetImage,
+        onRestoreOriginalImage = vm::restoreOriginalMarksheetImage,
+        onAnalyzeImage = vm::analyzeSelectedMarksheet,
+        onApplyExtracted = { ext -> vm.applyExtractedMarksheet(ext) },
+        onAnalyzeAutoSheet = { c, t, s, note, scope, kind ->
+            vm.analyzeAutoSheet(c, t, s, note, scope, kind)
+        },
+        onAnalyzeClassSheet = { c, t, s, note, scope, kind ->
+            vm.analyzeClassSheet(c, t, s, note, scope, kind)
+        },
+        onLoadSampleClassPreview = { c, t, s, scope, kind ->
+            vm.loadSampleClassSheetPreview(c, t, s, scope, kind)
+        },
+        onUpdateClassSheetMeta = vm::updateClassSheetMeta,
+        onUpdateClassSheetScope = vm::updateClassSheetScope,
+        onUpdateClassSheetKind = vm::updateClassSheetKind,
+        onUpdateClassSheetSharedWorkingDays = vm::updateClassSheetSharedWorkingDays,
+        onToggleScannedRowSelected = vm::toggleScannedRowSelected,
+        onSetAllScannedRowsSelected = vm::setAllScannedRowsSelected,
+        onUpdateScannedRowField = vm::updateScannedRowField,
+        onAddBlankScannedRow = vm::addBlankScannedRow,
+        onRemoveScannedRow = vm::removeScannedRow,
+        onMarkAllScannedIssuesVerified = vm::markAllScannedIssuesVerified,
+        onDismissClassSheetPreview = vm::dismissClassSheetPreview,
+        onCommitClassSheet = vm::commitScannedClassSheet
+    )
+}
+
+@Composable
+private fun WorkspaceSettingsSection(
+    vm: ResultMakerViewModel,
+    students: List<Student>,
+    settings: Settings,
+    activeSchool: SchoolWorkspace?,
+    permissions: TeacherPermissions,
+    joinRequests: List<JoinRequestItem>,
+    backupStatus: com.kgps.result.backup.AutoBackupStatus,
+    appFontId: String,
+    appEnglishFontId: String,
+    onSelectAppFont: (String) -> Unit,
+    onSelectAppEnglishFont: (String) -> Unit,
+    onExportAllPdf: () -> Unit,
+    signatureVersion: Int,
+    settingsFocusRequest: SettingsFocusRequest?,
+    onSignOut: () -> Unit
+) {
+    val driveFiles by vm.driveFiles.collectAsStateWithLifecycle()
+    val driveFilesLoading by vm.driveFilesLoading.collectAsStateWithLifecycle()
+    val geminiApiKey by vm.geminiApiKey.collectAsStateWithLifecycle()
+    val geminiOrderedModels by vm.geminiOrderedModels.collectAsStateWithLifecycle()
+    val geminiAvailableModels by vm.geminiAvailableModels.collectAsStateWithLifecycle()
+    val geminiCustomModels by vm.geminiCustomModels.collectAsStateWithLifecycle()
+    val geminiNewModelIds by vm.geminiNewModelIds.collectAsStateWithLifecycle()
+    val geminiRefreshingModels by vm.geminiRefreshingModels.collectAsStateWithLifecycle()
+    val geminiModelsError by vm.geminiModelsError.collectAsStateWithLifecycle()
+    val geminiTesting by vm.geminiTesting.collectAsStateWithLifecycle()
+    val geminiTestStatus by vm.geminiTestStatus.collectAsStateWithLifecycle()
+    val geminiTestSuccess by vm.geminiTestSuccess.collectAsStateWithLifecycle()
+
+    SettingsScreen(
+        students = students,
+        settings = settings,
+        currentUserId = vm.currentUserId,
+        activeSchool = activeSchool,
+        permissions = permissions,
+        joinRequests = joinRequests,
+        backupStatus = backupStatus,
+        driveFiles = driveFiles,
+        driveFilesLoading = driveFilesLoading,
+        geminiApiKey = geminiApiKey,
+        geminiOrderedModels = geminiOrderedModels,
+        geminiAvailableModels = geminiAvailableModels,
+        geminiCustomModels = geminiCustomModels,
+        geminiNewModelIds = geminiNewModelIds,
+        geminiRefreshingModels = geminiRefreshingModels,
+        geminiModelsError = geminiModelsError,
+        geminiTesting = geminiTesting,
+        geminiTestStatus = geminiTestStatus,
+        geminiTestSuccess = geminiTestSuccess,
+        appFontId = appFontId,
+        appEnglishFontId = appEnglishFontId,
+        onSelectAppFont = onSelectAppFont,
+        onSelectAppEnglishFont = onSelectAppEnglishFont,
+        onUpdateSettings = vm::updateSettings,
+        onUpdateResultRules = vm::updateResultRules,
+        onAddCustomField = vm::addCustomField,
+        onRemoveCustomField = vm::removeCustomField,
+        onAddCustomClass = vm::addCustomClass,
+        onRemoveCustomClass = vm::removeCustomClass,
+        onOpenCsvImport = { txt -> vm.openCsvImport(txt) },
+        onOpenBasicImport = { vm.openBasicStudentImport("") },
+        onRestoreBackupJson = vm::restoreBackupJson,
+        onBuildBackupJson = vm::buildFullBackupJson,
+        onExportAllPdf = onExportAllPdf,
+        onResetSampleData = vm::resetSampleData,
+        onClearAllStudents = vm::clearAllStudents,
+        onExecuteDataReset = vm::executeDataReset,
+        onRegenerateJoinCode = vm::regenerateJoinCode,
+        onApproveJoinRequest = vm::approveJoinRequest,
+        onRejectJoinRequest = vm::rejectJoinRequest,
+        onUpdateMemberPermissions = vm::updateMemberPermissions,
+        onUpdateMemberRole = vm::updateMemberRole,
+        onRemoveMember = vm::removeMember,
+        onLeaveSchool = vm::leaveActiveSchool,
+        onToggleLocalAutoBackup = vm::toggleLocalAutoBackup,
+        onSetLocalBackupFolder = vm::setLocalBackupFolder,
+        onToggleDriveSync = vm::toggleDriveSync,
+        onSelectDriveSyncIdleDelaySec = vm::setDriveSyncIdleDelaySec,
+        onSyncDriveNow = vm::syncDriveNow,
+        onRestoreAllFromDrive = vm::restoreAllFromDriveNow,
+        onToggleDriveAutoBackup = vm::toggleDriveAutoBackup,
+        onToggleSecondaryDriveBackup = vm::toggleSecondaryDriveBackup,
+        onSelectSecondaryDriveAccount = vm::setSecondaryDriveAccount,
+        onBackupSecondaryDriveNow = { vm.backupSecondaryDriveNow(enableOnSuccess = false) },
+        onToggleCsvAutoBackup = vm::toggleCsvAutoBackup,
+        onSetCsvBackupFolder = vm::setCsvBackupFolder,
+        onSelectCsvHeaderStyle = vm::setCsvHeaderStyle,
+        onSelectCsvBackupFormat = vm::setCsvBackupFormat,
+        onUpdateBackupSchedule = vm::updateBackupSchedule,
+        onUpdateBackupRetentionMode = vm::setBackupRetentionMode,
+        onBackupNowAll = vm::backupNowAll,
+        onBackupLocalNow = vm::backupLocalNow,
+        onBackupDriveNow = vm::backupDriveNow,
+        onBackupCsvNow = vm::backupCsvNow,
+        onRestoreLocalSnapshot = vm::restoreLocalSnapshot,
+        onLoadDriveBackups = vm::loadDriveBackupList,
+        onRestoreFromDriveFile = vm::restoreFromDriveFile,
+        onSaveGeminiConfig = { rawKey -> vm.saveGeminiConfig(rawKey) },
+        onTestGeminiConnection = vm::testGeminiConnection,
+        onRefreshGeminiModels = { rawKey -> vm.refreshGeminiModels(rawKey, silent = false) },
+        onToggleOrderedGeminiModel = vm::toggleOrderedGeminiModel,
+        onSetOrderedGeminiModelSlot = vm::setOrderedGeminiModelSlot,
+        onMoveOrderedGeminiModel = vm::moveOrderedGeminiModel,
+        onAddCustomGeminiModel = vm::addCustomGeminiModel,
+        onRemoveCustomGeminiModel = vm::removeCustomGeminiModel,
+        onClearGeminiApiKey = vm::clearGeminiApiKey,
+        onSignOut = onSignOut,
+        onShowMessage = vm::showMessage,
+        signatureVersion = signatureVersion,
+        focusRequest = settingsFocusRequest,
+        onConsumeFocusRequest = vm::consumeSettingsFocusRequest,
+        onSignatureChanged = vm::notifySignaturesChanged,
+        onBack = { vm.navigateBackFromTool() }
+    )
+}
+
 

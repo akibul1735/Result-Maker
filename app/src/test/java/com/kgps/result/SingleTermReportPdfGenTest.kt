@@ -188,4 +188,93 @@ class SingleTermReportPdfGenTest {
             )
         )
     }
+
+    @Test
+    fun singleTermWatermarkConfigClampsBoundsAndRoundTripsJsonSafely() {
+        val rawExtreme = SingleTermWatermarkConfig(
+            showWatermark = false,
+            alpha = 0.99f,
+            scale = 5.0f,
+            offsetXPt = -400f,
+            offsetYPt = 500f,
+            stretchX = 0.05f,
+            stretchY = 9.0f,
+            useCustomWatermark = true
+        )
+        assertEquals(0.45f, rawExtreme.safeAlpha, 0.001f)
+        assertEquals(2.20f, rawExtreme.safeScale, 0.001f)
+        assertEquals(-160f, rawExtreme.safeOffsetXPt, 0.01f)
+        assertEquals(220f, rawExtreme.safeOffsetYPt, 0.01f)
+        assertEquals(0.40f, rawExtreme.safeStretchX, 0.001f)
+        assertEquals(2.20f, rawExtreme.safeStretchY, 0.001f)
+
+        val serialized = rawExtreme.toJsonObject().toString()
+        val parsed = SingleTermWatermarkConfig.fromJsonString(serialized)
+        assertEquals(false, parsed.showWatermark)
+        assertEquals(0.45f, parsed.alpha, 0.001f)
+        assertEquals(2.20f, parsed.scale, 0.001f)
+        assertEquals(-160f, parsed.offsetXPt, 0.01f)
+        assertEquals(220f, parsed.offsetYPt, 0.01f)
+        assertEquals(0.40f, parsed.stretchX, 0.001f)
+        assertEquals(2.20f, parsed.stretchY, 0.001f)
+        assertEquals(true, parsed.useCustomWatermark)
+
+        // Corrupt JSON gracefully returns defaults
+        assertEquals(SingleTermWatermarkConfig(), SingleTermWatermarkConfig.fromJsonString("not-json"))
+        assertEquals(SingleTermWatermarkConfig(), SingleTermWatermarkConfig.fromJsonString(""))
+    }
+
+    @Test
+    fun backupJsonRoundTripsWatermarkBookletSignaturesAndSignatureHubJson() {
+        val wmCfg = SingleTermWatermarkConfig(
+            showWatermark = true,
+            alpha = 0.22f,
+            scale = 1.35f,
+            offsetXPt = 18f,
+            offsetYPt = -36f,
+            stretchX = 1.15f,
+            stretchY = 0.85f,
+            useCustomWatermark = true
+        )
+        val prefs = ReportBackupPrefs(
+            includeClassHighest = true,
+            includeSummaryTable = true,
+            summaryTableColumns = listOf(ReportSummaryColumn.PERCENTAGE, ReportSummaryColumn.MERIT_RANK),
+            showCoverAddress = true,
+            reportDesign = ReportCardDesign.SINGLE_TERM_PORTRAIT,
+            singleTermReportTerm = 3,
+            singleTermEstablishedYear = "১৯৭৩ খ্রি.",
+            singleTermShowHeadmasterSignature = true,
+            singleTermShowClassTeacherSignature = false,
+            singleTermWatermarkConfig = wmCfg,
+            bookletShowHeadmasterSignature = true,
+            bookletShowClassTeacherSignature = true
+        )
+        val hubJson = """{"headTeacherName":"আব্দুর রহমান","headTeacherTitle":"প্রধান শিক্ষক (ভারপ্রাপ্ত)","classTeacherTitle":"শ্রেণি শিক্ষক"}"""
+        val backupJson = Repo.toJson(
+            list = emptyList(),
+            st = DEFAULT_SETTINGS,
+            reportPrefs = prefs,
+            signatureHubJson = hubJson
+        )
+        val restored = Repo.fromBackupJson(backupJson)
+
+        val rPrefs = restored.reportPrefs
+        assertNotNull(rPrefs)
+        assertEquals(false, rPrefs?.singleTermShowClassTeacherSignature)
+        assertEquals(true, rPrefs?.bookletShowHeadmasterSignature)
+        assertEquals(true, rPrefs?.bookletShowClassTeacherSignature)
+        assertEquals(wmCfg.alpha, rPrefs!!.singleTermWatermarkConfig.alpha, 0.001f)
+        assertEquals(wmCfg.scale, rPrefs.singleTermWatermarkConfig.scale, 0.001f)
+        assertEquals(wmCfg.offsetXPt, rPrefs.singleTermWatermarkConfig.offsetXPt, 0.01f)
+        assertEquals(wmCfg.offsetYPt, rPrefs.singleTermWatermarkConfig.offsetYPt, 0.01f)
+        assertEquals(wmCfg.stretchX, rPrefs.singleTermWatermarkConfig.stretchX, 0.001f)
+        assertEquals(wmCfg.stretchY, rPrefs.singleTermWatermarkConfig.stretchY, 0.001f)
+        assertEquals(true, rPrefs.singleTermWatermarkConfig.useCustomWatermark)
+
+        assertNotNull(restored.signatureHubJson)
+        assertTrue(restored.signatureHubJson!!.contains("আব্দুর রহমান"))
+        assertTrue(restored.signatureHubJson!!.contains("ভারপ্রাপ্ত"))
+    }
 }
+
