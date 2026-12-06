@@ -6,6 +6,7 @@ import com.kgps.result.Settings
 import com.kgps.result.Student
 import com.kgps.result.bn
 import com.kgps.result.classShortBn
+import com.kgps.result.classSortOrder
 import com.kgps.result.cloud.TeacherPermissions
 import com.kgps.result.fromBn
 import com.kgps.result.gradeOf
@@ -112,7 +113,7 @@ fun buildDashboardSummary(
 
     val visibleStudents = allStudents
         .filter { it.cls in allowedClsSet }
-        .sortedWith(compareBy({ it.cls }, { it.roll }))
+        .sortedWith(compareBy({ classSortOrder(it.cls, settings) }, { it.roll }))
 
     val scopedStudents = if (classFilter == null) {
         visibleStudents
@@ -349,7 +350,8 @@ fun buildDashboardSummary(
 
     val tieGroups = scored
         .groupBy { it.first.cls }
-        .toSortedMap()
+        .entries
+        .sortedBy { classSortOrder(it.key, settings) }
         .flatMap { (cls, clsScored) ->
             if (clsScored.size < 2) {
                 emptyList()

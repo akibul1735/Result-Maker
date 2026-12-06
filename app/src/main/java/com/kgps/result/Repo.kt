@@ -667,10 +667,13 @@ object Repo {
         }
         val rules = settings?.resultRules ?: ResultEvaluationRules()
         val filtered = if (targetCls != null) list.filter { it.cls == targetCls } else list
-        val rows = filtered.sortedWith(compareBy({ it.cls }, { it.roll })).map { s ->
+        val rows = filtered.sortedWith(compareBy({ classSortOrder(it.cls, settings) }, { it.roll })).map { s ->
             val clsCell = when (style) {
                 CsvHeaderStyle.FRIENDLY_BN -> "${classShortBn(s.cls, settings)} শ্রেণি"
-                CsvHeaderStyle.FRIENDLY_EN -> "Class ${s.cls}"
+                CsvHeaderStyle.FRIENDLY_EN -> {
+                    if (isPrePrimaryName(classNameBn(s.cls, settings), classShortBn(s.cls, settings))) "Pre-Primary"
+                    else "Class ${s.cls}"
+                }
                 CsvHeaderStyle.SYSTEM_KEYS -> s.cls.toString()
             }
             val summaryCells = if (includeSummary) {

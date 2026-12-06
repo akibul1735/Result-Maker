@@ -67,6 +67,7 @@ import com.kgps.result.activeClassIds
 import com.kgps.result.bn
 import com.kgps.result.classNameBn
 import com.kgps.result.classShortBn
+import com.kgps.result.classSortOrder
 import com.kgps.result.cloud.TeacherPermissions
 import com.kgps.result.fromBn
 import com.kgps.result.ui.theme.EmeraldGrade
@@ -117,7 +118,7 @@ fun BatchStudentEditDialog(
     val accessibleStudents = remember(students, allowedClasses) {
         students
             .filter { it.cls in allowedClasses }
-            .sortedWith(compareBy({ it.cls }, { it.roll }))
+            .sortedWith(compareBy({ classSortOrder(it.cls, settings) }, { it.roll }))
     }
 
     var step by remember { mutableStateOf(0) } // 0 = Select students, 1 = Configure fields

@@ -4,9 +4,11 @@ import androidx.annotation.Keep
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentId
 import com.google.firebase.firestore.IgnoreExtraProperties
+import com.kgps.result.PRE_PRIMARY_CLASS_ID
 import com.kgps.result.Settings
 import com.kgps.result.activeClassIds
 import com.kgps.result.classShortBn
+import com.kgps.result.sortClassIds
 
 enum class MemberRole(val code: String, val labelBn: String) {
     ADMIN("ADMIN", "অ্যাডমিন"),
@@ -37,7 +39,7 @@ val SUBJECT_ACCESS_DEFS = listOf(
 )
 
 val ALL_SUBJECT_KEYS: List<String> = SUBJECT_ACCESS_DEFS.map { it.key }
-val ALL_CLASS_NUMS: List<Int> = listOf(1, 2, 3, 4, 5)
+val ALL_CLASS_NUMS: List<Int> = listOf(PRE_PRIMARY_CLASS_ID, 1, 2, 3, 4, 5)
 
 @Keep
 @IgnoreExtraProperties
@@ -60,7 +62,13 @@ data class TeacherPermissions(
         allSubjects || subKey in allowedSubjects || canViewOtherSubjects
 
     fun effectiveClasses(availableClasses: List<Int> = activeClassIds()): List<Int> =
-        if (allClasses) availableClasses else allowedClasses.filter { it in 1..20 }.distinct().sorted()
+        if (allClasses) availableClasses else {
+            val orderIndex = availableClasses.withIndex().associate { it.value to it.index }
+            allowedClasses
+                .filter { it in 1..20 }
+                .distinct()
+                .sortedWith(compareBy({ orderIndex[it] ?: Int.MAX_VALUE }, { it }))
+        }
 
     fun effectiveSubjects(): List<String> =
         if (allSubjects) ALL_SUBJECT_KEYS else allowedSubjects.filter { it in ALL_SUBJECT_KEYS }.distinct()
@@ -80,7 +88,7 @@ data class TeacherPermissions(
         val clsPart = when {
             allClasses -> "সব শ্রেণি"
             allowedClasses.isEmpty() -> "কোনো শ্রেণি নয়"
-            else -> allowedClasses.sorted().joinToString(", ") { classShortBn(it) }
+            else -> sortClassIds(allowedClasses).joinToString(", ") { classShortBn(it) }
         }
         val subPart = when {
             allSubjects -> "সব বিষয়"
@@ -123,8 +131,7 @@ data class TeacherPermissions(
             val allowedClasses = (map["allowedClasses"] as? List<*>)
                 ?.mapNotNull { (it as? Number)?.toInt() }
                 ?.filter { it in 1..20 }
-                ?.distinct()
-                ?.sorted()
+                ?.let { sortClassIds(it) }
                 ?: if (allClasses) activeClassIds() else emptyList()
 
             val allSubjects = (map["allSubjects"] as? Boolean) ?: true

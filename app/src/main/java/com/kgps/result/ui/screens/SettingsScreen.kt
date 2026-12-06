@@ -124,6 +124,8 @@ import com.kgps.result.Student
 import com.kgps.result.activeClassIds
 import com.kgps.result.activeSchoolClasses
 import com.kgps.result.fiscalYearRangeLabelBn
+import com.kgps.result.sortClassIds
+import com.kgps.result.trueCustomClasses
 import com.kgps.result.ai.DiscoveredGeminiModel
 import com.kgps.result.backup.AutoBackupStatus
 import com.kgps.result.backup.BackupFileRetentionMode
@@ -375,7 +377,7 @@ fun SettingsScreen(
     ) { uri ->
         if (uri != null) {
             try {
-                val availableIds = (activeClassIds(settings) + students.map { it.cls }.filter { it in 1..20 }).distinct().sorted()
+                val availableIds = sortClassIds(activeClassIds(settings) + students.map { it.cls }.filter { it in 1..20 }, settings)
                 val allowed = permissions.effectiveClasses(availableIds).ifEmpty { availableIds }
                 val bytes = XlsxExporter.exportAllClassesWorkbook(
                     students = students.filter { it.cls in allowed },
@@ -397,13 +399,14 @@ fun SettingsScreen(
     val csvZipExportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
         if (uri != null) {
             try {
-                val availableIds = (activeClassIds(settings) + students.map { it.cls }.filter { it in 1..20 }).distinct().sorted()
+                val availableIds = sortClassIds(activeClassIds(settings) + students.map { it.cls }.filter { it in 1..20 }, settings)
                 val allowed = permissions.effectiveClasses(availableIds).ifEmpty { availableIds }
                 val bytes = Repo.toPerClassCsvZip(
                     list = students.filter { it.cls in allowed },
                     customFields = settings.customFields,
                     style = backupStatus.csvHeaderStyle,
-                    classes = allowed
+                    classes = allowed,
+                    settings = settings
                 )
                 ctx.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
                 onShowMessage("প্রতিটি শ্রেণির আলাদা CSV (ZIP) সংরক্ষিত হয়েছে")
@@ -1020,8 +1023,9 @@ fun SettingsScreen(
                 val activeIds = allClassesList.map { it.id }.toSet()
                 SignatureHubStore.configuredClassSignatureIds(ctx).count { it in activeIds }
             }
-            val customSuffix = if (s.customClasses.isNotEmpty()) {
-                " (+${bn(s.customClasses.size.toString())} নতুন)"
+            val customClassCount = trueCustomClasses(s.customClasses).size
+            val customSuffix = if (customClassCount > 0) {
+                " (+${bn(customClassCount.toString())} নতুন)"
             } else {
                 ""
             }

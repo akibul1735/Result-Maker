@@ -124,13 +124,68 @@ val RELIGIONS = listOf("ইসলাম", "হিন্দু", "বৌদ্ধ
 val CLSN = listOf("প্রথম", "দ্বিতীয়", "তৃতীয়", "চতুর্থ", "পঞ্চম")
 val CLS_SHORT = listOf("১ম", "২য়", "৩য়", "৪র্থ", "৫ম")
 
-val DEFAULT_SCHOOL_CLASSES: List<SchoolClassDef> = listOf(
+const val PRE_PRIMARY_CLASS_ID = 6
+
+val DEFAULT_PRIMARY_CLASSES: List<SchoolClassDef> = listOf(
     SchoolClassDef(1, "প্রথম", "১ম", 1, isCustom = false),
     SchoolClassDef(2, "দ্বিতীয়", "২য়", 1, isCustom = false),
     SchoolClassDef(3, "তৃতীয়", "৩য়", 3, isCustom = false),
     SchoolClassDef(4, "চতুর্থ", "৪র্থ", 3, isCustom = false),
     SchoolClassDef(5, "পঞ্চম", "৫ম", 3, isCustom = false)
 )
+
+val DEFAULT_SCHOOL_CLASSES: List<SchoolClassDef> = listOf(
+    SchoolClassDef(PRE_PRIMARY_CLASS_ID, "প্রাক-প্রাথমিক", "প্রাক", 1, isCustom = false)
+) + DEFAULT_PRIMARY_CLASSES
+
+fun isPrePrimaryName(nameBn: String, shortBn: String = ""): Boolean {
+    val n = nameBn.trim().lowercase()
+    val s = shortBn.trim().lowercase()
+    return n.contains("প্রাক") ||
+        n.contains("শিশু") ||
+        n.contains("pre-primary") ||
+        n.contains("pre primary") ||
+        n.contains("preprimary") ||
+        s.contains("প্রাক") ||
+        s.contains("শিশু")
+}
+
+fun isPrePrimaryCustomDef(cc: CustomClassDef): Boolean =
+    isPrePrimaryName(cc.nameBn, cc.shortBn)
+
+fun prePrimaryClassIdFor(custom: List<CustomClassDef> = SchoolClassRegistry.currentCustom()): Int {
+    val existingPre = custom.firstOrNull { isPrePrimaryCustomDef(it) && it.id in 6..20 }
+    if (existingPre != null) return existingPre.id
+    val usedIds = custom.map { it.id }.toSet()
+    if (PRE_PRIMARY_CLASS_ID !in usedIds) return PRE_PRIMARY_CLASS_ID
+    return (7..20).firstOrNull { it !in usedIds } ?: PRE_PRIMARY_CLASS_ID
+}
+
+fun trueCustomClasses(custom: List<CustomClassDef>): List<CustomClassDef> =
+    custom
+        .filter { it.id in 6..20 && it.nameBn.isNotBlank() && !isPrePrimaryCustomDef(it) }
+        .distinctBy { it.id }
+        .sortedBy { it.id }
+
+fun isCoreClassId(cls: Int, settings: Settings? = null): Boolean {
+    if (cls in 1..5) return true
+    val custom = settings?.customClasses ?: SchoolClassRegistry.currentCustom()
+    return cls == prePrimaryClassIdFor(custom)
+}
+
+fun classSortOrder(cls: Int, settings: Settings? = null): Int {
+    val custom = settings?.customClasses ?: SchoolClassRegistry.currentCustom()
+    val preId = prePrimaryClassIdFor(custom)
+    return when {
+        cls == preId -> 0
+        cls in 1..5 -> cls
+        cls > 0 -> 100 + cls
+        else -> Int.MAX_VALUE
+    }
+}
+
+fun sortClassIds(ids: Iterable<Int>, settings: Settings? = null): List<Int> =
+    ids.distinct().sortedWith(compareBy({ classSortOrder(it, settings) }, { it }))
 
 object SchoolClassRegistry {
     @Volatile
@@ -146,8 +201,16 @@ object SchoolClassRegistry {
     fun currentCustom(): List<CustomClassDef> = customList
 
     fun activeClasses(custom: List<CustomClassDef> = customList): List<SchoolClassDef> {
+        val preId = prePrimaryClassIdFor(custom)
+        val preClassDef = SchoolClassDef(
+            id = preId,
+            nameBn = "প্রাক-প্রাথমিক",
+            shortBn = "প্রাক",
+            syllabusTier = 1,
+            isCustom = false
+        )
         val extras = custom
-            .filter { it.id in 6..20 && it.nameBn.isNotBlank() }
+            .filter { it.id in 6..20 && it.nameBn.isNotBlank() && it.id != preId && !isPrePrimaryCustomDef(it) }
             .distinctBy { it.id }
             .sortedBy { it.id }
             .map { cc ->
@@ -159,7 +222,7 @@ object SchoolClassRegistry {
                     isCustom = true
                 )
             }
-        return DEFAULT_SCHOOL_CLASSES + extras
+        return listOf(preClassDef) + DEFAULT_PRIMARY_CLASSES + extras
     }
 
     fun activeIds(custom: List<CustomClassDef> = customList): List<Int> =
@@ -212,16 +275,15 @@ fun classShortBn(cls: Int, settings: Settings? = null): String {
 fun syllabusTierForClass(cls: Int, settings: Settings? = null): Int {
     if (cls <= 2) return 1
     if (cls <= 5) return 3
-    val found = if (settings != null) {
-        SchoolClassRegistry.findClass(cls, settings.customClasses)
-    } else {
-        SchoolClassRegistry.findClass(cls)
-    }
+    val custom = settings?.customClasses ?: SchoolClassRegistry.currentCustom()
+    if (cls == prePrimaryClassIdFor(custom)) return 1
+    val found = SchoolClassRegistry.findClass(cls, custom)
     return found?.syllabusTier ?: 3
 }
 
 fun nextAvailableCustomClassId(customClasses: List<CustomClassDef>): Int? {
-    val used = customClasses.map { it.id }.toSet()
+    val preId = prePrimaryClassIdFor(customClasses)
+    val used = customClasses.map { it.id }.toSet() + preId
     return (6..20).firstOrNull { it !in used }
 }
 
@@ -567,14 +629,7 @@ val DEFAULT_SETTINGS = Settings(
     ),
     pdfFont = "noto_serif",
     pdfEnglishFont = "times_new_roman",
-    customClasses = listOf(
-        CustomClassDef(
-            id = 6,
-            nameBn = "প্রাক-প্রাথমিক",
-            shortBn = "প্রাক",
-            syllabusTier = 1
-        )
-    )
+    customClasses = emptyList()
 )
 
 val SAMPLE_STUDENTS = listOf(

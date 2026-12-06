@@ -218,7 +218,7 @@ object DataResetEngine {
         request: DataResetRequest,
         customFieldKeys: Set<String> = emptySet()
     ): DataResetImpact {
-        val sortedClasses = request.selectedClasses.sorted()
+        val sortedClasses = sortClassIds(request.selectedClasses)
         val allIds = activeClassIds()
         val classLabel = if (sortedClasses.containsAll(allIds) && allIds.isNotEmpty()) {
             "সকল শ্রেণি"

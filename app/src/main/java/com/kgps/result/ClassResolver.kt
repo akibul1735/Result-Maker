@@ -442,6 +442,8 @@ object ClassResolver {
             if (n in 6..20) {
                 if (isPureIntegerRaw) {
                     customClasses.firstOrNull { it.id == n }?.let { return it.id }
+                    val preId = prePrimaryClassIdFor(customClasses)
+                    if (n == preId) return preId
                 }
                 val numFamKey = "CLASS_$n"
                 customClasses.firstOrNull {
@@ -457,6 +459,7 @@ object ClassResolver {
         // 3. Match known families
         val fam = matchKnownFamily(stripped)
         if (fam != null) {
+            if (fam.canonicalKey == "PRE_PRIMARY") return prePrimaryClassIdFor(customClasses)
             if (fam.fixedPrimaryId != null) return fam.fixedPrimaryId
             if (allowLegacyFallbackIds && customClasses.isEmpty()) {
                 when (fam.canonicalKey) {

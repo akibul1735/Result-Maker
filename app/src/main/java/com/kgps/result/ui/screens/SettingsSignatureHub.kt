@@ -76,6 +76,8 @@ import com.kgps.result.SignatureHubStore
 import com.kgps.result.Student
 import com.kgps.result.activeSchoolClasses
 import com.kgps.result.bn
+import com.kgps.result.isCoreClassId
+import com.kgps.result.nextAvailableCustomClassId
 import com.kgps.result.ui.theme.RoseDanger
 import com.kgps.result.ui.theme.SlateBg
 import com.kgps.result.ui.theme.SlateMuted
@@ -525,7 +527,7 @@ internal fun SettingsSignatureHubContent(
                                     )
                                 }
 
-                                if (cDef.isCustom && isAdmin) {
+                                if (cDef.isCustom && !isCoreClassId(cId, settings) && isAdmin) {
                                     val customClassDef = settings.customClasses.find { it.id == cId }
                                     if (customClassDef != null) {
                                         IconButton(
@@ -655,7 +657,7 @@ internal fun SettingsSignatureHubContent(
                     HorizontalDivider(color = SlateOutline.copy(alpha = 0.40f))
                     OutlinedButton(
                         onClick = onRequestAddCustomClass,
-                        enabled = settings.customClasses.size < 15,
+                        enabled = nextAvailableCustomClassId(settings.customClasses) != null,
                         shape = RoundedCornerShape(8.dp),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -664,7 +666,7 @@ internal fun SettingsSignatureHubContent(
                     ) {
                         Icon(Icons.Rounded.AddCircle, contentDescription = null, modifier = Modifier.size(17.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("নতুন শ্রেণি যোগ করুন (যেমন: প্রাক-প্রাথমিক, ষষ্ঠ)", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                        Text("নতুন শ্রেণি যোগ করুন (যেমন: প্লে, নার্সারি, ষষ্ঠ)", fontSize = 12.sp, fontWeight = FontWeight.Medium)
                     }
                 }
             }

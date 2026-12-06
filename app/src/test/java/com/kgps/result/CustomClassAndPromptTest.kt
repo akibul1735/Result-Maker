@@ -18,19 +18,20 @@ class CustomClassAndPromptTest {
 
     @Test
     fun customClassesIntegrateWithSyllabusTierAndRegistry() {
-        val prePrimary = CustomClassDef(id = 6, nameBn = "প্রাক-প্রাথমিক", shortBn = "প্রাক", syllabusTier = 1)
         val classSix = CustomClassDef(id = 7, nameBn = "ষষ্ঠ", shortBn = "৬ষ্ঠ", syllabusTier = 3)
-        val settings = Settings(customClasses = listOf(prePrimary, classSix))
+        val settings = Settings(customClasses = listOf(classSix))
         SchoolClassRegistry.update(settings.customClasses)
 
         val classes = activeSchoolClasses(settings)
-        assertEquals(listOf(1, 2, 3, 4, 5, 6, 7), classes.map { it.id })
+        assertEquals(listOf(6, 1, 2, 3, 4, 5, 7), classes.map { it.id })
+        assertFalse(classes.first().isCustom)
+        assertTrue(classes.last().isCustom)
         assertEquals("প্রাক-প্রাথমিক", classNameBn(6, settings))
         assertEquals("প্রাক", classShortBn(6, settings))
         assertEquals("ষষ্ঠ", classNameBn(7, settings))
         assertEquals("৬ষ্ঠ", classShortBn(7, settings))
 
-        // Tier 1 custom class -> SOC + 50 written for BAN
+        // Tier 1 built-in Pre-Primary class -> SOC + 50 written for BAN
         val preSubs = subjectsFor(6, "ইসলাম")
         assertTrue(preSubs.any { it.key == "SOC" })
         assertFalse(preSubs.any { it.key == "SCI" })
@@ -68,16 +69,15 @@ class CustomClassAndPromptTest {
 
     @Test
     fun resetAndPermissionsIncludeCustomClasses() {
-        val prePrimary = CustomClassDef(id = 6, nameBn = "প্রাক-প্রাথমিক", shortBn = "প্রাক", syllabusTier = 1)
         val classSix = CustomClassDef(id = 7, nameBn = "ষষ্ঠ", shortBn = "৬ষ্ঠ", syllabusTier = 3)
-        val settings = Settings(customClasses = listOf(prePrimary, classSix))
+        val settings = Settings(customClasses = listOf(classSix))
         SchoolClassRegistry.update(settings.customClasses)
 
         val allPerm = TeacherPermissions(allClasses = true)
-        assertEquals(listOf(1, 2, 3, 4, 5, 6, 7), allPerm.effectiveClasses(activeClassIds(settings)))
+        assertEquals(listOf(6, 1, 2, 3, 4, 5, 7), allPerm.effectiveClasses(activeClassIds(settings)))
 
-        val restrictedPerm = TeacherPermissions(allClasses = false, allowedClasses = listOf(6))
-        assertEquals(listOf(6), restrictedPerm.effectiveClasses(activeClassIds(settings)))
+        val restrictedPerm = TeacherPermissions(allClasses = false, allowedClasses = listOf(5, 6))
+        assertEquals(listOf(6, 5), restrictedPerm.effectiveClasses(activeClassIds(settings)))
 
         val tier1Opts = DataResetEngine.subjectOptionsForClasses(setOf(6)).map { it.key }
         assertTrue("SOC" in tier1Opts)
@@ -86,6 +86,30 @@ class CustomClassAndPromptTest {
         val tier3Opts = DataResetEngine.subjectOptionsForClasses(setOf(7)).map { it.key }
         assertTrue("SCI" in tier3Opts)
         assertTrue("BGW" in tier3Opts)
+    }
+
+    @Test
+    fun prePrimaryUpgradesLegacyCustomListWithoutDuplicationAndAvoidsCollision() {
+        // Legacy backup with pre-primary stored as custom id 6
+        val legacyPre = CustomClassDef(id = 6, nameBn = "প্রাক-প্রাথমিক", shortBn = "প্রাক", syllabusTier = 1)
+        val classSix = CustomClassDef(id = 7, nameBn = "ষষ্ঠ", shortBn = "৬ষ্ঠ", syllabusTier = 3)
+        val legacySettings = Settings(customClasses = listOf(legacyPre, classSix))
+        val legacyActive = activeSchoolClasses(legacySettings)
+        assertEquals(listOf(6, 1, 2, 3, 4, 5, 7), legacyActive.map { it.id })
+        assertFalse("Pre-Primary must never be deletable/custom", legacyActive.first().isCustom)
+        assertEquals(1, legacyActive.count { isPrePrimaryName(it.nameBn, it.shortBn) })
+        assertEquals(listOf(classSix), trueCustomClasses(legacySettings.customClasses))
+        assertTrue(isCoreClassId(6, legacySettings))
+
+        // Legacy school where id 6 was already taken by Class Six and no pre-primary entry existed
+        val occupiedSettings = Settings(customClasses = listOf(CustomClassDef(id = 6, nameBn = "ষষ্ঠ", shortBn = "৬ষ্ঠ", syllabusTier = 3)))
+        val occupiedActive = activeSchoolClasses(occupiedSettings)
+        assertEquals(listOf(7, 1, 2, 3, 4, 5, 6), occupiedActive.map { it.id })
+        assertEquals("প্রাক-প্রাথমিক", occupiedActive.first().nameBn)
+        assertFalse(occupiedActive.first().isCustom)
+        assertTrue(isCoreClassId(7, occupiedSettings))
+        assertEquals("ষষ্ঠ", classNameBn(6, occupiedSettings))
+        assertEquals(3, syllabusTierForClass(6, occupiedSettings))
     }
 
     @Test

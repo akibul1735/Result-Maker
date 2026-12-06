@@ -610,36 +610,6 @@ class ResultMakerViewModel(
                 }
         }
 
-        // Seed Pre-Primary as a normal default class once for existing schools that do not yet have it
-        viewModelScope.launch {
-            activeSchool
-                .distinctUntilChanged { old, new ->
-                    old?.id == new?.id && old?.settings?.customClasses == new?.settings?.customClasses
-                }
-                .collectLatest { school ->
-                    if (school == null || !school.isAdmin(currentUserId)) return@collectLatest
-                    val hasPrePrimary = school.settings.customClasses.any { cc ->
-                        cc.nameBn.contains("প্রাক") || cc.nameBn.contains("শিশু") ||
-                            cc.shortBn.contains("প্রাক") || cc.shortBn.contains("শিশু")
-                    }
-                    if (hasPrePrimary) return@collectLatest
-                    val uiPrefs = appContext.getSharedPreferences("kgps_app_ui_prefs", Context.MODE_PRIVATE)
-                    val seedKey = "preprimary_seeded_${school.id}"
-                    if (uiPrefs.getBoolean(seedKey, false)) return@collectLatest
-                    val nextId = nextAvailableCustomClassId(school.settings.customClasses) ?: return@collectLatest
-                    uiPrefs.edit().putBoolean(seedKey, true).apply()
-                    val preDef = CustomClassDef(
-                        id = nextId,
-                        nameBn = "প্রাক-প্রাথমিক",
-                        shortBn = "প্রাক",
-                        syllabusTier = 1
-                    )
-                    val updatedCustom = (school.settings.customClasses + preDef).sortedBy { it.id }
-                    SchoolClassRegistry.update(updatedCustom)
-                    cloudRepo.updateSchoolSettings(school, school.settings.copy(customClasses = updatedCustom))
-                }
-        }
-
         // Pre-sync all school blank sheet templates from Firestore into local offline cache
         viewModelScope.launch {
             combine(
@@ -2081,13 +2051,17 @@ class ResultMakerViewModel(
             return false
         }
         val current = settings.value
+        if (isPrePrimaryName(trimmed, shortBn)) {
+            showMessage("প্রাক-প্রাথমিক ইতিমধ্যেই মূল শ্রেণি হিসেবে চালু আছে")
+            return false
+        }
         if (activeSchoolClasses(current).any { it.nameBn.equals(trimmed, ignoreCase = true) }) {
             showMessage("এই নামে একটি শ্রেণি ইতিমধ্যে আছে")
             return false
         }
         val nextId = nextAvailableCustomClassId(current.customClasses)
         if (nextId == null) {
-            showMessage("সর্বোচ্চ ১৫টি নতুন শ্রেণি যোগ করা যায়")
+            showMessage("সর্বোচ্চ সংখ্যক নতুন শ্রেণি যোগ করা হয়েছে")
             return false
         }
         val cleanShort = shortBn.trim().ifBlank { defaultShortClassLabel(trimmed, nextId) }.take(8)
@@ -2113,12 +2087,13 @@ class ResultMakerViewModel(
             showMessage("শ্রেণি মুছে ফেলার অনুমতি শুধুমাত্র অ্যাডমিনের")
             return
         }
-        if (classId in 1..5) {
-            showMessage("মূল ১ম–৫ম শ্রেণি মুছে ফেলা যায় না")
+        val current = settings.value
+        val targetDef = current.customClasses.find { it.id == classId }
+        if (isCoreClassId(classId, current) || (targetDef != null && isPrePrimaryCustomDef(targetDef))) {
+            showMessage("প্রাক-প্রাথমিক ও মূল ১ম–৫ম শ্রেণি মুছে ফেলা যায় না")
             return
         }
-        val current = settings.value
-        val removed = current.customClasses.find { it.id == classId } ?: return
+        val removed = targetDef ?: return
         val updatedCustom = current.customClasses.filter { it.id != classId }
         SchoolClassRegistry.update(updatedCustom)
         val next = current.copy(

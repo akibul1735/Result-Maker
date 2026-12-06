@@ -12,8 +12,10 @@ import com.kgps.result.Settings
 import com.kgps.result.Student
 import com.kgps.result.activeClassIds
 import com.kgps.result.classNameBn
+import com.kgps.result.classShortBn
 import com.kgps.result.fiscalYearKey
 import com.kgps.result.fiscalYearRangeLabelBn
+import com.kgps.result.isPrePrimaryName
 import com.kgps.result.returnMonthNameBn
 import java.io.ByteArrayOutputStream
 import java.util.Locale
@@ -44,7 +46,10 @@ object XlsxExporter {
         val sheets = classes.map { cls ->
             val tabName = when (style) {
                 CsvHeaderStyle.FRIENDLY_BN -> "${classNameBn(cls, settings)} শ্রেণি"
-                CsvHeaderStyle.FRIENDLY_EN -> "Class $cls"
+                CsvHeaderStyle.FRIENDLY_EN -> {
+                    if (isPrePrimaryName(classNameBn(cls, settings), classShortBn(cls, settings))) "Pre-Primary"
+                    else "Class $cls"
+                }
                 CsvHeaderStyle.SYSTEM_KEYS -> "Class_$cls"
             }
             val (headers, rows) = Repo.toCsvTable(

@@ -49,6 +49,7 @@ import com.kgps.result.ai.ExtractedClassRoutineGroup
 import com.kgps.result.ai.ExtractedExamRoutineNotice
 import com.kgps.result.bn
 import com.kgps.result.classShortBn
+import com.kgps.result.sortClassIds
 import com.kgps.result.termNameBn
 import com.kgps.result.ui.theme.AmberBg
 import com.kgps.result.ui.theme.AmberBorder
@@ -77,8 +78,8 @@ internal fun AdmitAiRoutinePreviewDialog(
     onDismiss: () -> Unit,
     onApply: (AiRoutineApplySelection) -> Unit
 ) {
-    val allDetectedClasses = remember(notice) {
-        notice.groups.flatMap { it.classes }.distinct().sorted()
+    val allDetectedClasses = remember(notice, settings.customClasses) {
+        sortClassIds(notice.groups.flatMap { it.classes }, settings)
     }
     var selectedClasses by remember(notice) { mutableStateOf(allDetectedClasses.toSet()) }
     var canonicalizeSubjects by remember(notice) { mutableStateOf(true) }

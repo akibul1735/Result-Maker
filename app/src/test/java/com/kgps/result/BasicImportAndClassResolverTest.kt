@@ -40,15 +40,11 @@ class BasicImportAndClassResolverTest {
 
         assertEquals(0, report.errorCount)
         assertEquals(2, report.validAddCount)
-        assertEquals(1, report.autoCreatedClasses.size)
-        val createdPre = report.autoCreatedClasses.first()
-        assertEquals("প্রাক-প্রাথমিক", createdPre.nameBn)
-        assertEquals("প্রাক", createdPre.shortBn)
-        assertEquals(1, createdPre.syllabusTier)
+        assertEquals(0, report.autoCreatedClasses.size)
 
         val firstRow = report.rows[0]
-        assertTrue(firstRow.isAutoCreatedClass)
-        assertEquals(createdPre.id, firstRow.resolvedCls)
+        assertFalse(firstRow.isAutoCreatedClass)
+        assertEquals(PRE_PRIMARY_CLASS_ID, firstRow.resolvedCls)
         assertEquals("প্রাক", firstRow.resolvedClassLabel)
         assertEquals(26, firstRow.resolvedRoll)
 
@@ -68,12 +64,12 @@ class BasicImportAndClassResolverTest {
         )!!
 
         assertEquals(2, summary.addedCount)
-        assertEquals(1, summary.createdClasses.size)
-        assertEquals(1, summary.settings.customClasses.size)
+        assertEquals(0, summary.createdClasses.size)
+        assertEquals(0, summary.settings.customClasses.size)
         assertEquals(listOf("আইডি", "মাতার নাম", "জন্মতারিখ", "শিক্ষাবর্ষ"), summary.createdFields.map { it.label })
 
         val alif = summary.students.first { it.roll == 26 }
-        assertEquals(createdPre.id, alif.cls)
+        assertEquals(PRE_PRIMARY_CLASS_ID, alif.cls)
         val idKey = summary.createdFields.first { it.label == "আইডি" }.key
         val dobKey = summary.createdFields.first { it.label == "জন্মতারিখ" }.key
         val yearKey = summary.createdFields.first { it.label == "শিক্ষাবর্ষ" }.key
@@ -103,15 +99,16 @@ class BasicImportAndClassResolverTest {
         assertEquals(4, Repo.parseClassNum("Class 4", emptyList()))
         assertEquals(5, Repo.parseClassNum("৫ম (খ)", emptyList()))
 
-        // Pre-primary never falsely resolves to 1 despite containing "প্রাথমিক"
+        // Pre-primary is a core class (ID 6 by default) and never falsely resolves to 1 despite containing "প্রাথমিক"
         val preVariants = listOf("প্রাক-প্রাথমিক", "প্রাক প্রাথমিক", "শিশু", "শিশু শ্রেণি", "Pre-Primary", "Pre Primary")
         preVariants.forEach { variant ->
-            assertNull("Expected unregistered null without customClass for '$variant'", Repo.parseClassNum(variant, emptyList()))
+            assertEquals("Expected built-in pre-primary id 6 for '$variant'", PRE_PRIMARY_CLASS_ID, Repo.parseClassNum(variant, emptyList()))
         }
+        assertNull("Expected unregistered null without customClass for 'নার্সারি'", Repo.parseClassNum("নার্সারি", emptyList()))
 
-        val existingPre = listOf(CustomClassDef(id = 6, nameBn = "শিশু শ্রেণি", shortBn = "শিশু", syllabusTier = 1))
+        val existingLegacyCustom = listOf(CustomClassDef(id = 6, nameBn = "ষষ্ঠ শ্রেণি", shortBn = "৬ষ্ঠ", syllabusTier = 3))
         preVariants.forEach { variant ->
-            assertEquals("Expected custom id 6 for '$variant'", 6, Repo.parseClassNum(variant, existingPre))
+            assertEquals("Expected collision-safe pre-primary id 7 for '$variant'", 7, Repo.parseClassNum(variant, existingLegacyCustom))
         }
     }
 
@@ -122,6 +119,8 @@ class BasicImportAndClassResolverTest {
             "প্রাক প্রাথমিক",
             "Pre-Primary",
             "শিশু শ্রেণি",
+            "প্লে",
+            "Play Group",
             "৬ষ্ঠ",
             "Class 6",
             "01/01/2020",
@@ -132,18 +131,19 @@ class BasicImportAndClassResolverTest {
 
         val detected = ClassResolver.detectUnregisteredClasses(rawClasses, existingCustom)
         assertEquals(2, detected.size)
-        assertEquals("PRE_PRIMARY", detected[0].canonicalKey)
-        assertEquals(4, detected[0].rowCount)
+        assertEquals("PLAY", detected[0].canonicalKey)
+        assertEquals(2, detected[0].rowCount)
         assertEquals("CLASS_6", detected[1].canonicalKey)
         assertEquals(2, detected[1].rowCount)
 
         val plan = ClassResolver.planForImport(rawClasses, existingCustom)
-        // ID 6 is already taken by Nursery -> Pre-primary gets 7, Class 6 gets 8
-        assertEquals(listOf(7, 8), plan.plannedClasses.map { it.id })
-        assertEquals(7, plan.resolve("Pre-Primary"))
-        assertEquals(7, plan.resolve("প্রাক-প্রাথমিক"))
-        assertEquals(8, plan.resolve("Class 6"))
-        assertEquals(8, plan.resolve("৬ষ্ঠ"))
+        // ID 6 is occupied by Nursery, so built-in Pre-primary occupies 7; Play gets 8, Class 6 gets 9
+        assertEquals(listOf(8, 9), plan.plannedClasses.map { it.id })
+        assertEquals(7, ClassResolver.resolveExistingClassId("Pre-Primary", existingCustom, allowLegacyFallbackIds = false))
+        assertEquals(7, ClassResolver.resolveExistingClassId("প্রাক-প্রাথমিক", existingCustom, allowLegacyFallbackIds = false))
+        assertEquals(8, plan.resolve("প্লে"))
+        assertEquals(9, plan.resolve("Class 6"))
+        assertEquals(9, plan.resolve("৬ষ্ঠ"))
         assertNull(plan.resolve("01/01/2020"))
         assertNull(plan.resolve("01712345678"))
         assertNull(plan.resolve("2026"))
@@ -204,7 +204,7 @@ class BasicImportAndClassResolverTest {
         val maxedClasses = (6..20).map { CustomClassDef(id = it, nameBn = "শ্রেণি_$it", shortBn = "শ$it", syllabusTier = 3) }
         val overflowClassRows = listOf(
             listOf("শ্রেণি", "রোল", "নাম"),
-            listOf("প্রাক-প্রাথমিক", "1", "করিম")
+            listOf("নার্সারি", "1", "করিম")
         )
         val overflowCols = Repo.detectCsvColumns(overflowClassRows, emptyList(), profileOnly = true)
         val overflowReport = CsvImportAssistant.validateCsvData(
@@ -246,8 +246,8 @@ class BasicImportAndClassResolverTest {
             defaultCls = 1
         )
         assertEquals(2, summary.addedCount)
-        assertEquals(2, summary.createdClasses.size)
-        assertEquals(setOf("প্রাক-প্রাথমিক", "নার্সারি"), summary.createdClasses.map { it.nameBn }.toSet())
+        assertEquals(1, summary.createdClasses.size)
+        assertEquals(setOf("নার্সারি"), summary.createdClasses.map { it.nameBn }.toSet())
     }
 
     @Test
@@ -261,7 +261,7 @@ class BasicImportAndClassResolverTest {
 
         val csv = """
             শ্রেণি,রোল,নাম,আইডি
-            প্রাক-প্রাথমিক,২৬,মো. আলিফ মোল্যা,০২৬
+            নার্সারি,২৬,মো. আলিফ মোল্যা,০২৬
             Hold,১২,স্থগিত শিক্ষার্থী ১,৫০১
             On Hold,১৩,স্থগিত শিক্ষার্থী ২,৫০২
             হোল্ড,১৪,স্থগিত শিক্ষার্থী ৩,৫০৩
@@ -272,13 +272,13 @@ class BasicImportAndClassResolverTest {
         val cols = Repo.detectCsvColumns(parsed.rows, emptyList(), profileOnly = true)
 
         val detected = ClassResolver.detectUnregisteredClasses(
-            listOf("প্রাক-প্রাথমিক", "Hold", "On Hold", "হোল্ড", "১ম"),
+            listOf("নার্সারি", "Hold", "On Hold", "হোল্ড", "১ম"),
             emptyList()
         )
-        assertEquals(listOf("PRE_PRIMARY"), detected.map { it.canonicalKey })
+        assertEquals(listOf("NURSERY"), detected.map { it.canonicalKey })
 
         val excludedGroups = ClassResolver.detectExcludedNonClasses(
-            listOf("প্রাক-প্রাথমিক", "Hold", "On Hold", "হোল্ড", "১ম"),
+            listOf("নার্সারি", "Hold", "On Hold", "হোল্ড", "১ম"),
             emptyList()
         )
         assertEquals(3, excludedGroups.size)
@@ -297,7 +297,7 @@ class BasicImportAndClassResolverTest {
         assertEquals(3, report.excludedNonClassCount)
         assertEquals(listOf("Hold", "On Hold", "হোল্ড"), report.excludedClassValues)
         assertEquals(1, report.autoCreatedClasses.size)
-        assertEquals("প্রাক-প্রাথমিক", report.autoCreatedClasses.first().nameBn)
+        assertEquals("নার্সারি", report.autoCreatedClasses.first().nameBn)
         assertTrue(report.rows[1].isExcludedNonClass)
         assertTrue(report.rows[2].isExcludedNonClass)
         assertTrue(report.rows[3].isExcludedNonClass)
@@ -559,15 +559,20 @@ class BasicImportAndClassResolverTest {
     }
 
     @Test
-    fun defaultSettings_includesPrePrimaryClassNormally() {
-        val pre = DEFAULT_SETTINGS.customClasses.find { it.id == 6 }
-        assertNotNull(pre)
-        assertEquals("প্রাক-প্রাথমিক", pre!!.nameBn)
-        assertEquals("প্রাক", pre.shortBn)
-        assertEquals(1, pre.syllabusTier)
+    fun defaultSettings_includesPrePrimaryAsCoreFirstClassNotCustom() {
+        assertTrue(DEFAULT_SETTINGS.customClasses.isEmpty())
+        assertTrue(trueCustomClasses(DEFAULT_SETTINGS.customClasses).isEmpty())
 
         val classes = activeSchoolClasses(DEFAULT_SETTINGS)
-        assertEquals(listOf(1, 2, 3, 4, 5, 6), classes.map { it.id })
+        assertEquals(listOf(PRE_PRIMARY_CLASS_ID, 1, 2, 3, 4, 5), classes.map { it.id })
+        val pre = classes.first()
+        assertEquals(PRE_PRIMARY_CLASS_ID, pre.id)
+        assertEquals("প্রাক-প্রাথমিক", pre.nameBn)
+        assertEquals("প্রাক", pre.shortBn)
+        assertEquals(1, pre.syllabusTier)
+        assertFalse(pre.isCustom)
+        assertTrue(isCoreClassId(pre.id, DEFAULT_SETTINGS))
+        assertEquals(7, nextAvailableCustomClassId(DEFAULT_SETTINGS.customClasses))
     }
 
     private fun escapeXml(s: String): String = s

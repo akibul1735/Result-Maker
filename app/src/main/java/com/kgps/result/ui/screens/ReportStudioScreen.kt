@@ -115,7 +115,9 @@ import com.kgps.result.SingleTermWatermarkConfig
 import com.kgps.result.Student
 import com.kgps.result.bn
 import com.kgps.result.classNameBn
+import com.kgps.result.classSortOrder
 import com.kgps.result.fromBn
+import com.kgps.result.sortClassIds
 import com.kgps.result.termNameBn
 import com.kgps.result.ui.components.BatchReportDialog
 import com.kgps.result.ui.theme.SlateBg
@@ -290,8 +292,8 @@ fun ReportStudioScreen(
     val ctx = LocalContext.current
     val density = LocalDensity.current
 
-    val sorted = remember(students) {
-        students.sortedWith(compareBy({ it.cls }, { it.roll }))
+    val sorted = remember(students, settings.customClasses) {
+        students.sortedWith(compareBy({ classSortOrder(it.cls, settings) }, { it.roll }))
     }
 
     val activeIdx = remember(sorted, selectedId) {
@@ -350,8 +352,8 @@ fun ReportStudioScreen(
         return
     }
 
-    val availableClasses = remember(sorted) {
-        sorted.map { it.cls }.distinct().sorted()
+    val availableClasses = remember(sorted, settings.customClasses) {
+        sortClassIds(sorted.map { it.cls }, settings)
     }
     val classStudents = remember(sorted, active.cls) {
         sorted.filter { it.cls == active.cls }

@@ -68,6 +68,7 @@ import com.kgps.result.Student
 import com.kgps.result.bn
 import com.kgps.result.classNameBn
 import com.kgps.result.fromBn
+import com.kgps.result.sortClassIds
 import com.kgps.result.termNameBn
 import com.kgps.result.ui.theme.AmberBg
 import com.kgps.result.ui.theme.AmberBorder
@@ -109,7 +110,7 @@ fun BatchReportDialog(
     onDismiss: () -> Unit
 ) {
     val availableClasses = remember(sortedStudents) {
-        sortedStudents.map { it.cls }.distinct().sorted()
+        sortClassIds(sortedStudents.map { it.cls })
     }
     val classCounts = remember(sortedStudents) {
         sortedStudents.groupingBy { it.cls }.eachCount()

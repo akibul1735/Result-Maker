@@ -49,6 +49,8 @@ import com.kgps.result.Settings
 import com.kgps.result.activeSchoolClasses
 import com.kgps.result.bn
 import com.kgps.result.defaultShortClassLabel
+import com.kgps.result.isPrePrimaryName
+import com.kgps.result.prePrimaryClassIdFor
 import com.kgps.result.ui.theme.SlateBg
 import com.kgps.result.ui.theme.SlateMuted
 import com.kgps.result.ui.theme.SlateOutline
@@ -65,7 +67,8 @@ private data class CustomClassPreset(
 )
 
 private val CUSTOM_CLASS_PRESETS = listOf(
-    CustomClassPreset("প্রাক-প্রাথমিক", "প্রাক", 1),
+    CustomClassPreset("প্লে", "প্লে", 1),
+    CustomClassPreset("নার্সারি", "নার্সারি", 1),
     CustomClassPreset("ষষ্ঠ", "৬ষ্ঠ", 3),
     CustomClassPreset("সপ্তম", "৭ম", 3),
     CustomClassPreset("অষ্টম", "৮ম", 3)
@@ -84,11 +87,16 @@ fun AddCustomClassDialog(
     val existingNames = remember(settings.customClasses) {
         activeSchoolClasses(settings).map { it.nameBn.trim().lowercase() }.toSet()
     }
-    val remainingSlots = (15 - settings.customClasses.size).coerceAtLeast(0)
+    val preId = remember(settings.customClasses) { prePrimaryClassIdFor(settings.customClasses) }
+    val remainingSlots = remember(settings.customClasses, preId) {
+        (6..20).count { id -> id != preId && settings.customClasses.none { it.id == id } }
+    }
     val cleanName = nameBn.trim()
-    val isDuplicate = cleanName.isNotEmpty() && existingNames.contains(cleanName.lowercase())
+    val isDuplicate = cleanName.isNotEmpty() && (
+        existingNames.contains(cleanName.lowercase()) || isPrePrimaryName(cleanName, shortBn)
+    )
     val effectiveShort = shortBn.trim().ifBlank {
-        if (cleanName.isNotEmpty()) defaultShortClassLabel(cleanName, 6) else ""
+        if (cleanName.isNotEmpty()) defaultShortClassLabel(cleanName, 7) else ""
     }
 
     AlertDialog(
@@ -190,7 +198,7 @@ fun AddCustomClassDialog(
                 OutlinedTextField(
                     value = nameBn,
                     onValueChange = { nameBn = it },
-                    label = { Text("শ্রেণির নাম (যেমন: প্রাক-প্রাথমিক, ষষ্ঠ)", fontSize = 12.sp) },
+                    label = { Text("শ্রেণির নাম (যেমন: প্লে, ষষ্ঠ)", fontSize = 12.sp) },
                     singleLine = true,
                     isError = isDuplicate,
                     supportingText = if (isDuplicate) {
@@ -205,7 +213,7 @@ fun AddCustomClassDialog(
                 OutlinedTextField(
                     value = shortBn,
                     onValueChange = { shortBn = it.take(8) },
-                    label = { Text("সংক্ষিপ্ত নাম (ঐচ্ছিক, যেমন: প্রাক, ৬ষ্ঠ)", fontSize = 12.sp) },
+                    label = { Text("সংক্ষিপ্ত নাম (ঐচ্ছিক, যেমন: প্লে, ৬ষ্ঠ)", fontSize = 12.sp) },
                     placeholder = {
                         if (effectiveShort.isNotBlank()) Text("স্বয়ংক্রিয়: $effectiveShort", fontSize = 12.sp)
                     },

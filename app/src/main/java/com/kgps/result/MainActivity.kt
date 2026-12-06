@@ -1373,7 +1373,7 @@ fun ResultMakerWorkspace(
                                     onAllPdf = {
                                         val allowedCls = permissions.effectiveClasses().toSet()
                                         requestPdfWithOption(
-                                            students.filter { it.cls in allowedCls }.sortedWith(compareBy({ it.cls }, { it.roll })),
+                                            students.filter { it.cls in allowedCls }.sortedWith(compareBy({ classSortOrder(it.cls, settings) }, { it.roll })),
                                             "সব-শ্রেণির-প্রতিবেদন.pdf"
                                         )
                                     },
@@ -1566,7 +1566,7 @@ fun ResultMakerWorkspace(
                                     onExportAllPdf = {
                                         val allowedCls = permissions.effectiveClasses().toSet()
                                         requestPdfWithOption(
-                                            students.filter { it.cls in allowedCls }.sortedWith(compareBy({ it.cls }, { it.roll })),
+                                            students.filter { it.cls in allowedCls }.sortedWith(compareBy({ classSortOrder(it.cls, settings) }, { it.roll })),
                                             "সব-শ্রেণির-প্রতিবেদন.pdf"
                                         )
                                     },
@@ -2322,7 +2322,7 @@ private fun WorkspaceSecondaryToolSection(
             val allowedCls = permissions.effectiveClasses().toSet()
             val allowedStudents = students
                 .filter { it.cls in allowedCls }
-                .sortedWith(compareBy({ it.cls }, { it.roll }))
+                .sortedWith(compareBy({ classSortOrder(it.cls, settings) }, { it.roll }))
             Column(
                 modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
@@ -2377,7 +2377,7 @@ private fun WorkspaceSecondaryToolSection(
             val allowedCls = permissions.effectiveClasses().toSet()
             val allowedStudents = students
                 .filter { it.cls in allowedCls }
-                .sortedWith(compareBy({ it.cls }, { it.roll }))
+                .sortedWith(compareBy({ classSortOrder(it.cls, settings) }, { it.roll }))
             Column(
                 modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
@@ -2428,7 +2428,7 @@ private fun WorkspaceSecondaryToolSection(
             val allowedCls = permissions.effectiveClasses().toSet()
             val allowedStudents = students
                 .filter { it.cls in allowedCls }
-                .sortedWith(compareBy({ it.cls }, { it.roll }))
+                .sortedWith(compareBy({ classSortOrder(it.cls, settings) }, { it.roll }))
             Column(
                 modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
@@ -2479,7 +2479,7 @@ private fun WorkspaceSecondaryToolSection(
             val allowedCls = permissions.effectiveClasses().toSet()
             val allowedStudents = students
                 .filter { it.cls in allowedCls }
-                .sortedWith(compareBy({ it.cls }, { it.roll }))
+                .sortedWith(compareBy({ classSortOrder(it.cls, settings) }, { it.roll }))
             Column(
                 modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
@@ -2533,7 +2533,7 @@ private fun WorkspaceSecondaryToolSection(
             val allowedCls = permissions.effectiveClasses().toSet()
             val allowedStudents = students
                 .filter { it.cls in allowedCls }
-                .sortedWith(compareBy({ it.cls }, { it.roll }))
+                .sortedWith(compareBy({ classSortOrder(it.cls, settings) }, { it.roll }))
             Column(
                 modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp),
                 horizontalAlignment = Alignment.CenterHorizontally

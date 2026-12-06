@@ -78,6 +78,7 @@ import com.kgps.result.X_KEY_SPECIAL_NEEDS
 import com.kgps.result.absKey
 import com.kgps.result.activeClassIds
 import com.kgps.result.bn
+import com.kgps.result.classNameBn
 import com.kgps.result.classShortBn
 import com.kgps.result.cloud.StudentSyncMeta
 import com.kgps.result.cloud.TeacherPermissions
@@ -263,7 +264,7 @@ fun StudentEditorScreen(
                         overflow = TextOverflow.Ellipsis
                     )
                     val editorSub = buildString {
-                        append(if (s.cls <= 0) "শ্রেণি অনির্ধারিত" else "শ্রেণি ${bn(s.cls.toString())}")
+                        append(if (s.cls <= 0) "শ্রেণি অনির্ধারিত" else "${classNameBn(s.cls, settings)} শ্রেণি")
                         append(" · ")
                         append(if (s.roll <= 0) "রোল বিহীন" else "রোল ${bn(s.roll.toString())}")
                     }

@@ -375,13 +375,8 @@ object TestimonialPlanner {
     private val DOB_KEYWORDS = listOf("জন্ম", "dob", "birth")
 
     fun findPrePrimaryClassId(settings: Settings, allowedClassIds: List<Int>): Int? {
-        return settings.customClasses.firstOrNull { cc ->
-            cc.id in allowedClassIds && (
-                cc.nameBn.contains("প্রাক") ||
-                    cc.nameBn.contains("শিশু") ||
-                    cc.shortBn.contains("প্রাক") ||
-                    cc.shortBn.contains("শিশু")
-                )
+        return activeSchoolClasses(settings).firstOrNull { cDef ->
+            cDef.id in allowedClassIds && isPrePrimaryName(cDef.nameBn, cDef.shortBn)
         }?.id
     }
 
@@ -853,7 +848,7 @@ object TestimonialPlanner {
                 val allowedPool = students.filter { it.cls in allowedClassIds }
                 val targetStudent = allowedPool.firstOrNull { it.id == config.singleStudentId }
                     ?: allowedPool.filter { it.cls == cls }.minWithOrNull(compareBy<Student> { it.roll }.thenBy { it.name })
-                    ?: allowedPool.minWithOrNull(compareBy<Student> { it.cls }.thenBy { it.roll }.thenBy { it.name })
+                    ?: allowedPool.minWithOrNull(compareBy<Student> { classSortOrder(it.cls, settings) }.thenBy { it.roll }.thenBy { it.name })
                 if (targetStudent != null) {
                     val ov = overrides[targetStudent.id]
                     items.add(

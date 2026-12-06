@@ -573,20 +573,19 @@ object BlankSheetPlanner {
         }
         val isAllSubjects = config.subjectKey == BlankSheetCatalog.ALL_SUBJECTS_KEY && !isClassLevelTraitsOnly
 
-        val effectiveAllowed = allowedClassIds.distinct().sorted()
+        val effectiveAllowed = sortClassIds(allowedClassIds, settings)
         val isAllClassesMode = config.selectedClasses.isEmpty() && config.selectedClass == null
         val targetClasses = when {
             config.selectedClasses.isNotEmpty() -> {
                 val filtered = effectiveAllowed.filter { it in config.selectedClasses }
-                filtered.ifEmpty { config.selectedClasses.distinct().sorted() }
+                filtered.ifEmpty { sortClassIds(config.selectedClasses, settings) }
             }
             config.selectedClass != null -> listOf(config.selectedClass)
             else -> {
-                val classesWithStudents = students
-                    .map { it.cls }
-                    .filter { effectiveAllowed.isEmpty() || it in effectiveAllowed }
-                    .distinct()
-                    .sorted()
+                val classesWithStudents = sortClassIds(
+                    students.map { it.cls }.filter { effectiveAllowed.isEmpty() || it in effectiveAllowed },
+                    settings
+                )
                 if (classesWithStudents.isNotEmpty()) classesWithStudents
                 else effectiveAllowed.ifEmpty { activeClassIds(settings) }
             }

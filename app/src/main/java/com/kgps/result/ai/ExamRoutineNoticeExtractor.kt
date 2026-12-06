@@ -13,6 +13,8 @@ import com.kgps.result.Settings
 import com.kgps.result.bn
 import com.kgps.result.classNameBn
 import com.kgps.result.fromBn
+import com.kgps.result.prePrimaryClassIdFor
+import com.kgps.result.sortClassIds
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -333,7 +335,7 @@ object ExamRoutineNoticeExtractor {
         if (out.isEmpty() && isSharedLayout) {
             out.addAll(allowedClasses)
         }
-        return out.toList().sorted()
+        return sortClassIds(out, settings)
     }
 
     private fun parseClassTokens(
@@ -347,8 +349,9 @@ object ExamRoutineNoticeExtractor {
             out.addAll(allowedClasses)
             return
         }
-        if (0 in allowedClasses && (text.contains("প্রাক") || text.contains("প্লে") || text.contains("নার্সারি") || text.contains("pre"))) {
-            out.add(0)
+        val preId = prePrimaryClassIdFor(settings.customClasses)
+        if (preId in allowedClasses && (text.contains("প্রাক") || text.contains("শিশু") || text.contains("pre"))) {
+            out.add(preId)
         }
         allowedClasses.forEach { cls ->
             val customLabel = fromBn(classNameBn(cls, settings)).lowercase()

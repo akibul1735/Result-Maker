@@ -45,6 +45,7 @@ import com.kgps.result.classNameBn
 import com.kgps.result.cloud.ALL_SUBJECT_KEYS
 import com.kgps.result.cloud.SUBJECT_ACCESS_DEFS
 import com.kgps.result.cloud.TeacherPermissions
+import com.kgps.result.sortClassIds
 import com.kgps.result.ui.theme.SlateBg
 import com.kgps.result.ui.theme.SlateMuted
 import com.kgps.result.ui.theme.SlateOutline
@@ -89,7 +90,7 @@ fun TeacherPermissionsEditorDialog(
 
     fun buildResult(): TeacherPermissions = TeacherPermissions(
         allClasses = allClasses,
-        allowedClasses = if (allClasses) allClassIds else selectedClasses.sorted(),
+        allowedClasses = if (allClasses) allClassIds else sortClassIds(selectedClasses),
         allSubjects = allSubjects,
         allowedSubjects = if (allSubjects) ALL_SUBJECT_KEYS else ALL_SUBJECT_KEYS.filter { it in selectedSubjects },
         canViewOtherSubjects = canViewOtherSubjects,

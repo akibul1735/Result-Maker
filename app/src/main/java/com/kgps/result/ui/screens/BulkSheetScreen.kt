@@ -274,7 +274,7 @@ fun BulkSheetScreen(
     var modeMenuOpen by remember { mutableStateOf(false) }
     var subjectMenuOpen by remember { mutableStateOf(false) }
 
-    val allSubsForClass = remember(activeCls) { subjectsFor(activeCls, RELIGIONS.first()) }
+    val allSubsForClass = remember(activeCls, settings.customClasses) { subjectsFor(activeCls, RELIGIONS.first(), settings) }
     val visibleSubs = remember(allSubsForClass, permissions) {
         allSubsForClass.filter { permissions.canViewSubject(it.key) }
     }
