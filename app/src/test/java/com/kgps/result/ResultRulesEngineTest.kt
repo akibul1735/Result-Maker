@@ -453,4 +453,248 @@ class ResultRulesEngineTest {
         assertEquals(listOf(1, 0, 0, 0), noFailedRanks.map { it.rank })
         assertTrue(noFailedRanks.drop(1).none { it.isJointRank })
     }
+
+    @Test
+    fun rule9_coreSubjectsFixedModeClass1Uses300AndClass3Uses600AndIgnoresExcludedFailures() {
+        val coreRules = ResultEvaluationRules(coreSubjectsOnlyEnabled = true)
+
+        // Class 1 student: BAN=80, ENG=70, MATH=90 -> 240/300 (80%)
+        // Excluded subjects: SOC=5 (fail), REL=0 (fail), PE=Absent, ART=10 (fail)
+        val c1 = Student(
+            id = "c1_core",
+            cls = 1,
+            roll = 1,
+            name = "তানভীর",
+            m = mapOf(
+                mk("BAN", 1, "CONT") to 40.0, mk("BAN", 1, "WR") to 40.0,
+                mk("ENG", 1, "CONT") to 35.0, mk("ENG", 1, "WR") to 35.0,
+                mk("MATH", 1, "CONT") to 45.0, mk("MATH", 1, "WR") to 45.0,
+                mk("SOC", 1, "CONT") to 5.0,
+                mk("REL", 1, "CONT") to 0.0,
+                mk("ART", 1, "CONT") to 10.0
+            ),
+            x = mapOf(absKey("PE", 1, "CONT") to "1")
+        )
+        val evalC1 = ResultRulesEngine.evaluateStudent(c1, coreRules, listOf(1))
+        assertEquals(300.0, evalC1.maxTotal, 0.001)
+        assertEquals(240.0, evalC1.obtainedAvgTotal, 0.001)
+        assertEquals(80.0, evalC1.pct, 0.01)
+        assertEquals("A", evalC1.grade)
+        assertTrue(evalC1.allSubjectsPassed)
+        assertTrue(evalC1.failedSubjectKeys.isEmpty())
+        assertTrue(evalC1.isPromoted)
+
+        // Class 3 student: 6 core subjects each 75 -> 450/600 (75%), PE=5, ART=0
+        val c3Marks = fullTermMarks(1, 75.0).toMutableMap().apply {
+            put(mk("PE", 1, "CONT"), 5.0)
+            put(mk("ART", 1, "CONT"), 0.0)
+        }
+        val c3 = makeClass3Student("c3_core", roll = 2, term1Marks = c3Marks)
+        val evalC3 = ResultRulesEngine.evaluateStudent(c3, coreRules, listOf(1))
+        assertEquals(600.0, evalC3.maxTotal, 0.001)
+        assertEquals(450.0, evalC3.obtainedAvgTotal, 0.001)
+        assertEquals(75.0, evalC3.pct, 0.01)
+        assertTrue(evalC3.allSubjectsPassed)
+        assertTrue(evalC3.failedSubjectKeys.isEmpty())
+        assertTrue(evalC3.isPromoted)
+
+        // Ranking uses 300/600 totals, ignoring excluded subjects even if excluded scores differ
+        val c3HighArt = makeClass3Student(
+            "c3_high_art",
+            roll = 1,
+            term1Marks = fullTermMarks(1, 70.0).toMutableMap().apply {
+                put(mk("PE", 1, "CONT"), 50.0)
+                put(mk("ART", 1, "CONT"), 50.0)
+            }
+        )
+        val ranked = ResultRulesEngine.rankClassStudents(listOf(c3HighArt, c3), coreRules)
+        assertEquals("c3_core", ranked[0].student.id) // 450 > 420 even though c3HighArt has 520 total with PE+ART
+        assertEquals(1, ranked[0].rank)
+        assertEquals(2, ranked[1].rank)
+    }
+
+    @Test
+    fun rule9_customClassSyllabusTierFollows300Or600Rule() {
+        val settings = Settings(
+            customClasses = listOf(
+                CustomClassDef(id = 6, nameBn = "শিশু শ্রেণি", shortBn = "শিশু", syllabusTier = 1),
+                CustomClassDef(id = 7, nameBn = "ষষ্ঠ শ্রেণি", shortBn = "৬ষ্ঠ", syllabusTier = 3)
+            ),
+            resultRules = ResultEvaluationRules(coreSubjectsOnlyEnabled = true)
+        )
+        val lowerCustom = Student(
+            id = "cc_low",
+            cls = 6,
+            roll = 1,
+            name = "শিশু ১",
+            m = mapOf(
+                mk("BAN", 1, "CONT") to 40.0, mk("BAN", 1, "WR") to 40.0,
+                mk("ENG", 1, "CONT") to 40.0, mk("ENG", 1, "WR") to 40.0,
+                mk("MATH", 1, "CONT") to 40.0, mk("MATH", 1, "WR") to 40.0,
+                mk("SOC", 1, "CONT") to 45.0
+            )
+        )
+        val evalLow = ResultRulesEngine.evaluateStudent(lowerCustom, settings.resultRules, listOf(1), settings = settings)
+        assertEquals(300.0, evalLow.maxTotal, 0.001)
+        assertEquals(240.0, evalLow.obtainedAvgTotal, 0.001)
+
+        val upperCustom = Student(
+            id = "cc_up",
+            cls = 7,
+            roll = 1,
+            name = "ষষ্ঠ ১",
+            m = fullTermMarks(1, 60.0)
+        )
+        val evalUp = ResultRulesEngine.evaluateStudent(upperCustom, settings.resultRules, listOf(1), settings = settings)
+        assertEquals(600.0, evalUp.maxTotal, 0.001)
+        assertEquals(360.0, evalUp.obtainedAvgTotal, 0.001)
+    }
+
+    @Test
+    fun rule9_excludedSubjectsFailIndicatorToggleControlsDisplayWithoutAffectingEval() {
+        val artSub = subjectsFor(3, "ইসলাম").first { it.key == "ART" }
+        val peSub = subjectsFor(3, "ইসলাম").first { it.key == "PE" }
+        val mathSub = subjectsFor(3, "ইসলাম").first { it.key == "MATH" }
+        val st = makeClass3Student(
+            id = "s_disp",
+            roll = 1,
+            term1Marks = fullTermMarks(1, 70.0).toMutableMap().apply {
+                put(mk("ART", 1, "CONT"), 10.0) // 10/50 = 20% (fail if displayed)
+            },
+            x = mapOf(absKey("PE", 1, "CONT") to "1")
+        )
+
+        val rulesHide = ResultEvaluationRules(
+            coreSubjectsOnlyEnabled = true,
+            excludedSubjectsShowFailIndicator = false,
+            showFailIndicator = true,
+            failIndicatorStyle = FailIndicatorStyle.ASTERISK
+        )
+        assertFalse(ResultRulesEngine.isSubjectTermDisplayFailed(st, artSub, 1, rulesHide))
+        assertFalse(ResultRulesEngine.isSubjectAnnualDisplayFailed(st, artSub, listOf(1), rulesHide))
+        assertFalse(ResultRulesEngine.shouldShowAbsentAsFail(st.cls, peSub.key, rulesHide))
+        assertFalse(ResultRulesEngine.isSubjectTermDisplayFailed(st, mathSub, 1, rulesHide))
+
+        val rulesShow = rulesHide.copy(excludedSubjectsShowFailIndicator = true)
+        assertTrue(ResultRulesEngine.isSubjectTermDisplayFailed(st, artSub, 1, rulesShow))
+        assertTrue(ResultRulesEngine.isSubjectAnnualDisplayFailed(st, artSub, listOf(1), rulesShow))
+        assertTrue(ResultRulesEngine.shouldShowAbsentAsFail(st.cls, peSub.key, rulesShow))
+
+        // Evaluation result stays 100% unaffected regardless of display toggle
+        val evalHide = ResultRulesEngine.evaluateStudent(st, rulesHide, listOf(1))
+        val evalShow = ResultRulesEngine.evaluateStudent(st, rulesShow, listOf(1))
+        assertEquals(evalHide, evalShow)
+        assertTrue(evalShow.allSubjectsPassed)
+        assertTrue(evalShow.failedSubjectKeys.isEmpty())
+    }
+
+    @Test
+    fun rule9_customSubjectSelectionAndSerializationRoundTripAndBackwardsCompat() {
+        val customRules = ResultEvaluationRules(
+            coreSubjectsOnlyEnabled = true,
+            excludedSubjectsShowFailIndicator = true,
+            useCustomSubjectSelection = true,
+            customLowerCoreKeys = setOf("BAN", "ENG", "MATH", "REL"), // 100+100+100+50 = 350
+            customUpperCoreKeys = setOf("BAN", "ENG", "MATH", "SCI")  // 400
+        )
+
+        val c1 = Student(
+            id = "c1_custom",
+            cls = 1,
+            roll = 1,
+            name = "রাফি",
+            m = mapOf(
+                mk("BAN", 1, "CONT") to 40.0, mk("BAN", 1, "WR") to 40.0,
+                mk("ENG", 1, "CONT") to 35.0, mk("ENG", 1, "WR") to 35.0,
+                mk("MATH", 1, "CONT") to 40.0, mk("MATH", 1, "WR") to 40.0,
+                mk("REL", 1, "CONT") to 40.0,
+                mk("ART", 1, "CONT") to 10.0
+            )
+        )
+        val evalCustom = ResultRulesEngine.evaluateStudent(c1, customRules, listOf(1))
+        assertEquals(350.0, evalCustom.maxTotal, 0.001)
+        assertEquals(270.0, evalCustom.obtainedAvgTotal, 0.001)
+
+        // Switching useCustomSubjectSelection back to false restores fixed 300/600 rule cleanly
+        val fixedAgain = customRules.copy(useCustomSubjectSelection = false)
+        val evalFixed = ResultRulesEngine.evaluateStudent(c1, fixedAgain, listOf(1))
+        assertEquals(300.0, evalFixed.maxTotal, 0.001)
+        assertEquals(230.0, evalFixed.obtainedAvgTotal, 0.001)
+
+        // Firestore map & JSON backup round-trip
+        val fromMap = ResultEvaluationRules.fromMap(customRules.toFirestoreMap())
+        assertEquals(customRules, fromMap)
+
+        val json = Repo.toJson(emptyList(), Settings(resultRules = customRules))
+        val restored = Repo.fromBackupJson(json)
+        assertEquals(customRules, restored.settings.resultRules)
+
+        // Old maps missing Rule 9 keys default safely to OFF & standard fixed defaults
+        val legacyMap = mapOf<String, Any?>("attendanceRuleEnabled" to false)
+        val fromLegacy = ResultEvaluationRules.fromMap(legacyMap)
+        assertFalse(fromLegacy.coreSubjectsOnlyEnabled)
+        assertFalse(fromLegacy.excludedSubjectsShowFailIndicator)
+        assertFalse(fromLegacy.useCustomSubjectSelection)
+        assertEquals(DEFAULT_CORE_LOWER_SUBJECTS, fromLegacy.customLowerCoreKeys)
+        assertEquals(DEFAULT_CORE_UPPER_SUBJECTS, fromLegacy.customUpperCoreKeys)
+    }
+
+    @Test
+    fun rule9_singleTermSummaryAndTabulationShowAllSubjectsWhileComputingCoreTotals() {
+        val rulesHide = ResultEvaluationRules(
+            coreSubjectsOnlyEnabled = true,
+            excludedSubjectsShowFailIndicator = false,
+            showFailIndicator = true,
+            failIndicatorStyle = FailIndicatorStyle.ASTERISK
+        )
+        val st1 = makeClass3Student(
+            id = "st1",
+            roll = 1,
+            term1Marks = fullTermMarks(1, 80.0).toMutableMap().apply {
+                put(mk("PE", 1, "CONT"), 10.0) // < 20 (fail if shown)
+                put(mk("ART", 1, "CONT"), 45.0)
+            }
+        )
+        val settingsHide = Settings(resultRules = rulesHide)
+
+        val summaryHide = SingleTermReportPdfGen.computeTermSummary(st1, 1, settingsHide, listOf(st1))
+        assertEquals(8, summaryHide.rows.size) // All 8 Class 3 subjects remain displayed
+        assertEquals(600, summaryHide.totalFullMarks)
+        assertEquals("৪৮০", summaryHide.totalObtainedText)
+        assertEquals("৪৮০", summaryHide.totalClassHighestText)
+        assertEquals("৮০%", summaryHide.percentageText)
+        val peRowHide = summaryHide.rows.first { it.subject.key == "PE" }
+        assertEquals("১০", peRowHide.totalText)
+        assertFalse(peRowHide.totalFailedOrAbsent)
+
+        val settingsShow = Settings(resultRules = rulesHide.copy(excludedSubjectsShowFailIndicator = true))
+        val summaryShow = SingleTermReportPdfGen.computeTermSummary(st1, 1, settingsShow, listOf(st1))
+        val peRowShow = summaryShow.rows.first { it.subject.key == "PE" }
+        assertEquals("১০*", peRowShow.totalText)
+        assertTrue(peRowShow.totalFailedOrAbsent)
+        assertEquals("৪৮০", summaryShow.totalObtainedText)
+
+        // TabulationPlanner preserves all 8 subject groups while showing 600 full marks & 480 obtained
+        val pages = TabulationPlanner.buildPages(
+            students = listOf(st1),
+            settings = settingsHide,
+            config = TabulationConfig(
+                selectedClass = 3,
+                termScope = TabulationTermScope.TERM_1,
+                numeralMode = TabulationNumeralMode.BENGALI
+            )
+        )
+        assertEquals(1, pages.size)
+        val page = pages.single()
+        assertEquals(8, page.subjectGroups.size)
+        val row = page.rows.single()
+        assertEquals("৪৮০", row.totalText)
+        assertEquals("৪৮০", row.highestText)
+        assertEquals("৮০%", row.pctText)
+        assertEquals("১", row.meritRankText)
+        val peGroupIdx = page.subjectGroups.indexOfFirst { it.key == "PE" }
+        val peTotalCell = row.subjectCells[peGroupIdx].last()
+        assertEquals("১০", peTotalCell.text)
+        assertFalse(peTotalCell.isFailed)
+    }
 }

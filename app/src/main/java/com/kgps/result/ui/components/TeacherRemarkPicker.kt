@@ -62,6 +62,8 @@ import androidx.compose.ui.window.DialogProperties
 import com.kgps.result.AttendanceBand
 import com.kgps.result.RemarkCategory
 import com.kgps.result.ResultBand
+import com.kgps.result.ResultEvaluationRules
+import com.kgps.result.Settings
 import com.kgps.result.Student
 import com.kgps.result.StudentTermProfile
 import com.kgps.result.TeacherRemarkEngine
@@ -190,10 +192,16 @@ fun InlineTeacherRemarkSection(
     onManualEditRemark: (String) -> Unit,
     onResetAutoRemark: () -> Unit,
     onAiDraftRemark: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    rules: ResultEvaluationRules = ResultEvaluationRules(),
+    settings: Settings? = null
 ) {
-    val profile = remember(student, term) { TeacherRemarkEngine.analyzeProfile(student, term) }
-    val rankedOptions = remember(student, term) { TeacherRemarkEngine.getRankedAlternatives(student, term) }
+    val profile = remember(student, term, rules, settings) {
+        TeacherRemarkEngine.analyzeProfile(student, term, rules, settings)
+    }
+    val rankedOptions = remember(student, term, rules, settings) {
+        TeacherRemarkEngine.getRankedAlternatives(student, term, rules = rules, settings = settings)
+    }
     val topOption = rankedOptions.firstOrNull()
     val nearbyOptions = remember(rankedOptions) { rankedOptions.take(8) }
     val wordCount = remember(remarkText) { CommentGenerator.countWords(remarkText) }
@@ -509,7 +517,9 @@ fun InlineTeacherRemarkSection(
                 onSelectRemark(chosen)
                 showPickerDialog = false
             },
-            onDismiss = { showPickerDialog = false }
+            onDismiss = { showPickerDialog = false },
+            rules = rules,
+            settings = settings
         )
     }
 }
@@ -520,12 +530,18 @@ fun TeacherRemarkPickerDialog(
     term: Int,
     currentRemark: String,
     onSelect: (String) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    rules: ResultEvaluationRules = ResultEvaluationRules(),
+    settings: Settings? = null
 ) {
     BackHandler { onDismiss() }
 
-    val profile = remember(student, term) { TeacherRemarkEngine.analyzeProfile(student, term) }
-    val allOptions = remember(student, term) { TeacherRemarkEngine.getRankedAlternatives(student, term) }
+    val profile = remember(student, term, rules, settings) {
+        TeacherRemarkEngine.analyzeProfile(student, term, rules, settings)
+    }
+    val allOptions = remember(student, term, rules, settings) {
+        TeacherRemarkEngine.getRankedAlternatives(student, term, rules = rules, settings = settings)
+    }
 
     var selectedCategory by remember { mutableStateOf(RemarkCategory.ALL) }
     var searchQuery by remember { mutableStateOf("") }

@@ -655,7 +655,8 @@ object Repo {
         list: List<Student>,
         customFields: List<CustomFieldDef> = emptyList(),
         style: CsvHeaderStyle = CsvHeaderStyle.FRIENDLY_BN,
-        targetCls: Int? = null
+        targetCls: Int? = null,
+        settings: Settings? = null
     ): Pair<List<String>, List<List<String>>> {
         val includeSummary = style != CsvHeaderStyle.SYSTEM_KEYS
         val headers = header(customFields, style, includeSummary = includeSummary, targetCls = targetCls)
@@ -664,27 +665,28 @@ object Repo {
         } else {
             exportMarkKeysForClass(targetCls)
         }
+        val rules = settings?.resultRules ?: ResultEvaluationRules()
         val filtered = if (targetCls != null) list.filter { it.cls == targetCls } else list
         val rows = filtered.sortedWith(compareBy({ it.cls }, { it.roll })).map { s ->
             val clsCell = when (style) {
-                CsvHeaderStyle.FRIENDLY_BN -> "${classShortBn(s.cls)} শ্রেণি"
+                CsvHeaderStyle.FRIENDLY_BN -> "${classShortBn(s.cls, settings)} শ্রেণি"
                 CsvHeaderStyle.FRIENDLY_EN -> "Class ${s.cls}"
                 CsvHeaderStyle.SYSTEM_KEYS -> s.cls.toString()
             }
             val summaryCells = if (includeSummary) {
-                val hasEval = (1..3).any { s.hasTerm(it) }
-                if (hasEval) {
-                    val pct = s.overallPct()
-                    val g = gradeOf(pct)
+                val activeTerms = ResultRulesEngine.activeTermsForStudent(s, rules, settings)
+                val eval = ResultRulesEngine.evaluateStudent(s, rules, activeTerms, settings = settings)
+                if (eval.hasAnyData) {
+                    val g = eval.grade
                     val gText = if (style == CsvHeaderStyle.FRIENDLY_BN) "$g (${gradeLabelBn(g)})" else g
-                    listOf(fmtEn(pct), gText)
+                    listOf(fmtEn(eval.pct), gText)
                 } else {
                     listOf("", "")
                 }
             } else {
                 emptyList()
             }
-            val subs = s.subs()
+            val subs = subjectsFor(s.cls, s.religion, settings)
             listOf(
                 clsCell,
                 s.roll.toString(),
@@ -735,9 +737,10 @@ object Repo {
         list: List<Student>,
         customFields: List<CustomFieldDef> = emptyList(),
         style: CsvHeaderStyle = CsvHeaderStyle.FRIENDLY_BN,
-        targetCls: Int? = null
+        targetCls: Int? = null,
+        settings: Settings? = null
     ): String {
-        val (headers, rows) = toCsvTable(list, customFields, style, targetCls)
+        val (headers, rows) = toCsvTable(list, customFields, style, targetCls, settings)
         val sb = StringBuilder("\uFEFF")
         sb.append(headers.joinToString(",") { q(it) }).append("\n")
         rows.forEach { row ->
@@ -751,12 +754,13 @@ object Repo {
         customFields: List<CustomFieldDef> = emptyList(),
         style: CsvHeaderStyle = CsvHeaderStyle.FRIENDLY_BN,
         prefix: String = "Class",
-        classes: List<Int> = activeClassIds()
+        classes: List<Int> = activeClassIds(),
+        settings: Settings? = null
     ): ByteArray {
         val baos = ByteArrayOutputStream()
         ZipOutputStream(baos).use { zos ->
             classes.forEach { c ->
-                val csv = toCsv(list, customFields, style, targetCls = c)
+                val csv = toCsv(list, customFields, style, targetCls = c, settings = settings)
                 zos.putNextEntry(ZipEntry("${prefix}_$c.csv"))
                 zos.write(csv.toByteArray(Charsets.UTF_8))
                 zos.closeEntry()

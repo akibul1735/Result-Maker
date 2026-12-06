@@ -175,14 +175,15 @@ fun DashboardScreen(
         students.filter { it.cls in allowed }.sortedWith(compareBy({ it.cls }, { it.roll }))
     }
 
-    val summary = remember(students, visibleClasses, classFilter, termFilter, permissions, settings.resultRules) {
+    val summary = remember(students, visibleClasses, classFilter, termFilter, permissions, settings) {
         buildDashboardSummary(
             allStudents = students,
             visibleClasses = visibleClasses,
             classFilter = classFilter,
             termFilter = termFilter,
             permissions = permissions,
-            rules = settings.resultRules
+            rules = settings.resultRules,
+            settings = settings
         )
     }
 

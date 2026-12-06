@@ -846,7 +846,8 @@ class AutoBackupManager(
                 list = students,
                 customFields = settings.customFields,
                 style = st.csvHeaderStyle,
-                targetCls = null
+                targetCls = null,
+                settings = settings
             )
             val fyStart = if (activeFormat == CsvBackupFormat.EXCEL) {
                 com.kgps.result.MonthlyReturnLocalStore.loadFiscalYearStartMonth(appContext)

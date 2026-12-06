@@ -504,7 +504,7 @@ object MonthlyReturnPlanner {
                 if (clsStudents.isEmpty()) {
                     row
                 } else {
-                    val activeTerms = ResultRulesEngine.activeTermsForClass(clsStudents, rules.dynamicTermAveraging)
+                    val activeTerms = ResultRulesEngine.activeTermsForClass(clsStudents, rules, settings)
                     var admittedT = 0
                     var admittedG = 0
                     var appearedT = 0
@@ -517,7 +517,7 @@ object MonthlyReturnPlanner {
                         val girl = isStudentGirl(st)
                         admittedT++
                         if (girl) admittedG++
-                        val eval = ResultRulesEngine.evaluateStudent(st, rules, activeTerms)
+                        val eval = ResultRulesEngine.evaluateStudent(st, rules, activeTerms, settings = settings)
                         if (eval.hasAnyData) {
                             appearedT++
                             if (girl) appearedG++

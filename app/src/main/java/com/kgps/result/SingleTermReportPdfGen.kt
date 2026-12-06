@@ -76,18 +76,20 @@ object SingleTermReportPdfGen {
         val safeTerm = term.coerceIn(1, 3)
         val rules = settings.resultRules
         val subs = subjectsFor(student.cls, student.religion, settings)
+        val evalSubs = ResultRulesEngine.evaluatedSubjectsFor(student, rules, settings)
         val classPeers = allStudents
             .filter { it.cls == student.cls }
             .ifEmpty { listOf(student) }
             .let { peers -> if (peers.any { it.id == student.id }) peers else peers + student }
 
-        val rankMap = ResultRulesEngine.rankMapForClass(classPeers, rules, scopedTerm = safeTerm)
+        val rankMap = ResultRulesEngine.rankMapForClass(classPeers, rules, scopedTerm = safeTerm, settings = settings)
         val ranked = rankMap[student.id]
         val eval = ranked?.eval ?: ResultRulesEngine.evaluateStudent(
             student = student,
             rules = rules,
             classActiveTerms = listOf(safeTerm),
-            scopedTerm = safeTerm
+            scopedTerm = safeTerm,
+            settings = settings
         )
 
         val rows = subs.mapIndexed { idx, sub ->
@@ -95,7 +97,8 @@ object SingleTermReportPdfGen {
             val contAbs = student.isCompAbsent(sub.key, safeTerm, "CONT")
             val wrAbs = sub.written > 0 && student.isCompAbsent(sub.key, safeTerm, "WR")
             val subAbs = student.isSubFullyAbsent(sub, safeTerm)
-            val subFailed = ResultRulesEngine.isSubjectTermFailed(student, sub, safeTerm, rules)
+            val showAbsAsFail = ResultRulesEngine.shouldShowAbsentAsFail(student.cls, sub.key, rules, settings)
+            val subFailed = ResultRulesEngine.isSubjectTermDisplayFailed(student, sub, safeTerm, rules, settings)
 
             val contText = when {
                 contAbs -> "A"
@@ -130,21 +133,25 @@ object SingleTermReportPdfGen {
                 summativeText = wrText,
                 totalText = totText,
                 classHighestText = classHighestSub?.let { fmt(it) }.orEmpty(),
-                contAbsent = contAbs,
-                summativeAbsent = wrAbs,
-                totalFailedOrAbsent = (subFailed && rules.showFailIndicator) || subAbs
+                contAbsent = contAbs && showAbsAsFail,
+                summativeAbsent = wrAbs && showAbsAsFail,
+                totalFailedOrAbsent = (subFailed && rules.showFailIndicator) || (subAbs && showAbsAsFail)
             )
         }
 
-        val totMax = subs.sumOf { it.max }
-        val hasTermData = student.hasTerm(safeTerm)
-        val totalContText = if (hasTermData) fmt(subs.sumOf { student.cont(it, safeTerm) }) else ""
-        val totalWrText = if (hasTermData) fmt(subs.sumOf { if (it.written > 0) student.wr(it, safeTerm) else 0.0 }) else ""
-        val totalObtText = if (hasTermData) fmt(subs.sumOf { student.total(it, safeTerm) }) else ""
+        val totMax = evalSubs.sumOf { it.max }
+        val hasTermData = evalSubs.any { student.hasSub(it, safeTerm) }
+        val totalContText = if (hasTermData) fmt(evalSubs.sumOf { student.cont(it, safeTerm) }) else ""
+        val totalWrText = if (hasTermData) fmt(evalSubs.sumOf { if (it.written > 0) student.wr(it, safeTerm) else 0.0 }) else ""
+        val totalObtText = if (hasTermData) fmt(evalSubs.sumOf { student.total(it, safeTerm) }) else ""
         val classHighestTotal = classPeers
-            .filter { it.hasTerm(safeTerm) }
+            .filter { peer ->
+                ResultRulesEngine.evaluatedSubjectsFor(peer, rules, settings)
+                    .any { peer.hasSub(it, safeTerm) }
+            }
             .maxOfOrNull { peer ->
-                subjectsFor(peer.cls, peer.religion, settings).sumOf { peer.total(it, safeTerm) }
+                ResultRulesEngine.evaluatedSubjectsFor(peer, rules, settings)
+                    .sumOf { peer.total(it, safeTerm) }
             }
 
         val pctText = if (eval.hasAnyData) "${fmt(eval.pct)}%" else ""

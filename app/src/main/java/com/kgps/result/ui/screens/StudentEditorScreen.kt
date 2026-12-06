@@ -150,7 +150,12 @@ fun StudentEditorScreen(
             (1..3).forEach { t ->
                 val remKey = "REM_$t"
                 val curRem = nextX[remKey]?.trim().orEmpty()
-                val autoRem = TeacherRemarkEngine.autoPrefillIfApplicable(base, t)
+                val autoRem = TeacherRemarkEngine.autoPrefillIfApplicable(
+                    student = base,
+                    term = t,
+                    rules = settings.resultRules,
+                    settings = settings
+                )
                 if (curRem.isEmpty() && autoRem != null) {
                     nextX[remKey] = autoRem
                     autoMap[t] = autoRem
@@ -200,7 +205,12 @@ fun StudentEditorScreen(
                 val curRem = (updatedX ?: s.x)[remKey]?.trim().orEmpty()
                 val lastAuto = (updatedAuto ?: autoManagedRemarks)[t]
                 if (curRem.isEmpty() || (lastAuto != null && curRem == lastAuto)) {
-                    val nextAuto = TeacherRemarkEngine.autoPrefillIfApplicable(s, t)
+                    val nextAuto = TeacherRemarkEngine.autoPrefillIfApplicable(
+                        student = s,
+                        term = t,
+                        rules = settings.resultRules,
+                        settings = settings
+                    )
                     if (nextAuto != null && nextAuto != curRem) {
                         val xm = updatedX ?: s.x.toMutableMap().also { updatedX = it }
                         xm[remKey] = nextAuto
@@ -634,8 +644,8 @@ fun StudentEditorScreen(
                         }
 
                         val rules = settings.resultRules
-                        val studentActiveTerms = ResultRulesEngine.activeTermsForStudent(s, rules.dynamicTermAveraging)
-                        val studentEval = ResultRulesEngine.evaluateStudent(s, rules, studentActiveTerms)
+                        val studentActiveTerms = ResultRulesEngine.activeTermsForStudent(s, rules, settings)
+                        val studentEval = ResultRulesEngine.evaluateStudent(s, rules, studentActiveTerms, settings = settings)
 
                         // Show full overall grade card only when all subjects are viewable
                         if (permissions.allSubjects || permissions.canViewOtherSubjects) {
@@ -713,11 +723,16 @@ fun StudentEditorScreen(
                             ReadOnlyPermissionBanner("শুধুমাত্র আপনার নির্ধারিত বিষয়গুলো (${visibleSubs.joinToString(", ") { it.bn }}) প্রদর্শিত হচ্ছে।")
                         }
 
-                        val maxAll = visibleSubs.sumOf { it.max }.coerceAtLeast(1)
+                        val termEvalSubs = if (permissions.allSubjects || permissions.canViewOtherSubjects) {
+                            ResultRulesEngine.evaluatedSubjectsFor(s, rules, settings)
+                        } else {
+                            visibleSubs
+                        }
+                        val maxAll = termEvalSubs.sumOf { it.max }.coerceAtLeast(1)
 
                         (1..3).forEach { t ->
-                            val hasT = visibleSubs.any { s.hasSub(it, t) }
-                            val termSum = visibleSubs.sumOf { s.total(it, t) }
+                            val hasT = termEvalSubs.any { s.hasSub(it, t) }
+                            val termSum = termEvalSubs.sumOf { s.total(it, t) }
                             val termPct = termSum / maxAll * 100.0
                             val termGrade = gradeOf(termPct)
 
@@ -739,7 +754,8 @@ fun StudentEditorScreen(
                                     val subTot = s.total(sub, t)
                                     val subHas = s.hasSub(sub, t)
                                     val subGrade = gradeOf(subTot / sub.max.toDouble() * 100.0)
-                                    val subFailed = ResultRulesEngine.isSubjectTermFailed(s, sub, t, rules)
+                                    val isEvaluatedSub = ResultRulesEngine.isSubjectEvaluated(s.cls, sub.key, rules, settings)
+                                    val subFailed = ResultRulesEngine.isSubjectTermDisplayFailed(s, sub, t, rules, settings)
                                     val subFullyAbs = s.isSubFullyAbsent(sub, t)
                                     val isContAbs = s.isCompAbsent(sub.key, t, "CONT")
                                     val isWrAbs = sub.written > 0 && s.isCompAbsent(sub.key, t, "WR")
@@ -750,8 +766,12 @@ fun StudentEditorScreen(
                                     TreeBranchItem(isLast = isLastSub) {
                                         TreeGroupCard(
                                             title = sub.bn + if (!canEditSub) " (শুধু দেখা)" else "",
-                                            subtitle = "পূর্ণমান ${bn(sub.max.toString())}" +
-                                                if (subFailed) " · অকৃতকার্য (<${fmt(ResultRulesEngine.effectivePassPct(s, rules))}%)" else "",
+                                            subtitle = buildString {
+                                                append("পূর্ণমান ")
+                                                append(bn(sub.max.toString()))
+                                                if (!isEvaluatedSub) append(" · গণনা বহির্ভূত")
+                                                if (subFailed) append(" · অকৃতকার্য (<${fmt(ResultRulesEngine.effectivePassPct(s, rules))}%)")
+                                            },
                                             badgeText = if (subHas) "$formattedTotalLabel ($subGrade)" else "—",
                                             badgeColor = when {
                                                 !subHas -> SlateMuted
@@ -964,7 +984,12 @@ fun StudentEditorScreen(
                                                 setX(remKey, edited)
                                             },
                                             onResetAutoRemark = {
-                                                val top = TeacherRemarkEngine.bestRemark(s, t).text
+                                                val top = TeacherRemarkEngine.bestRemark(
+                                                    student = s,
+                                                    term = t,
+                                                    rules = settings.resultRules,
+                                                    settings = settings
+                                                ).text
                                                 manuallyLockedTerms = manuallyLockedTerms - t
                                                 autoManagedRemarks = autoManagedRemarks + (t to top)
                                                 setX(remKey, top)
@@ -974,7 +999,9 @@ fun StudentEditorScreen(
                                                     manuallyLockedTerms = manuallyLockedTerms + t
                                                     setX(remKey, drafted)
                                                 }
-                                            }
+                                            },
+                                            rules = settings.resultRules,
+                                            settings = settings
                                         )
                                     }
                                 }

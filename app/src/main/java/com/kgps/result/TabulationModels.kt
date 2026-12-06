@@ -202,14 +202,15 @@ object TabulationPlanner {
         val rankedList = ResultRulesEngine.rankClassStudents(
             classStudents = classStudents,
             rules = rules,
-            scopedTerm = scopedTerm
+            scopedTerm = scopedTerm,
+            settings = settings
         )
         val rankedById = rankedList.associateBy { it.student.id }
 
         val activeTerms = if (scopedTerm in 1..3) {
             listOf(scopedTerm)
         } else {
-            ResultRulesEngine.activeTermsForClass(classStudents, rules.dynamicTermAveraging)
+            ResultRulesEngine.activeTermsForClass(classStudents, rules, settings)
         }
 
         val highestObtained = rankedList
@@ -232,6 +233,11 @@ object TabulationPlanner {
 
             val subjectCells = subjectGroups.map { grp ->
                 val sub = studentSubsByKey[grp.key]
+                val showAbsAsFail = if (sub != null) {
+                    ResultRulesEngine.shouldShowAbsentAsFail(student.cls, sub.key, rules, settings)
+                } else {
+                    true
+                }
                 if (sub == null) {
                     grp.subCols.map { TabulationCellValue("") }
                 } else if (scopedTerm in 1..3) {
@@ -239,23 +245,23 @@ object TabulationPlanner {
                     val contAbs = student.isCompAbsent(sub.key, scopedTerm, "CONT")
                     val wrAbs = sub.written > 0 && student.isCompAbsent(sub.key, scopedTerm, "WR")
                     val subAbs = student.isSubFullyAbsent(sub, scopedTerm)
-                    val subFailed = ResultRulesEngine.isSubjectTermFailed(student, sub, scopedTerm, rules)
+                    val subFailed = ResultRulesEngine.isSubjectTermDisplayFailed(student, sub, scopedTerm, rules, settings)
 
                     grp.subCols.map { colType ->
                         when (colType) {
                             TabulationSubColType.CONT -> when {
-                                contAbs -> TabulationCellValue("A", isAbsent = true, isBold = true)
+                                contAbs -> TabulationCellValue("A", isAbsent = showAbsAsFail, isBold = true)
                                 hasSub -> TabulationCellValue(formatNum(student.cont(sub, scopedTerm), config.numeralMode))
                                 else -> TabulationCellValue("")
                             }
                             TabulationSubColType.WR -> when {
                                 sub.written == 0 -> TabulationCellValue("—")
-                                wrAbs -> TabulationCellValue("A", isAbsent = true, isBold = true)
+                                wrAbs -> TabulationCellValue("A", isAbsent = showAbsAsFail, isBold = true)
                                 hasSub -> TabulationCellValue(formatNum(student.wr(sub, scopedTerm), config.numeralMode))
                                 else -> TabulationCellValue("")
                             }
                             TabulationSubColType.TOTAL -> when {
-                                subAbs -> TabulationCellValue("A", isAbsent = true, isBold = true)
+                                subAbs -> TabulationCellValue("A", isAbsent = showAbsAsFail, isBold = true)
                                 hasSub -> {
                                     val raw = formatNum(student.total(sub, scopedTerm), config.numeralMode)
                                     val txt = ResultRulesEngine.formatTermTotalCell(raw, subFailed, rules)
@@ -274,7 +280,7 @@ object TabulationPlanner {
                     val entered = activeTerms.filter { student.hasSub(sub, it) }
                     val anySubData = entered.isNotEmpty()
                     val anySubAbs = entered.any { student.isSubTermAbsent(sub, it) }
-                    val subAvgFailed = ResultRulesEngine.isSubjectAnnualFailed(student, sub, activeTerms, rules)
+                    val subAvgFailed = ResultRulesEngine.isSubjectAnnualDisplayFailed(student, sub, activeTerms, rules, settings)
                     grp.subCols.map { colType ->
                         when (colType) {
                             TabulationSubColType.TERM_1,
@@ -287,9 +293,9 @@ object TabulationPlanner {
                                 }
                                 val hasTermSub = student.hasSub(sub, tNum)
                                 val termAbs = student.isSubFullyAbsent(sub, tNum)
-                                val termFailed = ResultRulesEngine.isSubjectTermFailed(student, sub, tNum, rules)
+                                val termFailed = ResultRulesEngine.isSubjectTermDisplayFailed(student, sub, tNum, rules, settings)
                                 when {
-                                    termAbs -> TabulationCellValue("A", isAbsent = true, isBold = false)
+                                    termAbs -> TabulationCellValue("A", isAbsent = showAbsAsFail, isBold = false)
                                     hasTermSub -> {
                                         val raw = formatNum(student.total(sub, tNum), config.numeralMode)
                                         val txt = ResultRulesEngine.formatTermTotalCell(raw, termFailed, rules)
@@ -314,7 +320,7 @@ object TabulationPlanner {
                                     val txt = ResultRulesEngine.formatTermTotalCell(raw, subAvgFailed, rules)
                                     TabulationCellValue(
                                         text = txt,
-                                        isFailed = (subAvgFailed && rules.showFailIndicator) || anySubAbs,
+                                        isFailed = (subAvgFailed && rules.showFailIndicator) || (anySubAbs && showAbsAsFail),
                                         isBold = true
                                     )
                                 }

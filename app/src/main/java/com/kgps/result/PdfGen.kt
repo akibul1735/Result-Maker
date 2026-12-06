@@ -928,14 +928,15 @@ object PdfGen {
 
         val rules = st.resultRules
         val classPeers = (allStudents + s).distinctBy { it.id }.filter { it.cls == s.cls }
-        val activeTerms = ResultRulesEngine.activeTermsForClass(classPeers, rules.dynamicTermAveraging)
-            .ifEmpty { ResultRulesEngine.activeTermsForStudent(s, rules.dynamicTermAveraging) }
-        val eval = ResultRulesEngine.evaluateStudent(s, rules, activeTerms)
-        val rankedResult = ResultRulesEngine.rankMapForClass(classPeers, rules)[s.id]
+        val activeTerms = ResultRulesEngine.activeTermsForClass(classPeers, rules, st)
+            .ifEmpty { ResultRulesEngine.activeTermsForStudent(s, rules, st) }
+        val eval = ResultRulesEngine.evaluateStudent(s, rules, activeTerms, settings = st)
+        val rankedResult = ResultRulesEngine.rankMapForClass(classPeers, rules, settings = st)[s.id]
 
-        val subs = s.subs()
+        val subs = subjectsFor(s.cls, s.religion, st)
+        val evalSubs = ResultRulesEngine.evaluatedSubjectsFor(s, rules, st)
         val anyData = eval.hasAnyData
-        val totMax = subs.sumOf { it.max }
+        val totMax = evalSubs.sumOf { it.max }
         val failColor = 0xFFDC2626.toInt()
         val normalColor = 0xFF0F172A.toInt()
 
@@ -975,20 +976,21 @@ object PdfGen {
         subs.forEachIndexed { i, sub ->
             val ry = rowsStartY + i * rh
             cell(ctx, c, "${sub.bn} (${bn(sub.max.toString())})", lx, ry, sw, rh, 8f, false, false, f, fe)
+            val showAbsAsFail = ResultRulesEngine.shouldShowAbsentAsFail(s.cls, sub.key, rules, st)
             for (t in 1..2) {
                 val has = s.hasSub(sub, t)
                 val contAbs = s.isCompAbsent(sub.key, t, "CONT")
                 val wrAbs = sub.written > 0 && s.isCompAbsent(sub.key, t, "WR")
                 val subAbs = s.isSubFullyAbsent(sub, t)
-                val subFailed = ResultRulesEngine.isSubjectTermFailed(s, sub, t, rules)
+                val subFailed = ResultRulesEngine.isSubjectTermDisplayFailed(s, sub, t, rules, st)
                 val b = lx + sw + (t - 1) * 3 * lcw
                 val contTxt = if (contAbs) "A" else if (has) fmt(s.cont(sub, t)) else ""
                 val wrTxt = if (sub.written == 0) "......" else if (wrAbs) "A" else if (has) fmt(s.wr(sub, t)) else ""
                 val rawTotTxt = if (subAbs) "A" else if (has) fmt(s.total(sub, t)) else ""
                 val totTxt = if (has) ResultRulesEngine.formatTermTotalCell(rawTotTxt, subFailed, rules) else ""
 
-                cell(ctx, c, contTxt, b, ry, lcw, rh, 8f, contAbs, false, f, fe, if (contAbs) failColor else normalColor)
-                cell(ctx, c, wrTxt, b + lcw, ry, lcw, rh, 8f, wrAbs, false, f, fe, if (wrAbs) failColor else normalColor)
+                cell(ctx, c, contTxt, b, ry, lcw, rh, 8f, contAbs && showAbsAsFail, false, f, fe, if (contAbs && showAbsAsFail) failColor else normalColor)
+                cell(ctx, c, wrTxt, b + lcw, ry, lcw, rh, 8f, wrAbs && showAbsAsFail, false, f, fe, if (wrAbs && showAbsAsFail) failColor else normalColor)
                 cell(
                     ctx,
                     c,
@@ -1002,7 +1004,7 @@ object PdfGen {
                     false,
                     f,
                     fe,
-                    if ((subFailed && rules.showFailIndicator) || subAbs) failColor else normalColor
+                    if ((subFailed && rules.showFailIndicator) || (subAbs && showAbsAsFail)) failColor else normalColor
                 )
             }
         }
@@ -1013,13 +1015,13 @@ object PdfGen {
         cell(ctx, c, "সর্বমোট নম্বর (${bn(totMax.toString())})", lx, ty, sw, totalH, 8f, true, true, f, fe)
         for (t in 1..2) {
             val b = lx + sw + (t - 1) * 3 * lcw
-            val has = s.hasTerm(t)
+            val has = ResultRulesEngine.hasEvaluatedTerm(s, t, rules, st)
             val label = if (t == 1) "১ম প্রান্তিকে মোট" else "২য় প্রান্তিকে মোট"
             cell(ctx, c, label, b, ty, 2 * lcw, totalH, 7.5f, true, true, f, fe)
             cell(
                 ctx,
                 c,
-                if (has) fmt(subs.sumOf { s.total(it, t) }) else "",
+                if (has) fmt(evalSubs.sumOf { s.total(it, t) }) else "",
                 b + 2 * lcw,
                 ty,
                 lcw,
@@ -1102,18 +1104,19 @@ object PdfGen {
 
             subs.forEachIndexed { i, sub ->
                 val ry = rowsStartY + i * rh
+                val showAbsAsFail = ResultRulesEngine.shouldShowAbsentAsFail(s.cls, sub.key, rules, st)
                 val has3 = s.hasSub(sub, 3)
                 val contAbs3 = s.isCompAbsent(sub.key, 3, "CONT")
                 val wrAbs3 = sub.written > 0 && s.isCompAbsent(sub.key, 3, "WR")
                 val subAbs3 = s.isSubFullyAbsent(sub, 3)
-                val subFailed3 = ResultRulesEngine.isSubjectTermFailed(s, sub, 3, rules)
+                val subFailed3 = ResultRulesEngine.isSubjectTermDisplayFailed(s, sub, 3, rules, st)
                 val cont3 = if (contAbs3) "A" else if (has3) fmt(s.cont(sub, 3)) else ""
                 val wr3 = if (sub.written == 0) "......" else if (wrAbs3) "A" else if (has3) fmt(s.wr(sub, 3)) else ""
                 val rawTot3 = if (subAbs3) "A" else if (has3) fmt(s.total(sub, 3)) else ""
                 val tot3 = if (has3) ResultRulesEngine.formatTermTotalCell(rawTot3, subFailed3, rules) else ""
 
-                cell(ctx, c, cont3, rx, ry, rcw, rh, 8f, contAbs3, false, f, fe, if (contAbs3) failColor else normalColor)
-                cell(ctx, c, wr3, rx + rcw, ry, rcw, rh, 8f, wrAbs3, false, f, fe, if (wrAbs3) failColor else normalColor)
+                cell(ctx, c, cont3, rx, ry, rcw, rh, 8f, contAbs3 && showAbsAsFail, false, f, fe, if (contAbs3 && showAbsAsFail) failColor else normalColor)
+                cell(ctx, c, wr3, rx + rcw, ry, rcw, rh, 8f, wrAbs3 && showAbsAsFail, false, f, fe, if (wrAbs3 && showAbsAsFail) failColor else normalColor)
                 cell(
                     ctx,
                     c,
@@ -1127,7 +1130,7 @@ object PdfGen {
                     false,
                     f,
                     fe,
-                    if ((subFailed3 && rules.showFailIndicator) || subAbs3) failColor else normalColor
+                    if ((subFailed3 && rules.showFailIndicator) || (subAbs3 && showAbsAsFail)) failColor else normalColor
                 )
 
                 val a = ResultRulesEngine.subjectAvg(s, sub, activeTerms)
@@ -1150,12 +1153,12 @@ object PdfGen {
                 fe
             )
 
-            val has3Term = s.hasTerm(3)
+            val has3Term = ResultRulesEngine.hasEvaluatedTerm(s, 3, rules, st)
             cell(ctx, c, "৩য় প্রান্তিকে মোট", rx, ty, 2 * rcw, totalH, 7.5f, true, true, f, fe)
             cell(
                 ctx,
                 c,
-                if (has3Term) fmt(subs.sumOf { s.total(it, 3) }) else "",
+                if (has3Term) fmt(evalSubs.sumOf { s.total(it, 3) }) else "",
                 rx + 2 * rcw,
                 ty,
                 rcw,
@@ -1225,23 +1228,27 @@ object PdfGen {
             }
 
             val classHighestTotal = classPeers
-                .filter { peer -> activeTerms.any { peer.hasTerm(it) } }
-                .maxOfOrNull { peer -> peer.subs().sumOf { ResultRulesEngine.subjectAvg(peer, it, activeTerms) } }
+                .filter { peer -> activeTerms.any { ResultRulesEngine.hasEvaluatedTerm(peer, it, rules, st) } }
+                .maxOfOrNull { peer ->
+                    ResultRulesEngine.evaluatedSubjectsFor(peer, rules, st)
+                        .sumOf { ResultRulesEngine.subjectAvg(peer, it, activeTerms) }
+                }
 
             subs.forEachIndexed { i, sub ->
                 val ry = rowsStartY + i * rh
+                val showAbsAsFail = ResultRulesEngine.shouldShowAbsentAsFail(s.cls, sub.key, rules, st)
                 val has3 = s.hasSub(sub, 3)
                 val contAbs3 = s.isCompAbsent(sub.key, 3, "CONT")
                 val wrAbs3 = sub.written > 0 && s.isCompAbsent(sub.key, 3, "WR")
                 val subAbs3 = s.isSubFullyAbsent(sub, 3)
-                val subFailed3 = ResultRulesEngine.isSubjectTermFailed(s, sub, 3, rules)
+                val subFailed3 = ResultRulesEngine.isSubjectTermDisplayFailed(s, sub, 3, rules, st)
                 val cont3 = if (contAbs3) "A" else if (has3) fmt(s.cont(sub, 3)) else ""
                 val wr3 = if (sub.written == 0) "......" else if (wrAbs3) "A" else if (has3) fmt(s.wr(sub, 3)) else ""
                 val rawTot3 = if (subAbs3) "A" else if (has3) fmt(s.total(sub, 3)) else ""
                 val tot3 = if (has3) ResultRulesEngine.formatTermTotalCell(rawTot3, subFailed3, rules) else ""
 
-                cell(ctx, c, cont3, rxCols[0], ry, rw[0], rh, 7.8f, contAbs3, false, f, fe, if (contAbs3) failColor else normalColor)
-                cell(ctx, c, wr3, rxCols[1], ry, rw[1], rh, 7.8f, wrAbs3, false, f, fe, if (wrAbs3) failColor else normalColor)
+                cell(ctx, c, cont3, rxCols[0], ry, rw[0], rh, 7.8f, contAbs3 && showAbsAsFail, false, f, fe, if (contAbs3 && showAbsAsFail) failColor else normalColor)
+                cell(ctx, c, wr3, rxCols[1], ry, rw[1], rh, 7.8f, wrAbs3 && showAbsAsFail, false, f, fe, if (wrAbs3 && showAbsAsFail) failColor else normalColor)
                 cell(
                     ctx,
                     c,
@@ -1255,7 +1262,7 @@ object PdfGen {
                     false,
                     f,
                     fe,
-                    if ((subFailed3 && rules.showFailIndicator) || subAbs3) failColor else normalColor
+                    if ((subFailed3 && rules.showFailIndicator) || (subAbs3 && showAbsAsFail)) failColor else normalColor
                 )
 
                 val a = ResultRulesEngine.subjectAvg(s, sub, activeTerms)
@@ -1283,12 +1290,12 @@ object PdfGen {
                 fe
             )
 
-            val has3Term = s.hasTerm(3)
+            val has3Term = ResultRulesEngine.hasEvaluatedTerm(s, 3, rules, st)
             cell(ctx, c, "৩য় প্রান্তিকে মোট", rxCols[0], ty, rw[0] + rw[1], totalH, 7.2f, true, true, f, fe)
             cell(
                 ctx,
                 c,
-                if (has3Term) fmt(subs.sumOf { s.total(it, 3) }) else "",
+                if (has3Term) fmt(evalSubs.sumOf { s.total(it, 3) }) else "",
                 rxCols[2],
                 ty,
                 rw[2],

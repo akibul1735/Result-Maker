@@ -89,9 +89,14 @@ object TeacherRemarkEngine {
         val bonusPriority: Int = 0
     )
 
-    fun analyzeProfile(student: Student, term: Int): StudentTermProfile {
+    fun analyzeProfile(
+        student: Student,
+        term: Int,
+        rules: ResultEvaluationRules = ResultEvaluationRules(),
+        settings: Settings? = null
+    ): StudentTermProfile {
         val safeTerm = term.coerceIn(1, 3)
-        val subs = student.subs()
+        val subs = ResultRulesEngine.evaluatedSubjectsFor(student, rules, settings)
         val enteredSubs = subs.filter { student.hasSub(it, safeTerm) }
         val hasMarks = enteredSubs.isNotEmpty()
 
@@ -202,22 +207,39 @@ object TeacherRemarkEngine {
         )
     }
 
-    fun bestRemark(student: Student, term: Int): TeacherRemarkOption {
-        return getRankedAlternatives(student, term).first()
+    fun bestRemark(
+        student: Student,
+        term: Int,
+        rules: ResultEvaluationRules = ResultEvaluationRules(),
+        settings: Settings? = null
+    ): TeacherRemarkOption {
+        return getRankedAlternatives(student, term, rules = rules, settings = settings).first()
     }
 
-    fun autoPrefillIfApplicable(student: Student, term: Int): String? {
-        return CommentGenerator.generateComment(student, term)
+    fun autoPrefillIfApplicable(
+        student: Student,
+        term: Int,
+        rules: ResultEvaluationRules = ResultEvaluationRules(),
+        settings: Settings? = null
+    ): String? {
+        return CommentGenerator.generateComment(student, term, rules = rules, settings = settings)
     }
 
     fun getRankedAlternatives(
         student: Student,
         term: Int,
-        category: RemarkCategory = RemarkCategory.ALL
+        category: RemarkCategory = RemarkCategory.ALL,
+        rules: ResultEvaluationRules = ResultEvaluationRules(),
+        settings: Settings? = null
     ): List<TeacherRemarkOption> {
-        val profile = analyzeProfile(student, term)
+        val profile = analyzeProfile(student, term, rules, settings)
 
-        val generated = CommentGenerator.generateDetailedAlternatives(student, term).map { g ->
+        val generated = CommentGenerator.generateDetailedAlternatives(
+            student = student,
+            term = term,
+            rules = rules,
+            settings = settings
+        ).map { g ->
             val mappedCat = when (g.category) {
                 CommentCategory.COMBINED -> RemarkCategory.COMBINED
                 CommentCategory.SUBJECT_ANALYSIS -> RemarkCategory.SUBJECT_DETAIL

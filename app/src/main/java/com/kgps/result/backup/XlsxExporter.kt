@@ -51,7 +51,8 @@ object XlsxExporter {
                 list = students,
                 customFields = customFields,
                 style = style,
-                targetCls = cls
+                targetCls = cls,
+                settings = settings
             )
             SheetData(name = sanitizeSheetName(tabName), headers = headers, rows = rows)
         }.toMutableList()
@@ -129,7 +130,7 @@ object XlsxExporter {
         )
         val rows = classes.map { cls ->
             val clsStudents = students.filter { it.cls == cls }
-            val ranked = ResultRulesEngine.rankClassStudents(clsStudents, rules)
+            val ranked = ResultRulesEngine.rankClassStudents(clsStudents, rules, settings = settings)
             val evaluated = ranked.filter { it.eval.hasAnyData }
             val promotedCount = evaluated.count { it.eval.isPromoted }
             val failedCount = (evaluated.size - promotedCount).coerceAtLeast(0)

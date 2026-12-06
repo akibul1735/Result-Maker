@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.Gavel
 import androidx.compose.material.icons.rounded.Leaderboard
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.School
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.UnfoldLess
 import androidx.compose.material.icons.rounded.UnfoldMore
 import androidx.compose.material.icons.rounded.VerifiedUser
@@ -71,6 +72,8 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.kgps.result.DEFAULT_CORE_LOWER_SUBJECTS
+import com.kgps.result.DEFAULT_CORE_UPPER_SUBJECTS
 import com.kgps.result.FailIndicatorStyle
 import com.kgps.result.OFFICIAL_EVAL_GUIDELINES
 import com.kgps.result.ResultEvaluationRules
@@ -79,6 +82,7 @@ import com.kgps.result.bn
 import com.kgps.result.fmt
 import com.kgps.result.fmtEn
 import com.kgps.result.fromBn
+import com.kgps.result.subjectsFor
 import com.kgps.result.ui.components.TrackedGroupBox
 import com.kgps.result.ui.components.TrackedGroupInfo
 import com.kgps.result.ui.theme.AmberBg
@@ -98,11 +102,18 @@ import com.kgps.result.ui.theme.appFilterChipBorder
 import com.kgps.result.ui.theme.appFilterChipColors
 
 private const val GROUP_PASS = "pass"
+private const val GROUP_CORE_SUBJECTS = "core_subjects"
 private const val GROUP_MERIT = "merit"
 private const val GROUP_ATTENDANCE_TERM = "attendance_term"
 private const val GROUP_GUIDELINES = "guidelines"
 
-private val ALL_RULE_GROUPS = setOf(GROUP_PASS, GROUP_MERIT, GROUP_ATTENDANCE_TERM, GROUP_GUIDELINES)
+private val ALL_RULE_GROUPS = setOf(
+    GROUP_PASS,
+    GROUP_CORE_SUBJECTS,
+    GROUP_MERIT,
+    GROUP_ATTENDANCE_TERM,
+    GROUP_GUIDELINES
+)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -116,11 +127,25 @@ fun SettingsRulesTab(
 ) {
     var expandedGroups by remember { mutableStateOf(setOf(GROUP_PASS)) }
     var expandedGuidelineId by remember { mutableStateOf<String?>(null) }
+    var showCustomCoreSubjectPicker by remember { mutableStateOf(false) }
     var attendanceInputText by remember(rules.minAttendancePct) {
         mutableStateOf(fmtEn(rules.minAttendancePct))
     }
     var confirmDisablePrevRoll by remember { mutableStateOf(false) }
     var confirmResetDefaults by remember { mutableStateOf(false) }
+
+    val lowerAllSubs = remember { subjectsFor(1, "ইসলাম") }
+    val upperAllSubs = remember { subjectsFor(3, "ইসলাম") }
+    val activeLowerKeys = rules.effectiveLowerCoreKeys()
+    val activeUpperKeys = rules.effectiveUpperCoreKeys()
+    val lowerSelectedSubs = remember(activeLowerKeys, lowerAllSubs) {
+        lowerAllSubs.filter { it.key in activeLowerKeys }.ifEmpty { lowerAllSubs }
+    }
+    val upperSelectedSubs = remember(activeUpperKeys, upperAllSubs) {
+        upperAllSubs.filter { it.key in activeUpperKeys }.ifEmpty { upperAllSubs }
+    }
+    val lowerEvalFullMarks = lowerSelectedSubs.sumOf { it.max }
+    val upperEvalFullMarks = upperSelectedSubs.sumOf { it.max }
 
     LaunchedEffect(rules.minAttendancePct) {
         attendanceInputText = fmtEn(rules.minAttendancePct)
@@ -305,6 +330,16 @@ fun SettingsRulesTab(
                     SummaryChip(
                         text = if (rules.absentCountsAsFail) "A = ফেল" else "A = শুধু নম্বর",
                         active = rules.absentCountsAsFail
+                    )
+                    SummaryChip(
+                        text = when {
+                            !rules.coreSubjectsOnlyEnabled -> "সব বিষয় (৫০০/৭০০)"
+                            rules.useCustomSubjectSelection ->
+                                "কাস্টম বিষয় (${bn(lowerEvalFullMarks.toString())}/${bn(upperEvalFullMarks.toString())})"
+                            else ->
+                                "মূল বিষয় (${bn(lowerEvalFullMarks.toString())}/${bn(upperEvalFullMarks.toString())})"
+                        },
+                        active = rules.coreSubjectsOnlyEnabled
                     )
                 }
 
@@ -517,6 +552,303 @@ fun SettingsRulesTab(
                     )
                 }
             )
+        }
+        }
+
+        // গ্রুপ ১খ: মূল বিষয়ভিত্তিক ফলাফল ও মোট গণনা (শর্ত ৯)
+        val coreBadgeText = when {
+            !rules.coreSubjectsOnlyEnabled -> "সব বিষয়"
+            rules.useCustomSubjectSelection ->
+                "কাস্টম (${bn(lowerEvalFullMarks.toString())}/${bn(upperEvalFullMarks.toString())})"
+            else ->
+                "${bn(lowerEvalFullMarks.toString())}/${bn(upperEvalFullMarks.toString())} অন"
+        }
+        TrackedGroupBox(
+            key = "rules_$GROUP_CORE_SUBJECTS",
+            title = "মূল বিষয়ভিত্তিক ফলাফল",
+            badgeText = coreBadgeText,
+            icon = Icons.Rounded.Tune,
+            expanded = GROUP_CORE_SUBJECTS in expandedGroups,
+            contentRootY = contentRootY,
+            trackedGroups = trackedGroups,
+            onCollapse = { expandedGroups = expandedGroups - GROUP_CORE_SUBJECTS }
+        ) {
+        RuleGroupCard(
+            title = "মূল বিষয়ভিত্তিক ফলাফল (${bn(lowerEvalFullMarks.toString())} / ${bn(upperEvalFullMarks.toString())})",
+            subtitle = "শর্ত ৯ — শুধু মূল বিষয়ের নম্বরে মোট, গড়, পাশ/ফেল ও মেধাক্রম",
+            icon = Icons.Rounded.Tune,
+            badgeText = coreBadgeText,
+            badgeActive = rules.coreSubjectsOnlyEnabled,
+            expanded = GROUP_CORE_SUBJECTS in expandedGroups,
+            headerTestTag = "rules_group_core_subjects",
+            onToggle = { toggleGroup(GROUP_CORE_SUBJECTS) }
+        ) {
+            CompactRuleHeader(
+                numberBn = "৯",
+                title = "শুধু মূল বিষয়ের নম্বর দিয়ে ফলাফল ও মোট নির্ণয়",
+                icon = Icons.Rounded.Tune
+            )
+            RuleSwitchRow(
+                label = "শুধু মূল বিষয়ভিত্তিক ফলাফল ও মোট গণনা",
+                sub = "সব বিষয়ের নম্বর প্রবেশ ও মার্কশিটে দেখাবে; তবে যোগফল, গড়, পাশ/ফেল, মেধাক্রম ও বিশ্লেষণে শুধু নির্বাচিত মূল বিষয় গণ্য হবে",
+                checked = rules.coreSubjectsOnlyEnabled,
+                enabled = isAdmin,
+                testTag = "rule_9_core_subjects_switch",
+                onCheckedChange = { checked ->
+                    applyRulesUpdate(rules.copy(coreSubjectsOnlyEnabled = checked))
+                }
+            )
+
+            AnimatedVisibility(visible = rules.coreSubjectsOnlyEnabled) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Surface(
+                        color = TealSoft,
+                        border = BorderStroke(1.dp, TealContainer),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Text(
+                                text = if (rules.useCustomSubjectSelection) {
+                                    "সক্রিয় ধরন: কাস্টম নির্বাচিত বিষয়"
+                                } else {
+                                    "সক্রিয় ধরন: ফিক্সড নিয়ম (ডিফল্ট)"
+                                },
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = TealDark
+                            )
+                            Text(
+                                text = "১ম–২য় শ্রেণি (${bn(lowerSelectedSubs.size.toString())} বিষয় · পূর্ণমান ${bn(lowerEvalFullMarks.toString())}): " +
+                                    lowerSelectedSubs.joinToString(", ") { it.bn },
+                                fontSize = 10.5.sp,
+                                color = SlateText,
+                                lineHeight = 14.5.sp
+                            )
+                            Text(
+                                text = "৩য়–৫ম শ্রেণি (${bn(upperSelectedSubs.size.toString())} বিষয় · পূর্ণমান ${bn(upperEvalFullMarks.toString())}): " +
+                                    upperSelectedSubs.joinToString(", ") {
+                                        if (it.key == "REL") "ধর্ম শিক্ষা" else it.bn
+                                    },
+                                fontSize = 10.5.sp,
+                                color = SlateText,
+                                lineHeight = 14.5.sp
+                            )
+                            Text(
+                                text = "অন্যান্য বিষয়ের নম্বর মার্কশিট ও ট্যাবুলেশন শিটে দেখাবে, কিন্তু মোট নম্বরে যোগ হবে না।",
+                                fontSize = 10.sp,
+                                color = SlateMuted,
+                                lineHeight = 13.5.sp
+                            )
+                        }
+                    }
+
+                    RuleSwitchRow(
+                        label = "গণনা-বহির্ভূত বিষয়ে ফেইল চিহ্ন দেখান",
+                        sub = if (rules.excludedSubjectsShowFailIndicator) {
+                            "অন — গণনা-বহির্ভূত বিষয়ে কম নম্বর বা 'A' থাকলে লাল রঙ/ফেইল চিহ্ন দেখাবে (ফলাফলে প্রভাব ফেলবে না)"
+                        } else {
+                            "অফ — গণনা-বহির্ভূত বিষয়ে শুধু প্রাপ্ত নম্বর/'A' দেখাবে, কোনো ফেইল চিহ্ন বা লাল রঙ আসবে না"
+                        },
+                        checked = rules.excludedSubjectsShowFailIndicator,
+                        enabled = isAdmin,
+                        testTag = "rule_9_excluded_fail_switch",
+                        onCheckedChange = { checked ->
+                            applyRulesUpdate(rules.copy(excludedSubjectsShowFailIndicator = checked))
+                        }
+                    )
+
+                    Surface(
+                        color = SlateBg,
+                        border = BorderStroke(1.dp, SlateOutline.copy(alpha = 0.45f)),
+                        shape = RoundedCornerShape(9.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(Modifier.fillMaxWidth()) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .clickable { showCustomCoreSubjectPicker = !showCustomCoreSubjectPicker }
+                                    .padding(horizontal = 10.dp, vertical = 7.dp)
+                                    .testTag("rule_9_custom_expand_btn"),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                                    Text(
+                                        text = if (rules.useCustomSubjectSelection) {
+                                            "বিষয় নির্বাচনের ধরন: কাস্টম (পরিবর্তনযোগ্য)"
+                                        } else {
+                                            "বিষয় নির্বাচনের ধরন: ফিক্সড নিয়ম (ডিফল্ট)"
+                                        },
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = SlateText
+                                    )
+                                    Text(
+                                        text = if (showCustomCoreSubjectPicker) {
+                                            "তালিকা বন্ধ করতে এখানে ট্যাপ করুন"
+                                        } else {
+                                            "চাইলে শ্রেণি অনুযায়ী নিজস্ব বিষয় নির্বাচন করতে ট্যাপ করুন"
+                                        },
+                                        fontSize = 10.sp,
+                                        color = SlateMuted
+                                    )
+                                }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Surface(
+                                        color = if (rules.useCustomSubjectSelection) AmberBg else TealSoft,
+                                        border = BorderStroke(
+                                            1.dp,
+                                            if (rules.useCustomSubjectSelection) AmberBorder else TealContainer
+                                        ),
+                                        shape = RoundedCornerShape(999.dp)
+                                    ) {
+                                        Text(
+                                            text = if (rules.useCustomSubjectSelection) "কাস্টম" else "ফিক্সড",
+                                            fontSize = 9.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (rules.useCustomSubjectSelection) AmberNotice else TealDark,
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                    Icon(
+                                        imageVector = if (showCustomCoreSubjectPicker) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                        contentDescription = if (showCustomCoreSubjectPicker) "সংকুচিত করুন" else "বিস্তারিত খুলুন",
+                                        tint = SlateMuted,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+
+                            AnimatedVisibility(visible = showCustomCoreSubjectPicker) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 10.dp, end = 10.dp, bottom = 10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    HorizontalDivider(color = SlateOutline.copy(alpha = 0.35f))
+
+                                    if (rules.useCustomSubjectSelection ||
+                                        rules.customLowerCoreKeys != DEFAULT_CORE_LOWER_SUBJECTS ||
+                                        rules.customUpperCoreKeys != DEFAULT_CORE_UPPER_SUBJECTS
+                                    ) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                applyRulesUpdate(
+                                                    rules.copy(
+                                                        useCustomSubjectSelection = false,
+                                                        customLowerCoreKeys = DEFAULT_CORE_LOWER_SUBJECTS,
+                                                        customUpperCoreKeys = DEFAULT_CORE_UPPER_SUBJECTS
+                                                    ),
+                                                    "ফিক্সড নিয়মে (১ম–২য়: ৩০০, ৩য়–৫ম: ৬০০) ফিরে গেছে"
+                                                )
+                                            },
+                                            enabled = isAdmin,
+                                            shape = RoundedCornerShape(8.dp),
+                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .defaultMinSize(minHeight = 48.dp)
+                                                .testTag("rule_9_reset_fixed_btn")
+                                        ) {
+                                            Icon(
+                                                Icons.Rounded.RestartAlt,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(15.dp)
+                                            )
+                                            Spacer(Modifier.width(6.dp))
+                                            Text("ডিফল্ট ফিক্সড নিয়মে ফিরুন (৩০০ / ৬০০)", fontSize = 11.5.sp)
+                                        }
+                                    }
+
+                                    Text(
+                                        text = "১ম ও ২য় শ্রেণির মূল বিষয় (মোট পূর্ণমান: ${bn(lowerEvalFullMarks.toString())})",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = TealDark,
+                                        modifier = Modifier.padding(top = 4.dp)
+                                    )
+                                    lowerAllSubs.forEach { sub ->
+                                        val isChecked = sub.key in activeLowerKeys
+                                        val labelName = if (sub.key == "REL") "ধর্ম ও নৈতিক শিক্ষা" else sub.bn
+                                        RuleCheckboxRow(
+                                            label = "$labelName (${bn(sub.max.toString())} নম্বর)",
+                                            sub = if (isChecked) "মোট ও ফলাফলে গণ্য হবে" else "শুধু দেখাবে (গণনা-বহির্ভূত)",
+                                            checked = isChecked,
+                                            enabled = isAdmin,
+                                            testTag = "rule_9_lower_${sub.key}",
+                                            onCheckedChange = { checked ->
+                                                val nextKeys = if (checked) {
+                                                    activeLowerKeys + sub.key
+                                                } else {
+                                                    activeLowerKeys - sub.key
+                                                }
+                                                if (nextKeys.isEmpty()) {
+                                                    onShowMessage("কমপক্ষে ১টি বিষয় নির্বাচিত থাকতে হবে")
+                                                } else {
+                                                    applyRulesUpdate(
+                                                        rules.copy(
+                                                            useCustomSubjectSelection = true,
+                                                            customLowerCoreKeys = nextKeys
+                                                        )
+                                                    )
+                                                }
+                                            }
+                                        )
+                                    }
+
+                                    GroupDivider()
+
+                                    Text(
+                                        text = "৩য়, ৪র্থ ও ৫ম শ্রেণির মূল বিষয় (মোট পূর্ণমান: ${bn(upperEvalFullMarks.toString())})",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = TealDark,
+                                        modifier = Modifier.padding(top = 2.dp)
+                                    )
+                                    upperAllSubs.forEach { sub ->
+                                        val isChecked = sub.key in activeUpperKeys
+                                        val labelName = if (sub.key == "REL") "ধর্ম ও নৈতিক শিক্ষা" else sub.bn
+                                        RuleCheckboxRow(
+                                            label = "$labelName (${bn(sub.max.toString())} নম্বর)",
+                                            sub = if (isChecked) "মোট ও ফলাফলে গণ্য হবে" else "শুধু দেখাবে (গণনা-বহির্ভূত)",
+                                            checked = isChecked,
+                                            enabled = isAdmin,
+                                            testTag = "rule_9_upper_${sub.key}",
+                                            onCheckedChange = { checked ->
+                                                val nextKeys = if (checked) {
+                                                    activeUpperKeys + sub.key
+                                                } else {
+                                                    activeUpperKeys - sub.key
+                                                }
+                                                if (nextKeys.isEmpty()) {
+                                                    onShowMessage("কমপক্ষে ১টি বিষয় নির্বাচিত থাকতে হবে")
+                                                } else {
+                                                    applyRulesUpdate(
+                                                        rules.copy(
+                                                            useCustomSubjectSelection = true,
+                                                            customUpperCoreKeys = nextKeys
+                                                        )
+                                                    )
+                                                }
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
         }
 
@@ -1088,7 +1420,7 @@ fun SettingsRulesTab(
         AlertDialog(
             onDismissRequest = { confirmResetDefaults = false },
             title = { Text("ডিফল্ট শর্তে ফিরবেন?", fontWeight = FontWeight.Bold, fontSize = 16.sp) },
-            text = { Text("শর্ত ১ থেকে ৮ পর্যন্ত সকল সেটিংস প্রাথমিক ডিফল্ট অবস্থায় ফিরে যাবে।") },
+            text = { Text("শর্ত ১ থেকে ৯ পর্যন্ত সকল সেটিংস প্রাথমিক ডিফল্ট অবস্থায় ফিরে যাবে।") },
             confirmButton = {
                 Button(
                     onClick = {

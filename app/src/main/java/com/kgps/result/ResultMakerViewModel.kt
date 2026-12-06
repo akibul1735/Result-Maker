@@ -3244,8 +3244,8 @@ class ResultMakerViewModel(
     private fun buildStudentAiContext(s: Student): String {
         val rules = settings.value.resultRules
         val peers = students.value.filter { it.cls == s.cls }
-        val activeTerms = ResultRulesEngine.activeTermsForClass(peers, rules.dynamicTermAveraging)
-        val eval = ResultRulesEngine.evaluateStudent(s, rules, activeTerms)
+        val activeTerms = ResultRulesEngine.activeTermsForClass(peers, rules, settings.value)
+        val eval = ResultRulesEngine.evaluateStudent(s, rules, activeTerms, settings = settings.value)
         return buildString {
             append("নাম: ${s.name}, শ্রেণি: ${classNameBn(s.cls, settings.value)}, রোল: ${s.roll}, ধর্ম: ${s.religion}")
             if (s.isSpecialNeeds) append(", বিশেষ চাহিদাসম্পন্ন (৩৩%)")

@@ -330,6 +330,13 @@ fun Student.overallPct(): Double {
     val active = ResultRulesEngine.activeTermsForStudent(this, dynamicTermAveraging = true)
     return overallPct(active)
 }
+fun Student.overallPct(rules: ResultEvaluationRules, settings: Settings? = null): Double {
+    val active = ResultRulesEngine.activeTermsForStudent(this, rules, settings)
+    if (active.isEmpty()) return 0.0
+    val ss = ResultRulesEngine.evaluatedSubjectsFor(this, rules, settings)
+    val maxSum = ss.sumOf { it.max }
+    return if (maxSum == 0) 0.0 else ss.sumOf { avg(it, active) } / maxSum * 100.0
+}
 
 fun createEmptyStudent(cls: Int, roll: Int, religion: String = "ইসলাম"): Student {
     val safeCls = cls.coerceIn(0, 20)

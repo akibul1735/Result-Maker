@@ -103,6 +103,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kgps.result.RELIGIONS
+import com.kgps.result.ResultEvaluationRules
 import com.kgps.result.ResultRulesEngine
 import com.kgps.result.Settings
 import com.kgps.result.Student
@@ -937,8 +938,12 @@ fun BulkSheetScreen(
                                 val updates = classStudents.mapNotNull { st ->
                                     val existingRem = st.x["REM_$term"]?.trim().orEmpty()
                                     if (existingRem.isNotEmpty()) return@mapNotNull null
-                                    val autoRem = TeacherRemarkEngine.autoPrefillIfApplicable(st, term)
-                                        ?: return@mapNotNull null
+                                    val autoRem = TeacherRemarkEngine.autoPrefillIfApplicable(
+                                        student = st,
+                                        term = term,
+                                        rules = settings.resultRules,
+                                        settings = settings
+                                    ) ?: return@mapNotNull null
                                     st.id to autoRem
                                 }.toMap()
                                 if (updates.isEmpty()) {
@@ -1569,6 +1574,8 @@ fun BulkSheetScreen(
                     classStudents = classStudents,
                     term = term,
                     canEdit = permissions.canEditAttendance,
+                    rules = settings.resultRules,
+                    settings = settings,
                     onApplySingle = { studentId, text ->
                         onPatchStudentField(studentId, "x.REM_$term", text)
                     },
@@ -1577,8 +1584,12 @@ fun BulkSheetScreen(
                         val updates = classStudents.mapNotNull { st ->
                             val existingRem = st.x["REM_$term"]?.trim().orEmpty()
                             if (existingRem.isNotEmpty()) return@mapNotNull null // Never overwrite manually edited or existing comments
-                            val autoRem = TeacherRemarkEngine.autoPrefillIfApplicable(st, term)
-                                ?: return@mapNotNull null
+                            val autoRem = TeacherRemarkEngine.autoPrefillIfApplicable(
+                                student = st,
+                                term = term,
+                                rules = settings.resultRules,
+                                settings = settings
+                            ) ?: return@mapNotNull null
                             st.id to autoRem
                         }.toMap()
                         if (updates.isEmpty()) {
@@ -1656,10 +1667,11 @@ fun BulkSheetScreen(
                     }
                     HorizontalDivider(color = SlateOutline)
 
-                    val classActiveTerms = remember(classStudents, settings.resultRules.dynamicTermAveraging) {
+                    val classActiveTerms = remember(classStudents, settings.resultRules, settings) {
                         ResultRulesEngine.activeTermsForClass(
                             classStudents = classStudents,
-                            dynamicTermAveraging = settings.resultRules.dynamicTermAveraging
+                            rules = settings.resultRules,
+                            settings = settings
                         )
                     }
 
@@ -2207,23 +2219,30 @@ fun BulkSheetScreen(
                                         }
 
                                         if (mode == "subject" && subForStudent != null) {
+                                            val showAbsAsFail = ResultRulesEngine.shouldShowAbsentAsFail(
+                                                cls = s.cls,
+                                                subKey = subForStudent.key,
+                                                rules = settings.resultRules,
+                                                settings = settings
+                                            )
                                             if (!renderedContCell) {
                                                 val cScore = s.cont(subForStudent, term)
                                                 val contAbs = s.isCompAbsent(subForStudent.key, term, "CONT")
                                                 SheetComputedCell(
                                                     text = if (contAbs) "A" else fmtSheetNum(cScore),
-                                                    bg = if (contAbs) RoseBg else SlateBg,
-                                                    fg = if (contAbs) RoseDanger else SlateMuted,
-                                                    bold = contAbs
+                                                    bg = if (contAbs && showAbsAsFail) RoseBg else SlateBg,
+                                                    fg = if (contAbs && showAbsAsFail) RoseDanger else SlateMuted,
+                                                    bold = contAbs && showAbsAsFail
                                                 )
                                             }
                                             val tScore = s.total(subForStudent, term)
                                             val subAbs = s.isSubFullyAbsent(subForStudent, term)
-                                            val subFailed = ResultRulesEngine.isSubjectTermFailed(
+                                            val subFailed = ResultRulesEngine.isSubjectTermDisplayFailed(
                                                 student = s,
                                                 sub = subForStudent,
                                                 term = term,
-                                                rules = settings.resultRules
+                                                rules = settings.resultRules,
+                                                settings = settings
                                             )
                                             val rawTotText = if (subAbs) "A" else fmtSheetNum(tScore)
                                             val displayTotText = ResultRulesEngine.formatTermTotalCell(
@@ -2235,8 +2254,8 @@ fun BulkSheetScreen(
                                             val grade = gradeOf((tScore / subForStudent.max.toDouble()) * 100.0)
                                             SheetComputedCell(
                                                 text = displayTotText,
-                                                bg = if (showFailHighlight || subAbs) RoseBg else TealContainer.copy(alpha = 0.25f),
-                                                fg = if (showFailHighlight || subAbs) RoseDanger else TealPrimary,
+                                                bg = if (showFailHighlight || (subAbs && showAbsAsFail)) RoseBg else TealContainer.copy(alpha = 0.25f),
+                                                fg = if (showFailHighlight || (subAbs && showAbsAsFail)) RoseDanger else TealPrimary,
                                                 bold = true
                                             )
                                             SheetComputedCell(grade, SlateBg, if (showFailHighlight) RoseDanger else TealPrimary, bold = true)
@@ -2244,7 +2263,8 @@ fun BulkSheetScreen(
                                             val eval = ResultRulesEngine.evaluateStudent(
                                                 student = s,
                                                 rules = settings.resultRules,
-                                                classActiveTerms = classActiveTerms
+                                                classActiveTerms = classActiveTerms,
+                                                settings = settings
                                             )
                                             val pctText = if (eval.hasAnyData) "${fmtSheetNum(eval.pct)}%" else "—"
                                             val failedPromo = eval.hasAnyData && !eval.isPromoted
@@ -2285,7 +2305,9 @@ fun BulkSheetScreen(
                 onPatchStudentField(targetStudent.id, "x.REM_$term", chosen)
                 remarkPickerStudent = null
             },
-            onDismiss = { remarkPickerStudent = null }
+            onDismiss = { remarkPickerStudent = null },
+            rules = settings.resultRules,
+            settings = settings
         )
     }
 }
@@ -2295,6 +2317,8 @@ private fun BulkRemarksPanel(
     classStudents: List<Student>,
     term: Int,
     canEdit: Boolean,
+    rules: ResultEvaluationRules,
+    settings: Settings,
     onApplySingle: (studentId: String, remark: String) -> Unit,
     onOpenPicker: (Student) -> Unit,
     onBatchFillAllWithData: () -> Unit,
@@ -2303,10 +2327,10 @@ private fun BulkRemarksPanel(
     val filledCount = remember(classStudents, term) {
         classStudents.count { !it.x["REM_$term"].isNullOrBlank() }
     }
-    val emptyReadyCount = remember(classStudents, term) {
+    val emptyReadyCount = remember(classStudents, term, rules, settings) {
         classStudents.count { st ->
             st.x["REM_$term"].isNullOrBlank() &&
-                TeacherRemarkEngine.autoPrefillIfApplicable(st, term) != null
+                TeacherRemarkEngine.autoPrefillIfApplicable(st, term, rules, settings) != null
         }
     }
     var askBatchAutoGenerate by remember { mutableStateOf(false) }
@@ -2373,11 +2397,11 @@ private fun BulkRemarksPanel(
         ) {
             itemsIndexed(classStudents, key = { _, s -> s.id }) { _, student ->
                 val currentRem = student.x["REM_$term"]?.trim().orEmpty()
-                val profile = remember(student, term) {
-                    TeacherRemarkEngine.analyzeProfile(student, term)
+                val profile = remember(student, term, rules, settings) {
+                    TeacherRemarkEngine.analyzeProfile(student, term, rules, settings)
                 }
-                val rankedOptions = remember(student, term) {
-                    TeacherRemarkEngine.getRankedAlternatives(student, term)
+                val rankedOptions = remember(student, term, rules, settings) {
+                    TeacherRemarkEngine.getRankedAlternatives(student, term, rules = rules, settings = settings)
                 }
                 val topOpt = rankedOptions.firstOrNull()
                 val isUsingTop = topOpt != null && currentRem == topOpt.text.trim()

@@ -409,8 +409,8 @@ fun RosterScreen(
                     items(displayedClasses, key = { it }) { c ->
                         val allInClass = studentsByClass[c].orEmpty()
                         val matching = matchingByClass[c].orEmpty()
-                        val rankMap = remember(allInClass, settings.resultRules) {
-                            ResultRulesEngine.rankMapForClass(allInClass, settings.resultRules)
+                        val rankMap = remember(allInClass, settings) {
+                            ResultRulesEngine.rankMapForClass(allInClass, settings.resultRules, settings = settings)
                         }
 
                         val teacherName = settings.teachers[c].orEmpty().ifBlank { "অনির্ধারিত" }

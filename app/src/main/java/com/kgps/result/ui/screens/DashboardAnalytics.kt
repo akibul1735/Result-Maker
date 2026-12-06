@@ -2,6 +2,7 @@ package com.kgps.result.ui.screens
 
 import com.kgps.result.ResultEvaluationRules
 import com.kgps.result.ResultRulesEngine
+import com.kgps.result.Settings
 import com.kgps.result.Student
 import com.kgps.result.bn
 import com.kgps.result.classShortBn
@@ -11,7 +12,7 @@ import com.kgps.result.gradeOf
 import com.kgps.result.hasSub
 import com.kgps.result.hasTerm
 import com.kgps.result.isSpecialNeeds
-import com.kgps.result.subs
+import com.kgps.result.subjectsFor
 import com.kgps.result.total
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -102,7 +103,8 @@ fun buildDashboardSummary(
     classFilter: Int?, // null = সব অনুমোদিত শ্রেণি
     termFilter: Int,   // 0 = বার্ষিক (গড়), 1..3 = নির্দিষ্ট প্রান্তিক
     permissions: TeacherPermissions,
-    rules: ResultEvaluationRules = ResultEvaluationRules()
+    rules: ResultEvaluationRules = ResultEvaluationRules(),
+    settings: Settings? = null
 ): DashboardSummary {
     val allowedClsSet = visibleClasses.toSet()
     val allowedSubKeys = permissions.effectiveSubjects().toSet()
@@ -119,9 +121,9 @@ fun buildDashboardSummary(
     }
 
     fun scopedSubsFor(s: Student) = if (showAllSubjects) {
-        s.subs()
+        ResultRulesEngine.evaluatedSubjectsFor(s, rules, settings)
     } else {
-        s.subs().filter { it.key in allowedSubKeys }
+        subjectsFor(s.cls, s.religion, settings).filter { it.key in allowedSubKeys }
     }
 
     fun hasTermMarks(s: Student, term: Int): Boolean {
@@ -160,7 +162,7 @@ fun buildDashboardSummary(
     val classActiveTermsCache = visibleClasses.associateWith { c ->
         val clsPeers = visibleStudents.filter { it.cls == c }
         if (termFilter in 1..3) listOf(termFilter)
-        else ResultRulesEngine.activeTermsForClass(clsPeers, rules.dynamicTermAveraging)
+        else ResultRulesEngine.activeTermsForClass(clsPeers, rules, settings)
     }
 
     fun scoreFor(s: Student): Triple<Double, Double, Double>? {
@@ -176,7 +178,7 @@ fun buildDashboardSummary(
             return Triple(obtained, maxSum, pct)
         } else {
             val activeTerms = classActiveTermsCache[s.cls]
-                ?: ResultRulesEngine.activeTermsForStudent(s, rules.dynamicTermAveraging)
+                ?: ResultRulesEngine.activeTermsForStudent(s, rules, settings)
             if (activeTerms.isEmpty()) return null
             val hasAny = activeTerms.any { hasTermMarks(s, it) }
             if (!hasAny) return null
@@ -235,7 +237,7 @@ fun buildDashboardSummary(
     val avgScorePct = if (scored.isNotEmpty()) scored.sumOf { it.third } / scored.size else 0.0
 
     val meritList = if (showAllSubjects) {
-        ResultRulesEngine.rankClassStudents(scopedStudents, rules, scopedTerm = termFilter)
+        ResultRulesEngine.rankClassStudents(scopedStudents, rules, scopedTerm = termFilter, settings = settings)
             .filter { it.eval.hasAnyData && it.rank > 0 }
             .map { r ->
                 MeritEntry(
@@ -356,7 +358,8 @@ fun buildDashboardSummary(
                     ResultRulesEngine.rankClassStudents(
                         classStudents = visibleStudents.filter { it.cls == cls },
                         rules = rules,
-                        scopedTerm = termFilter
+                        scopedTerm = termFilter,
+                        settings = settings
                     ).associateBy { it.student.id }
                 } else {
                     emptyMap()

@@ -337,7 +337,8 @@ fun SettingsScreen(
                             list = listToExport,
                             customFields = settings.customFields,
                             style = backupStatus.csvHeaderStyle,
-                            targetCls = target
+                            targetCls = target,
+                            settings = settings
                         ).toByteArray(Charsets.UTF_8)
                     )
                 }

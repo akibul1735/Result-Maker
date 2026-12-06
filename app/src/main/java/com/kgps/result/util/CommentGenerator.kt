@@ -1,5 +1,8 @@
 package com.kgps.result.util
 
+import com.kgps.result.ResultEvaluationRules
+import com.kgps.result.ResultRulesEngine
+import com.kgps.result.Settings
 import com.kgps.result.Student
 import com.kgps.result.Sub
 import com.kgps.result.bn
@@ -142,9 +145,15 @@ object CommentGenerator {
         else -> CommentGradeBand.SOHAYOTA_PROYOJON
     }
 
-    fun analyze(student: Student, term: Int, previousTermAvg: Double? = null): DetailedTermAnalysis {
+    fun analyze(
+        student: Student,
+        term: Int,
+        previousTermAvg: Double? = null,
+        rules: ResultEvaluationRules = ResultEvaluationRules(),
+        settings: Settings? = null
+    ): DetailedTermAnalysis {
         val safeTerm = term.coerceIn(1, 3)
-        val allSubs = student.subs()
+        val allSubs = ResultRulesEngine.evaluatedSubjectsFor(student, rules, settings)
         val enteredSubs = allSubs.filter { student.hasSub(it, safeTerm) }
 
         val prevSubjectPctMap = if (safeTerm > 1) {
@@ -314,9 +323,11 @@ object CommentGenerator {
         student: Student,
         term: Int,
         previousTermAvg: Double? = null,
-        variantOffset: Int = 0
+        variantOffset: Int = 0,
+        rules: ResultEvaluationRules = ResultEvaluationRules(),
+        settings: Settings? = null
     ): String? {
-        val a = analyze(student, term, previousTermAvg)
+        val a = analyze(student, term, previousTermAvg, rules, settings)
         if (!a.hasAnyData) return null
         return composeFivePartComment(a, variantOffset = variantOffset, allowStrongEvenForOtiUttom = false)
     }
@@ -633,9 +644,11 @@ object CommentGenerator {
     fun generateDetailedAlternatives(
         student: Student,
         term: Int,
-        previousTermAvg: Double? = null
+        previousTermAvg: Double? = null,
+        rules: ResultEvaluationRules = ResultEvaluationRules(),
+        settings: Settings? = null
     ): List<GeneratedCommentOption> {
-        val a = analyze(student, term, previousTermAvg)
+        val a = analyze(student, term, previousTermAvg, rules, settings)
         val out = mutableListOf<GeneratedCommentOption>()
 
         fun addOpt(

@@ -104,6 +104,9 @@ val OFFICIAL_EVAL_GUIDELINES: List<OfficialGuidelineItem> = listOf(
     )
 )
 
+val DEFAULT_CORE_LOWER_SUBJECTS: Set<String> = setOf("BAN", "ENG", "MATH")
+val DEFAULT_CORE_UPPER_SUBJECTS: Set<String> = setOf("BAN", "ENG", "MATH", "BGW", "SCI", "REL")
+
 data class ResultEvaluationRules(
     // Rule 1: ন্যূনতম উপস্থিতির শর্ত (Default OFF)
     val attendanceRuleEnabled: Boolean = false,
@@ -142,10 +145,31 @@ data class ResultEvaluationRules(
     val tieBreakTraits: Boolean = false,
     val tieBreakPrevRoll: Boolean = true,
 
+    // Rule 9: শুধু মূল বিষয়ভিত্তিক ফলাফল ও মোট গণনা (১ম–২য়: ৩০০, ৩য়–৫ম: ৬০০)
+    val coreSubjectsOnlyEnabled: Boolean = false,
+    val excludedSubjectsShowFailIndicator: Boolean = false,
+    val useCustomSubjectSelection: Boolean = false,
+    val customLowerCoreKeys: Set<String> = DEFAULT_CORE_LOWER_SUBJECTS,
+    val customUpperCoreKeys: Set<String> = DEFAULT_CORE_UPPER_SUBJECTS,
+
     // কোন সরকারি নির্দেশনা কার্ডে "এই শর্ত এপ্লাই হবে না" টিক দেওয়া আছে
     val ignoredGuidelineIds: Set<String> = emptySet()
 ) {
     fun isGuidelineIgnored(id: String): Boolean = id in ignoredGuidelineIds
+
+    fun effectiveLowerCoreKeys(): Set<String> =
+        if (useCustomSubjectSelection) {
+            customLowerCoreKeys.ifEmpty { DEFAULT_CORE_LOWER_SUBJECTS }
+        } else {
+            DEFAULT_CORE_LOWER_SUBJECTS
+        }
+
+    fun effectiveUpperCoreKeys(): Set<String> =
+        if (useCustomSubjectSelection) {
+            customUpperCoreKeys.ifEmpty { DEFAULT_CORE_UPPER_SUBJECTS }
+        } else {
+            DEFAULT_CORE_UPPER_SUBJECTS
+        }
 
     fun toFirestoreMap(): Map<String, Any> = mapOf(
         "attendanceRuleEnabled" to attendanceRuleEnabled,
@@ -169,6 +193,11 @@ data class ResultEvaluationRules(
         "tieBreakAttendance" to tieBreakAttendance,
         "tieBreakTraits" to tieBreakTraits,
         "tieBreakPrevRoll" to tieBreakPrevRoll,
+        "coreSubjectsOnlyEnabled" to coreSubjectsOnlyEnabled,
+        "excludedSubjectsShowFailIndicator" to excludedSubjectsShowFailIndicator,
+        "useCustomSubjectSelection" to useCustomSubjectSelection,
+        "customLowerCoreKeys" to customLowerCoreKeys.sorted(),
+        "customUpperCoreKeys" to customUpperCoreKeys.sorted(),
         "ignoredGuidelineIds" to ignoredGuidelineIds.sorted()
     )
 
@@ -194,6 +223,11 @@ data class ResultEvaluationRules(
         put("tieBreakAttendance", tieBreakAttendance)
         put("tieBreakTraits", tieBreakTraits)
         put("tieBreakPrevRoll", tieBreakPrevRoll)
+        put("coreSubjectsOnlyEnabled", coreSubjectsOnlyEnabled)
+        put("excludedSubjectsShowFailIndicator", excludedSubjectsShowFailIndicator)
+        put("useCustomSubjectSelection", useCustomSubjectSelection)
+        put("customLowerCoreKeys", JSONArray(customLowerCoreKeys.sorted()))
+        put("customUpperCoreKeys", JSONArray(customUpperCoreKeys.sorted()))
         put("ignoredGuidelineIds", JSONArray(ignoredGuidelineIds.sorted()))
     }
 
@@ -203,6 +237,12 @@ data class ResultEvaluationRules(
             fun bool(key: String, def: Boolean): Boolean = (map[key] as? Boolean) ?: def
             fun dbl(key: String, def: Double): Double =
                 (map[key] as? Number)?.toDouble()?.takeIf { it.isFinite() }?.coerceIn(1.0, 100.0) ?: def
+            fun keySet(key: String, def: Set<String>): Set<String> {
+                val parsed = (map[key] as? List<*>)
+                    ?.mapNotNull { (it as? String)?.trim()?.takeIf { s -> s.isNotEmpty() } }
+                    ?.toSet()
+                return if (parsed.isNullOrEmpty()) def else parsed
+            }
 
             val ignored = (map["ignoredGuidelineIds"] as? List<*>)
                 ?.mapNotNull { (it as? String)?.trim()?.takeIf { s -> s.isNotEmpty() } }
@@ -231,12 +271,26 @@ data class ResultEvaluationRules(
                 tieBreakAttendance = bool("tieBreakAttendance", false),
                 tieBreakTraits = bool("tieBreakTraits", false),
                 tieBreakPrevRoll = bool("tieBreakPrevRoll", true),
+                coreSubjectsOnlyEnabled = bool("coreSubjectsOnlyEnabled", false),
+                excludedSubjectsShowFailIndicator = bool("excludedSubjectsShowFailIndicator", false),
+                useCustomSubjectSelection = bool("useCustomSubjectSelection", false),
+                customLowerCoreKeys = keySet("customLowerCoreKeys", DEFAULT_CORE_LOWER_SUBJECTS),
+                customUpperCoreKeys = keySet("customUpperCoreKeys", DEFAULT_CORE_UPPER_SUBJECTS),
                 ignoredGuidelineIds = ignored
             )
         }
 
         fun fromJsonObject(obj: JSONObject?): ResultEvaluationRules {
             if (obj == null) return ResultEvaluationRules()
+            fun readSet(key: String, def: Set<String>): Set<String> {
+                val arr = obj.optJSONArray(key) ?: return def
+                val parsed = buildSet {
+                    for (i in 0 until arr.length()) {
+                        arr.optString(i).trim().takeIf { it.isNotEmpty() }?.let(::add)
+                    }
+                }
+                return parsed.ifEmpty { def }
+            }
             val arr = obj.optJSONArray("ignoredGuidelineIds")
             val ignored = buildSet {
                 if (arr != null) {
@@ -267,6 +321,11 @@ data class ResultEvaluationRules(
                 tieBreakAttendance = obj.optBoolean("tieBreakAttendance", false),
                 tieBreakTraits = obj.optBoolean("tieBreakTraits", false),
                 tieBreakPrevRoll = obj.optBoolean("tieBreakPrevRoll", true),
+                coreSubjectsOnlyEnabled = obj.optBoolean("coreSubjectsOnlyEnabled", false),
+                excludedSubjectsShowFailIndicator = obj.optBoolean("excludedSubjectsShowFailIndicator", false),
+                useCustomSubjectSelection = obj.optBoolean("useCustomSubjectSelection", false),
+                customLowerCoreKeys = readSet("customLowerCoreKeys", DEFAULT_CORE_LOWER_SUBJECTS),
+                customUpperCoreKeys = readSet("customUpperCoreKeys", DEFAULT_CORE_UPPER_SUBJECTS),
                 ignoredGuidelineIds = ignored
             )
         }
@@ -391,6 +450,53 @@ data class RankedStudentResult(
 
 object ResultRulesEngine {
 
+    fun evaluatedSubjectKeysFor(
+        cls: Int,
+        rules: ResultEvaluationRules,
+        settings: Settings? = null
+    ): Set<String>? {
+        if (!rules.coreSubjectsOnlyEnabled) return null
+        return if (syllabusTierForClass(cls, settings) <= 2) {
+            rules.effectiveLowerCoreKeys()
+        } else {
+            rules.effectiveUpperCoreKeys()
+        }
+    }
+
+    fun isSubjectEvaluated(
+        cls: Int,
+        subKey: String,
+        rules: ResultEvaluationRules,
+        settings: Settings? = null
+    ): Boolean {
+        val allowed = evaluatedSubjectKeysFor(cls, rules, settings) ?: return true
+        return subKey in allowed
+    }
+
+    fun evaluatedSubjectsForClass(
+        cls: Int,
+        religion: String,
+        rules: ResultEvaluationRules,
+        settings: Settings? = null
+    ): List<Sub> {
+        val all = subjectsFor(cls, religion, settings)
+        val allowed = evaluatedSubjectKeysFor(cls, rules, settings) ?: return all
+        return all.filter { it.key in allowed }.ifEmpty { all }
+    }
+
+    fun evaluatedSubjectsFor(
+        student: Student,
+        rules: ResultEvaluationRules,
+        settings: Settings? = null
+    ): List<Sub> = evaluatedSubjectsForClass(student.cls, student.religion, rules, settings)
+
+    fun hasEvaluatedTerm(
+        student: Student,
+        term: Int,
+        rules: ResultEvaluationRules,
+        settings: Settings? = null
+    ): Boolean = evaluatedSubjectsFor(student, rules, settings).any { student.hasSub(it, term) }
+
     fun activeTermsForClass(
         classStudents: List<Student>,
         dynamicTermAveraging: Boolean = true
@@ -402,12 +508,34 @@ object ResultRulesEngine {
         return active
     }
 
+    fun activeTermsForClass(
+        classStudents: List<Student>,
+        rules: ResultEvaluationRules,
+        settings: Settings? = null
+    ): List<Int> {
+        if (!rules.dynamicTermAveraging) return listOf(1, 2, 3)
+        if (!rules.coreSubjectsOnlyEnabled) return activeTermsForClass(classStudents, true)
+        return (1..3).filter { t ->
+            classStudents.any { hasEvaluatedTerm(it, t, rules, settings) }
+        }
+    }
+
     fun activeTermsForStudent(
         student: Student,
         dynamicTermAveraging: Boolean = true
     ): List<Int> {
         if (!dynamicTermAveraging) return listOf(1, 2, 3)
         return (1..3).filter { student.hasTerm(it) }
+    }
+
+    fun activeTermsForStudent(
+        student: Student,
+        rules: ResultEvaluationRules,
+        settings: Settings? = null
+    ): List<Int> {
+        if (!rules.dynamicTermAveraging) return listOf(1, 2, 3)
+        if (!rules.coreSubjectsOnlyEnabled) return activeTermsForStudent(student, true)
+        return (1..3).filter { hasEvaluatedTerm(student, it, rules, settings) }
     }
 
     fun effectivePassPct(student: Student, rules: ResultEvaluationRules): Double =
@@ -450,6 +578,43 @@ object ResultRulesEngine {
         val passPct = effectivePassPct(student, rules)
         val threshold = sub.max * (passPct / 100.0)
         return avgVal + 1e-6 < threshold
+    }
+
+    fun shouldShowAbsentAsFail(
+        cls: Int,
+        subKey: String,
+        rules: ResultEvaluationRules,
+        settings: Settings? = null
+    ): Boolean = isSubjectEvaluated(cls, subKey, rules, settings) || rules.excludedSubjectsShowFailIndicator
+
+    fun isSubjectTermDisplayFailed(
+        student: Student,
+        sub: Sub,
+        term: Int,
+        rules: ResultEvaluationRules,
+        settings: Settings? = null
+    ): Boolean {
+        if (!isSubjectEvaluated(student.cls, sub.key, rules, settings) &&
+            !rules.excludedSubjectsShowFailIndicator
+        ) {
+            return false
+        }
+        return isSubjectTermFailed(student, sub, term, rules)
+    }
+
+    fun isSubjectAnnualDisplayFailed(
+        student: Student,
+        sub: Sub,
+        activeTerms: List<Int>,
+        rules: ResultEvaluationRules,
+        settings: Settings? = null
+    ): Boolean {
+        if (!isSubjectEvaluated(student.cls, sub.key, rules, settings) &&
+            !rules.excludedSubjectsShowFailIndicator
+        ) {
+            return false
+        }
+        return isSubjectAnnualFailed(student, sub, activeTerms, rules)
     }
 
     fun formatTermTotalCell(
@@ -512,16 +677,17 @@ object ResultRulesEngine {
         student: Student,
         rules: ResultEvaluationRules,
         classActiveTerms: List<Int>,
-        scopedTerm: Int = 0
+        scopedTerm: Int = 0,
+        settings: Settings? = null
     ): StudentEvalSummary {
         val terms = when {
             scopedTerm in 1..3 -> listOf(scopedTerm)
             classActiveTerms.isNotEmpty() -> classActiveTerms
-            else -> activeTermsForStudent(student, rules.dynamicTermAveraging)
+            else -> activeTermsForStudent(student, rules, settings)
         }
-        val subs = student.subs()
+        val subs = evaluatedSubjectsFor(student, rules, settings)
         val maxTotal = subs.sumOf { it.max }.toDouble()
-        val hasAnyData = terms.isNotEmpty() && terms.any { student.hasTerm(it) }
+        val hasAnyData = terms.isNotEmpty() && terms.any { t -> subs.any { student.hasSub(it, t) } }
 
         val obtainedAvgTotal = if (!hasAnyData || terms.isEmpty()) {
             0.0
@@ -636,17 +802,18 @@ object ResultRulesEngine {
     fun rankClassStudents(
         classStudents: List<Student>,
         rules: ResultEvaluationRules,
-        scopedTerm: Int = 0
+        scopedTerm: Int = 0,
+        settings: Settings? = null
     ): List<RankedStudentResult> {
         if (classStudents.isEmpty()) return emptyList()
         val classActiveTerms = if (scopedTerm in 1..3) {
             listOf(scopedTerm)
         } else {
-            activeTermsForClass(classStudents, rules.dynamicTermAveraging)
+            activeTermsForClass(classStudents, rules, settings)
         }
 
         val evaluated = classStudents.map { st ->
-            st to evaluateStudent(st, rules, classActiveTerms, scopedTerm)
+            st to evaluateStudent(st, rules, classActiveTerms, scopedTerm, settings)
         }
 
         fun scoreKey(eval: StudentEvalSummary): Long =
@@ -761,9 +928,10 @@ object ResultRulesEngine {
     fun rankMapForClass(
         classStudents: List<Student>,
         rules: ResultEvaluationRules,
-        scopedTerm: Int = 0
+        scopedTerm: Int = 0,
+        settings: Settings? = null
     ): Map<String, RankedStudentResult> =
-        rankClassStudents(classStudents, rules, scopedTerm).associateBy { it.student.id }
+        rankClassStudents(classStudents, rules, scopedTerm, settings).associateBy { it.student.id }
 
     fun doubleEquals(a: Double, b: Double): Boolean = abs(a - b) < 1e-6
 }
