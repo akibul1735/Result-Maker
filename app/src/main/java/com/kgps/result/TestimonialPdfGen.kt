@@ -3344,11 +3344,12 @@ object TestimonialPdfGen {
             c.drawCircle(sx, sy, 1.4f, starPaint)
         }
 
-        val arcPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        val arcPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG or Paint.LINEAR_TEXT_FLAG).apply {
             color = Color.WHITE
             textSize = (radius * 0.175f).coerceAtLeast(4.0f)
             textAlign = Paint.Align.CENTER
             typeface = PdfGen.resolveTypeface(ctx, bnFont, true)
+            letterSpacing = PdfGen.SUBTLE_BENGALI_LETTER_SPACING_EM
         }
         val textR = radius * 0.76f
         val topArc = Path().apply {

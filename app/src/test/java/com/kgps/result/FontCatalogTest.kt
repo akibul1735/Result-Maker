@@ -1,5 +1,10 @@
 package com.kgps.result
 
+import androidx.compose.ui.text.font.FontFamily
+import com.kgps.result.ui.theme.APP_UI_SUBTLE_BN_LETTER_SPACING
+import com.kgps.result.ui.theme.APP_UI_SUBTLE_EN_LETTER_SPACING
+import com.kgps.result.ui.theme.buildMixedScriptAnnotatedString
+import com.kgps.result.ui.theme.buildResultMakerTypography
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -109,5 +114,43 @@ class FontCatalogTest {
         assertTrue(conjunct.first().isBengali)
         assertTrue(conjunct.first().text.contains("\u200D"))
         assertEquals(false, conjunct.last().isBengali)
+    }
+
+    @Test
+    fun `pdf and ui subtle letter spacing stays within micro-spacing range across theme and scripts`() {
+        assertTrue(PdfGen.SUBTLE_BENGALI_LETTER_SPACING_EM in 0.01f..0.035f)
+        assertTrue(PdfGen.SUBTLE_ENGLISH_LETTER_SPACING_EM in 0.005f..0.025f)
+        assertTrue(PdfGen.SUBTLE_BENGALI_LETTER_SPACING_EM > PdfGen.SUBTLE_ENGLISH_LETTER_SPACING_EM)
+
+        assertTrue(APP_UI_SUBTLE_BN_LETTER_SPACING.isEm)
+        assertTrue(APP_UI_SUBTLE_EN_LETTER_SPACING.isEm)
+        assertTrue(APP_UI_SUBTLE_BN_LETTER_SPACING.value in 0.01f..0.025f)
+        assertTrue(APP_UI_SUBTLE_EN_LETTER_SPACING.value in 0.005f..0.02f)
+
+        val typography = buildResultMakerTypography(FontFamily.Default)
+        listOf(
+            typography.displayLarge,
+            typography.displayMedium,
+            typography.displaySmall,
+            typography.headlineLarge,
+            typography.headlineMedium,
+            typography.headlineSmall,
+            typography.titleLarge,
+            typography.titleMedium,
+            typography.titleSmall,
+            typography.bodyLarge,
+            typography.bodyMedium,
+            typography.bodySmall,
+            typography.labelLarge,
+            typography.labelMedium,
+            typography.labelSmall
+        ).forEach { style ->
+            assertEquals(APP_UI_SUBTLE_BN_LETTER_SPACING, style.letterSpacing)
+        }
+
+        val mixed = buildMixedScriptAnnotatedString("আগমন 09", FontFamily.Default, FontFamily.Default)
+        assertEquals(2, mixed.spanStyles.size)
+        assertEquals(APP_UI_SUBTLE_BN_LETTER_SPACING, mixed.spanStyles[0].item.letterSpacing)
+        assertEquals(APP_UI_SUBTLE_EN_LETTER_SPACING, mixed.spanStyles[1].item.letterSpacing)
     }
 }

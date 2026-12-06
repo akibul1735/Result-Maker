@@ -42,6 +42,8 @@ object PdfGen {
     const val W = 842
     const val H = 595
     private const val FOLD_X = W / 2f
+    internal const val SUBTLE_BENGALI_LETTER_SPACING_EM = 0.022f
+    internal const val SUBTLE_ENGLISH_LETTER_SPACING_EM = 0.012f
 
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = 0xFF0F172A.toInt()
@@ -145,11 +147,13 @@ object PdfGen {
         size: Float,
         bold: Boolean = false,
         fontId: String = "noto_serif",
-        textColor: Int = 0xFF0F172A.toInt()
-    ) = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textColor: Int = 0xFF0F172A.toInt(),
+        letterSpacingEm: Float = SUBTLE_BENGALI_LETTER_SPACING_EM
+    ) = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG or Paint.LINEAR_TEXT_FLAG).apply {
         textSize = size
         color = textColor
         typeface = resolveTypeface(ctx, fontId, bold)
+        letterSpacing = letterSpacingEm
     }
 
     internal class DualPaint(
@@ -172,8 +176,8 @@ object PdfGen {
         enFontId: String = "times_new_roman",
         textColor: Int = 0xFF0F172A.toInt()
     ): DualPaint = DualPaint(
-        bn = tp(ctx, size, bold, bnFontId, textColor),
-        en = tp(ctx, size, bold, enFontId, textColor)
+        bn = tp(ctx, size, bold, bnFontId, textColor, SUBTLE_BENGALI_LETTER_SPACING_EM),
+        en = tp(ctx, size, bold, enFontId, textColor, SUBTLE_ENGLISH_LETTER_SPACING_EM)
     )
 
     internal fun measureMixedText(text: String, dp: DualPaint): Float {

@@ -24,6 +24,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.kgps.result.R
 import com.kgps.result.splitMixedScriptRuns
@@ -142,80 +143,98 @@ fun appComposeFontFamily(
     }
 }
 
+internal val APP_UI_SUBTLE_BN_LETTER_SPACING = 0.015.em
+internal val APP_UI_SUBTLE_EN_LETTER_SPACING = 0.010.em
+
 fun buildMixedScriptAnnotatedString(
     text: String,
     bnFamily: FontFamily,
     enFamily: FontFamily
 ): AnnotatedString = buildAnnotatedString {
     splitMixedScriptRuns(text).forEach { run ->
-        withStyle(SpanStyle(fontFamily = if (run.isBengali) bnFamily else enFamily)) {
+        withStyle(
+            SpanStyle(
+                fontFamily = if (run.isBengali) bnFamily else enFamily,
+                letterSpacing = if (run.isBengali) APP_UI_SUBTLE_BN_LETTER_SPACING else APP_UI_SUBTLE_EN_LETTER_SPACING
+            )
+        ) {
             append(run.text)
         }
     }
 }
 
-private fun buildResultMakerTypography(fontFamily: FontFamily): Typography {
+internal fun buildResultMakerTypography(fontFamily: FontFamily): Typography {
     val base = Typography()
+    val subtleLs = APP_UI_SUBTLE_BN_LETTER_SPACING
     return Typography(
-        displayLarge = base.displayLarge.copy(fontFamily = fontFamily),
-        displayMedium = base.displayMedium.copy(fontFamily = fontFamily),
-        displaySmall = base.displaySmall.copy(fontFamily = fontFamily),
-        headlineLarge = base.headlineLarge.copy(fontFamily = fontFamily),
-        headlineMedium = base.headlineMedium.copy(fontFamily = fontFamily),
+        displayLarge = base.displayLarge.copy(fontFamily = fontFamily, letterSpacing = subtleLs),
+        displayMedium = base.displayMedium.copy(fontFamily = fontFamily, letterSpacing = subtleLs),
+        displaySmall = base.displaySmall.copy(fontFamily = fontFamily, letterSpacing = subtleLs),
+        headlineLarge = base.headlineLarge.copy(fontFamily = fontFamily, letterSpacing = subtleLs),
+        headlineMedium = base.headlineMedium.copy(fontFamily = fontFamily, letterSpacing = subtleLs),
         headlineSmall = TextStyle(
             fontFamily = fontFamily,
             fontWeight = FontWeight.Bold,
             fontSize = 21.sp,
-            lineHeight = 26.sp
+            lineHeight = 26.sp,
+            letterSpacing = subtleLs
         ),
         titleLarge = TextStyle(
             fontFamily = fontFamily,
             fontWeight = FontWeight.Bold,
             fontSize = 17.5.sp,
-            lineHeight = 22.sp
+            lineHeight = 22.sp,
+            letterSpacing = subtleLs
         ),
         titleMedium = TextStyle(
             fontFamily = fontFamily,
             fontWeight = FontWeight.SemiBold,
             fontSize = 14.5.sp,
-            lineHeight = 19.sp
+            lineHeight = 19.sp,
+            letterSpacing = subtleLs
         ),
-        titleSmall = base.titleSmall.copy(fontFamily = fontFamily),
+        titleSmall = base.titleSmall.copy(fontFamily = fontFamily, letterSpacing = subtleLs),
         bodyLarge = TextStyle(
             fontFamily = fontFamily,
             fontWeight = FontWeight.Normal,
             fontSize = 14.5.sp,
-            lineHeight = 20.sp
+            lineHeight = 20.sp,
+            letterSpacing = subtleLs
         ),
         bodyMedium = TextStyle(
             fontFamily = fontFamily,
             fontWeight = FontWeight.Normal,
             fontSize = 13.sp,
-            lineHeight = 17.5.sp
+            lineHeight = 17.5.sp,
+            letterSpacing = subtleLs
         ),
         bodySmall = TextStyle(
             fontFamily = fontFamily,
             fontWeight = FontWeight.Normal,
             fontSize = 11.sp,
-            lineHeight = 15.sp
+            lineHeight = 15.sp,
+            letterSpacing = subtleLs
         ),
         labelLarge = TextStyle(
             fontFamily = fontFamily,
             fontWeight = FontWeight.SemiBold,
             fontSize = 12.5.sp,
-            lineHeight = 16.sp
+            lineHeight = 16.sp,
+            letterSpacing = subtleLs
         ),
         labelMedium = TextStyle(
             fontFamily = fontFamily,
             fontWeight = FontWeight.Medium,
             fontSize = 11.5.sp,
-            lineHeight = 15.sp
+            lineHeight = 15.sp,
+            letterSpacing = subtleLs
         ),
         labelSmall = TextStyle(
             fontFamily = fontFamily,
             fontWeight = FontWeight.Medium,
             fontSize = 10.5.sp,
-            lineHeight = 13.sp
+            lineHeight = 13.sp,
+            letterSpacing = subtleLs
         )
     )
 }
