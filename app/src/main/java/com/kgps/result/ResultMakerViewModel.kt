@@ -73,6 +73,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -765,25 +766,29 @@ class ResultMakerViewModel(
                 }
         }
 
-        // Watch local tool/return/preference mutations (Returns, Admit, Seat, Testimonial, BlankSheet, UI prefs)
-        // Save local snapshot fast, then schedule modular Drive sync after the user stops editing for idleDelaySec
+        // Watch important local data/document mutations (Returns, Signatures, Testimonial overrides, Admit routine)
+        // Minor UI/print/tool-usage tweaks update locally without triggering unnecessary Drive syncs
         viewModelScope.launch {
             LocalDataChangeBus.events
                 .onEach { evt ->
+                    if (evt is LocalDataEvent.AreaChanged && evt.area == LocalDataArea.APP_UI_PREFS) {
+                        onUiFontsChanged()
+                    }
                     if (evt is LocalDataEvent.AreaChanged &&
                         (evt.area == LocalDataArea.SIGNATURES || evt.area == LocalDataArea.ADMIT_CARD)
                     ) {
                         _signatureVersion.value = _signatureVersion.value + 1
                     }
-                    if (modularDriveSyncJob?.isActive == true) {
+                    val triggersSync = evt !is LocalDataEvent.AreaChanged || evt.area.triggersAutoSync
+                    if (triggersSync && modularDriveSyncJob?.isActive == true) {
                         modularDriveSyncJob?.cancel()
                     }
                 }
+                .filter { evt ->
+                    evt !is LocalDataEvent.AreaChanged || evt.area.triggersAutoSync
+                }
                 .debounce(1_800L)
-                .collectLatest { evt ->
-                    if (evt is LocalDataEvent.AreaChanged && evt.area == LocalDataArea.APP_UI_PREFS) {
-                        onUiFontsChanged()
-                    }
+                .collectLatest {
                     val school = activeSchool.value ?: return@collectLatest
                     val streamState = studentsAndMetaFlow.value
                     if (streamState.hadError || streamState.loadedSchoolId != school.id) return@collectLatest
@@ -811,10 +816,10 @@ class ResultMakerViewModel(
                 }
         }
 
-        // Foreground minute ticker so scheduled backups also fire promptly while the app stays open
+        // Foreground periodic ticker (15 min) for scheduled full/CSV backups while the app stays open
         viewModelScope.launch {
             while (isActive) {
-                delay(60_000L)
+                delay(15 * 60_000L)
                 val school = activeSchool.value ?: continue
                 val streamState = studentsAndMetaFlow.value
                 if (streamState.hadError || streamState.loadedSchoolId != school.id) continue
@@ -843,17 +848,6 @@ class ResultMakerViewModel(
                 )
                 val curStatus = autoBackupManager.status.value
                 if (!isLocalPreviewMode && !curStatus.restoreGuardPending) {
-                    if (curStatus.driveSyncEnabled && modularDriveSyncJob?.isActive != true) {
-                        autoBackupManager.runModularDriveSyncIfNeeded(
-                            schoolCode = school.joinCode,
-                            students = studentList,
-                            settings = st,
-                            force = false,
-                            enableOnSuccess = false,
-                            reportPrefs = reportBackupPrefs,
-                            sheetTemplates = cachedTemplates
-                        )
-                    }
                     if (curStatus.driveEnabled) {
                         autoBackupManager.runDriveBackupIfNeeded(
                             schoolCode = school.joinCode,

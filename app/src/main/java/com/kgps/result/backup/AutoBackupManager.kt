@@ -1004,6 +1004,21 @@ class AutoBackupManager(
         if (!force && (nowMs - lastMs) < MIN_AUTO_SYNC_INTERVAL_MS) {
             return@withLock DriveAuthOutcome.Authorized("throttled")
         }
+        if (!force) {
+            val changed = withContext(Dispatchers.IO) {
+                ModularDriveSyncManager.hasLocalChunkChanges(
+                    ctx = appContext,
+                    userId = userId,
+                    students = students,
+                    settings = settings,
+                    reportPrefs = reportPrefs,
+                    sheetTemplates = sheetTemplates
+                )
+            }
+            if (!changed) {
+                return@withLock DriveAuthOutcome.Authorized("unchanged")
+            }
+        }
         _status.update { it.copy(driveSyncBusy = true, driveSyncPending = false, lastDriveSyncError = null) }
         try {
             when (val auth = GoogleDriveBackupClient.authorizeDrive(appContext)) {
@@ -1143,6 +1158,13 @@ class AutoBackupManager(
         if (!force && (!st.driveEnabled || st.restoreGuardPending)) {
             return@withLock DriveAuthOutcome.Failed("disabled")
         }
+        val nowMs = System.currentTimeMillis()
+        if (!force && st.driveSchedule.mode != BackupScheduleMode.ON_CHANGE) {
+            val lastSlotMs = prefs.getLong(KEY_LAST_DRIVE_SLOT_MS, 0L)
+            if (!BackupScheduleCalculator.isScheduledDue(st.driveSchedule, lastSlotMs, nowMs)) {
+                return@withLock DriveAuthOutcome.Authorized("not_due")
+            }
+        }
         val json = Repo.toFullJson(
             ctx = appContext,
             list = students,
@@ -1154,7 +1176,6 @@ class AutoBackupManager(
         val hash = sha256(json)
         val prevHash = prefs.getString(KEY_LAST_DRIVE_HASH, "")
         val lastMs = prefs.getLong(KEY_LAST_DRIVE_MS, 0L)
-        val nowMs = System.currentTimeMillis()
         val elapsedMs = nowMs - lastMs
 
         if (!force) {
@@ -1166,10 +1187,6 @@ class AutoBackupManager(
                     return@withLock DriveAuthOutcome.Authorized("throttled")
                 }
             } else {
-                val lastSlotMs = prefs.getLong(KEY_LAST_DRIVE_SLOT_MS, 0L)
-                if (!BackupScheduleCalculator.isScheduledDue(st.driveSchedule, lastSlotMs, nowMs)) {
-                    return@withLock DriveAuthOutcome.Authorized("not_due")
-                }
                 if (hash == prevHash && lastMs > 0L) {
                     prefs.edit().putLong(KEY_LAST_DRIVE_SLOT_MS, nowMs).apply()
                     return@withLock DriveAuthOutcome.Authorized("unchanged")
@@ -1303,6 +1320,14 @@ class AutoBackupManager(
             return@withLock DriveAuthOutcome.Failed("disabled")
         }
 
+        val nowMs = System.currentTimeMillis()
+        if (!force && st.secondaryDriveSchedule.mode != BackupScheduleMode.ON_CHANGE) {
+            val lastSlotMs = prefs.getLong(KEY_LAST_SEC_DRIVE_SLOT_MS, 0L)
+            if (!BackupScheduleCalculator.isScheduledDue(st.secondaryDriveSchedule, lastSlotMs, nowMs)) {
+                return@withLock DriveAuthOutcome.Authorized("not_due")
+            }
+        }
+
         val json = Repo.toFullJson(
             ctx = appContext,
             list = students,
@@ -1314,7 +1339,6 @@ class AutoBackupManager(
         val hash = sha256(json)
         val prevHash = prefs.getString(KEY_LAST_SEC_DRIVE_HASH, "")
         val lastMs = prefs.getLong(KEY_LAST_SEC_DRIVE_MS, 0L)
-        val nowMs = System.currentTimeMillis()
         val elapsedMs = nowMs - lastMs
 
         if (!force) {
@@ -1322,10 +1346,6 @@ class AutoBackupManager(
                 if (hash == prevHash) return@withLock DriveAuthOutcome.Authorized("unchanged")
                 if (elapsedMs < MIN_AUTO_DRIVE_INTERVAL_MS) return@withLock DriveAuthOutcome.Authorized("throttled")
             } else {
-                val lastSlotMs = prefs.getLong(KEY_LAST_SEC_DRIVE_SLOT_MS, 0L)
-                if (!BackupScheduleCalculator.isScheduledDue(st.secondaryDriveSchedule, lastSlotMs, nowMs)) {
-                    return@withLock DriveAuthOutcome.Authorized("not_due")
-                }
                 if (hash == prevHash && lastMs > 0L) {
                     prefs.edit().putLong(KEY_LAST_SEC_DRIVE_SLOT_MS, nowMs).apply()
                     return@withLock DriveAuthOutcome.Authorized("unchanged")
@@ -1573,6 +1593,6 @@ class AutoBackupManager(
         private const val KEY_LAST_CSV_NAME = "last_csv_name"
 
         private const val MIN_AUTO_DRIVE_INTERVAL_MS = 60_000L
-        private const val MIN_AUTO_SYNC_INTERVAL_MS = 8_000L
+        private const val MIN_AUTO_SYNC_INTERVAL_MS = 20_000L
     }
 }

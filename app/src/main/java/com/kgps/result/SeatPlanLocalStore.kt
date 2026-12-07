@@ -44,12 +44,13 @@ object SeatPlanLocalStore {
             put("numeralMode", cfg.numeralMode.name)
             put("infoHorizontalInsetPt", cfg.infoHorizontalInsetPt.toDouble())
         }
-        ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .putString(CONFIG_KEY, obj.toString())
+        val encoded = obj.toString()
+        val prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        if (prefs.getString(CONFIG_KEY, null) == encoded) return
+        prefs.edit()
+            .putString(CONFIG_KEY, encoded)
             .putLong(KEY_UPDATED_AT_MS, System.currentTimeMillis())
             .apply()
-        LocalDataChangeBus.emitAreaChanged(LocalDataArea.SEAT_PLAN)
     }
 
     fun exportAllJson(ctx: Context): JSONObject {

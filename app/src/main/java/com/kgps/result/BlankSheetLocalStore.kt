@@ -53,12 +53,13 @@ object BlankSheetLocalStore {
             put("includeBarcode", cfg.includeBarcode)
             put("bottomCodeStyle", cfg.bottomCodeStyle.name)
         }
-        ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .putString(CONFIG_KEY, obj.toString())
+        val encoded = obj.toString()
+        val prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        if (prefs.getString(CONFIG_KEY, null) == encoded) return
+        prefs.edit()
+            .putString(CONFIG_KEY, encoded)
             .putLong(KEY_UPDATED_AT_MS, System.currentTimeMillis())
             .apply()
-        LocalDataChangeBus.emitAreaChanged(LocalDataArea.BLANK_SHEET)
     }
 
     fun exportAllJson(ctx: Context): JSONObject {

@@ -152,12 +152,13 @@ object AdmitCardLocalStore {
             put("signatureTitleFontPt", cfg.signatureTitleFontPt.toDouble())
             put("signatureTitleBold", cfg.signatureTitleBold)
         }
-        ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .putString(CONFIG_KEY, obj.toString())
+        val encoded = obj.toString()
+        val prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        if (prefs.getString(CONFIG_KEY, null) == encoded) return
+        prefs.edit()
+            .putString(CONFIG_KEY, encoded)
             .putLong(KEY_UPDATED_AT_MS, System.currentTimeMillis())
             .apply()
-        LocalDataChangeBus.emitAreaChanged(LocalDataArea.ADMIT_CARD)
     }
 
     fun loadConfig(ctx: Context, fallback: AdmitCardConfig): AdmitCardConfig {

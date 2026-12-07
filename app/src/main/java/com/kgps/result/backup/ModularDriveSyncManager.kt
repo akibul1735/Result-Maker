@@ -419,7 +419,6 @@ object ModularDriveSyncManager {
             put("schemaVersion", 1)
             put("reportPrefs", rpJson)
             put("appUiPrefs", Repo.exportAppUiPrefsJson(ctx))
-            put("toolUsage", DashboardToolUsageStore.exportAllJson(ctx))
             put("sheetTemplates", JSONArray().apply {
                 sheetTemplates.distinctBy { it.templateId.trim().uppercase() }.forEach { tmpl ->
                     put(SheetTemplateJson.serialize(tmpl))
@@ -593,6 +592,27 @@ object ModularDriveSyncManager {
         )
     }
 
+    fun hasLocalChunkChanges(
+        ctx: Context,
+        userId: String,
+        students: List<Student>,
+        settings: Settings,
+        reportPrefs: ReportBackupPrefs = Repo.loadReportBackupPrefs(ctx),
+        sheetTemplates: List<BlankSheetQrMeta> = SheetTemplateCache(ctx).getAll()
+    ): Boolean {
+        val localHashes = loadSyncedHashes(ctx, userId)
+        if (localHashes[MANIFEST_FILE].isNullOrBlank()) return true
+        val payloads = buildAllLocalChunks(
+            ctx = ctx,
+            students = students,
+            settings = settings,
+            reportPrefs = reportPrefs,
+            sheetTemplates = sheetTemplates
+        )
+        if (payloads.isEmpty()) return false
+        return payloads.any { localHashes[it.fileName] != it.hash }
+    }
+
     suspend fun syncChangedChunks(
         ctx: Context,
         userId: String,
@@ -604,7 +624,6 @@ object ModularDriveSyncManager {
         sheetTemplates: List<BlankSheetQrMeta> = SheetTemplateCache(ctx).getAll(),
         forceAll: Boolean = false
     ): Result<ModularSyncOutcome> = runCatching {
-        val chunksFolderId = GoogleDriveBackupClient.ensureSyncChunksFolder(accessToken).getOrThrow()
         val payloads = buildAllLocalChunks(
             ctx = ctx,
             students = students,
@@ -613,6 +632,17 @@ object ModularDriveSyncManager {
             sheetTemplates = sheetTemplates
         )
         val localHashes = loadSyncedHashes(ctx, userId).toMutableMap()
+        if (!forceAll &&
+            !localHashes[MANIFEST_FILE].isNullOrBlank() &&
+            payloads.isNotEmpty() &&
+            payloads.all { localHashes[it.fileName] == it.hash }
+        ) {
+            return@runCatching ModularSyncOutcome(
+                uploadedFiles = emptyList(),
+                totalChunksTracked = payloads.size
+            )
+        }
+        val chunksFolderId = GoogleDriveBackupClient.ensureSyncChunksFolder(accessToken).getOrThrow()
         val remoteManifestRaw = GoogleDriveBackupClient.downloadFileByNameInFolder(
             accessToken,
             chunksFolderId,

@@ -330,14 +330,21 @@ object TestimonialLocalStore {
 
     fun saveConfig(ctx: Context, cfg: TestimonialConfig) {
         val json = encodeConfigJson(cfg).toString()
-        ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
+        val bucketKey = bucketKeyFor(cfg.layoutTemplate, cfg.isCompletionMode)
+        val targetDocMode = if (cfg.isCompletionMode) "COMPLETION" else "REGULAR"
+        val prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        if (prefs.getString(LAST_TEMPLATE_KEY, null) == cfg.layoutTemplate.name &&
+            prefs.getString(LAST_DOC_MODE_KEY, null) == targetDocMode &&
+            prefs.getString(bucketKey, null) == json
+        ) {
+            return
+        }
+        prefs.edit()
             .putString(LAST_TEMPLATE_KEY, cfg.layoutTemplate.name)
-            .putString(LAST_DOC_MODE_KEY, if (cfg.isCompletionMode) "COMPLETION" else "REGULAR")
-            .putString(bucketKeyFor(cfg.layoutTemplate, cfg.isCompletionMode), json)
+            .putString(LAST_DOC_MODE_KEY, targetDocMode)
+            .putString(bucketKey, json)
             .putLong(KEY_UPDATED_AT_MS, System.currentTimeMillis())
             .apply()
-        LocalDataChangeBus.emitAreaChanged(LocalDataArea.TESTIMONIAL)
     }
 
     fun loadActiveConfig(
@@ -647,7 +654,6 @@ object TestimonialLocalStore {
         editor
             .putLong(KEY_UPDATED_AT_MS, System.currentTimeMillis())
             .apply()
-        LocalDataChangeBus.emitAreaChanged(LocalDataArea.TESTIMONIAL)
     }
 
     fun clearConfig(ctx: Context) {
@@ -662,7 +668,6 @@ object TestimonialLocalStore {
             .remove(LAST_DOC_MODE_KEY)
             .putLong(KEY_UPDATED_AT_MS, System.currentTimeMillis())
             .apply()
-        LocalDataChangeBus.emitAreaChanged(LocalDataArea.TESTIMONIAL)
     }
 
     fun exportAllJson(ctx: Context, includeAssetsBase64: Boolean = false): JSONObject {

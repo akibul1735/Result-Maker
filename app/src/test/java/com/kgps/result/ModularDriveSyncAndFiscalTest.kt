@@ -298,4 +298,18 @@ class ModularDriveSyncAndFiscalTest {
             resolveTopSyncBadgeInfo(AutoBackupStatus(lastDriveSyncMs = now - 2 * 3_600_000L), now).let { it.state to it.labelBn }
         )
     }
+
+    @Test
+    fun localDataAreaTriggersAutoSyncOnlyForEssentialData() {
+        assertTrue(LocalDataArea.MONTHLY_RETURN.triggersAutoSync)
+        assertTrue(LocalDataArea.SIGNATURES.triggersAutoSync)
+        assertTrue(LocalDataArea.TESTIMONIAL.triggersAutoSync)
+        assertTrue(LocalDataArea.ADMIT_CARD.triggersAutoSync)
+
+        assertFalse(LocalDataArea.TOOL_USAGE.triggersAutoSync)
+        assertFalse(LocalDataArea.APP_UI_PREFS.triggersAutoSync)
+        assertFalse(LocalDataArea.REPORT_PREFS.triggersAutoSync)
+        assertFalse(LocalDataArea.BLANK_SHEET.triggersAutoSync)
+        assertFalse(LocalDataArea.SEAT_PLAN.triggersAutoSync)
+    }
 }

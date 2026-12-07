@@ -110,7 +110,6 @@ object DashboardToolUsageStore {
             .putLong(KEY_LAST_PREFIX + toolId.key, nowMs)
             .putLong(KEY_UPDATED_AT_MS, nowMs)
             .apply()
-        LocalDataChangeBus.emitAreaChanged(LocalDataArea.TOOL_USAGE)
     }
 
     fun exportAllJson(context: Context): JSONObject {
