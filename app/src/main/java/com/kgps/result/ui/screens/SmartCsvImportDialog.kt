@@ -7,11 +7,11 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -41,7 +41,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -78,22 +77,24 @@ import com.kgps.result.Repo
 import com.kgps.result.Settings
 import com.kgps.result.Student
 import com.kgps.result.ai.SheetQrScanner
+import com.kgps.result.ai.SheetScanDetection
+import com.kgps.result.ai.VisionImageOptimizer
 import com.kgps.result.backup.XlsxImporter
 import com.kgps.result.bn
 import com.kgps.result.cloud.SheetTemplateCache
 import com.kgps.result.defaultSelectedColumnKeys
+import com.kgps.result.ui.components.ImageCropDialog
 import com.kgps.result.ui.theme.SlateBg
 import com.kgps.result.ui.theme.SlateMuted
 import com.kgps.result.ui.theme.SlateOutline
 import com.kgps.result.ui.theme.SlateSurfaceVariant
 import com.kgps.result.ui.theme.SlateText
-import com.kgps.result.ui.theme.TealContainer
 import com.kgps.result.ui.theme.TealDark
 import com.kgps.result.ui.theme.TealPrimary
-import com.kgps.result.ui.theme.TealSoft
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.UUID
 
 private enum class CsvImportTabMode(
     val id: String,
@@ -146,14 +147,17 @@ fun SmartCsvImportDialog(
     var promptCopiedRecently by remember { mutableStateOf(false) }
     var lastCopiedPrompt by remember { mutableStateOf("") }
 
-    // Camera / Gallery -> QR Scan + Shareable FileProvider JPEG URI
+    // Multi-Photo Camera / Gallery -> QR Scan + Shareable FileProvider JPEG URIs
     var isScanningSheet by remember { mutableStateOf(false) }
     var scannedBanner by remember { mutableStateOf<CsvScannedSheetBannerInfo?>(null) }
     var scannedWorkingDaysByTerm by remember { mutableStateOf<Map<Int, String>>(emptyMap()) }
     var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
-    var sheetPreviewBitmap by remember { mutableStateOf<Bitmap?>(null) }
-    var sheetShareUri by remember { mutableStateOf<Uri?>(null) }
+    var attachedPhotos by remember { mutableStateOf<List<AttachedSheetPhoto>>(emptyList()) }
+    var selectedPhotoId by remember { mutableStateOf<String?>(null) }
+    var documentClean by remember { mutableStateOf(true) }
     var attachImageWithShare by remember { mutableStateOf(true) }
+    var cropTargetPhotoId by remember { mutableStateOf<String?>(null) }
+    var cropPreviewBitmap by remember { mutableStateOf<Bitmap?>(null) }
 
     // External AI Bridge state (Gemini / ChatGPT)
     var installedTargets by remember { mutableStateOf(ExternalAiBridgeHelper.detectInstalledTargets(ctx)) }
@@ -175,11 +179,11 @@ fun SmartCsvImportDialog(
 
     DisposableEffect(Unit) {
         onDispose {
-            val old = sheetPreviewBitmap
-            sheetPreviewBitmap = null
-            if (old != null && !old.isRecycled) {
-                old.recycle()
+            attachedPhotos.forEach { photo ->
+                val tb = photo.thumbnail
+                if (tb != null && !tb.isRecycled) tb.recycle()
             }
+            cropPreviewBitmap?.let { if (!it.isRecycled) it.recycle() }
         }
     }
 
@@ -205,92 +209,128 @@ fun SmartCsvImportDialog(
         refreshClipboardDetection()
     }
 
-    fun clearSheetPhoto() {
-        val old = sheetPreviewBitmap
-        sheetPreviewBitmap = null
-        if (old != null && !old.isRecycled) old.recycle()
-        sheetShareUri = null
+    fun removePhoto(photoId: String) {
+        val idx = attachedPhotos.indexOfFirst { it.id == photoId }
+        val removed = attachedPhotos.getOrNull(idx)
+        val remaining = attachedPhotos.filterNot { it.id == photoId }
+        attachedPhotos = remaining
+        removed?.thumbnail?.let { if (!it.isRecycled) it.recycle() }
+        if (selectedPhotoId == photoId) {
+            selectedPhotoId = remaining.getOrNull(idx.coerceAtMost(remaining.lastIndex))?.id
+        }
+        if (remaining.isEmpty()) {
+            selectedPhotoId = null
+            scannedBanner = null
+            scannedWorkingDaysByTerm = emptyMap()
+            sharedWorkingDaysByTerm = parsedSheet.detectedWorkingDaysByTerm
+        }
+    }
+
+    fun clearAllPhotos() {
+        attachedPhotos.forEach { p ->
+            p.thumbnail?.let { if (!it.isRecycled) it.recycle() }
+        }
+        attachedPhotos = emptyList()
+        selectedPhotoId = null
         scannedBanner = null
         scannedWorkingDaysByTerm = emptyMap()
         sharedWorkingDaysByTerm = parsedSheet.detectedWorkingDaysByTerm
     }
 
-    fun scanSheetUri(uri: Uri) {
-        if (isScanningSheet) return
+    fun closeCropDialog() {
+        val old = cropPreviewBitmap
+        cropTargetPhotoId = null
+        cropPreviewBitmap = null
+        if (old != null && !old.isRecycled) old.recycle()
+    }
+
+    fun toggleDocumentClean(enabled: Boolean) {
+        if (documentClean == enabled) return
+        documentClean = enabled
+        val snapshot = attachedPhotos
+        if (snapshot.isEmpty()) return
         scope.launch {
             isScanningSheet = true
             try {
-                val (bmp, shareUri, detection, cachedMeta) = withContext(Dispatchers.IO) {
-                    val (decoded, preparedShareUri) = ExternalAiBridgeHelper.prepareShareableSheetImage(ctx, uri, 2600)
-                    if (decoded == null) {
-                        QuadScanResult(null, null, com.kgps.result.ai.SheetScanDetection(), null)
-                    } else {
-                        val det = SheetQrScanner.decodeAllFromBitmap(decoded)
-                        val offline = det.offlineQrMeta
-                        val tid = det.templateId?.trim()?.uppercase()?.takeIf { it.length >= 6 }
-                        val cached = if (offline == null && tid != null) {
-                            SheetTemplateCache(ctx).get(tid)
-                        } else null
-                        QuadScanResult(decoded, preparedShareUri, det, cached)
-                    }
+                val rebuiltMap = withContext(Dispatchers.IO) {
+                    snapshot.mapNotNull { photo ->
+                        if (photo.masterCachePath.isBlank()) return@mapNotNull null
+                        val rebuilt = ExternalAiBridgeHelper.rebuildShareFromMaster(
+                            context = ctx,
+                            masterCachePath = photo.masterCachePath,
+                            documentClean = enabled
+                        ) ?: return@mapNotNull null
+                        photo.id to rebuilt
+                    }.toMap()
                 }
-                if (bmp == null) {
-                    onError("ছবিটি পড়া যায়নি")
-                    return@launch
+                attachedPhotos = attachedPhotos.map { photo ->
+                    val upd = rebuiltMap[photo.id]
+                    if (upd != null) {
+                        val oldThumb = photo.thumbnail
+                        val updated = photo.copy(shareUri = upd.shareUri, thumbnail = upd.thumbnail)
+                        if (oldThumb != null && oldThumb !== upd.thumbnail && !oldThumb.isRecycled) {
+                            oldThumb.recycle()
+                        }
+                        updated
+                    } else photo
                 }
+                promptCopiedRecently = false
+            } finally {
+                isScanningSheet = false
+            }
+        }
+    }
 
-                val oldBmp = sheetPreviewBitmap
-                sheetPreviewBitmap = bmp
-                if (oldBmp != null && oldBmp != bmp && !oldBmp.isRecycled) {
-                    oldBmp.recycle()
-                }
-                sheetShareUri = shareUri
-                attachImageWithShare = (shareUri != null)
-
-                val offlineMeta = detection.offlineQrMeta
-                val tid = detection.templateId?.trim()?.uppercase()?.takeIf { it.length >= 6 }
-                val remoteMeta = if (offlineMeta == null && cachedMeta == null && tid != null) {
-                    runCatching { onResolveRemoteTemplate(tid) }.getOrNull()
-                } else null
-
-                val resolvedMeta = offlineMeta ?: cachedMeta ?: remoteMeta ?: detection.bestLocalMeta
-                if (resolvedMeta != null) {
-                    val nextConfig = CsvImportAssistant.configFromScannedSheetMeta(resolvedMeta, settings, promptConfig)
-                    promptConfig = nextConfig
-                    fallbackCls = resolvedMeta.cls.coerceIn(1, 20)
-                    contextSubjectKey = resolvedMeta.subjectKey?.takeIf {
-                        it.isNotBlank() && it != BlankSheetCatalog.ALL_SUBJECTS_KEY
-                    }
-                    contextTerm = resolvedMeta.term.takeIf { it in 1..3 }
-                    scannedWorkingDaysByTerm = resolvedMeta.workingDaysByTerm
-                    sharedWorkingDaysByTerm = scannedWorkingDaysByTerm + parsedSheet.detectedWorkingDaysByTerm
-
-                    val srcLabel = when {
-                        offlineMeta != null -> detection.sourceLabelBn.ifBlank { "ডান QR" }
-                        cachedMeta != null -> "${detection.sourceLabelBn.ifBlank { "বাম/নিচের QR" }} · ক্যাশ"
-                        remoteMeta != null -> "${detection.sourceLabelBn.ifBlank { "বাম/নিচের QR" }} · ক্লাউড"
-                        detection.sourceLabelBn.isNotBlank() -> detection.sourceLabelBn
-                        else -> "শীট QR"
-                    }
-                    scannedBanner = CsvScannedSheetBannerInfo(
-                        summaryBn = CsvImportAssistant.buildScannedSheetSummaryBn(resolvedMeta, settings),
-                        detection = detection,
-                        sourceLabelBn = srcLabel
+    fun rotatePhoto(photoId: String) {
+        val target = attachedPhotos.find { it.id == photoId } ?: return
+        if (target.masterCachePath.isBlank()) return
+        scope.launch {
+            isScanningSheet = true
+            try {
+                val edited = withContext(Dispatchers.IO) {
+                    ExternalAiBridgeHelper.rotateMasterInCache(
+                        context = ctx,
+                        masterCachePath = target.masterCachePath,
+                        documentClean = documentClean
                     )
-                    promptCopiedRecently = false
-                    activeTab = CsvImportTabMode.AI_BRIDGE
-                    inPreview = false
-                    Toast.makeText(ctx, "শীট শনাক্ত ($srcLabel) — ছবি ও প্রম্পট প্রস্তুত!", Toast.LENGTH_SHORT).show()
-                } else {
-                    scannedBanner = null
-                    activeTab = CsvImportTabMode.AI_BRIDGE
-                    inPreview = false
-                    val msg = if (tid != null) {
-                        "ছবি যুক্ত হয়েছে — QR আইডি ($tid) পাওয়া গেছে, তবে ক্যাশ/ক্লাউডে মেলেনি। নিচ থেকে শ্রেণি-বিষয় মিলিয়ে AI-তে পাঠান।"
-                    } else {
-                        "ছবি সংযুক্ত হয়েছে — QR কোড মেলেনি, নিচ থেকে শ্রেণি-বিষয় ঠিক করে AI-তে পাঠান।"
+                } ?: return@launch
+                try {
+                    val det = withContext(Dispatchers.Default) {
+                        SheetQrScanner.decodeAllFromBitmap(edited.decodedMasterForQr)
                     }
-                    Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show()
+                    val cropPreview = if (cropTargetPhotoId == photoId) {
+                        withContext(Dispatchers.Default) {
+                            VisionImageOptimizer.buildPreviewOrCleanBitmap(edited.decodedMasterForQr, documentClean, 1600)
+                        }
+                    } else null
+                    val hasQr = target.hasQrMatch || det.detectedCount > 0
+                    val srcLabel = target.qrSourceLabel ?: det.sourceLabelBn.takeIf { it.isNotBlank() }
+                    attachedPhotos = attachedPhotos.map { p ->
+                        if (p.id == photoId) {
+                            val oldThumb = p.thumbnail
+                            val updated = p.copy(
+                                shareUri = edited.shareUri,
+                                thumbnail = edited.thumbnail,
+                                masterCachePath = edited.masterCachePath,
+                                hasEditBackup = true,
+                                hasQrMatch = hasQr,
+                                qrSourceLabel = srcLabel
+                            )
+                            if (oldThumb != null && oldThumb !== edited.thumbnail && !oldThumb.isRecycled) {
+                                oldThumb.recycle()
+                            }
+                            updated
+                        } else p
+                    }
+                    if (cropPreview != null) {
+                        val oldPreview = cropPreviewBitmap
+                        cropPreviewBitmap = cropPreview
+                        if (oldPreview != null && !oldPreview.isRecycled) oldPreview.recycle()
+                    }
+                } finally {
+                    if (!edited.decodedMasterForQr.isRecycled) {
+                        edited.decodedMasterForQr.recycle()
+                    }
                 }
             } finally {
                 isScanningSheet = false
@@ -298,17 +338,275 @@ fun SmartCsvImportDialog(
         }
     }
 
-    // Zero-permission Photo Picker primary, with GetContent fallback
-    val sheetPhotoPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
-    ) { uri ->
-        if (uri != null) scanSheetUri(uri)
+    fun openCropPhoto(photoId: String) {
+        val target = attachedPhotos.find { it.id == photoId } ?: return
+        if (target.masterCachePath.isBlank()) return
+        selectedPhotoId = photoId
+        scope.launch {
+            val preview = withContext(Dispatchers.IO) {
+                val master = ExternalAiBridgeHelper.decodeMasterBitmapForEdit(target.masterCachePath)
+                    ?: return@withContext null
+                try {
+                    VisionImageOptimizer.buildPreviewOrCleanBitmap(master, documentClean, 1600)
+                } finally {
+                    if (!master.isRecycled) master.recycle()
+                }
+            } ?: return@launch
+            val old = cropPreviewBitmap
+            cropTargetPhotoId = photoId
+            cropPreviewBitmap = preview
+            if (old != null && !old.isRecycled) old.recycle()
+        }
     }
 
-    val sheetGalleryFallback = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent()
-    ) { uri ->
-        if (uri != null) scanSheetUri(uri)
+    fun applyCropPhoto(photoId: String, leftFrac: Float, topFrac: Float, rightFrac: Float, bottomFrac: Float) {
+        val target = attachedPhotos.find { it.id == photoId } ?: return
+        closeCropDialog()
+        if (target.masterCachePath.isBlank()) return
+        scope.launch {
+            isScanningSheet = true
+            try {
+                val edited = withContext(Dispatchers.IO) {
+                    ExternalAiBridgeHelper.cropMasterInCache(
+                        context = ctx,
+                        masterCachePath = target.masterCachePath,
+                        leftFrac = leftFrac,
+                        topFrac = topFrac,
+                        rightFrac = rightFrac,
+                        bottomFrac = bottomFrac,
+                        documentClean = documentClean
+                    )
+                } ?: return@launch
+                try {
+                    val det = withContext(Dispatchers.Default) {
+                        SheetQrScanner.decodeAllFromBitmap(edited.decodedMasterForQr)
+                    }
+                    val hasQr = target.hasQrMatch || det.detectedCount > 0
+                    val srcLabel = target.qrSourceLabel ?: det.sourceLabelBn.takeIf { it.isNotBlank() }
+                    attachedPhotos = attachedPhotos.map { p ->
+                        if (p.id == photoId) {
+                            val oldThumb = p.thumbnail
+                            val updated = p.copy(
+                                shareUri = edited.shareUri,
+                                thumbnail = edited.thumbnail,
+                                masterCachePath = edited.masterCachePath,
+                                hasEditBackup = true,
+                                hasQrMatch = hasQr,
+                                qrSourceLabel = srcLabel
+                            )
+                            if (oldThumb != null && oldThumb !== edited.thumbnail && !oldThumb.isRecycled) {
+                                oldThumb.recycle()
+                            }
+                            updated
+                        } else p
+                    }
+                } finally {
+                    if (!edited.decodedMasterForQr.isRecycled) {
+                        edited.decodedMasterForQr.recycle()
+                    }
+                }
+            } finally {
+                isScanningSheet = false
+            }
+        }
+    }
+
+    fun restorePhoto(photoId: String) {
+        val target = attachedPhotos.find { it.id == photoId } ?: return
+        if (target.originalCachePath.isBlank()) return
+        scope.launch {
+            isScanningSheet = true
+            try {
+                val rebuilt = withContext(Dispatchers.IO) {
+                    ExternalAiBridgeHelper.rebuildShareFromMaster(
+                        context = ctx,
+                        masterCachePath = target.originalCachePath,
+                        documentClean = documentClean
+                    )
+                } ?: return@launch
+                val preview = if (cropTargetPhotoId == photoId) {
+                    withContext(Dispatchers.IO) {
+                        val orig = ExternalAiBridgeHelper.decodeMasterBitmapForEdit(target.originalCachePath)
+                            ?: return@withContext null
+                        try {
+                            VisionImageOptimizer.buildPreviewOrCleanBitmap(orig, documentClean, 1600)
+                        } finally {
+                            if (!orig.isRecycled) orig.recycle()
+                        }
+                    }
+                } else null
+                attachedPhotos = attachedPhotos.map { p ->
+                    if (p.id == photoId) {
+                        val oldThumb = p.thumbnail
+                        val updated = p.copy(
+                            shareUri = rebuilt.shareUri,
+                            thumbnail = rebuilt.thumbnail,
+                            masterCachePath = target.originalCachePath,
+                            hasEditBackup = false
+                        )
+                        if (oldThumb != null && oldThumb !== rebuilt.thumbnail && !oldThumb.isRecycled) {
+                            oldThumb.recycle()
+                        }
+                        updated
+                    } else p
+                }
+                if (preview != null) {
+                    val old = cropPreviewBitmap
+                    cropPreviewBitmap = preview
+                    if (old != null && !old.isRecycled) old.recycle()
+                }
+            } finally {
+                isScanningSheet = false
+            }
+        }
+    }
+
+    fun addAndScanSheetUris(uris: List<Uri>) {
+        if (uris.isEmpty() || isScanningSheet) return
+        val remainingSlots = (ExternalAiBridgeHelper.MAX_ATTACHED_PHOTOS - attachedPhotos.size).coerceAtLeast(0)
+        if (remainingSlots == 0) {
+            Toast.makeText(
+                ctx,
+                "সর্বোচ্চ ${bn(ExternalAiBridgeHelper.MAX_ATTACHED_PHOTOS.toString())}টি ছবি যুক্ত করা যাবে",
+                Toast.LENGTH_SHORT
+            ).show()
+            return
+        }
+        val targetUris = uris.take(remainingSlots)
+        val skippedCount = uris.size - targetUris.size
+
+        scope.launch {
+            isScanningSheet = true
+            try {
+                val results = withContext(Dispatchers.IO) {
+                    val templateCache = SheetTemplateCache(ctx)
+                    targetUris.mapNotNull { sourceUri ->
+                        val prepared = ExternalAiBridgeHelper.prepareShareableSheetImage(
+                            context = ctx,
+                            sourceUri = sourceUri,
+                            maxDim = 2400,
+                            documentClean = documentClean
+                        ) ?: return@mapNotNull null
+                        try {
+                            val det = SheetQrScanner.decodeAllFromBitmap(prepared.fullBitmapForQr)
+                            val offline = det.offlineQrMeta
+                            val tid = det.templateId?.trim()?.uppercase()?.takeIf { it.length >= 6 }
+                            val cached = if (offline == null && tid != null) {
+                                templateCache.get(tid)
+                            } else null
+                            ProcessedPhotoScan(
+                                shareUri = prepared.shareUri,
+                                thumbnail = prepared.thumbnail,
+                                masterCachePath = prepared.masterCachePath,
+                                originalCachePath = prepared.originalCachePath,
+                                detection = det,
+                                cachedMeta = cached
+                            )
+                        } finally {
+                            if (!prepared.fullBitmapForQr.isRecycled) {
+                                prepared.fullBitmapForQr.recycle()
+                            }
+                        }
+                    }
+                }
+
+                if (results.isEmpty()) {
+                    onError("নির্বাচিত ছবি পড়া যায়নি")
+                    return@launch
+                }
+
+                // Resolve QR metadata (prefer already resolved if not overwritten, or first found in batch)
+                var bestMeta: BlankSheetQrMeta? = null
+                var bestDet: SheetScanDetection? = null
+                var bestSourceLabel = ""
+
+                val newPhotos = mutableListOf<AttachedSheetPhoto>()
+                for (item in results) {
+                    val det = item.detection
+                    val offlineMeta = det.offlineQrMeta
+                    val tid = det.templateId?.trim()?.uppercase()?.takeIf { it.length >= 6 }
+                    val remoteMeta = if (offlineMeta == null && item.cachedMeta == null && tid != null && bestMeta == null) {
+                        runCatching { onResolveRemoteTemplate(tid) }.getOrNull()
+                    } else null
+                    val meta = offlineMeta ?: item.cachedMeta ?: remoteMeta ?: det.bestLocalMeta
+                    val hasQr = meta != null
+                    val srcLabel = if (hasQr) {
+                        when {
+                            offlineMeta != null -> det.sourceLabelBn.ifBlank { "ডান QR" }
+                            item.cachedMeta != null -> "${det.sourceLabelBn.ifBlank { "বাম/নিচের QR" }} · ক্যাশ"
+                            remoteMeta != null -> "${det.sourceLabelBn.ifBlank { "বাম/নিচের QR" }} · ক্লাউড"
+                            det.sourceLabelBn.isNotBlank() -> det.sourceLabelBn
+                            else -> "শীট QR"
+                        }
+                    } else null
+
+                    if (hasQr && bestMeta == null) {
+                        bestMeta = meta
+                        bestDet = det
+                        bestSourceLabel = srcLabel.orEmpty()
+                    }
+                    newPhotos += AttachedSheetPhoto(
+                        id = UUID.randomUUID().toString(),
+                        shareUri = item.shareUri,
+                        thumbnail = item.thumbnail,
+                        masterCachePath = item.masterCachePath,
+                        originalCachePath = item.originalCachePath,
+                        hasEditBackup = false,
+                        hasQrMatch = hasQr,
+                        qrSourceLabel = srcLabel
+                    )
+                }
+
+                attachedPhotos = attachedPhotos + newPhotos
+                if (selectedPhotoId == null && newPhotos.isNotEmpty()) {
+                    selectedPhotoId = newPhotos.first().id
+                }
+                attachImageWithShare = true
+                activeTab = CsvImportTabMode.AI_BRIDGE
+                inPreview = false
+
+                if (bestMeta != null && bestDet != null) {
+                    val nextConfig = CsvImportAssistant.configFromScannedSheetMeta(bestMeta, settings, promptConfig)
+                    promptConfig = nextConfig
+                    fallbackCls = bestMeta.cls.coerceIn(1, 20)
+                    contextSubjectKey = bestMeta.subjectKey?.takeIf {
+                        it.isNotBlank() && it != BlankSheetCatalog.ALL_SUBJECTS_KEY
+                    }
+                    contextTerm = bestMeta.term.takeIf { it in 1..3 }
+                    scannedWorkingDaysByTerm = bestMeta.workingDaysByTerm
+                    sharedWorkingDaysByTerm = scannedWorkingDaysByTerm + parsedSheet.detectedWorkingDaysByTerm
+                    scannedBanner = CsvScannedSheetBannerInfo(
+                        summaryBn = CsvImportAssistant.buildScannedSheetSummaryBn(bestMeta, settings),
+                        detection = bestDet,
+                        sourceLabelBn = bestSourceLabel
+                    )
+                    promptCopiedRecently = false
+                }
+
+                val limitNote = if (skippedCount > 0) " (সর্বোচ্চ সীমায় ${bn(skippedCount.toString())}টি বাদ)" else ""
+                val msg = when {
+                    bestMeta != null -> "${bn(newPhotos.size.toString())}টি ছবি যুক্ত — QR শনাক্ত ($bestSourceLabel)!$limitNote"
+                    scannedBanner != null -> "আরও ${bn(newPhotos.size.toString())}টি ছবি যুক্ত (মোট ${bn(attachedPhotos.size.toString())}টি)$limitNote"
+                    else -> "${bn(newPhotos.size.toString())}টি ছবি যুক্ত হয়েছে (QR না থাকলে নিচ থেকে শ্রেণি-বিষয় ঠিক করুন)$limitNote"
+                }
+                Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show()
+            } finally {
+                isScanningSheet = false
+            }
+        }
+    }
+
+    // Multi-select zero-permission Photo Picker primary, with OpenMultipleDocuments fallback
+    val sheetMultiPhotoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickMultipleVisualMedia(ExternalAiBridgeHelper.MAX_ATTACHED_PHOTOS)
+    ) { uris ->
+        if (uris.isNotEmpty()) addAndScanSheetUris(uris)
+    }
+
+    val sheetMultiGalleryFallback = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        if (uris.isNotEmpty()) addAndScanSheetUris(uris)
     }
 
     val sheetCameraLauncher = rememberLauncherForActivityResult(
@@ -316,7 +614,7 @@ fun SmartCsvImportDialog(
     ) { success ->
         val uri = pendingCameraUri
         if (success && uri != null) {
-            scanSheetUri(uri)
+            addAndScanSheetUris(listOf(uri))
         }
     }
 
@@ -331,9 +629,9 @@ fun SmartCsvImportDialog(
     }
     val launchSheetGallery: () -> Unit = {
         runCatching {
-            sheetPhotoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            sheetMultiPhotoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
         }.onFailure {
-            runCatching { sheetGalleryFallback.launch("image/*") }
+            runCatching { sheetMultiGalleryFallback.launch(arrayOf("image/*")) }
                 .onFailure { err -> onError("গ্যালারি খোলা যায়নি: ${err.message ?: "ত্রুটি"}") }
         }
     }
@@ -531,10 +829,10 @@ fun SmartCsvImportDialog(
                     .navigationBarsPadding()
                     .imePadding()
             ) {
-                // Edge-to-edge spacious Material 3 header + 3-Tab Mode Switcher
+                // Compact Material 3 Header + Slim 3-Mode Tab Bar
                 Surface(
                     color = Color.White,
-                    shadowElevation = 2.dp
+                    shadowElevation = 1.dp
                 ) {
                     Column(
                         modifier = Modifier
@@ -544,104 +842,94 @@ fun SmartCsvImportDialog(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(start = if (inPreview) 6.dp else 16.dp, end = 8.dp, top = 8.dp, bottom = 6.dp),
+                                .padding(start = if (inPreview) 4.dp else 12.dp, end = 4.dp, top = 4.dp, bottom = 2.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 modifier = Modifier.weight(1f)
                             ) {
                                 if (inPreview) {
                                     IconButton(
                                         onClick = { inPreview = false },
                                         modifier = Modifier
-                                            .minimumInteractiveComponentSize()
+                                            .size(40.dp)
                                             .testTag("csv_preview_back_btn")
                                     ) {
                                         Icon(
                                             Icons.AutoMirrored.Rounded.ArrowBack,
                                             contentDescription = "পেছনে যান",
-                                            tint = SlateText
+                                            tint = SlateText,
+                                            modifier = Modifier.size(20.dp)
                                         )
                                     }
                                 } else {
-                                    Surface(
-                                        color = TealSoft,
-                                        shape = RoundedCornerShape(10.dp),
-                                        modifier = Modifier.size(38.dp)
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Icon(
-                                                Icons.Rounded.AutoAwesome,
-                                                contentDescription = null,
-                                                tint = TealPrimary,
-                                                modifier = Modifier.size(20.dp)
-                                            )
-                                        }
-                                    }
+                                    Icon(
+                                        Icons.Rounded.AutoAwesome,
+                                        contentDescription = null,
+                                        tint = TealPrimary,
+                                        modifier = Modifier.size(19.dp)
+                                    )
                                 }
                                 Column {
                                     Text(
                                         if (inPreview) "ভ্যালিডেশন ও চূড়ান্ত প্রিভিউ" else "স্মার্ট AI ও CSV ইমপোর্ট",
                                         fontWeight = FontWeight.Bold,
-                                        fontSize = 17.sp,
-                                        color = SlateText,
+                                        fontSize = 15.5.sp,
+                                        color = TealDark,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
-                                    Text(
-                                        when {
-                                            inPreview -> "${bn(validationReport.totalRows.toString())} জন শিক্ষার্থী যাচাইকৃত"
-                                            scannedBanner != null -> scannedBanner!!.summaryBn
-                                            else -> "ক্যামেরা · Gemini / ChatGPT · এক্সেল"
-                                        },
-                                        fontSize = 11.5.sp,
-                                        color = if (scannedBanner != null) TealDark else SlateMuted,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
+                                    if (inPreview) {
+                                        Text(
+                                            "${bn(validationReport.totalRows.toString())} জন শিক্ষার্থী যাচাইকৃত",
+                                            fontSize = 11.sp,
+                                            color = SlateMuted,
+                                            maxLines = 1
+                                        )
+                                    }
                                 }
                             }
                             IconButton(
                                 onClick = onDismiss,
                                 modifier = Modifier
-                                    .minimumInteractiveComponentSize()
+                                    .size(40.dp)
                                     .testTag("csv_dialog_close_btn")
                             ) {
-                                Icon(Icons.Rounded.Close, contentDescription = "বন্ধ করুন", tint = SlateText)
+                                Icon(Icons.Rounded.Close, contentDescription = "বন্ধ করুন", tint = SlateText, modifier = Modifier.size(20.dp))
                             }
                         }
 
                         if (!inPreview) {
                             Surface(
                                 color = SlateSurfaceVariant,
-                                shape = RoundedCornerShape(12.dp),
+                                shape = RoundedCornerShape(10.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 6.dp)
+                                    .padding(horizontal = 12.dp, vertical = 4.dp)
                             ) {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(4.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        .padding(3.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
                                 ) {
                                     CsvImportTabMode.entries.forEach { tab ->
                                         val selected = activeTab == tab
                                         Surface(
                                             color = if (selected) TealPrimary else Color.Transparent,
-                                            shape = RoundedCornerShape(9.dp),
+                                            shape = RoundedCornerShape(8.dp),
                                             modifier = Modifier
                                                 .weight(1f)
-                                                .heightIn(min = 42.dp)
-                                                .clip(RoundedCornerShape(9.dp))
+                                                .heightIn(min = 36.dp)
+                                                .clip(RoundedCornerShape(8.dp))
                                                 .testTag("csv_mode_tab_${tab.id}")
                                                 .clickable { activeTab = tab }
                                         ) {
                                             Row(
-                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
                                                 horizontalArrangement = Arrangement.Center,
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
@@ -649,9 +937,9 @@ fun SmartCsvImportDialog(
                                                     tab.icon,
                                                     contentDescription = null,
                                                     tint = if (selected) Color.White else SlateMuted,
-                                                    modifier = Modifier.size(15.dp)
+                                                    modifier = Modifier.size(14.dp)
                                                 )
-                                                Spacer(Modifier.width(5.dp))
+                                                Spacer(Modifier.width(4.dp))
                                                 Text(
                                                     tab.labelBn,
                                                     fontSize = 11.5.sp,
@@ -728,8 +1016,9 @@ fun SmartCsvImportDialog(
                                     settings = settings,
                                     isScanningSheet = isScanningSheet,
                                     scannedBanner = scannedBanner,
-                                    sheetPreviewBitmap = sheetPreviewBitmap,
-                                    sheetShareUri = sheetShareUri,
+                                    attachedPhotos = attachedPhotos,
+                                    selectedPhotoId = selectedPhotoId,
+                                    documentClean = documentClean,
                                     attachImageWithShare = attachImageWithShare,
                                     onAttachImageToggle = { attachImageWithShare = it },
                                     installedTargets = installedTargets,
@@ -739,21 +1028,32 @@ fun SmartCsvImportDialog(
                                     detectedClipboardRowCount = detectedClipboardRowCount,
                                     onScanCamera = launchSheetCamera,
                                     onScanGallery = launchSheetGallery,
-                                    onClearSheetPhoto = ::clearSheetPhoto,
+                                    onSelectPhoto = { selectedPhotoId = it },
+                                    onToggleDocumentClean = ::toggleDocumentClean,
+                                    onRotatePhoto = ::rotatePhoto,
+                                    onOpenCropPhoto = ::openCropPhoto,
+                                    onRestorePhoto = ::restorePhoto,
+                                    onRemovePhoto = ::removePhoto,
+                                    onClearAllPhotos = ::clearAllPhotos,
                                     onConfigChange = {
                                         promptConfig = it
                                         promptCopiedRecently = false
                                     },
-                                    onLaunchExternalAi = { target, promptText ->
-                                        lastCopiedPrompt = promptText
+                                    onLaunchExternalAi = { target, basePrompt ->
+                                        val uris = attachedPhotos.map { it.shareUri }
+                                        val effectivePrompt = ExternalAiBridgeHelper.buildPromptWithPhotoCount(
+                                            basePrompt,
+                                            if (attachImageWithShare) uris.size else 0
+                                        )
+                                        lastCopiedPrompt = effectivePrompt
                                         promptCopiedRecently = true
                                         val res = ExternalAiBridgeHelper.launchExternalAi(
                                             context = ctx,
                                             clipboard = clipboard,
-                                            promptText = promptText,
-                                            imageUri = sheetShareUri,
+                                            promptText = basePrompt,
+                                            imageUris = uris,
                                             target = target,
-                                            attachImage = attachImageWithShare
+                                            attachImages = attachImageWithShare
                                         )
                                         if (res.launched) {
                                             awaitingAiReturnFrom = target
@@ -869,28 +1169,29 @@ fun SmartCsvImportDialog(
                     }
                 }
 
-                // Clean Pinned Bottom Action Bar (shown only when in Preview or when valid rows exist to preview)
+                // Compact Bottom Action Bar
                 if (inPreview || parsedRows.size >= 2) {
                     HorizontalDivider(color = SlateOutline)
-                    Surface(color = Color.White, shadowElevation = 4.dp) {
+                    Surface(color = Color.White, shadowElevation = 3.dp) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                                .padding(horizontal = 12.dp, vertical = 7.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             if (inPreview) {
                                 OutlinedButton(
                                     onClick = { inPreview = false },
-                                    shape = RoundedCornerShape(12.dp),
+                                    shape = RoundedCornerShape(10.dp),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                                     modifier = Modifier
-                                        .heightIn(min = 48.dp)
+                                        .heightIn(min = 42.dp)
                                         .testTag("csv_prev_step_btn")
                                 ) {
-                                    Text("← ফিরে যান", fontSize = 13.sp)
+                                    Text("← ফিরে যান", fontSize = 12.5.sp)
                                 }
-                                Spacer(Modifier.width(10.dp))
+                                Spacer(Modifier.width(8.dp))
                                 val selectedValidCount = finalSummary?.let { it.addedCount + it.updatedCount } ?: 0
                                 val canSave = finalSummary != null &&
                                     !validationReport.hasMissingRollOrNameMapping &&
@@ -899,10 +1200,11 @@ fun SmartCsvImportDialog(
                                     onClick = { if (finalSummary != null) onImported(finalSummary) },
                                     enabled = canSave,
                                     colors = ButtonDefaults.buttonColors(containerColor = TealPrimary),
-                                    shape = RoundedCornerShape(12.dp),
+                                    shape = RoundedCornerShape(10.dp),
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                                     modifier = Modifier
                                         .weight(1f)
-                                        .heightIn(min = 48.dp)
+                                        .heightIn(min = 42.dp)
                                         .testTag("csv_confirm_import_btn")
                                 ) {
                                     Text(
@@ -911,35 +1213,29 @@ fun SmartCsvImportDialog(
                                         } else {
                                             "চূড়ান্ত সেভ"
                                         },
-                                        fontSize = 14.sp,
+                                        fontSize = 13.sp,
                                         fontWeight = FontWeight.Bold
                                     )
                                 }
                             } else {
                                 val dataRowCount = (parsedRows.size - 1).coerceAtLeast(0)
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        "✓ ${bn(dataRowCount.toString())}টি সারি প্রস্তুত",
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = TealDark
-                                    )
-                                    Text(
-                                        "প্রিভিউ দেখে চূড়ান্ত সেভ করুন",
-                                        fontSize = 11.sp,
-                                        color = SlateMuted
-                                    )
-                                }
-                                Spacer(Modifier.width(10.dp))
+                                Text(
+                                    "✓ ${bn(dataRowCount.toString())}টি সারি প্রস্তুত",
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = TealDark,
+                                    modifier = Modifier.weight(1f)
+                                )
                                 Button(
                                     onClick = { inPreview = true },
                                     colors = ButtonDefaults.buttonColors(containerColor = TealPrimary),
-                                    shape = RoundedCornerShape(12.dp),
+                                    shape = RoundedCornerShape(10.dp),
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                                     modifier = Modifier
-                                        .heightIn(min = 48.dp)
+                                        .heightIn(min = 42.dp)
                                         .testTag("csv_next_to_preview_btn")
                                 ) {
-                                    Text("প্রিভিউ ও সেভ →", fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
+                                    Text("প্রিভিউ ও সেভ →", fontSize = 13.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
                         }
@@ -947,12 +1243,27 @@ fun SmartCsvImportDialog(
                 }
             }
         }
+        val targetCropId = cropTargetPhotoId
+        val targetCropBmp = cropPreviewBitmap
+        if (targetCropId != null && targetCropBmp != null) {
+            val targetPhoto = attachedPhotos.find { it.id == targetCropId }
+            ImageCropDialog(
+                bitmap = targetCropBmp,
+                canRestoreOriginal = targetPhoto?.hasEditBackup == true,
+                onRotate90 = { rotatePhoto(targetCropId) },
+                onRestoreOriginal = { restorePhoto(targetCropId) },
+                onApplyCrop = { l, t, r, b -> applyCropPhoto(targetCropId, l, t, r, b) },
+                onDismiss = { closeCropDialog() }
+            )
+        }
     }
 }
 
-private data class QuadScanResult(
-    val bitmap: Bitmap?,
-    val shareUri: Uri?,
-    val detection: com.kgps.result.ai.SheetScanDetection,
+private data class ProcessedPhotoScan(
+    val shareUri: Uri,
+    val thumbnail: Bitmap,
+    val masterCachePath: String,
+    val originalCachePath: String,
+    val detection: SheetScanDetection,
     val cachedMeta: BlankSheetQrMeta?
 )

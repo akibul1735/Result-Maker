@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
@@ -25,6 +26,7 @@ import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material3.AlertDialog
@@ -56,6 +58,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kgps.result.ai.DiscoveredGeminiModel
 import com.kgps.result.ai.GeminiApiConfig
+import com.kgps.result.ai.GeminiQuotaTracker
+import com.kgps.result.ai.ModelRateUsageSnapshot
 import com.kgps.result.bn
 import com.kgps.result.ui.theme.AmberBg
 import com.kgps.result.ui.theme.AmberBorder
@@ -82,6 +86,8 @@ fun OrderedThreeModelsCard(
     onSetModelSlot: (slotIndex: Int, modelId: String?) -> Unit,
     onMoveModelSlot: (index: Int, delta: Int) -> Unit,
     onRequestFetchLiveModels: (() -> Unit)? = null,
+    modelUsageById: Map<String, ModelRateUsageSnapshot> = emptyMap(),
+    onSetModelRpmLimit: ((modelId: String, newLimit: Int?) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     var editingSlotIndex by remember { mutableStateOf<Int?>(null) }
@@ -108,16 +114,16 @@ fun OrderedThreeModelsCard(
             )
             Column(Modifier.weight(1f)) {
                 Text(
-                    text = "নির্বাচিত মডেলের ক্রম",
+                    text = "নির্বাচিত মডেলের ক্রম ও মিনিট-লিমিট",
                     fontWeight = FontWeight.Bold,
                     fontSize = 13.sp,
                     color = SlateText
                 )
                 Text(
-                    text = "১ম মডেল ব্যস্ত বা ত্রুটি দিলে ২য় ও ৩য় মডেলে চেষ্টা করবে",
-                    fontSize = 10.5.sp,
+                    text = "ডিফল্ট: Flash Lite = ৬/মি. · Flash = ৩/মি. · অন্যান্য = ২/মি. (পরিবর্তনযোগ্য)",
+                    fontSize = 10.sp,
                     color = SlateMuted,
-                    lineHeight = 14.sp
+                    lineHeight = 13.5.sp
                 )
             }
             Surface(
@@ -162,6 +168,7 @@ fun OrderedThreeModelsCard(
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
+                    Column(Modifier.fillMaxWidth()) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -270,6 +277,123 @@ fun OrderedThreeModelsCard(
                                 )
                             }
                         }
+                    }
+
+                    if (isFilled && modelId != null && onSetModelRpmLimit != null) {
+                        val snap = modelUsageById[modelId]
+                        val defLim = snap?.defaultRpmLimit ?: GeminiQuotaTracker.defaultRpmLimitForModel(modelId)
+                        val effLim = snap?.effectiveRpmLimit ?: defLim
+                        val isCustomLim = snap?.isCustomRpmLimit == true || effLim != defLim
+                        val rpmUsed = snap?.rpmUsedLastMinute ?: 0
+                        val dailyReq = snap?.dailyRequests ?: 0
+                        val lastTok = snap?.lastTotalTokens ?: 0
+
+                        HorizontalDivider(color = SlateOutline.copy(alpha = 0.45f))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 9.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                Text(
+                                    text = buildString {
+                                        append("মিনিট সীমা: ${bn(effLim.toString())}/মি. ")
+                                        append(if (isCustomLim) "(কাস্টম)" else "(ডিফল্ট)")
+                                    },
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (isCustomLim) AmberNotice else TealDark
+                                )
+                                val usageLine = buildString {
+                                    append("ব্যবহার: ${bn(rpmUsed.toString())}/${bn(effLim.toString())} মি.")
+                                    if (dailyReq > 0) append(" · আজ ${bn(dailyReq.toString())}")
+                                    if (lastTok > 0) {
+                                        val tokStr = if (lastTok >= 1000) {
+                                            "${bn(String.format("%.1f", lastTok / 1000.0))}K"
+                                        } else bn(lastTok.toString())
+                                        append(" · শেষ $tokStr টোকেন")
+                                    }
+                                }
+                                Text(
+                                    text = usageLine,
+                                    fontSize = 9.5.sp,
+                                    color = SlateMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+
+                            if (isCustomLim) {
+                                Surface(
+                                    color = Color.White,
+                                    border = BorderStroke(1.dp, SlateOutline),
+                                    shape = RoundedCornerShape(6.dp),
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .clickable { onSetModelRpmLimit(modelId, null) }
+                                        .testTag("model_rpm_reset_$slotIdx")
+                                ) {
+                                    Text(
+                                        text = "ডিফল্ট",
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = TealDark,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 5.dp)
+                                    )
+                                }
+                            }
+
+                            Surface(
+                                color = Color.White,
+                                border = BorderStroke(1.dp, SlateOutline),
+                                shape = RoundedCornerShape(7.dp)
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Surface(
+                                        color = Color.Transparent,
+                                        modifier = Modifier
+                                            .size(32.dp)
+                                            .clickable(enabled = effLim > GeminiQuotaTracker.MIN_CUSTOM_RPM) {
+                                                onSetModelRpmLimit(modelId, effLim - 1)
+                                            }
+                                            .testTag("model_rpm_dec_$slotIdx")
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.Remove,
+                                            contentDescription = "$modelId মিনিট সীমা কমান",
+                                            tint = if (effLim > GeminiQuotaTracker.MIN_CUSTOM_RPM) SlateText else SlateOutline,
+                                            modifier = Modifier.padding(7.dp).size(15.dp)
+                                        )
+                                    }
+                                    Text(
+                                        text = bn(effLim.toString()),
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = TealDark,
+                                        modifier = Modifier.padding(horizontal = 4.dp)
+                                    )
+                                    Surface(
+                                        color = Color.Transparent,
+                                        modifier = Modifier
+                                            .size(32.dp)
+                                            .clickable(enabled = effLim < GeminiQuotaTracker.MAX_CUSTOM_RPM) {
+                                                onSetModelRpmLimit(modelId, effLim + 1)
+                                            }
+                                            .testTag("model_rpm_inc_$slotIdx")
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.Add,
+                                            contentDescription = "$modelId মিনিট সীমা বাড়ান",
+                                            tint = if (effLim < GeminiQuotaTracker.MAX_CUSTOM_RPM) TealPrimary else SlateOutline,
+                                            modifier = Modifier.padding(7.dp).size(15.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                     }
                 }
             }

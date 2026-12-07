@@ -87,4 +87,23 @@ class ExternalAiBridgeHelperTest {
             tmpDir.deleteRecursively()
         }
     }
+
+    @Test
+    fun `buildPromptWithPhotoCount adds multi-page guidance only for 2 or more photos`() {
+        val cfg = CsvPromptConfig(
+            module = CsvImportModule.TERM_MARKS,
+            targetCls = 4,
+            targetTerm = 1
+        )
+        val basePrompt = CsvImportAssistant.buildAiPrompt(cfg, Settings())
+
+        assertTrue(ExternalAiBridgeHelper.buildPromptWithPhotoCount(basePrompt, 0) == basePrompt)
+        assertTrue(ExternalAiBridgeHelper.buildPromptWithPhotoCount(basePrompt, 1) == basePrompt)
+
+        val multiPrompt = ExternalAiBridgeHelper.buildPromptWithPhotoCount(basePrompt, 3)
+        assertTrue(multiPrompt.contains("মোট ৩টি পাতার ছবি সংযুক্ত আছে"))
+        assertTrue(multiPrompt.contains(basePrompt))
+        assertFalse(ExternalAiBridgeHelper.looksLikeExtractableTableOrCsv(multiPrompt, multiPrompt))
+        assertFalse(ExternalAiBridgeHelper.looksLikeExtractableTableOrCsv(multiPrompt, ""))
+    }
 }

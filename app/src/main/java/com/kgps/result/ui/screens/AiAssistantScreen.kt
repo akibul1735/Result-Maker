@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -136,6 +137,9 @@ import com.kgps.result.ai.ExtractedClassSheet
 import com.kgps.result.ai.ExtractedMarksheet
 import com.kgps.result.ai.FieldConfidence
 import com.kgps.result.ai.GeminiApiConfig
+import com.kgps.result.ai.GeminiQuotaTracker
+import com.kgps.result.ai.ModelRateUsageSnapshot
+import com.kgps.result.ai.MultiPageScanQueue
 import com.kgps.result.ai.RowValidationReport
 import com.kgps.result.ai.ScannedStudentRow
 import com.kgps.result.ai.validateScannedStudentRow
@@ -187,6 +191,8 @@ fun AiAssistantScreen(
     newModelIds: Set<String> = emptySet(),
     refreshingModels: Boolean = false,
     modelsError: String? = null,
+    modelUsageById: Map<String, ModelRateUsageSnapshot> = emptyMap(),
+    onSetModelRpmLimit: (String, Int?) -> Unit = { _, _ -> },
     onToggleOrderedModel: (String) -> Unit = {},
     onRefreshModels: () -> Unit = {},
     onSetOrderedModelSlot: (Int, String?) -> Unit = { _, _ -> },
@@ -201,6 +207,10 @@ fun AiAssistantScreen(
     onSendChat: (String) -> Unit,
     onOpenCsvImport: () -> Unit,
     onPickMarksheetUri: (Uri) -> Unit,
+    onPickMarksheetUris: (List<Uri>) -> Unit = { uris -> uris.firstOrNull()?.let(onPickMarksheetUri) },
+    onFocusQueuedPage: (String) -> Unit = {},
+    onRemoveQueuedPage: (String) -> Unit = {},
+    onCancelScanQueue: () -> Unit = {},
     onClearImage: () -> Unit,
     onToggleDocumentEnhance: (Boolean) -> Unit = {},
     onRotateImage: () -> Unit = {},
@@ -321,15 +331,15 @@ fun AiAssistantScreen(
     }
 
     val photoPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent()
-    ) { uri ->
-        if (uri != null) onPickMarksheetUri(uri)
+        contract = ActivityResultContracts.PickMultipleVisualMedia(MultiPageScanQueue.MAX_QUEUED_PAGES)
+    ) { uris ->
+        if (uris.isNotEmpty()) onPickMarksheetUris(uris)
     }
 
     val fallbackDocumentPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri != null) onPickMarksheetUri(uri)
+        contract = ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        if (uris.isNotEmpty()) onPickMarksheetUris(uris)
     }
 
     val cameraLauncher = rememberLauncherForActivityResult(
@@ -337,7 +347,7 @@ fun AiAssistantScreen(
     ) { success ->
         val uri = pendingCameraUri
         if (success && uri != null) {
-            onPickMarksheetUri(uri)
+            onPickMarksheetUris(listOf(uri))
         }
     }
 
@@ -445,15 +455,39 @@ fun AiAssistantScreen(
                                 tint = TealPrimary,
                                 modifier = Modifier.size(14.dp)
                             )
-                            Text(
-                                text = "১ম: ${orderedModels.first()} · ক্রম ${bn(orderedModels.size.toString())}/৩",
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = TealDark,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
-                            )
+                            val primaryId = orderedModels.first()
+                            val primarySnap = modelUsageById[primaryId]
+                            val effRpm = primarySnap?.effectiveRpmLimit ?: GeminiQuotaTracker.defaultRpmLimitForModel(primaryId)
+                            val rpmUsed = primarySnap?.rpmUsedLastMinute ?: 0
+                            val dailyReq = primarySnap?.dailyRequests ?: 0
+                            val lastTok = primarySnap?.lastTotalTokens ?: 0
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                Text(
+                                    text = "১ম: $primaryId · ক্রম ${bn(orderedModels.size.toString())}/৩",
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = TealDark,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                val meterLine = buildString {
+                                    append("মি. সীমা ${bn(rpmUsed.toString())}/${bn(effRpm.toString())}")
+                                    if (dailyReq > 0) append(" · আজ ${bn(dailyReq.toString())}")
+                                    if (lastTok > 0) {
+                                        val tokStr = if (lastTok >= 1000) {
+                                            "${bn(String.format("%.1f", lastTok / 1000.0))}K"
+                                        } else bn(lastTok.toString())
+                                        append(" · শেষ $tokStr টোকেন")
+                                    }
+                                }
+                                Text(
+                                    text = meterLine,
+                                    fontSize = 9.5.sp,
+                                    color = if (rpmUsed >= effRpm) AmberNotice else SlateMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                             Surface(
                                 color = TealContainer,
                                 shape = RoundedCornerShape(6.dp)
@@ -866,7 +900,7 @@ fun AiAssistantScreen(
                     val preparedStatsInfo = state.preparedImageStats?.let { st ->
                         val kb = ((st.byteSize + 512) / 1024).coerceAtLeast(1)
                         val label = "প্রস্তুত: ${st.width}×${st.height}px · ~${bn(kb.toString())} KB" +
-                            if (st.documentEnhanced) " · তীক্ষ্ণ সাদাকালো" else " · রঙিন"
+                            if (st.documentEnhanced) " · স্ক্যানার ক্লিন" else " · রঙিন"
                         label to (kb <= 650)
                     }
 
@@ -939,6 +973,9 @@ fun AiAssistantScreen(
                         preparedStatsGood = preparedStatsInfo?.second == true,
                         loadingImage = state.loadingImage,
                         analyzingImage = state.analyzingImage,
+                        queuedPages = state.queuedPages,
+                        activePageId = state.activePageId,
+                        multiScanProgress = state.multiScanProgress,
                         onLaunchCamera = {
                             activeConfigMenu = null
                             val uri = createTempScanImageUri(context)
@@ -948,11 +985,16 @@ fun AiAssistantScreen(
                         onLaunchGallery = {
                             activeConfigMenu = null
                             runCatching {
-                                photoPicker.launch("image/*")
+                                photoPicker.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
                             }.onFailure {
                                 fallbackDocumentPicker.launch(arrayOf("image/*"))
                             }
                         },
+                        onFocusPage = onFocusQueuedPage,
+                        onRemovePage = onRemoveQueuedPage,
+                        onCancelQueue = onCancelScanQueue,
                         onAskClearImage = {
                             if (state.classSheetResult != null || state.analysisResult != null) {
                                 askClearImage = true
@@ -1201,6 +1243,8 @@ fun AiAssistantScreen(
             newModelIds = newModelIds,
             refreshingModels = refreshingModels,
             modelsError = modelsError,
+            modelUsageById = modelUsageById,
+            onSetModelRpmLimit = onSetModelRpmLimit,
             onToggleOrderedModel = onToggleOrderedModel,
             onRefreshModels = onRefreshModels,
             onSetOrderedModelSlot = onSetOrderedModelSlot,
@@ -1278,6 +1322,8 @@ private fun AiModelPickerDialog(
     newModelIds: Set<String>,
     refreshingModels: Boolean,
     modelsError: String?,
+    modelUsageById: Map<String, ModelRateUsageSnapshot>,
+    onSetModelRpmLimit: (String, Int?) -> Unit,
     onToggleOrderedModel: (String) -> Unit,
     onRefreshModels: () -> Unit,
     onSetOrderedModelSlot: (Int, String?) -> Unit,
@@ -1409,7 +1455,9 @@ private fun AiModelPickerDialog(
                     customModels = customModels,
                     onSetModelSlot = onSetOrderedModelSlot,
                     onMoveModelSlot = onMoveOrderedModelSlot,
-                    onRequestFetchLiveModels = if (isGeminiConfigured) onRefreshModels else null
+                    onRequestFetchLiveModels = if (isGeminiConfigured) onRefreshModels else null,
+                    modelUsageById = modelUsageById,
+                    onSetModelRpmLimit = onSetModelRpmLimit
                 )
 
                 if (availableModels.isNotEmpty()) {

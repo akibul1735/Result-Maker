@@ -17,6 +17,7 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileInputStream
 import java.security.MessageDigest
+import kotlin.math.pow
 
 data class PreparedImageStats(
     val width: Int,
@@ -222,18 +223,172 @@ object VisionImageOptimizer {
     }
 
     /**
-     * Converts a marksheet photo into a crisp high-contrast luminance image:
-     * removes RGB color noise (saving ~45-55% JPEG bytes at the same resolution/quality)
-     * while keeping handwritten & printed digits sharp and legible.
+     * সত্যিকারের ডকুমেন্ট স্ক্যানার (CamScanner-স্টাইল) অ্যাডাপ্টিভ ফিল্টার:
+     * ১. ছবির প্রতিটি অঞ্চলের স্থানীয় কাগজের উজ্জ্বলতা (local background map) পরিমাপ করে
+     *    অসম ছায়া, ঘরের হলদে/ধূসর আলো এবং ভাঁজের অন্ধকার দূর করে।
+     * ২. কাগজের পটভূমি পরিষ্কার সাদায় (255) তুলে আনে, কিন্তু কলম/পেন্সিলের লেখা ও QR কোড
+     *    ভাঙে না — বরং গাঢ় ও তীক্ষ্ণ করে যাতে AI ও মানুষ উভয়েই সহজে পড়তে পারে।
      */
     fun enhanceDocumentBitmap(src: Bitmap): Bitmap {
+        val w = src.width
+        val h = src.height
+        if (w <= 0 || h <= 0) return src
+        if (w < 8 || h < 8) {
+            return enhanceSimpleLuminance(src)
+        }
+
+        val pixelCount = w * h
+        val pixels = IntArray(pixelCount)
+        src.getPixels(pixels, 0, w, 0, 0, w, h)
+        enhanceDocumentArgbPixelsInPlace(pixels, w, h)
+
+        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        out.setPixels(pixels, 0, w, 0, 0, w, h)
+        return out
+    }
+
+    internal fun enhanceDocumentArgbPixelsInPlace(pixels: IntArray, w: Int, h: Int) {
+        if (w <= 0 || h <= 0 || pixels.size < w * h) return
+        val pixelCount = w * h
+
+        val lum = IntArray(pixelCount)
+        for (i in 0 until pixelCount) {
+            val c = pixels[i]
+            val r = (c ushr 16) and 0xFF
+            val g = (c ushr 8) and 0xFF
+            val b = c and 0xFF
+            lum[i] = (77 * r + 150 * g + 29 * b) shr 8
+        }
+
+        // Coarse grid (~48..72px blocks on 1800px image) to estimate local paper brightness
+        val blockSize = (minOf(w, h) / 26).coerceIn(24, 72)
+        val gridW = ((w + blockSize - 1) / blockSize).coerceAtLeast(1)
+        val gridH = ((h + blockSize - 1) / blockSize).coerceAtLeast(1)
+        val rawGrid = FloatArray(gridW * gridH)
+        val sampleStep = if (blockSize >= 40) 2 else 1
+        val hist = IntArray(256)
+
+        for (by in 0 until gridH) {
+            val y0 = by * blockSize
+            val y1 = minOf(h, y0 + blockSize)
+            for (bx in 0 until gridW) {
+                val x0 = bx * blockSize
+                val x1 = minOf(w, x0 + blockSize)
+                hist.fill(0)
+                var count = 0
+                var y = y0
+                while (y < y1) {
+                    val rowOffset = y * w
+                    var x = x0
+                    while (x < x1) {
+                        hist[lum[rowOffset + x]]++
+                        count++
+                        x += sampleStep
+                    }
+                    y += sampleStep
+                }
+                // Estimate local paper whiteness from the ~88th percentile pixel luminance
+                // (avoids single specular highlights while completely ignoring dark pen ink)
+                val targetRank = (count * 0.88f).toInt().coerceIn(1, count.coerceAtLeast(1))
+                var acc = 0
+                var p88 = 220
+                for (v in 0..255) {
+                    acc += hist[v]
+                    if (acc >= targetRank) {
+                        p88 = v
+                        break
+                    }
+                }
+                rawGrid[by * gridW + bx] = p88.toFloat().coerceAtLeast(48f)
+            }
+        }
+
+        // Two-pass 3x3 smoothing so shadows transition smoothly without grid seams
+        var smoothed = smoothGrid3x3(rawGrid, gridW, gridH)
+        smoothed = smoothGrid3x3(smoothed, gridW, gridH)
+
+        // Precompute tone lookup for normalized ratio [0..255] representing ratio in [0f..1f]
+        // paperCeiling = 0.88 (shadows & textured paper -> 255 white)
+        // blackFloor = 0.12 (deep pen & QR ink -> 0 black)
+        val toneLut = IntArray(256)
+        val blackFloor = 0.12f
+        val paperCeiling = 0.88f
+        val span = paperCeiling - blackFloor
+        for (i in 0..255) {
+            val ratio = i / 255f
+            val outVal = when {
+                ratio >= paperCeiling -> 255
+                ratio <= blackFloor -> 0
+                else -> {
+                    val t = ((ratio - blackFloor) / span).coerceIn(0f, 1f)
+                    val curved = t.toDouble().pow(1.18).toFloat()
+                    (curved * 255f + 0.5f).toInt().coerceIn(0, 255)
+                }
+            }
+            toneLut[i] = outVal
+        }
+
+        val halfBlock = blockSize * 0.5f
+        for (y in 0 until h) {
+            val fy = ((y + 0.5f - halfBlock) / blockSize).coerceIn(0f, (gridH - 1).toFloat())
+            val gy0 = fy.toInt().coerceIn(0, gridH - 1)
+            val gy1 = (gy0 + 1).coerceAtMost(gridH - 1)
+            val ty = fy - gy0
+            val rowOffset = y * w
+            val gridRow0 = gy0 * gridW
+            val gridRow1 = gy1 * gridW
+
+            for (x in 0 until w) {
+                val fx = ((x + 0.5f - halfBlock) / blockSize).coerceIn(0f, (gridW - 1).toFloat())
+                val gx0 = fx.toInt().coerceIn(0, gridW - 1)
+                val gx1 = (gx0 + 1).coerceAtMost(gridW - 1)
+                val tx = fx - gx0
+
+                val bg00 = smoothed[gridRow0 + gx0]
+                val bg10 = smoothed[gridRow0 + gx1]
+                val bg01 = smoothed[gridRow1 + gx0]
+                val bg11 = smoothed[gridRow1 + gx1]
+                val topBg = bg00 + (bg10 - bg00) * tx
+                val botBg = bg01 + (bg11 - bg01) * tx
+                val localBg = (topBg + (botBg - topBg) * ty).coerceAtLeast(48f)
+
+                val idx = rowOffset + x
+                val ratioIdx = ((lum[idx] / localBg) * 255f).toInt().coerceIn(0, 255)
+                val v = toneLut[ratioIdx]
+                val alpha = pixels[idx] and (0xFF shl 24)
+                pixels[idx] = alpha or (v shl 16) or (v shl 8) or v
+            }
+        }
+    }
+
+    private fun smoothGrid3x3(grid: FloatArray, gw: Int, gh: Int): FloatArray {
+        val out = FloatArray(grid.size)
+        for (y in 0 until gh) {
+            for (x in 0 until gw) {
+                var sum = 0f
+                var cnt = 0
+                for (dy in -1..1) {
+                    val ny = (y + dy).coerceIn(0, gh - 1)
+                    val rOff = ny * gw
+                    for (dx in -1..1) {
+                        val nx = (x + dx).coerceIn(0, gw - 1)
+                        val w = if (dx == 0 && dy == 0) 2f else 1f
+                        sum += grid[rOff + nx] * w
+                        cnt += w.toInt()
+                    }
+                }
+                out[y * gw + x] = sum / cnt.coerceAtLeast(1)
+            }
+        }
+        return out
+    }
+
+    private fun enhanceSimpleLuminance(src: Bitmap): Bitmap {
         val out = Bitmap.createBitmap(src.width, src.height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
-
         val grayMatrix = ColorMatrix().apply { setSaturation(0f) }
-        // Gentle contrast boost + slight paper lift without blowing out light pen/pencil digits
-        val contrast = 1.16f
-        val translate = -12f
+        val contrast = 1.25f
+        val translate = -14f
         val contrastMatrix = ColorMatrix(
             floatArrayOf(
                 contrast, 0f, 0f, 0f, translate,
@@ -243,12 +398,25 @@ object VisionImageOptimizer {
             )
         )
         grayMatrix.postConcat(contrastMatrix)
-
         val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
             colorFilter = ColorMatrixColorFilter(grayMatrix)
         }
         canvas.drawBitmap(src, 0f, 0f, paint)
         return out
+    }
+
+    fun buildPreviewOrCleanBitmap(
+        src: Bitmap,
+        documentEnhance: Boolean,
+        maxLongestSide: Int = TARGET_MAX_LONGEST_PX
+    ): Bitmap {
+        val scaled = scaleDownIfNeeded(src, maxLongestSide)
+        if (!documentEnhance) return scaled
+        val enhanced = enhanceDocumentBitmap(scaled)
+        if (scaled !== src && scaled !== enhanced && !scaled.isRecycled) {
+            scaled.recycle()
+        }
+        return enhanced
     }
 
     fun computeStatsOnly(src: Bitmap, documentEnhance: Boolean): PreparedImageStats {

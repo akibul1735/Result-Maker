@@ -127,6 +127,7 @@ import com.kgps.result.fiscalYearRangeLabelBn
 import com.kgps.result.sortClassIds
 import com.kgps.result.trueCustomClasses
 import com.kgps.result.ai.DiscoveredGeminiModel
+import com.kgps.result.ai.ModelRateUsageSnapshot
 import com.kgps.result.backup.AutoBackupStatus
 import com.kgps.result.backup.BackupFileRetentionMode
 import com.kgps.result.backup.BackupScheduleConfig
@@ -264,6 +265,8 @@ fun SettingsScreen(
     onAddCustomGeminiModel: (String) -> Unit = {},
     onRemoveCustomGeminiModel: (String) -> Unit,
     onClearGeminiApiKey: () -> Unit,
+    geminiUsageByModel: Map<String, ModelRateUsageSnapshot> = emptyMap(),
+    onSetGeminiModelRpmLimit: (String, Int?) -> Unit = { _, _ -> },
     onSignOut: () -> Unit,
     onShowMessage: (String) -> Unit,
     signatureVersion: Int = 0,
@@ -1770,7 +1773,9 @@ fun SettingsScreen(
                     onClearGeminiApiKey = {
                         apiKeyInput = ""
                         onClearGeminiApiKey()
-                    }
+                    },
+                    geminiUsageByModel = geminiUsageByModel,
+                    onSetGeminiModelRpmLimit = onSetGeminiModelRpmLimit
                 )
             }
 

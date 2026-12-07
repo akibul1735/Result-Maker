@@ -169,8 +169,8 @@ fun CsvStepInputAndMapping(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(9.dp)
     ) {
         if (!detectedClipboardCsv.isNullOrBlank() && rawText.trim() != detectedClipboardCsv.trim()) {
             Surface(

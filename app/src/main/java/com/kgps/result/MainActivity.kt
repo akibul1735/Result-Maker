@@ -2649,6 +2649,7 @@ private fun WorkspaceAssistantSection(
     val geminiNewModelIds by vm.geminiNewModelIds.collectAsStateWithLifecycle()
     val geminiRefreshingModels by vm.geminiRefreshingModels.collectAsStateWithLifecycle()
     val geminiModelsError by vm.geminiModelsError.collectAsStateWithLifecycle()
+    val geminiUsageByModel by vm.geminiUsageByModel.collectAsStateWithLifecycle()
 
     AiAssistantScreen(
         state = aiState,
@@ -2662,6 +2663,8 @@ private fun WorkspaceAssistantSection(
         newModelIds = geminiNewModelIds,
         refreshingModels = geminiRefreshingModels,
         modelsError = geminiModelsError,
+        modelUsageById = geminiUsageByModel,
+        onSetModelRpmLimit = vm::setGeminiModelRpmLimit,
         onToggleOrderedModel = vm::toggleOrderedGeminiModel,
         onRefreshModels = { vm.refreshGeminiModels(silent = false) },
         onSetOrderedModelSlot = vm::setOrderedGeminiModelSlot,
@@ -2676,6 +2679,10 @@ private fun WorkspaceAssistantSection(
         onSendChat = vm::sendChatMessage,
         onOpenCsvImport = { vm.openCsvImport("") },
         onPickMarksheetUri = vm::loadMarksheetImage,
+        onPickMarksheetUris = vm::loadMarksheetImages,
+        onFocusQueuedPage = vm::focusQueuedPage,
+        onRemoveQueuedPage = vm::removeQueuedPage,
+        onCancelScanQueue = vm::cancelMultiScanQueue,
         onClearImage = vm::clearMarksheetImage,
         onToggleDocumentEnhance = vm::setDocumentEnhanceMode,
         onRotateImage = vm::rotateMarksheetImage90,
@@ -2737,6 +2744,7 @@ private fun WorkspaceSettingsSection(
     val geminiTesting by vm.geminiTesting.collectAsStateWithLifecycle()
     val geminiTestStatus by vm.geminiTestStatus.collectAsStateWithLifecycle()
     val geminiTestSuccess by vm.geminiTestSuccess.collectAsStateWithLifecycle()
+    val geminiUsageByModel by vm.geminiUsageByModel.collectAsStateWithLifecycle()
 
     SettingsScreen(
         students = students,
@@ -2815,6 +2823,8 @@ private fun WorkspaceSettingsSection(
         onAddCustomGeminiModel = vm::addCustomGeminiModel,
         onRemoveCustomGeminiModel = vm::removeCustomGeminiModel,
         onClearGeminiApiKey = vm::clearGeminiApiKey,
+        geminiUsageByModel = geminiUsageByModel,
+        onSetGeminiModelRpmLimit = vm::setGeminiModelRpmLimit,
         onSignOut = onSignOut,
         onShowMessage = vm::showMessage,
         signatureVersion = signatureVersion,

@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -31,22 +32,26 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.RotateRight
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Crop
 import androidx.compose.material.icons.rounded.DocumentScanner
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.QrCode
 import androidx.compose.material.icons.rounded.QrCode2
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -54,6 +59,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -85,6 +91,10 @@ import com.kgps.result.RELIGIONS
 import com.kgps.result.SheetQrCodec
 import com.kgps.result.ai.ClassSheetImportScope
 import com.kgps.result.ai.ClassSheetKind
+import com.kgps.result.ai.MultiPageScanQueue
+import com.kgps.result.ai.MultiScanProgressState
+import com.kgps.result.ai.QueuedPageStatus
+import com.kgps.result.ai.QueuedScanPage
 import com.kgps.result.ai.SheetScanDetection
 import com.kgps.result.bn
 import com.kgps.result.classNameBn
@@ -92,6 +102,12 @@ import com.kgps.result.classShortBn
 import com.kgps.result.cloud.TeacherPermissions
 import com.kgps.result.subjectsFor
 import com.kgps.result.termNameBn
+import com.kgps.result.ui.theme.AmberBg
+import com.kgps.result.ui.theme.AmberBorder
+import com.kgps.result.ui.theme.AmberNotice
+import com.kgps.result.ui.theme.EmeraldGrade
+import com.kgps.result.ui.theme.RoseBg
+import com.kgps.result.ui.theme.RoseDanger
 import com.kgps.result.ui.theme.SlateBg
 import com.kgps.result.ui.theme.SlateMuted
 import com.kgps.result.ui.theme.SlateOutline
@@ -556,8 +572,14 @@ internal fun ScannerPhotoAndActionCard(
     preparedStatsGood: Boolean,
     loadingImage: Boolean = false,
     analyzingImage: Boolean,
+    queuedPages: List<QueuedScanPage> = emptyList(),
+    activePageId: String? = null,
+    multiScanProgress: MultiScanProgressState = MultiScanProgressState(),
     onLaunchCamera: () -> Unit,
     onLaunchGallery: () -> Unit,
+    onFocusPage: (String) -> Unit = {},
+    onRemovePage: (String) -> Unit = {},
+    onCancelQueue: () -> Unit = {},
     onAskClearImage: () -> Unit,
     onOpenZoom: () -> Unit,
     onOpenCrop: () -> Unit,
@@ -566,7 +588,9 @@ internal fun ScannerPhotoAndActionCard(
     onScan: () -> Unit,
     onLoadSample: () -> Unit
 ) {
-    val hasImage = selectedImageBitmap != null
+    val hasImage = selectedImageBitmap != null || queuedPages.isNotEmpty()
+    val queueFull = queuedPages.size >= MultiPageScanQueue.MAX_QUEUED_PAGES
+    val queueBusy = analyzingImage || multiScanProgress.isRunning
 
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -586,6 +610,7 @@ internal fun ScannerPhotoAndActionCard(
             ) {
                 OutlinedButton(
                     onClick = onLaunchCamera,
+                    enabled = !queueBusy && !queueFull,
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                     modifier = Modifier
                         .weight(1f)
@@ -599,6 +624,7 @@ internal fun ScannerPhotoAndActionCard(
                 }
                 OutlinedButton(
                     onClick = onLaunchGallery,
+                    enabled = !queueBusy && !queueFull,
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                     modifier = Modifier
                         .weight(1f)
@@ -608,9 +634,19 @@ internal fun ScannerPhotoAndActionCard(
                 ) {
                     Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, modifier = Modifier.size(15.dp))
                     Spacer(Modifier.width(5.dp))
-                    Text("গ্যালারি", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        text = if (queuedPages.isEmpty()) {
+                            "গ্যালারি (১৫ পাতা)"
+                        } else {
+                            "গ্যালারি (${bn(queuedPages.size.toString())}/${bn(MultiPageScanQueue.MAX_QUEUED_PAGES.toString())})"
+                        },
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
-                if (hasImage) {
+                if (hasImage && !queueBusy) {
                     OutlinedButton(
                         onClick = onAskClearImage,
                         contentPadding = PaddingValues(0.dp),
@@ -619,7 +655,161 @@ internal fun ScannerPhotoAndActionCard(
                             .size(36.dp)
                             .testTag("ai_clear_photo_btn")
                     ) {
-                        Icon(Icons.Rounded.Close, contentDescription = "ছবি সরান", modifier = Modifier.size(16.dp))
+                        Icon(Icons.Rounded.Close, contentDescription = "সব ছবি সরান", modifier = Modifier.size(16.dp))
+                    }
+                }
+            }
+
+            // Horizontal multi-page queue strip
+            if (queuedPages.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .testTag("ai_queue_thumbnail_strip"),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    queuedPages.forEachIndexed { index, page ->
+                        val isActive = page.id == activePageId
+                        val tileBorder = when {
+                            isActive -> TealPrimary
+                            page.status == QueuedPageStatus.FAILED -> RoseDanger
+                            page.status == QueuedPageStatus.DONE -> EmeraldGrade
+                            page.status == QueuedPageStatus.SCANNING -> TealDark
+                            else -> SlateOutline
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(if (isActive) 2.dp else 1.dp, tileBorder),
+                            color = SlateSurfaceVariant,
+                            modifier = Modifier
+                                .size(width = 68.dp, height = 78.dp)
+                                .clickable { onFocusPage(page.id) }
+                                .testTag("ai_queue_page_${index + 1}")
+                        ) {
+                            Box(modifier = Modifier.fillMaxSize()) {
+                                val thumb = page.thumbnail
+                                if (thumb != null && !thumb.isRecycled) {
+                                    Image(
+                                        bitmap = thumb.asImageBitmap(),
+                                        contentDescription = "পাতা ${bn((index + 1).toString())}",
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.matchParentSize()
+                                    )
+                                }
+                                // Top-left page index pill
+                                Surface(
+                                    color = if (isActive) TealPrimary else Color.Black.copy(alpha = 0.68f),
+                                    shape = RoundedCornerShape(bottomEnd = 6.dp),
+                                    modifier = Modifier.align(Alignment.TopStart)
+                                ) {
+                                    Text(
+                                        text = "পাতা ${bn((index + 1).toString())}",
+                                        color = Color.White,
+                                        fontSize = 8.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.5.dp)
+                                    )
+                                }
+                                // Top-right remove button when idle
+                                if (!queueBusy) {
+                                    Surface(
+                                        color = Color.Black.copy(alpha = 0.65f),
+                                        shape = CircleShape,
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .padding(2.dp)
+                                            .size(18.dp)
+                                            .clickable { onRemovePage(page.id) }
+                                            .testTag("ai_remove_queue_page_${index + 1}")
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                Icons.Rounded.Close,
+                                                contentDescription = "পাতা ${bn((index + 1).toString())} সরান",
+                                                tint = Color.White,
+                                                modifier = Modifier.size(11.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                                // Bottom status pill
+                                val (statusBg, statusText) = when (page.status) {
+                                    QueuedPageStatus.SCANNING -> TealDark to "স্ক্যান..."
+                                    QueuedPageStatus.DONE -> EmeraldGrade to "✓ ${bn(page.scannedRowCount.toString())}জন"
+                                    QueuedPageStatus.FAILED -> RoseDanger to "! ব্যর্থ"
+                                    QueuedPageStatus.PENDING -> if (page.detection.detectedCount > 0) {
+                                        TealPrimary.copy(alpha = 0.88f) to "QR ✓"
+                                    } else {
+                                        Color.Black.copy(alpha = 0.65f) to "অপেক্ষা"
+                                    }
+                                }
+                                Surface(
+                                    color = statusBg,
+                                    shape = RoundedCornerShape(topStart = 5.dp, topEnd = 5.dp),
+                                    modifier = Modifier
+                                        .align(Alignment.BottomCenter)
+                                        .fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 3.dp, vertical = 2.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.Center
+                                    ) {
+                                        if (page.status == QueuedPageStatus.SCANNING) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(8.dp),
+                                                strokeWidth = 1.4.dp,
+                                                color = Color.White
+                                            )
+                                            Spacer(Modifier.width(3.dp))
+                                        }
+                                        Text(
+                                            text = statusText,
+                                            color = Color.White,
+                                            fontSize = 8.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (!queueFull && !queueBusy) {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.55f)),
+                            color = TealSoft,
+                            modifier = Modifier
+                                .size(width = 56.dp, height = 78.dp)
+                                .clickable { onLaunchGallery() }
+                                .testTag("ai_add_more_page_tile")
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(4.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Add,
+                                    contentDescription = "আরও পাতা যোগ করুন",
+                                    tint = TealDark,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Text(
+                                    text = "আরও\nপাতা",
+                                    fontSize = 9.5.sp,
+                                    lineHeight = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = TealDark,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -751,7 +941,7 @@ internal fun ScannerPhotoAndActionCard(
                                     Icon(Icons.Rounded.Check, contentDescription = null, tint = TealDark, modifier = Modifier.size(13.dp))
                                 }
                                 Text(
-                                    if (documentEnhance) "ডকুমেন্ট স্পষ্ট" else "মূল রঙিন",
+                                    if (documentEnhance) "স্ক্যানার ক্লিন" else "মূল রঙিন",
                                     fontSize = 10.5.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = if (documentEnhance) TealDark else SlateText
@@ -823,7 +1013,78 @@ internal fun ScannerPhotoAndActionCard(
 
             HorizontalDivider(color = SlateOutline.copy(alpha = 0.6f))
 
+            if (multiScanProgress.isRunning) {
+                Surface(
+                    color = if (multiScanProgress.pauseCooldownSec > 0) AmberBg else TealSoft,
+                    border = BorderStroke(1.dp, if (multiScanProgress.pauseCooldownSec > 0) AmberBorder else TealContainer),
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("ai_multi_scan_progress_card")
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = multiScanProgress.statusMessage.ifBlank {
+                                    "পাতা ${bn(multiScanProgress.currentPageNum.toString())}/${bn(multiScanProgress.totalToScan.toString())} স্ক্যান চলছে..."
+                                },
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (multiScanProgress.pauseCooldownSec > 0) AmberNotice else TealDark,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (multiScanProgress.pauseCooldownSec > 0) {
+                                Surface(
+                                    color = AmberNotice,
+                                    shape = RoundedCornerShape(6.dp)
+                                ) {
+                                    Text(
+                                        text = "${bn(multiScanProgress.pauseCooldownSec.toString())}সে",
+                                        color = Color.White,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                        }
+                        val totalSteps = multiScanProgress.totalToScan.coerceAtLeast(1)
+                        val doneSteps = (multiScanProgress.completedInRun + multiScanProgress.failedInRun)
+                            .coerceIn(0, totalSteps)
+                        LinearProgressIndicator(
+                            progress = { doneSteps.toFloat() / totalSteps.toFloat() },
+                            color = if (multiScanProgress.pauseCooldownSec > 0) AmberNotice else TealPrimary,
+                            trackColor = Color.White.copy(alpha = 0.7f),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+            }
+
             // Primary Scan CTA directly underneath the photo
+            val totalQueued = queuedPages.size
+            val doneQueued = queuedPages.count { it.status == QueuedPageStatus.DONE }
+            val pendingQueued = totalQueued - doneQueued
+            val ctaLabel = when {
+                multiScanProgress.isRunning ->
+                    "স্ক্যান চলছে (${bn(multiScanProgress.currentPageNum.toString())}/${bn(multiScanProgress.totalToScan.toString())})"
+                analyzingImage -> "স্ক্যান হচ্ছে..."
+                totalQueued > 1 && doneQueued == totalQueued ->
+                    "সব ${bn(totalQueued.toString())} পাতা আবার স্ক্যান"
+                totalQueued > 1 && doneQueued > 0 ->
+                    "বাকি ${bn(pendingQueued.toString())}টি পাতা স্ক্যান করুন"
+                totalQueued > 1 ->
+                    "${bn(totalQueued.toString())}টি পাতা স্ক্যান করুন"
+                else -> "স্ক্যান করুন"
+            }
+
             Row(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier.fillMaxWidth(),
@@ -831,7 +1092,7 @@ internal fun ScannerPhotoAndActionCard(
             ) {
                 Button(
                     onClick = onScan,
-                    enabled = hasImage && !analyzingImage,
+                    enabled = hasImage && !queueBusy,
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                     modifier = Modifier
                         .weight(1f)
@@ -839,7 +1100,7 @@ internal fun ScannerPhotoAndActionCard(
                         .testTag("ai_analyze_image_btn"),
                     shape = RoundedCornerShape(10.dp)
                 ) {
-                    if (analyzingImage) {
+                    if (queueBusy) {
                         CircularProgressIndicator(
                             modifier = Modifier.size(16.dp),
                             strokeWidth = 2.dp,
@@ -847,9 +1108,11 @@ internal fun ScannerPhotoAndActionCard(
                         )
                         Spacer(Modifier.width(7.dp))
                         Text(
-                            "স্ক্যান হচ্ছে...",
-                            fontSize = 12.5.sp,
-                            fontWeight = FontWeight.SemiBold
+                            ctaLabel,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     } else {
                         Icon(
@@ -859,17 +1122,34 @@ internal fun ScannerPhotoAndActionCard(
                         )
                         Spacer(Modifier.width(6.dp))
                         Text(
-                            "স্ক্যান করুন",
+                            ctaLabel,
                             fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
 
-                if (scanMode != "single") {
+                if (multiScanProgress.isRunning) {
+                    OutlinedButton(
+                        onClick = onCancelQueue,
+                        border = BorderStroke(1.2.dp, RoseDanger),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = RoseDanger),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .heightIn(min = 44.dp)
+                            .testTag("ai_cancel_queue_btn")
+                    ) {
+                        Icon(Icons.Rounded.Stop, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("থামুন", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                } else if (scanMode != "single") {
                     OutlinedButton(
                         onClick = onLoadSample,
-                        enabled = !analyzingImage,
+                        enabled = !queueBusy,
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier

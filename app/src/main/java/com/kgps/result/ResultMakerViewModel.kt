@@ -24,8 +24,14 @@ import com.kgps.result.ai.ExtractedBirthCertificate
 import com.kgps.result.ai.ExtractedClassSheet
 import com.kgps.result.ai.ExtractedMarksheet
 import com.kgps.result.ai.GeminiApiConfig
+import com.kgps.result.ai.GeminiQuotaTracker
+import com.kgps.result.ai.ModelRateUsageSnapshot
+import com.kgps.result.ai.MultiPageScanQueue
+import com.kgps.result.ai.MultiScanProgressState
 import com.kgps.result.ai.PlaceholderAiRepository
 import com.kgps.result.ai.PreparedImageStats
+import com.kgps.result.ai.QueuedPageStatus
+import com.kgps.result.ai.QueuedScanPage
 import com.kgps.result.ai.ScanConstraintSolver
 import com.kgps.result.ai.ScannedStudentRow
 import com.kgps.result.ai.SheetQrScanner
@@ -147,7 +153,10 @@ data class AiAssistantState(
     val analysisError: String? = null,
     val analysisResult: ExtractedMarksheet? = null,
     val classSheetResult: ExtractedClassSheet? = null,
-    val savingClassSheet: Boolean = false
+    val savingClassSheet: Boolean = false,
+    val queuedPages: List<QueuedScanPage> = emptyList(),
+    val activePageId: String? = null,
+    val multiScanProgress: MultiScanProgressState = MultiScanProgressState()
 )
 
 data class SettingsFocusRequest(
@@ -186,7 +195,9 @@ class ResultMakerViewModel(
     private val syncedTemplateIdsInSession = mutableSetOf<String>()
     private val preloadedTemplateSchoolKeys = mutableSetOf<String>()
     private var originalMarksheetBitmap: Bitmap? = null
+    private var activeMasterBitmap: Bitmap? = null
     private var loadImageJob: Job? = null
+    private var scanQueueJob: Job? = null
 
     val localSeedCount: Int get() = initialLocalSnapshot?.first?.size ?: 0
     val localSeedSettings: Settings? get() = initialLocalSnapshot?.second
@@ -543,6 +554,17 @@ class ResultMakerViewModel(
 
     private val _geminiOrderedModels = MutableStateFlow(GeminiApiConfig.getOrderedModels(appContext))
     val geminiOrderedModels: StateFlow<List<String>> = _geminiOrderedModels.asStateFlow()
+
+    val geminiUsageByModel: StateFlow<Map<String, ModelRateUsageSnapshot>> = combine(
+        _geminiOrderedModels,
+        GeminiQuotaTracker.usageVersion
+    ) { models, _ ->
+        GeminiQuotaTracker.snapshotForAllModels(appContext, models)
+    }.stateIn(
+        viewModelScope,
+        SharingStarted.Eagerly,
+        GeminiQuotaTracker.snapshotForAllModels(appContext, _geminiOrderedModels.value)
+    )
 
     val geminiModel: StateFlow<String> = _geminiOrderedModels
         .map { it.firstOrNull().orEmpty() }
@@ -3279,7 +3301,23 @@ class ResultMakerViewModel(
     }
 
     fun loadMarksheetImage(uri: Uri) {
+        loadMarksheetImages(listOf(uri))
+    }
+
+    fun loadMarksheetImages(uris: List<Uri>) {
+        if (uris.isEmpty()) return
         loadImageJob?.cancel()
+        val existingCount = _aiState.value.queuedPages.size
+        val remainingSlots = (MultiPageScanQueue.MAX_QUEUED_PAGES - existingCount).coerceAtLeast(0)
+        if (remainingSlots <= 0) {
+            showMessage("সর্বোচ্চ ${bn(MultiPageScanQueue.MAX_QUEUED_PAGES.toString())}টি পাতা একসাথে কিউ করা যায়")
+            return
+        }
+        val toAddUris = uris.take(remainingSlots)
+        if (uris.size > remainingSlots) {
+            showMessage("সর্বোচ্চ ${bn(MultiPageScanQueue.MAX_QUEUED_PAGES.toString())}টি সীমার কারণে প্রথম ${bn(remainingSlots.toString())}টি পাতা নেওয়া হয়েছে")
+        }
+
         _aiState.update {
             it.copy(
                 activeTab = 1,
@@ -3289,10 +3327,100 @@ class ResultMakerViewModel(
         }
         loadImageJob = viewModelScope.launch {
             try {
-                val bmp = withContext(Dispatchers.IO) {
-                    VisionImageOptimizer.decodeUriBitmap(appContext, uri, 2800)
+                val enhance = _aiState.value.documentEnhance
+                val schoolId = activeSchool.value?.id?.trim().orEmpty()
+                val addedPages = mutableListOf<QueuedScanPage>()
+                var firstMasterForFocus: Bitmap? = null
+
+                for (uri in toAddUris) {
+                    val masterBmp = withContext(Dispatchers.IO) {
+                        VisionImageOptimizer.decodeUriBitmap(appContext, uri, 2600)
+                    } ?: continue
+
+                    val savedPath = withContext(Dispatchers.IO) {
+                        MultiPageScanQueue.saveMasterBitmapToCache(appContext, masterBmp, "src")
+                    }
+                    if (savedPath == null) {
+                        masterBmp.recycle()
+                        continue
+                    }
+
+                    val (thumb, detection) = withContext(Dispatchers.Default) {
+                        val t = MultiPageScanQueue.buildThumbnail(masterBmp, enhance)
+                        val det = runCatching { SheetQrScanner.decodeAllFromBitmap(masterBmp) }
+                            .getOrElse { SheetScanDetection() }
+                        t to det
+                    }
+
+                    val offlineMeta = detection.offlineQrMeta
+                    val tid = detection.templateId?.trim()?.uppercase()?.takeIf { it.length >= 6 }
+                    val cachedMeta = if (offlineMeta == null && tid != null) {
+                        withContext(Dispatchers.IO) { sheetTemplateCache.get(tid) }
+                    } else null
+                    val initialMeta = offlineMeta ?: cachedMeta ?: detection.bestLocalMeta
+                    val initialSrc = when {
+                        offlineMeta != null -> detection.sourceLabelBn.ifBlank { "ডান পাশের অফলাইন QR" }
+                        cachedMeta != null -> "${detection.sourceLabelBn.ifBlank { "বাম/নিচের QR" }} · অফলাইন ক্যাশ"
+                        detection.bestLocalMeta != null -> detection.sourceLabelBn
+                        else -> null
+                    }
+
+                    val pageId = UUID.randomUUID().toString()
+                    val page = QueuedScanPage(
+                        id = pageId,
+                        sourceCachePath = savedPath,
+                        originalCachePath = savedPath,
+                        hasEditBackup = false,
+                        thumbnail = thumb,
+                        detection = detection,
+                        resolvedQrMeta = initialMeta,
+                        resolvedSource = initialSrc,
+                        status = QueuedPageStatus.PENDING
+                    )
+                    addedPages.add(page)
+                    if (firstMasterForFocus == null) {
+                        firstMasterForFocus = masterBmp
+                    } else {
+                        masterBmp.recycle()
+                    }
+
+                    if (offlineMeta == null && tid != null && cachedMeta == null && schoolId.isNotEmpty()) {
+                        viewModelScope.launch {
+                            val cloudMeta = withContext(Dispatchers.IO) {
+                                cloudRepo.fetchSheetTemplate(schoolId, tid).getOrNull()?.also { fetched ->
+                                    sheetTemplateCache.put(fetched)
+                                }
+                            }
+                            if (cloudMeta != null) {
+                                val resolvedPage = cloudMeta.copy(
+                                    pageIndex = detection.offlineQrMeta?.pageIndex ?: cloudMeta.pageIndex,
+                                    totalPages = detection.offlineQrMeta?.totalPages ?: cloudMeta.totalPages
+                                )
+                                _aiState.update { cur ->
+                                    val updatedQueue = cur.queuedPages.map { p ->
+                                        if (p.id == pageId) {
+                                            p.copy(
+                                                resolvedQrMeta = resolvedPage,
+                                                resolvedSource = "Firestore ক্লাউড"
+                                            )
+                                        } else p
+                                    }
+                                    val isCurFocus = cur.activePageId == pageId
+                                    cur.copy(
+                                        queuedPages = updatedQueue,
+                                        detectedSheetQr = if (isCurFocus) resolvedPage else cur.detectedSheetQr,
+                                        sheetDetectionSource = if (isCurFocus) "Firestore ক্লাউড টেমপ্লেট" else cur.sheetDetectionSource,
+                                        resolvedTemplateMeta = if (isCurFocus) resolvedPage else cur.resolvedTemplateMeta,
+                                        resolvedTemplateSource = if (isCurFocus) "Firestore ক্লাউড" else cur.resolvedTemplateSource,
+                                        resolvingSheetTemplate = if (isCurFocus) false else cur.resolvingSheetTemplate
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
-                if (bmp == null) {
+
+                if (addedPages.isEmpty() || firstMasterForFocus == null) {
                     _aiState.update {
                         it.copy(
                             loadingImage = false,
@@ -3303,56 +3431,32 @@ class ResultMakerViewModel(
                     return@launch
                 }
 
-                // ছবি ডিকোড হওয়ার সাথে সাথেই প্রিভিউ দেখান, যেন QR স্ক্যানের অপেক্ষায় ছবি খালি না থাকে
-                originalMarksheetBitmap = bmp
-                _aiState.update {
-                    it.copy(
+                val targetFocusPage = addedPages.first()
+                activeMasterBitmap = firstMasterForFocus
+                originalMarksheetBitmap = firstMasterForFocus
+                val (displayBmp, stats) = withContext(Dispatchers.Default) {
+                    val disp = VisionImageOptimizer.buildPreviewOrCleanBitmap(firstMasterForFocus, enhance, 1600)
+                    val st = VisionImageOptimizer.computeStatsOnly(firstMasterForFocus, enhance)
+                    disp to st
+                }
+
+                _aiState.update { cur ->
+                    val newQueue = cur.queuedPages + addedPages
+                    cur.copy(
                         activeTab = 1,
                         loadingImage = false,
-                        selectedImageBitmap = bmp,
-                        preparedImageStats = null,
+                        queuedPages = newQueue,
+                        activePageId = targetFocusPage.id,
+                        selectedImageBitmap = displayBmp,
+                        preparedImageStats = stats,
                         hasOriginalImageBackup = false,
-                        detectedSheetQr = null,
-                        sheetDetectionSource = null,
-                        sheetDetection = null,
-                        resolvedTemplateMeta = null,
-                        resolvedTemplateSource = null,
+                        detectedSheetQr = targetFocusPage.resolvedQrMeta,
+                        sheetDetectionSource = targetFocusPage.resolvedSource,
+                        sheetDetection = targetFocusPage.detection,
+                        resolvedTemplateMeta = targetFocusPage.resolvedQrMeta,
+                        resolvedTemplateSource = targetFocusPage.resolvedSource,
                         resolvingSheetTemplate = false,
-                        analysisResult = null,
-                        classSheetResult = null,
                         analysisError = null
-                    )
-                }
-
-                val enhance = _aiState.value.documentEnhance
-                val (stats, detection) = withContext(Dispatchers.Default) {
-                    val computedStats = runCatching {
-                        VisionImageOptimizer.computeStatsOnly(bmp, enhance)
-                    }.getOrElse {
-                        PreparedImageStats(
-                            width = bmp.width,
-                            height = bmp.height,
-                            byteSize = 0,
-                            qualityUsed = 86,
-                            documentEnhanced = enhance
-                        )
-                    }
-                    val detected = runCatching {
-                        SheetQrScanner.decodeAllFromBitmap(bmp)
-                    }.getOrElse {
-                        SheetScanDetection()
-                    }
-                    computedStats to detected
-                }
-
-                if (_aiState.value.selectedImageBitmap === bmp) {
-                    applyDetectedSheetState(
-                        targetBmp = bmp,
-                        stats = stats,
-                        detection = detection,
-                        hasOriginalBackup = false,
-                        switchToScannerTab = true,
-                        keepExistingOnMiss = false
                     )
                 }
             } catch (e: CancellationException) {
@@ -3369,76 +3473,248 @@ class ResultMakerViewModel(
         }
     }
 
+    fun focusQueuedPage(pageId: String) {
+        val page = _aiState.value.queuedPages.find { it.id == pageId } ?: return
+        if (_aiState.value.activePageId == pageId && _aiState.value.selectedImageBitmap != null) return
+        val enhance = _aiState.value.documentEnhance
+        viewModelScope.launch {
+            val loaded = withContext(Dispatchers.IO) {
+                MultiPageScanQueue.decodeCachedBitmap(page.sourceCachePath)
+            } ?: return@launch
+            activeMasterBitmap = loaded
+            originalMarksheetBitmap = if (page.hasEditBackup) {
+                withContext(Dispatchers.IO) { MultiPageScanQueue.decodeCachedBitmap(page.originalCachePath) } ?: loaded
+            } else loaded
+            val (displayBmp, stats) = withContext(Dispatchers.Default) {
+                val disp = VisionImageOptimizer.buildPreviewOrCleanBitmap(loaded, enhance, 1600)
+                val st = VisionImageOptimizer.computeStatsOnly(loaded, enhance)
+                disp to st
+            }
+            _aiState.update { cur ->
+                if (cur.queuedPages.none { it.id == pageId }) cur
+                else cur.copy(
+                    activePageId = pageId,
+                    selectedImageBitmap = displayBmp,
+                    preparedImageStats = stats,
+                    hasOriginalImageBackup = page.hasEditBackup,
+                    detectedSheetQr = page.resolvedQrMeta,
+                    sheetDetectionSource = page.resolvedSource,
+                    sheetDetection = page.detection,
+                    resolvedTemplateMeta = page.resolvedQrMeta,
+                    resolvedTemplateSource = page.resolvedSource,
+                    resolvingSheetTemplate = false
+                )
+            }
+        }
+    }
+
+    fun removeQueuedPage(pageId: String) {
+        if (_aiState.value.multiScanProgress.isRunning) return
+        val currentQueue = _aiState.value.queuedPages
+        val idx = currentQueue.indexOfFirst { it.id == pageId }
+        if (idx < 0) return
+        val remaining = currentQueue.filterNot { it.id == pageId }
+        if (remaining.isEmpty()) {
+            clearMarksheetImage()
+            return
+        }
+        val keepPaths = remaining.flatMap { listOf(it.sourceCachePath, it.originalCachePath) }.toSet()
+        viewModelScope.launch(Dispatchers.IO) {
+            MultiPageScanQueue.cleanupQueueFiles(appContext, keepPaths)
+        }
+        val mergedClass = rebuildMergedClassSheet(remaining)
+        val mergedSingle = if (mergedClass == null && remaining.size == 1) remaining.first().extractedSingle else null
+        val wasActive = _aiState.value.activePageId == pageId
+        val nextFocus = if (wasActive) remaining[idx.coerceAtMost(remaining.lastIndex)] else remaining.find { it.id == _aiState.value.activePageId }
+        _aiState.update {
+            it.copy(
+                queuedPages = remaining,
+                classSheetResult = mergedClass,
+                analysisResult = mergedSingle
+            )
+        }
+        if (wasActive && nextFocus != null) {
+            focusQueuedPage(nextFocus.id)
+        }
+    }
+
     fun setDocumentEnhanceMode(enabled: Boolean) {
         _aiState.update { it.copy(documentEnhance = enabled) }
-        val bmp = _aiState.value.selectedImageBitmap ?: return
+        val master = activeMasterBitmap ?: _aiState.value.selectedImageBitmap ?: return
         viewModelScope.launch {
-            val stats = withContext(Dispatchers.Default) {
-                VisionImageOptimizer.computeStatsOnly(bmp, enabled)
+            val (displayBmp, stats) = withContext(Dispatchers.Default) {
+                val disp = VisionImageOptimizer.buildPreviewOrCleanBitmap(master, enabled, 1600)
+                val st = VisionImageOptimizer.computeStatsOnly(master, enabled)
+                disp to st
             }
-            _aiState.update {
-                if (it.selectedImageBitmap === bmp && it.documentEnhance == enabled) {
-                    it.copy(preparedImageStats = stats)
-                } else it
+            _aiState.update { cur ->
+                if (cur.documentEnhance == enabled) {
+                    cur.copy(selectedImageBitmap = displayBmp, preparedImageStats = stats)
+                } else cur
+            }
+            // Refresh queued page thumbnails cleanly
+            val curQueue = _aiState.value.queuedPages
+            if (curQueue.isNotEmpty()) {
+                val updatedThumbs = withContext(Dispatchers.IO) {
+                    curQueue.associate { p ->
+                        val b = MultiPageScanQueue.decodeCachedBitmap(p.sourceCachePath)
+                        val t = b?.let { MultiPageScanQueue.buildThumbnail(it, enabled) }
+                        if (b != null && b !== t && !b.isRecycled) b.recycle()
+                        p.id to t
+                    }
+                }
+                _aiState.update { cur ->
+                    if (cur.documentEnhance != enabled) cur
+                    else cur.copy(
+                        queuedPages = cur.queuedPages.map { p ->
+                            val nt = updatedThumbs[p.id]
+                            if (nt != null) p.copy(thumbnail = nt) else p
+                        }
+                    )
+                }
             }
         }
     }
 
     fun rotateMarksheetImage90() {
-        val current = _aiState.value.selectedImageBitmap ?: return
+        val currentMaster = activeMasterBitmap ?: _aiState.value.selectedImageBitmap ?: return
         val enhance = _aiState.value.documentEnhance
+        val focusId = _aiState.value.activePageId
         viewModelScope.launch {
-            val (rotated, stats, detection) = withContext(Dispatchers.Default) {
-                val r = VisionImageOptimizer.rotate90Clockwise(current)
-                Triple(
-                    r,
-                    VisionImageOptimizer.computeStatsOnly(r, enhance),
-                    SheetQrScanner.decodeAllFromBitmap(r)
-                )
+            val (rotatedMaster, displayBmp, stats, detection, thumb, savedPath) = withContext(Dispatchers.Default) {
+                val r = VisionImageOptimizer.rotate90Clockwise(currentMaster)
+                val disp = VisionImageOptimizer.buildPreviewOrCleanBitmap(r, enhance, 1600)
+                val st = VisionImageOptimizer.computeStatsOnly(r, enhance)
+                val det = SheetQrScanner.decodeAllFromBitmap(r)
+                val th = MultiPageScanQueue.buildThumbnail(r, enhance)
+                val path = MultiPageScanQueue.saveMasterBitmapToCache(appContext, r, "rot")
+                Tuple6(r, disp, st, det, th, path)
             }
-            applyDetectedSheetState(
-                targetBmp = rotated,
+            activeMasterBitmap = rotatedMaster
+            applyEditedPageResult(
+                focusId = focusId,
+                newMasterPath = savedPath,
+                displayBmp = displayBmp,
                 stats = stats,
                 detection = detection,
-                hasOriginalBackup = true,
-                switchToScannerTab = false,
-                keepExistingOnMiss = true
+                newThumb = thumb
             )
         }
     }
 
     fun cropMarksheetImage(leftFrac: Float, topFrac: Float, rightFrac: Float, bottomFrac: Float) {
-        val current = _aiState.value.selectedImageBitmap ?: return
+        val currentMaster = activeMasterBitmap ?: _aiState.value.selectedImageBitmap ?: return
         val enhance = _aiState.value.documentEnhance
+        val focusId = _aiState.value.activePageId
         viewModelScope.launch {
-            val (cropped, stats, detection) = withContext(Dispatchers.Default) {
-                val c = VisionImageOptimizer.cropNormalized(current, leftFrac, topFrac, rightFrac, bottomFrac)
-                Triple(
-                    c,
-                    VisionImageOptimizer.computeStatsOnly(c, enhance),
-                    SheetQrScanner.decodeAllFromBitmap(c)
-                )
+            val (croppedMaster, displayBmp, stats, detection, thumb, savedPath) = withContext(Dispatchers.Default) {
+                val c = VisionImageOptimizer.cropNormalized(currentMaster, leftFrac, topFrac, rightFrac, bottomFrac)
+                val disp = VisionImageOptimizer.buildPreviewOrCleanBitmap(c, enhance, 1600)
+                val st = VisionImageOptimizer.computeStatsOnly(c, enhance)
+                val det = SheetQrScanner.decodeAllFromBitmap(c)
+                val th = MultiPageScanQueue.buildThumbnail(c, enhance)
+                val path = MultiPageScanQueue.saveMasterBitmapToCache(appContext, c, "crop")
+                Tuple6(c, disp, st, det, th, path)
             }
-            applyDetectedSheetState(
-                targetBmp = cropped,
+            activeMasterBitmap = croppedMaster
+            applyEditedPageResult(
+                focusId = focusId,
+                newMasterPath = savedPath,
+                displayBmp = displayBmp,
                 stats = stats,
                 detection = detection,
-                hasOriginalBackup = true,
-                switchToScannerTab = false,
-                keepExistingOnMiss = true
+                newThumb = thumb
             )
         }
     }
 
+    private data class Tuple6<A, B, C, D, E, F>(
+        val first: A,
+        val second: B,
+        val third: C,
+        val fourth: D,
+        val fifth: E,
+        val sixth: F
+    )
+
+    private suspend fun applyEditedPageResult(
+        focusId: String?,
+        newMasterPath: String?,
+        displayBmp: Bitmap,
+        stats: PreparedImageStats,
+        detection: SheetScanDetection,
+        newThumb: Bitmap?
+    ) {
+        if (focusId != null) {
+            _aiState.update { cur ->
+                cur.copy(
+                    queuedPages = cur.queuedPages.map { p ->
+                        if (p.id == focusId) {
+                            p.copy(
+                                sourceCachePath = newMasterPath ?: p.sourceCachePath,
+                                hasEditBackup = true,
+                                thumbnail = newThumb ?: p.thumbnail,
+                                detection = if (detection.detectedCount > 0) detection else p.detection,
+                                status = QueuedPageStatus.PENDING,
+                                errorMessage = null,
+                                extractedClassSheet = null,
+                                extractedSingle = null
+                            )
+                        } else p
+                    }
+                )
+            }
+        }
+        applyDetectedSheetState(
+            targetBmp = displayBmp,
+            stats = stats,
+            detection = detection,
+            hasOriginalBackup = true,
+            switchToScannerTab = false,
+            keepExistingOnMiss = true
+        )
+    }
+
     fun restoreOriginalMarksheetImage() {
-        val orig = originalMarksheetBitmap ?: return
+        val focusId = _aiState.value.activePageId
+        val activePage = focusId?.let { id -> _aiState.value.queuedPages.find { it.id == id } }
         val enhance = _aiState.value.documentEnhance
         viewModelScope.launch {
-            val (stats, detection) = withContext(Dispatchers.Default) {
-                VisionImageOptimizer.computeStatsOnly(orig, enhance) to SheetQrScanner.decodeAllFromBitmap(orig)
+            val orig = if (activePage != null) {
+                withContext(Dispatchers.IO) { MultiPageScanQueue.decodeCachedBitmap(activePage.originalCachePath) }
+            } else originalMarksheetBitmap
+            if (orig == null) return@launch
+            activeMasterBitmap = orig
+            originalMarksheetBitmap = orig
+            val (displayBmp, stats, detection, thumb) = withContext(Dispatchers.Default) {
+                val disp = VisionImageOptimizer.buildPreviewOrCleanBitmap(orig, enhance, 1600)
+                val st = VisionImageOptimizer.computeStatsOnly(orig, enhance)
+                val det = SheetQrScanner.decodeAllFromBitmap(orig)
+                val th = MultiPageScanQueue.buildThumbnail(orig, enhance)
+                Tuple4Compat(disp, st, det, th)
+            }
+            if (activePage != null) {
+                _aiState.update { cur ->
+                    cur.copy(
+                        queuedPages = cur.queuedPages.map { p ->
+                            if (p.id == activePage.id) {
+                                p.copy(
+                                    sourceCachePath = p.originalCachePath,
+                                    hasEditBackup = false,
+                                    thumbnail = thumb ?: p.thumbnail,
+                                    detection = detection,
+                                    status = QueuedPageStatus.PENDING,
+                                    errorMessage = null,
+                                    extractedClassSheet = null,
+                                    extractedSingle = null
+                                )
+                            } else p
+                        }
+                    )
+                }
             }
             applyDetectedSheetState(
-                targetBmp = orig,
+                targetBmp = displayBmp,
                 stats = stats,
                 detection = detection,
                 hasOriginalBackup = false,
@@ -3448,12 +3724,25 @@ class ResultMakerViewModel(
         }
     }
 
+    private data class Tuple4Compat<A, B, C, D>(
+        val first: A,
+        val second: B,
+        val third: C,
+        val fourth: D
+    )
+
     fun clearMarksheetImage() {
         loadImageJob?.cancel()
+        scanQueueJob?.cancel()
         originalMarksheetBitmap = null
+        activeMasterBitmap = null
+        viewModelScope.launch(Dispatchers.IO) {
+            MultiPageScanQueue.cleanupQueueFiles(appContext, emptySet())
+        }
         _aiState.update {
             it.copy(
                 loadingImage = false,
+                analyzingImage = false,
                 selectedImageBitmap = null,
                 preparedImageStats = null,
                 hasOriginalImageBackup = false,
@@ -3465,9 +3754,66 @@ class ResultMakerViewModel(
                 resolvingSheetTemplate = false,
                 analysisResult = null,
                 classSheetResult = null,
-                analysisError = null
+                analysisError = null,
+                queuedPages = emptyList(),
+                activePageId = null,
+                multiScanProgress = MultiScanProgressState()
             )
         }
+    }
+
+    fun cancelMultiScanQueue() {
+        scanQueueJob?.cancel()
+        scanQueueJob = null
+        _aiState.update { cur ->
+            val resetQueue = cur.queuedPages.map { p ->
+                if (p.status == QueuedPageStatus.SCANNING) p.copy(status = QueuedPageStatus.PENDING) else p
+            }
+            val merged = rebuildMergedClassSheet(resetQueue)
+            cur.copy(
+                analyzingImage = false,
+                queuedPages = resetQueue,
+                classSheetResult = merged ?: cur.classSheetResult,
+                multiScanProgress = MultiScanProgressState()
+            )
+        }
+        showMessage("স্ক্যান কিউ থামানো হয়েছে — সম্পন্ন পাতাগুলোর তথ্য সুরক্ষিত আছে")
+    }
+
+    private fun rebuildMergedClassSheet(pages: List<QueuedScanPage>): ExtractedClassSheet? {
+        val doneClassSheets = pages.mapIndexedNotNull { idx, page ->
+            val sheet = page.extractedClassSheet ?: return@mapIndexedNotNull null
+            (idx + 1) to sheet
+        }
+        return MultiPageScanQueue.mergeExtractedClassSheets(doneClassSheets)
+    }
+
+    private suspend fun resolveQrMetaForPage(page: QueuedScanPage): BlankSheetQrMeta? {
+        page.detection.offlineQrMeta?.let { return it }
+        page.resolvedQrMeta?.takeIf { it.columnIds.isNotEmpty() }?.let { return it }
+        val tid = page.detection.templateId?.trim()?.uppercase()?.takeIf { it.length >= 6 }
+        if (tid != null) {
+            val resolved = kotlinx.coroutines.withTimeoutOrNull(3_500L) {
+                val cached = withContext(Dispatchers.IO) { sheetTemplateCache.get(tid) }
+                cached ?: resolveSheetTemplateRemote(tid)
+            }
+            if (resolved != null) {
+                val offline = page.detection.offlineQrMeta
+                val merged = resolved.copy(
+                    pageIndex = offline?.pageIndex ?: resolved.pageIndex,
+                    totalPages = offline?.totalPages ?: resolved.totalPages
+                )
+                _aiState.update { cur ->
+                    cur.copy(
+                        queuedPages = cur.queuedPages.map { p ->
+                            if (p.id == page.id) p.copy(resolvedQrMeta = merged) else p
+                        }
+                    )
+                }
+                return merged
+            }
+        }
+        return page.resolvedQrMeta
     }
 
     private suspend fun applyDetectedSheetState(
@@ -3530,13 +3876,12 @@ class ResultMakerViewModel(
                 resolvedTemplateMeta = nextResolvedMeta,
                 resolvedTemplateSource = nextResolvedSource,
                 resolvingSheetTemplate = needsOnlineFetch,
-                analysisResult = null,
-                classSheetResult = null,
                 analysisError = null
             )
         }
 
         if (needsOnlineFetch && tid != null) {
+            val activeFocus = _aiState.value.activePageId
             viewModelScope.launch {
                 val cloudMeta = withContext(Dispatchers.IO) {
                     cloudRepo.fetchSheetTemplate(schoolId, tid).getOrNull()?.also { fetched ->
@@ -3555,7 +3900,12 @@ class ResultMakerViewModel(
                             sheetDetectionSource = "Firestore ক্লাউড টেমপ্লেট",
                             resolvedTemplateMeta = resolvedPage,
                             resolvedTemplateSource = "Firestore ক্লাউড",
-                            resolvingSheetTemplate = false
+                            resolvingSheetTemplate = false,
+                            queuedPages = if (activeFocus != null) {
+                                cur.queuedPages.map { p ->
+                                    if (p.id == activeFocus) p.copy(resolvedQrMeta = resolvedPage) else p
+                                }
+                            } else cur.queuedPages
                         )
                     } else {
                         cur.copy(resolvingSheetTemplate = false)
@@ -3566,7 +3916,19 @@ class ResultMakerViewModel(
     }
 
     fun analyzeSelectedMarksheet(teacherNote: String) {
-        val bmp = _aiState.value.selectedImageBitmap ?: return
+        if (_aiState.value.queuedPages.isNotEmpty()) {
+            runQueuedScan(
+                scanMode = "single",
+                clsHint = null,
+                termHint = null,
+                subKeyHint = null,
+                teacherNote = teacherNote,
+                importScope = ClassSheetImportScope.AUTO,
+                sheetKindHint = null
+            )
+            return
+        }
+        val bmp = activeMasterBitmap ?: _aiState.value.selectedImageBitmap ?: return
         if (_aiState.value.analyzingImage) return
         val enhance = _aiState.value.documentEnhance
         _aiState.update { it.copy(analyzingImage = true, analysisError = null, classSheetResult = null) }
@@ -3640,7 +4002,19 @@ class ResultMakerViewModel(
         importScope: ClassSheetImportScope = ClassSheetImportScope.AUTO,
         sheetKindHint: ClassSheetKind? = null
     ) {
-        val bmp = _aiState.value.selectedImageBitmap ?: return
+        if (_aiState.value.queuedPages.isNotEmpty()) {
+            runQueuedScan(
+                scanMode = "class",
+                clsHint = clsHint,
+                termHint = termHint,
+                subKeyHint = subKeyHint,
+                teacherNote = teacherNote,
+                importScope = importScope,
+                sheetKindHint = sheetKindHint
+            )
+            return
+        }
+        val bmp = activeMasterBitmap ?: _aiState.value.selectedImageBitmap ?: return
         if (_aiState.value.analyzingImage) return
         val enhance = _aiState.value.documentEnhance
 
@@ -3679,7 +4053,19 @@ class ResultMakerViewModel(
         importScope: ClassSheetImportScope = ClassSheetImportScope.AUTO,
         sheetKindHint: ClassSheetKind? = null
     ) {
-        val bmp = _aiState.value.selectedImageBitmap ?: return
+        if (_aiState.value.queuedPages.isNotEmpty()) {
+            runQueuedScan(
+                scanMode = "auto",
+                clsHint = clsHint,
+                termHint = termHint,
+                subKeyHint = subKeyHint,
+                teacherNote = teacherNote,
+                importScope = importScope,
+                sheetKindHint = sheetKindHint
+            )
+            return
+        }
+        val bmp = activeMasterBitmap ?: _aiState.value.selectedImageBitmap ?: return
         if (_aiState.value.analyzingImage) return
         val enhance = _aiState.value.documentEnhance
 
@@ -3723,6 +4109,313 @@ class ResultMakerViewModel(
                         analysisError = e.message ?: "ছবি অটো-স্ক্যান করা যায়নি"
                     )
                 }
+            }
+        }
+    }
+
+    private fun runQueuedScan(
+        scanMode: String,
+        clsHint: Int?,
+        termHint: Int?,
+        subKeyHint: String?,
+        teacherNote: String,
+        importScope: ClassSheetImportScope,
+        sheetKindHint: ClassSheetKind?
+    ) {
+        if (_aiState.value.analyzingImage || _aiState.value.multiScanProgress.isRunning) return
+        val snapshotQueue = _aiState.value.queuedPages
+        if (snapshotQueue.isEmpty()) return
+
+        // যদি সব পাতা আগেই সম্পন্ন হয়ে থাকে, তাহলে সবগুলো আবার রিসেট করে রি-স্ক্যান করবে;
+        // নাহলে কেবল বাকি থাকা বা ব্যর্থ পাতাগুলো স্ক্যান করবে (অসম্পূর্ণ কাজ রিজিউম)।
+        val hasPendingOrFailed = snapshotQueue.any {
+            it.status == QueuedPageStatus.PENDING || it.status == QueuedPageStatus.FAILED
+        }
+        val effectiveQueue = if (hasPendingOrFailed) {
+            snapshotQueue
+        } else {
+            snapshotQueue.map {
+                it.copy(
+                    status = QueuedPageStatus.PENDING,
+                    errorMessage = null,
+                    extractedClassSheet = null,
+                    extractedSingle = null
+                )
+            }
+        }
+        val targetPageIds = effectiveQueue
+            .filter { it.status == QueuedPageStatus.PENDING || it.status == QueuedPageStatus.FAILED }
+            .map { it.id }
+        if (targetPageIds.isEmpty()) return
+
+        val enhance = _aiState.value.documentEnhance
+        _aiState.update {
+            it.copy(
+                queuedPages = effectiveQueue,
+                analyzingImage = true,
+                analysisError = null,
+                multiScanProgress = MultiScanProgressState(
+                    isRunning = true,
+                    currentPageNum = 1,
+                    totalToScan = targetPageIds.size,
+                    completedInRun = 0,
+                    failedInRun = 0,
+                    pauseCooldownSec = 0,
+                    statusMessage = if (targetPageIds.size == 1) {
+                        "পাতা স্ক্যান শুরু হচ্ছে..."
+                    } else {
+                        "মোট ${bn(targetPageIds.size.toString())}টি পাতার কিউ শুরু হচ্ছে..."
+                    }
+                )
+            )
+        }
+
+        scanQueueJob?.cancel()
+        scanQueueJob = viewModelScope.launch {
+            var completedCount = 0
+            var failedCount = 0
+            var lastErrorMsg: String? = null
+
+            try {
+                for ((runIdx, pageId) in targetPageIds.withIndex()) {
+                    if (!isActive) break
+                    val curQueue = _aiState.value.queuedPages
+                    val pageIndexInQueue = curQueue.indexOfFirst { it.id == pageId }
+                    val page = curQueue.getOrNull(pageIndexInQueue) ?: continue
+                    val displayPageNum = pageIndexInQueue + 1
+
+                    if (runIdx > 0) {
+                        delay(1_400L)
+                    }
+
+                    // অপশন ক: নির্বাচিত প্রাথমিক মডেলের মিনিট-লিমিট (যেমন ৬ বা ৩) পূর্ণ হলে
+                    // বিকল্প মডেলে না গিয়ে লাইভ কাউন্টডাউন বিরতি দিয়ে পরবর্তী পাতা চালাবে।
+                    val primaryModel = _geminiOrderedModels.value.firstOrNull().orEmpty()
+                    if (primaryModel.isNotBlank()) {
+                        var waitMs = GeminiQuotaTracker.computeWaitMsBeforeNextRequest(appContext, primaryModel)
+                        while (waitMs > 0L && isActive) {
+                            val waitSec = ((waitMs + 999L) / 1000L).toInt().coerceAtLeast(1)
+                            val effLimit = GeminiQuotaTracker.getEffectiveRpmLimit(appContext, primaryModel)
+                            _aiState.update { st ->
+                                st.copy(
+                                    multiScanProgress = st.multiScanProgress.copy(
+                                        currentPageNum = runIdx + 1,
+                                        pauseCooldownSec = waitSec,
+                                        statusMessage = "সুরক্ষিত বিরতি (${bn(effLimit.toString())}/মি.): আর ${bn(waitSec.toString())} সে. পর পাতা ${bn(displayPageNum.toString())} শুরু হবে"
+                                    )
+                                )
+                            }
+                            delay(minOf(waitMs, 500L))
+                            waitMs = GeminiQuotaTracker.computeWaitMsBeforeNextRequest(appContext, primaryModel)
+                        }
+                    }
+
+                    if (!isActive) break
+
+                    _aiState.update { st ->
+                        st.copy(
+                            queuedPages = st.queuedPages.map { p ->
+                                if (p.id == pageId) p.copy(status = QueuedPageStatus.SCANNING, errorMessage = null) else p
+                            },
+                            multiScanProgress = st.multiScanProgress.copy(
+                                currentPageNum = runIdx + 1,
+                                pauseCooldownSec = 0,
+                                statusMessage = if (targetPageIds.size == 1) {
+                                    "নম্বরপত্র স্ক্যান হচ্ছে..."
+                                } else {
+                                    "পাতা ${bn(displayPageNum.toString())} (${bn((runIdx + 1).toString())}/${bn(targetPageIds.size.toString())}) স্ক্যান হচ্ছে..."
+                                }
+                            )
+                        )
+                    }
+
+                    val pageMasterBmp = withContext(Dispatchers.IO) {
+                        MultiPageScanQueue.decodeCachedBitmap(page.sourceCachePath)
+                    }
+                    if (pageMasterBmp == null) {
+                        failedCount++
+                        lastErrorMsg = "পাতা ${bn(displayPageNum.toString())}-এর ছবি ফাইল পাওয়া যায়নি।"
+                        _aiState.update { st ->
+                            st.copy(
+                                queuedPages = st.queuedPages.map { p ->
+                                    if (p.id == pageId) p.copy(status = QueuedPageStatus.FAILED, errorMessage = lastErrorMsg) else p
+                                },
+                                multiScanProgress = st.multiScanProgress.copy(failedInRun = failedCount)
+                            )
+                        }
+                        continue
+                    }
+
+                    try {
+                        val qrMeta = resolveQrMetaForPage(page)
+                        when (scanMode) {
+                            "class" -> {
+                                val sheet = aiRepository.analyzeClassSheetImage(
+                                    bitmap = pageMasterBmp,
+                                    clsHint = clsHint,
+                                    termHint = termHint,
+                                    subKeyHint = subKeyHint,
+                                    teacherNote = teacherNote,
+                                    importScope = importScope,
+                                    documentEnhance = enhance,
+                                    sheetKindHint = sheetKindHint,
+                                    qrMeta = qrMeta
+                                )
+                                completedCount++
+                                _aiState.update { st ->
+                                    val updated = st.queuedPages.map { p ->
+                                        if (p.id == pageId) {
+                                            p.copy(
+                                                status = QueuedPageStatus.DONE,
+                                                errorMessage = null,
+                                                extractedClassSheet = sheet,
+                                                extractedSingle = null
+                                            )
+                                        } else p
+                                    }
+                                    val merged = rebuildMergedClassSheet(updated)
+                                    st.copy(
+                                        queuedPages = updated,
+                                        classSheetResult = merged,
+                                        analysisResult = null,
+                                        multiScanProgress = st.multiScanProgress.copy(completedInRun = completedCount)
+                                    )
+                                }
+                            }
+                            "auto" -> {
+                                when (
+                                    val res = aiRepository.analyzeAutoSheetImage(
+                                        bitmap = pageMasterBmp,
+                                        clsHint = clsHint,
+                                        termHint = termHint,
+                                        subKeyHint = subKeyHint,
+                                        teacherNote = teacherNote,
+                                        importScope = importScope,
+                                        documentEnhance = enhance,
+                                        sheetKindHint = sheetKindHint,
+                                        qrMeta = qrMeta
+                                    )
+                                ) {
+                                    is AutoScanResult.ClassSheet -> {
+                                        completedCount++
+                                        _aiState.update { st ->
+                                            val updated = st.queuedPages.map { p ->
+                                                if (p.id == pageId) {
+                                                    p.copy(
+                                                        status = QueuedPageStatus.DONE,
+                                                        errorMessage = null,
+                                                        extractedClassSheet = res.sheet,
+                                                        extractedSingle = null
+                                                    )
+                                                } else p
+                                            }
+                                            val merged = rebuildMergedClassSheet(updated)
+                                            st.copy(
+                                                queuedPages = updated,
+                                                classSheetResult = merged,
+                                                analysisResult = null,
+                                                multiScanProgress = st.multiScanProgress.copy(completedInRun = completedCount)
+                                            )
+                                        }
+                                    }
+                                    is AutoScanResult.SingleStudent -> {
+                                        completedCount++
+                                        _aiState.update { st ->
+                                            val updated = st.queuedPages.map { p ->
+                                                if (p.id == pageId) {
+                                                    p.copy(
+                                                        status = QueuedPageStatus.DONE,
+                                                        errorMessage = null,
+                                                        extractedClassSheet = null,
+                                                        extractedSingle = res.marksheet
+                                                    )
+                                                } else p
+                                            }
+                                            val merged = rebuildMergedClassSheet(updated)
+                                            st.copy(
+                                                queuedPages = updated,
+                                                classSheetResult = merged,
+                                                analysisResult = if (merged == null) res.marksheet else null,
+                                                multiScanProgress = st.multiScanProgress.copy(completedInRun = completedCount)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            else -> {
+                                val single = aiRepository.analyzeMarksheetImage(pageMasterBmp, teacherNote, enhance)
+                                completedCount++
+                                _aiState.update { st ->
+                                    val updated = st.queuedPages.map { p ->
+                                        if (p.id == pageId) {
+                                            p.copy(
+                                                status = QueuedPageStatus.DONE,
+                                                errorMessage = null,
+                                                extractedClassSheet = null,
+                                                extractedSingle = single
+                                            )
+                                        } else p
+                                    }
+                                    st.copy(
+                                        queuedPages = updated,
+                                        analysisResult = single,
+                                        classSheetResult = null,
+                                        multiScanProgress = st.multiScanProgress.copy(completedInRun = completedCount)
+                                    )
+                                }
+                            }
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        failedCount++
+                        val errText = e.message ?: "স্ক্যান করা যায়নি"
+                        lastErrorMsg = "পাতা ${bn(displayPageNum.toString())}: $errText"
+                        _aiState.update { st ->
+                            st.copy(
+                                queuedPages = st.queuedPages.map { p ->
+                                    if (p.id == pageId) p.copy(status = QueuedPageStatus.FAILED, errorMessage = errText) else p
+                                },
+                                multiScanProgress = st.multiScanProgress.copy(failedInRun = failedCount)
+                            )
+                        }
+                    } finally {
+                        if (pageMasterBmp !== activeMasterBitmap && pageMasterBmp !== originalMarksheetBitmap && !pageMasterBmp.isRecycled) {
+                            pageMasterBmp.recycle()
+                        }
+                    }
+                }
+
+                val summaryErr = if (failedCount > 0) {
+                    val baseErr = lastErrorMsg ?: "কিছু পাতা স্ক্যান করা যায়নি"
+                    if (completedCount > 0) {
+                        "${bn(completedCount.toString())}টি পাতা সম্পন্ন হয়েছে, তবে ${bn(failedCount.toString())}টি ব্যর্থ ($baseErr)। 'বাকি পাতা স্ক্যান করুন' চাপলে শুধু বাকিগুলো চলবে।"
+                    } else {
+                        baseErr
+                    }
+                } else null
+
+                _aiState.update { st ->
+                    st.copy(
+                        analyzingImage = false,
+                        analysisError = summaryErr,
+                        multiScanProgress = MultiScanProgressState()
+                    )
+                }
+                if (failedCount == 0 && completedCount > 1) {
+                    showMessage("${bn(completedCount.toString())}টি পাতা এক টেবিলে মার্জ হয়েছে")
+                }
+            } catch (e: CancellationException) {
+                _aiState.update { st ->
+                    st.copy(
+                        analyzingImage = false,
+                        queuedPages = st.queuedPages.map { p ->
+                            if (p.status == QueuedPageStatus.SCANNING) p.copy(status = QueuedPageStatus.PENDING) else p
+                        },
+                        multiScanProgress = MultiScanProgressState()
+                    )
+                }
+                throw e
             }
         }
     }
@@ -4443,6 +5136,16 @@ class ResultMakerViewModel(
         if (reordered != _geminiOrderedModels.value) {
             _geminiOrderedModels.value = GeminiApiConfig.saveOrderedModels(appContext, reordered)
             directAiRepository.clearCooldowns()
+        }
+    }
+
+    fun setGeminiModelRpmLimit(modelId: String, newLimit: Int?) {
+        val eff = GeminiQuotaTracker.setCustomRpmLimit(appContext, modelId, newLimit)
+        val def = GeminiQuotaTracker.defaultRpmLimitForModel(modelId)
+        if (newLimit == null || eff == def) {
+            showMessage("$modelId-এর মিনিট সীমা ডিফল্ট (${bn(def.toString())}/মি.)-এ ফিরেছে")
+        } else {
+            showMessage("$modelId-এর মিনিট সীমা ${bn(eff.toString())}/মি. সেট করা হয়েছে")
         }
     }
 

@@ -1411,7 +1411,13 @@ class DirectGeminiAiRepository(
             attemptedModels.add(candidateModel)
             for (attempt in 0 until maxAttemptsPerModel) {
                 try {
-                    val text = callGenerateContent(apiKey, candidateModel, body, serializedBody)
+                    val text = callGenerateContent(
+                        apiKey = apiKey,
+                        modelId = candidateModel,
+                        body = body,
+                        preSerializedBody = serializedBody,
+                        usageContext = appContext
+                    )
                     modelCooldownUntilMs.remove(candidateModel)
                     return text to candidateModel
                 } catch (e: GeminiHttpException) {
@@ -2110,7 +2116,8 @@ class DirectGeminiAiRepository(
             apiKey: String,
             modelId: String,
             body: JSONObject,
-            preSerializedBody: ByteArray? = null
+            preSerializedBody: ByteArray? = null,
+            usageContext: Context? = null
         ): String = withContext(Dispatchers.IO) {
             val cleanModel = stripModelPrefix(modelId)
             val hasImage = bodyHasInlineImage(body)
@@ -2147,7 +2154,12 @@ class DirectGeminiAiRepository(
                         .toByteArray(Charsets.UTF_8)
                 }
                 try {
-                    return@withContext executeSingleGenerateCall(apiKey, cleanModel, effectiveBytes)
+                    return@withContext executeSingleGenerateCall(
+                        apiKey = apiKey,
+                        cleanModel = cleanModel,
+                        bodyBytes = effectiveBytes,
+                        usageContext = usageContext
+                    )
                 } catch (e: GeminiHttpException) {
                     if (e.httpCode != 400) throw e
                     when (classify400Error(e.rawErrorBody)) {
@@ -2180,11 +2192,15 @@ class DirectGeminiAiRepository(
         private fun executeSingleGenerateCall(
             apiKey: String,
             cleanModel: String,
-            bodyBytes: ByteArray
+            bodyBytes: ByteArray,
+            usageContext: Context? = null
         ): String {
             val isVisionOrLarge = bodyBytes.size > 80_000
             val encodedModel = URLEncoder.encode(cleanModel, "UTF-8")
             val endpoint = "$BASE_URL/models/$encodedModel:generateContent"
+            if (usageContext != null) {
+                GeminiQuotaTracker.recordRequestAttempt(usageContext, cleanModel)
+            }
             val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 connectTimeout = 30_000
@@ -2221,6 +2237,18 @@ class DirectGeminiAiRepository(
                         "সার্ভার থেকে অপ্রত্যাশিত প্রতিক্রিয়া এসেছে ($cleanModel)। আবার চেষ্টা করুন।",
                         parseErr
                     )
+                }
+                if (usageContext != null) {
+                    json.optJSONObject("usageMetadata")?.let { meta ->
+                        GeminiQuotaTracker.recordResponseTokens(
+                            context = usageContext,
+                            modelId = cleanModel,
+                            promptTokens = meta.optInt("promptTokenCount", 0),
+                            candidatesTokens = meta.optInt("candidatesTokenCount", 0) +
+                                meta.optInt("thoughtsTokenCount", 0),
+                            totalTokens = meta.optInt("totalTokenCount", 0)
+                        )
+                    }
                 }
                 return extractCandidateText(json)
             } catch (e: GeminiHttpException) {

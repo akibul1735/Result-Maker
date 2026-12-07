@@ -11,6 +11,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,11 +27,15 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.RotateRight
+import androidx.compose.material.icons.rounded.AddAPhoto
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Check
@@ -38,34 +43,29 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ContentPaste
-import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Crop
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.PhotoLibrary
-import androidx.compose.material.icons.rounded.QrCodeScanner
+import androidx.compose.material.icons.rounded.QrCode2
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -74,8 +74,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
@@ -103,6 +105,7 @@ import com.kgps.result.ui.theme.EmeraldGrade
 import com.kgps.result.ui.theme.EmeraldSoft
 import com.kgps.result.ui.theme.IndigoOffice
 import com.kgps.result.ui.theme.IndigoSoft
+import com.kgps.result.ui.theme.RoseDanger
 import com.kgps.result.ui.theme.SlateBg
 import com.kgps.result.ui.theme.SlateMuted
 import com.kgps.result.ui.theme.SlateOutline
@@ -115,6 +118,17 @@ import com.kgps.result.ui.theme.TealSoft
 import com.kgps.result.ui.theme.appFilterChipBorder
 import com.kgps.result.ui.theme.appFilterChipColors
 
+data class AttachedSheetPhoto(
+    val id: String,
+    val shareUri: Uri,
+    val thumbnail: Bitmap?,
+    val masterCachePath: String = "",
+    val originalCachePath: String = "",
+    val hasEditBackup: Boolean = false,
+    val hasQrMatch: Boolean = false,
+    val qrSourceLabel: String? = null
+)
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CsvAiBridgeTab(
@@ -123,8 +137,9 @@ fun CsvAiBridgeTab(
     settings: Settings,
     isScanningSheet: Boolean,
     scannedBanner: CsvScannedSheetBannerInfo?,
-    sheetPreviewBitmap: Bitmap?,
-    sheetShareUri: Uri?,
+    attachedPhotos: List<AttachedSheetPhoto>,
+    selectedPhotoId: String? = null,
+    documentClean: Boolean = true,
     attachImageWithShare: Boolean,
     onAttachImageToggle: (Boolean) -> Unit,
     installedTargets: ExternalAiInstalledState,
@@ -134,7 +149,13 @@ fun CsvAiBridgeTab(
     detectedClipboardRowCount: Int,
     onScanCamera: () -> Unit,
     onScanGallery: () -> Unit,
-    onClearSheetPhoto: () -> Unit,
+    onSelectPhoto: (String) -> Unit = {},
+    onToggleDocumentClean: (Boolean) -> Unit = {},
+    onRotatePhoto: (String) -> Unit = {},
+    onOpenCropPhoto: (String) -> Unit = {},
+    onRestorePhoto: (String) -> Unit = {},
+    onRemovePhoto: (String) -> Unit,
+    onClearAllPhotos: () -> Unit,
     onConfigChange: (CsvPromptConfig) -> Unit,
     onLaunchExternalAi: (ExternalAiTarget, String) -> Unit,
     onCopyPromptOnly: (String) -> Unit,
@@ -143,8 +164,12 @@ fun CsvAiBridgeTab(
     onOpenDirectEditor: () -> Unit,
     onOpenCustomTab: () -> Unit
 ) {
-    val promptText = remember(config, settings, students) {
+    val basePrompt = remember(config, settings, students) {
         CsvImportAssistant.buildAiPrompt(config, settings, students)
+    }
+    val effectivePhotoCount = if (attachImageWithShare) attachedPhotos.size else 0
+    val previewPrompt = remember(basePrompt, effectivePhotoCount) {
+        ExternalAiBridgeHelper.buildPromptWithPhotoCount(basePrompt, effectivePhotoCount)
     }
     val classRosterCount = remember(config.targetCls, students) {
         if (config.targetCls in 1..20) {
@@ -158,7 +183,7 @@ fun CsvAiBridgeTab(
     }
 
     var quickOverrideExpanded by remember(scannedBanner) {
-        mutableStateOf(scannedBanner == null && sheetShareUri != null)
+        mutableStateOf(scannedBanner == null && attachedPhotos.isNotEmpty())
     }
     var promptDetailsExpanded by remember { mutableStateOf(false) }
 
@@ -166,10 +191,10 @@ fun CsvAiBridgeTab(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(9.dp)
     ) {
-        // 0. Auto-detected Clipboard CSV Banner when returning from Gemini/ChatGPT
+        // 0. Compact Auto-detected Clipboard Return Banner
         AnimatedVisibility(
             visible = !detectedClipboardCsv.isNullOrBlank(),
             enter = fadeIn() + expandVertically(),
@@ -177,385 +202,518 @@ fun CsvAiBridgeTab(
         ) {
             Surface(
                 color = EmeraldSoft,
-                shape = RoundedCornerShape(16.dp),
-                border = BorderStroke(1.5.dp, EmeraldGrade.copy(alpha = 0.55f)),
-                shadowElevation = 2.dp,
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.2.dp, EmeraldGrade.copy(alpha = 0.55f)),
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("csv_bridge_clipboard_ready_banner")
             ) {
-                Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(CircleShape)
-                                .background(EmeraldGrade),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                Icons.Rounded.CheckCircle,
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                "AI আউটপুট ক্লিপবোর্ডে পাওয়া গেছে!",
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = EmeraldGrade
-                            )
-                            Text(
-                                "${bn(detectedClipboardRowCount.toString())} জন শিক্ষার্থীর তথ্য ইমপোর্টের জন্য প্রস্তুত",
-                                fontSize = 12.sp,
-                                color = SlateText
-                            )
-                        }
-                        IconButton(
-                            onClick = onDismissClipboardBanner,
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("csv_bridge_dismiss_clipboard_btn")
-                        ) {
-                            Icon(Icons.Rounded.Close, contentDescription = "বাতিল", tint = SlateMuted)
-                        }
+                    Icon(
+                        Icons.Rounded.CheckCircle,
+                        contentDescription = null,
+                        tint = EmeraldGrade,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            "ক্লিপবোর্ডে ${bn(detectedClipboardRowCount.toString())} জনের ডেটা তৈরি",
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = EmeraldGrade,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            "প্রিভিউ দেখতে পাশের বাটনে ট্যাপ করুন",
+                            fontSize = 11.sp,
+                            color = SlateText,
+                            maxLines = 1
+                        )
                     }
-
                     Button(
                         onClick = { onPasteAndPreview(detectedClipboardCsv) },
                         colors = ButtonDefaults.buttonColors(containerColor = EmeraldGrade),
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(9.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
+                            .heightIn(min = 38.dp)
                             .testTag("csv_bridge_auto_paste_btn")
                     ) {
-                        Icon(Icons.Rounded.ContentPaste, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("পেস্ট ও প্রিভিউ করুন", fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                        Text("পেস্ট ও প্রিভিউ", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                    IconButton(
+                        onClick = onDismissClipboardBanner,
+                        modifier = Modifier
+                            .size(32.dp)
+                            .testTag("csv_bridge_dismiss_clipboard_btn")
+                    ) {
+                        Icon(Icons.Rounded.Close, contentDescription = "বাদ দিন", tint = SlateMuted, modifier = Modifier.size(16.dp))
                     }
                 }
             }
         }
 
-        // 1. Step 1 Card: Camera / Gallery + QR Detection + Preview
-        ElevatedCard(
-            colors = CardDefaults.elevatedCardColors(containerColor = Color.White),
-            shape = RoundedCornerShape(18.dp),
-            elevation = CardDefaults.elevatedCardElevation(defaultElevation = 1.5.dp),
+        // 1. Compact Step 1: Multi-Photo Capture / Gallery + QR Detection
+        Surface(
+            color = Color.White,
+            shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(1.dp, SlateOutline),
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                modifier = Modifier.padding(10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Row(
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    StepCircleBadge(number = "১", active = true)
-                    Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        StepMiniBadge("১", active = true)
                         Text(
-                            "শীটের ছবি তুলুন বা গ্যালারি থেকে নিন",
-                            fontSize = 15.sp,
+                            if (attachedPhotos.isEmpty()) "শীটের ছবি দিন (QR অটো স্ক্যান)"
+                            else "সংযুক্ত ছবি (${bn(attachedPhotos.size.toString())}/${bn(ExternalAiBridgeHelper.MAX_ATTACHED_PHOTOS.toString())}টি)",
+                            fontSize = 13.5.sp,
                             fontWeight = FontWeight.Bold,
-                            color = SlateText
+                            color = SlateText,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
-                        Text(
-                            "QR স্ক্যান করে বিষয়-শ্রেণি চিনবে এবং ছবিটি AI-তে সংযুক্ত করবে",
-                            fontSize = 12.sp,
-                            color = SlateMuted
-                        )
+                    }
+                    if (attachedPhotos.isNotEmpty()) {
+                        Surface(
+                            onClick = onClearAllPhotos,
+                            color = SlateBg,
+                            shape = RoundedCornerShape(7.dp),
+                            border = BorderStroke(1.dp, SlateOutline),
+                            modifier = Modifier.testTag("csv_bridge_clear_photo_btn")
+                        ) {
+                            Text(
+                                "সব মুছুন",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = RoseDanger,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                    } else {
+                        Surface(color = TealSoft, shape = RoundedCornerShape(6.dp)) {
+                            Text(
+                                "একাধিক পাতা",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = TealDark,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                            )
+                        }
                     }
                 }
 
                 if (isScanningSheet) {
-                    Surface(
-                        color = TealSoft,
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, TealContainer),
-                        modifier = Modifier.fillMaxWidth()
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(TealSoft, RoundedCornerShape(9.dp))
+                            .padding(horizontal = 10.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(9.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.padding(14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(22.dp),
-                                strokeWidth = 2.5.dp,
-                                color = TealPrimary
-                            )
-                            Column {
-                                Text(
-                                    "শীট ও QR কোড স্ক্যান হচ্ছে...",
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = TealDark
-                                )
-                                Text(
-                                    "ডান, বাম ও নিচের QR বিশ্লেষণ করে ছবি প্রস্তুত করা হচ্ছে",
-                                    fontSize = 11.5.sp,
-                                    color = SlateMuted
-                                )
-                            }
-                        }
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = TealPrimary)
+                        Text(
+                            "ছবি প্রস্তুত ও QR কোড স্ক্যান হচ্ছে...",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = TealDark
+                        )
                     }
-                } else if (sheetShareUri == null) {
-                    // Empty scan state: spacious hero buttons
-                    Surface(
-                        color = TealSoft.copy(alpha = 0.7f),
-                        shape = RoundedCornerShape(14.dp),
-                        border = BorderStroke(1.dp, TealContainer),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Icon(
-                                Icons.Rounded.QrCodeScanner,
-                                contentDescription = null,
-                                tint = TealPrimary,
-                                modifier = Modifier.size(26.dp)
-                            )
-                            Text(
-                                "কাগজের ছবি তুললে শ্রেণি, প্রান্তিক ও বিষয় স্বয়ংক্রিয়ভাবে ধরে নেবে। QR না থাকলেও ছবিটি সরাসরি Gemini বা ChatGPT-তে পাঠাতে পারবেন।",
-                                fontSize = 12.sp,
-                                lineHeight = 17.sp,
-                                color = SlateText
-                            )
-                        }
-                    }
+                }
 
+                if (attachedPhotos.isEmpty()) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Button(
                             onClick = onScanCamera,
                             colors = ButtonDefaults.buttonColors(containerColor = TealPrimary),
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                             modifier = Modifier
                                 .weight(1f)
-                                .heightIn(min = 50.dp)
+                                .heightIn(min = 44.dp)
                                 .testTag("csv_bridge_camera_btn")
                         ) {
-                            Icon(Icons.Rounded.CameraAlt, contentDescription = "ক্যামেরা দিয়ে ছবি তুলুন", modifier = Modifier.size(20.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text("ক্যামেরা", fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                            Icon(Icons.Rounded.CameraAlt, contentDescription = "ক্যামেরা দিয়ে ছবি তুলুন", modifier = Modifier.size(17.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("ক্যামেরা", fontSize = 13.sp, fontWeight = FontWeight.Bold)
                         }
 
                         OutlinedButton(
                             onClick = onScanGallery,
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.5.dp, TealPrimary),
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.2.dp, TealPrimary),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                             modifier = Modifier
                                 .weight(1f)
-                                .heightIn(min = 50.dp)
+                                .heightIn(min = 44.dp)
                                 .testTag("csv_bridge_gallery_btn")
                         ) {
-                            Icon(Icons.Rounded.PhotoLibrary, contentDescription = "গ্যালারি থেকে ছবি নিন", tint = TealDark, modifier = Modifier.size(20.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text("গ্যালারি", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = TealDark)
+                            Icon(Icons.Rounded.PhotoLibrary, contentDescription = "গ্যালারি থেকে ছবি নিন", tint = TealDark, modifier = Modifier.size(17.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("গ্যালারি (একাধিক)", fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = TealDark, maxLines = 1)
                         }
                     }
+                    Text(
+                        "একই শ্রেণি/বিষয়ের একাধিক পাতার ছবি যোগ করলে সব পাতা একসাথে Gemini/ChatGPT-তে পাঠানো যাবে।",
+                        fontSize = 11.sp,
+                        lineHeight = 15.sp,
+                        color = SlateMuted
+                    )
                 } else {
-                    // Captured/Picked photo card with QR status + thumbnail
-                    Surface(
-                        color = if (scannedBanner != null) TealSoft else AmberBg,
-                        shape = RoundedCornerShape(14.dp),
-                        border = BorderStroke(
-                            1.dp,
-                            if (scannedBanner != null) TealPrimary.copy(alpha = 0.4f) else AmberBorder
-                        ),
-                        modifier = Modifier.fillMaxWidth()
+                    // Compact horizontal thumbnail gallery strip + append buttons
+                    val activePhoto = attachedPhotos.find { it.id == selectedPhotoId } ?: attachedPhotos.firstOrNull()
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("csv_bridge_photo_strip")
                     ) {
-                        Row(
-                            modifier = Modifier.padding(12.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalAlignment = Alignment.Top
-                        ) {
-                            Box(
+                        itemsIndexed(attachedPhotos, key = { _, p -> p.id }) { idx, photo ->
+                            val isSelected = activePhoto?.id == photo.id
+                            Surface(
+                                shape = RoundedCornerShape(9.dp),
+                                border = BorderStroke(
+                                    width = if (isSelected) 2.dp else 1.dp,
+                                    color = if (isSelected) TealPrimary else SlateOutline
+                                ),
+                                color = SlateSurfaceVariant,
                                 modifier = Modifier
-                                    .width(74.dp)
-                                    .height(94.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(SlateSurfaceVariant),
-                                contentAlignment = Alignment.Center
+                                    .width(62.dp)
+                                    .height(78.dp)
+                                    .clickable { onSelectPhoto(photo.id) }
+                                    .testTag("csv_bridge_photo_tile_$idx")
                             ) {
-                                val bmp = sheetPreviewBitmap
-                                if (bmp != null && !bmp.isRecycled) {
+                                Box(modifier = Modifier.fillMaxSize()) {
+                                val thumb = photo.thumbnail
+                                if (thumb != null && !thumb.isRecycled) {
                                     Image(
-                                        bitmap = bmp.asImageBitmap(),
-                                        contentDescription = "নির্বাচিত শীটের ছবি",
+                                        bitmap = thumb.asImageBitmap(),
+                                        contentDescription = "সংযুক্ত ছবি ${bn((idx + 1).toString())}",
                                         contentScale = ContentScale.Crop,
                                         modifier = Modifier.fillMaxSize()
                                     )
                                 } else {
                                     Icon(
                                         Icons.Rounded.Image,
-                                        contentDescription = "ছবি প্রস্তুত",
+                                        contentDescription = "সংযুক্ত ছবি",
                                         tint = TealPrimary,
-                                        modifier = Modifier.size(28.dp)
+                                        modifier = Modifier
+                                            .size(22.dp)
+                                            .align(Alignment.Center)
                                     )
                                 }
-                            }
 
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
+                                // Page index & QR badge at bottom-left
                                 Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    modifier = Modifier.fillMaxWidth()
+                                    modifier = Modifier
+                                        .align(Alignment.BottomStart)
+                                        .padding(3.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Surface(
-                                        color = if (scannedBanner != null) TealPrimary else AmberNotice,
-                                        shape = RoundedCornerShape(6.dp)
+                                        color = Color.Black.copy(alpha = 0.68f),
+                                        shape = RoundedCornerShape(4.dp)
                                     ) {
                                         Text(
-                                            if (scannedBanner != null) "QR শনাক্ত (${scannedBanner.sourceLabelBn})"
-                                            else "ছবি সংযুক্ত (QR নেই)",
-                                            fontSize = 10.5.sp,
+                                            bn((idx + 1).toString()),
+                                            fontSize = 9.5.sp,
                                             fontWeight = FontWeight.Bold,
                                             color = Color.White,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
                                         )
                                     }
-
-                                    IconButton(
-                                        onClick = onClearSheetPhoto,
-                                        modifier = Modifier
-                                            .size(34.dp)
-                                            .testTag("csv_bridge_clear_photo_btn")
-                                    ) {
-                                        Icon(
-                                            Icons.Rounded.DeleteOutline,
-                                            contentDescription = "ছবি সরান",
-                                            tint = SlateMuted,
-                                            modifier = Modifier.size(18.dp)
-                                        )
+                                    if (photo.hasQrMatch) {
+                                        Surface(
+                                            color = TealPrimary,
+                                            shape = RoundedCornerShape(4.dp)
+                                        ) {
+                                            Text(
+                                                "QR",
+                                                fontSize = 8.5.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color.White,
+                                                modifier = Modifier.padding(horizontal = 3.dp, vertical = 1.dp)
+                                            )
+                                        }
                                     }
                                 }
 
-                                Text(
-                                    scannedBanner?.summaryBn
-                                        ?: "${classShortBn(effectiveCls, settings)} · ${config.module.titleBn} (প্রয়োজনে নিচ থেকে বদলান)",
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = SlateText,
-                                    lineHeight = 18.sp
-                                )
+                                // Remove button at top-right
+                                Surface(
+                                    onClick = { onRemovePhoto(photo.id) },
+                                    color = Color.Black.copy(alpha = 0.65f),
+                                    shape = CircleShape,
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(3.dp)
+                                        .size(20.dp)
+                                        .testTag("csv_bridge_remove_photo_$idx")
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            Icons.Rounded.Close,
+                                            contentDescription = "ছবি বাদ দিন",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(12.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            }
+                        }
 
-                                if (scannedBanner != null) {
-                                    val det = scannedBanner.detection
-                                    FlowRow(
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                        if (attachedPhotos.size < ExternalAiBridgeHelper.MAX_ATTACHED_PHOTOS) {
+                            item(key = "add_more_camera") {
+                                Surface(
+                                    onClick = onScanCamera,
+                                    enabled = !isScanningSheet,
+                                    color = TealSoft,
+                                    shape = RoundedCornerShape(9.dp),
+                                    border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.5f)),
+                                    modifier = Modifier
+                                        .width(60.dp)
+                                        .height(78.dp)
+                                        .testTag("csv_bridge_retake_camera_btn")
+                                ) {
+                                    Column(
+                                        modifier = Modifier.fillMaxSize().padding(4.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.Center
                                     ) {
-                                        if (det.detectedFromOfflineQr) SmallQrPill("ডান QR ✓")
-                                        if (det.detectedFromThinQr) SmallQrPill("বাম QR ✓")
-                                        if (det.detectedFromBottomQr) SmallQrPill("নিচের QR ✓")
+                                        Icon(Icons.Rounded.AddAPhoto, contentDescription = "আরও ছবি তুলুন", tint = TealDark, modifier = Modifier.size(19.dp))
+                                        Spacer(Modifier.height(3.dp))
+                                        Text("+ ক্যামেরা", fontSize = 9.5.sp, fontWeight = FontWeight.Bold, color = TealDark, maxLines = 1)
+                                    }
+                                }
+                            }
+                            item(key = "add_more_gallery") {
+                                Surface(
+                                    onClick = onScanGallery,
+                                    enabled = !isScanningSheet,
+                                    color = SlateBg,
+                                    shape = RoundedCornerShape(9.dp),
+                                    border = BorderStroke(1.dp, SlateOutline),
+                                    modifier = Modifier
+                                        .width(60.dp)
+                                        .height(78.dp)
+                                        .testTag("csv_bridge_retake_gallery_btn")
+                                ) {
+                                    Column(
+                                        modifier = Modifier.fillMaxSize().padding(4.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.Center
+                                    ) {
+                                        Icon(Icons.Rounded.PhotoLibrary, contentDescription = "গ্যালারি থেকে আরও ছবি নিন", tint = TealDark, modifier = Modifier.size(19.dp))
+                                        Spacer(Modifier.height(3.dp))
+                                        Text("+ গ্যালারি", fontSize = 9.5.sp, fontWeight = FontWeight.Bold, color = TealDark, maxLines = 1)
                                     }
                                 }
                             }
                         }
                     }
 
+                    // Compact scanner-clean + active-photo crop/rotate bar
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        OutlinedButton(
-                            onClick = onScanCamera,
-                            shape = RoundedCornerShape(10.dp),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 48.dp)
-                                .testTag("csv_bridge_retake_camera_btn")
-                        ) {
-                            Icon(Icons.Rounded.CameraAlt, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("নতুন ছবি", fontSize = 12.5.sp, maxLines = 1)
-                        }
-                        OutlinedButton(
-                            onClick = onScanGallery,
-                            shape = RoundedCornerShape(10.dp),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 48.dp)
-                                .testTag("csv_bridge_retake_gallery_btn")
-                        ) {
-                            Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("অন্য গ্যালারি", fontSize = 12.5.sp, maxLines = 1)
+                        CompactBadgeToggle(
+                            label = if (documentClean) "স্ক্যানার ক্লিন ✓" else "মূল রঙিন",
+                            selected = documentClean,
+                            testTag = "csv_bridge_doc_clean_toggle",
+                            onClick = { onToggleDocumentClean(!documentClean) }
+                        )
+                        if (activePhoto != null && activePhoto.masterCachePath.isNotBlank()) {
+                            Surface(
+                                onClick = { if (!isScanningSheet) onOpenCropPhoto(activePhoto.id) },
+                                color = SlateBg,
+                                shape = RoundedCornerShape(7.dp),
+                                border = BorderStroke(1.dp, SlateOutline),
+                                modifier = Modifier.testTag("csv_bridge_crop_photo_btn")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(Icons.Rounded.Crop, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(13.dp))
+                                    Text("ক্রপ", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = SlateText)
+                                }
+                            }
+                            Surface(
+                                onClick = { if (!isScanningSheet) onRotatePhoto(activePhoto.id) },
+                                color = SlateBg,
+                                shape = RoundedCornerShape(7.dp),
+                                border = BorderStroke(1.dp, SlateOutline),
+                                modifier = Modifier.testTag("csv_bridge_rotate_photo_btn")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(Icons.AutoMirrored.Rounded.RotateRight, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(13.dp))
+                                    Text("৯০°", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = SlateText)
+                                }
+                            }
+                            if (activePhoto.hasEditBackup) {
+                                Surface(
+                                    onClick = { if (!isScanningSheet) onRestorePhoto(activePhoto.id) },
+                                    color = SlateBg,
+                                    shape = RoundedCornerShape(7.dp),
+                                    border = BorderStroke(1.dp, SlateOutline),
+                                    modifier = Modifier.testTag("csv_bridge_restore_photo_btn")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.Refresh, contentDescription = null, tint = SlateMuted, modifier = Modifier.size(13.dp))
+                                        Text("আসল", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = SlateMuted)
+                                    }
+                                }
+                            }
                         }
                     }
                 }
 
-                // Target summary / Quick adjustment (always accessible cleanly)
+                // Compact Target & QR Status Strip
+                Surface(
+                    color = if (scannedBanner != null) TealSoft else if (attachedPhotos.isNotEmpty()) AmberBg else SlateBg,
+                    shape = RoundedCornerShape(9.dp),
+                    border = BorderStroke(
+                        1.dp,
+                        if (scannedBanner != null) TealContainer else if (attachedPhotos.isNotEmpty()) AmberBorder else SlateOutline
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(9.dp))
+                        .clickable { quickOverrideExpanded = !quickOverrideExpanded }
+                        .testTag("csv_bridge_target_toggle")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            Icons.Rounded.QrCode2,
+                            contentDescription = null,
+                            tint = if (scannedBanner != null) TealDark else SlateMuted,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        val targetLabel = scannedBanner?.summaryBn ?: run {
+                            val clsPart = if (config.targetCls in 1..20) classShortBn(config.targetCls, settings) else "সব শ্রেণি"
+                            val subPart = when (config.module) {
+                                CsvImportModule.SUBJECT_ALL_TERMS ->
+                                    CsvImportAssistant.resolveSubjectForAllTerms(config).bn.substringBefore(" (")
+                                CsvImportModule.TERM_MARKS ->
+                                    if (config.selectedSubjectKeys.size == 1) {
+                                        clsSubjects.find { it.key == config.selectedSubjectKeys.first() }?.bn?.substringBefore(" (") ?: "সব বিষয়"
+                                    } else "সব বিষয়"
+                                else -> config.module.titleBn
+                            }
+                            "$clsPart · $subPart"
+                        }
+                        Text(
+                            targetLabel,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (scannedBanner != null) TealDark else SlateText,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            if (quickOverrideExpanded) "বন্ধ" else "বদলান",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = TealPrimary
+                        )
+                        Icon(
+                            if (quickOverrideExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                            contentDescription = "টার্গেট পরিবর্তন করুন",
+                            tint = TealPrimary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+
+                // Inline compact option toggles (Roster + Digits + Custom tab link)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(SlateBg)
-                        .clickable { quickOverrideExpanded = !quickOverrideExpanded }
-                        .padding(horizontal = 12.dp, vertical = 10.dp)
-                        .testTag("csv_bridge_target_toggle"),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    val activeSummary = remember(config, settings) {
-                        val clsPart = if (config.targetCls in 1..20) classShortBn(config.targetCls, settings) else "সব শ্রেণি"
-                        val subPart = when (config.module) {
-                            CsvImportModule.SUBJECT_ALL_TERMS ->
-                                CsvImportAssistant.resolveSubjectForAllTerms(config).bn.substringBefore(" (")
-                            CsvImportModule.TERM_MARKS ->
-                                if (config.selectedSubjectKeys.size == 1) {
-                                    clsSubjects.find { it.key == config.selectedSubjectKeys.first() }?.bn?.substringBefore(" (") ?: "সব বিষয়"
-                                } else "সব বিষয়"
-                            else -> config.module.titleBn
+                    if (classRosterCount > 0) {
+                        CompactBadgeToggle(
+                            label = "রোল-নাম (${bn(classRosterCount.toString())})",
+                            selected = config.includeRosterInPrompt,
+                            testTag = "csv_bridge_roster_chip",
+                            onClick = { onConfigChange(config.copy(includeRosterInPrompt = !config.includeRosterInPrompt)) }
+                        )
+                    }
+                    CompactBadgeToggle(
+                        label = if (config.digitMode == CsvDigitMode.BANGLA) "অঙ্ক: ০-৯" else "অঙ্ক: 0-9",
+                        selected = config.digitMode == CsvDigitMode.BANGLA,
+                        testTag = "csv_bridge_digit_toggle",
+                        onClick = {
+                            val nextMode = if (config.digitMode == CsvDigitMode.BANGLA) CsvDigitMode.ENGLISH else CsvDigitMode.BANGLA
+                            onConfigChange(config.copy(digitMode = nextMode))
                         }
-                        "$clsPart · $subPart · ${if (config.digitMode == CsvDigitMode.BANGLA) "০-৯" else "0-9"}"
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("টার্গেট কনফিগারেশন", fontSize = 11.sp, color = SlateMuted)
-                        Text(activeSummary, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = SlateText, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    TextButton(onClick = onOpenCustomTab) {
-                        Text("বিস্তারিত", fontSize = 12.sp)
-                    }
-                    Icon(
-                        if (quickOverrideExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                        contentDescription = if (quickOverrideExpanded) "সংকুচিত করুন" else "পরিবর্তন করুন",
-                        tint = SlateMuted
                     )
+                    Surface(
+                        onClick = onOpenCustomTab,
+                        color = SlateBg,
+                        shape = RoundedCornerShape(7.dp),
+                        border = BorderStroke(1.dp, SlateOutline)
+                    ) {
+                        Text(
+                            "কাস্টম সেটিংস →",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = SlateMuted,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                        )
+                    }
                 }
 
                 AnimatedVisibility(visible = quickOverrideExpanded) {
                     Column(
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                         modifier = Modifier.padding(top = 2.dp)
                     ) {
-                        Text("কাজের ধরন:", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = SlateMuted)
+                        HorizontalDivider(color = SlateOutline.copy(alpha = 0.6f))
                         FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             CsvImportModule.entries.forEach { mod ->
                                 val selected = config.module == mod
@@ -588,15 +746,14 @@ fun CsvAiBridgeTab(
                                     },
                                     colors = appFilterChipColors(),
                                     border = appFilterChipBorder(selected),
-                                    label = { Text(mod.titleBn, fontSize = 11.5.sp) }
+                                    label = { Text(mod.titleBn, fontSize = 11.sp) }
                                 )
                             }
                         }
 
-                        Text("শ্রেণি:", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = SlateMuted)
                         FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             schoolClasses.forEach { cDef ->
                                 val selected = config.targetCls == cDef.id
@@ -617,16 +774,15 @@ fun CsvAiBridgeTab(
                                     },
                                     colors = appFilterChipColors(),
                                     border = appFilterChipBorder(selected),
-                                    label = { Text(cDef.shortBn, fontSize = 11.5.sp) }
+                                    label = { Text(cDef.shortBn, fontSize = 11.sp) }
                                 )
                             }
                         }
 
                         if (config.module == CsvImportModule.SUBJECT_ALL_TERMS || config.module == CsvImportModule.TERM_MARKS) {
-                            Text("বিষয়:", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = SlateMuted)
                             FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 val subList = subjectsFor(if (config.targetCls in 1..20) config.targetCls else 1, "ইসলাম", settings)
                                 subList.forEach { s ->
@@ -655,15 +811,14 @@ fun CsvAiBridgeTab(
                                         },
                                         colors = appFilterChipColors(),
                                         border = appFilterChipBorder(selected),
-                                        label = { Text(s.bn.substringBefore(" ("), fontSize = 11.5.sp) }
+                                        label = { Text(s.bn.substringBefore(" ("), fontSize = 11.sp) }
                                     )
                                 }
                             }
                         }
 
                         if (config.module == CsvImportModule.TERM_MARKS) {
-                            Text("প্রান্তিক:", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = SlateMuted)
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                 (1..3).forEach { t ->
                                     val selected = config.targetTerm == t
                                     FilterChip(
@@ -683,98 +838,61 @@ fun CsvAiBridgeTab(
                                         },
                                         colors = appFilterChipColors(),
                                         border = appFilterChipBorder(selected),
-                                        label = { Text(termNameBn(t), fontSize = 11.5.sp) }
+                                        label = { Text(termNameBn(t), fontSize = 11.sp) }
                                     )
                                 }
                             }
                         }
                     }
                 }
-
-                if (classRosterCount > 0) {
-                    FilterChip(
-                        selected = config.includeRosterInPrompt,
-                        onClick = { onConfigChange(config.copy(includeRosterInPrompt = !config.includeRosterInPrompt)) },
-                        leadingIcon = if (config.includeRosterInPrompt) {
-                            { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
-                        } else null,
-                        colors = appFilterChipColors(),
-                        border = appFilterChipBorder(config.includeRosterInPrompt),
-                        label = {
-                            Text(
-                                "রোল-নাম তালিকা সংযুক্ত (${bn(classRosterCount.toString())} জন)",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        },
-                        modifier = Modifier.testTag("csv_bridge_roster_chip")
-                    )
-                }
             }
         }
 
-        // 2. Step 2 Card: Open Gemini or ChatGPT with Photo + Auto-copied Prompt
-        ElevatedCard(
-            colors = CardDefaults.elevatedCardColors(containerColor = Color.White),
-            shape = RoundedCornerShape(18.dp),
-            elevation = CardDefaults.elevatedCardElevation(defaultElevation = 1.5.dp),
+        // 2. Compact Step 2: Send Attached Photos + Auto-Copied Prompt to Gemini / ChatGPT
+        Surface(
+            color = Color.White,
+            shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(1.dp, SlateOutline),
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                modifier = Modifier.padding(10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Row(
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    StepCircleBadge(number = "২", active = true)
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            "Gemini বা ChatGPT-তে পাঠান",
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = SlateText
-                        )
-                        Text(
-                            if (sheetShareUri != null && attachImageWithShare) {
-                                "ছবি ও প্রম্পট একসাথে যাবে + প্রম্পট ক্লিপবোর্ডেও কপি থাকবে"
-                            } else {
-                                "প্রম্পট ক্লিপবোর্ডে কপি হয়ে সরাসরি AI অ্যাপে চলে যাবে"
-                            },
-                            fontSize = 12.sp,
-                            color = SlateMuted
-                        )
-                    }
-                }
-
-                if (sheetShareUri != null) {
-                    Surface(
-                        color = SlateBg,
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, SlateOutline)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                        modifier = Modifier.weight(1f)
                     ) {
+                        StepMiniBadge("২", active = true)
+                        Column {
+                            Text(
+                                "AI অ্যাপে পাঠান",
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = SlateText
+                            )
+                            Text(
+                                if (effectivePhotoCount > 0) "${bn(effectivePhotoCount.toString())}টি ছবি ও প্রম্পট একসাথে যাবে"
+                                else "প্রম্পট ক্লিপবোর্ডে কপি হয়ে অ্যাপ খুলবে",
+                                fontSize = 10.5.sp,
+                                color = SlateMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    if (attachedPhotos.isNotEmpty()) {
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    "শীটের ছবি সাথে সংযুক্ত করুন",
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = SlateText
-                                )
-                                Text(
-                                    if (attachImageWithShare) "চালু — ছবি ও প্রম্পট সরাসরি অ্যাপে শেয়ার হবে"
-                                    else "বন্ধ — শুধু প্রম্পট যাবে (ছবি নিজে যুক্ত করতে পারবেন)",
-                                    fontSize = 11.sp,
-                                    color = SlateMuted
-                                )
-                            }
+                            Text("ছবিসহ", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = SlateText)
                             Switch(
                                 checked = attachImageWithShare,
                                 onCheckedChange = onAttachImageToggle,
@@ -782,7 +900,10 @@ fun CsvAiBridgeTab(
                                     checkedThumbColor = Color.White,
                                     checkedTrackColor = TealPrimary
                                 ),
-                                modifier = Modifier.testTag("csv_bridge_attach_image_switch")
+                                modifier = Modifier
+                                    .height(28.dp)
+                                    .scale(0.78f)
+                                    .testTag("csv_bridge_attach_image_switch")
                             )
                         }
                     }
@@ -790,32 +911,163 @@ fun CsvAiBridgeTab(
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    ExternalAiAppButton(
+                    CompactAiTargetButton(
                         title = "Gemini",
-                        subtitle = if (sheetShareUri != null && attachImageWithShare) "ছবি + প্রম্পট" else "প্রম্পট পাঠান",
-                        badgeText = if (installedTargets.geminiInstalled) "ইনস্টল আছে" else "শেয়ার",
+                        subtitle = when {
+                            effectivePhotoCount > 1 -> "${bn(effectivePhotoCount.toString())} ছবি + প্রম্পট"
+                            effectivePhotoCount == 1 -> "ছবি + প্রম্পট"
+                            installedTargets.geminiInstalled -> "ইনস্টল আছে"
+                            else -> "শেয়ার"
+                        },
                         accentColor = IndigoOffice,
                         containerColor = IndigoSoft,
                         icon = Icons.Rounded.AutoAwesome,
                         modifier = Modifier
                             .weight(1f)
                             .testTag("csv_send_gemini_btn"),
-                        onClick = { onLaunchExternalAi(ExternalAiTarget.GEMINI, promptText) }
+                        onClick = { onLaunchExternalAi(ExternalAiTarget.GEMINI, basePrompt) }
                     )
 
-                    ExternalAiAppButton(
+                    CompactAiTargetButton(
                         title = "ChatGPT",
-                        subtitle = if (sheetShareUri != null && attachImageWithShare) "ছবি + প্রম্পট" else "প্রম্পট পাঠান",
-                        badgeText = if (installedTargets.chatGptInstalled) "ইনস্টল আছে" else "শেয়ার",
+                        subtitle = when {
+                            effectivePhotoCount > 1 -> "${bn(effectivePhotoCount.toString())} ছবি + প্রম্পট"
+                            effectivePhotoCount == 1 -> "ছবি + প্রম্পট"
+                            installedTargets.chatGptInstalled -> "ইনস্টল আছে"
+                            else -> "শেয়ার"
+                        },
                         accentColor = EmeraldGrade,
                         containerColor = EmeraldSoft,
                         icon = Icons.Rounded.SmartToy,
                         modifier = Modifier
                             .weight(1f)
                             .testTag("csv_send_chatgpt_btn"),
-                        onClick = { onLaunchExternalAi(ExternalAiTarget.CHATGPT, promptText) }
+                        onClick = { onLaunchExternalAi(ExternalAiTarget.CHATGPT, basePrompt) }
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = { onLaunchExternalAi(ExternalAiTarget.OTHER, basePrompt) },
+                        shape = RoundedCornerShape(9.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 38.dp)
+                            .testTag("csv_send_other_ai_btn")
+                    ) {
+                        Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("অন্য AI", fontSize = 11.5.sp, maxLines = 1)
+                    }
+
+                    OutlinedButton(
+                        onClick = { onCopyPromptOnly(previewPrompt) },
+                        shape = RoundedCornerShape(9.dp),
+                        border = BorderStroke(1.dp, if (promptCopiedRecently) EmeraldGrade else SlateOutline),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 38.dp)
+                            .testTag("csv_bridge_copy_prompt_btn")
+                    ) {
+                        Icon(
+                            if (promptCopiedRecently) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
+                            contentDescription = null,
+                            tint = if (promptCopiedRecently) EmeraldGrade else SlateText,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            if (promptCopiedRecently) "কপি হয়েছে" else "প্রম্পট কপি",
+                            fontSize = 11.5.sp,
+                            color = if (promptCopiedRecently) EmeraldGrade else SlateText,
+                            maxLines = 1
+                        )
+                    }
+
+                    OutlinedButton(
+                        onClick = { promptDetailsExpanded = !promptDetailsExpanded },
+                        shape = RoundedCornerShape(9.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                        modifier = Modifier
+                            .weight(0.95f)
+                            .heightIn(min = 38.dp)
+                            .testTag("csv_bridge_prompt_preview_toggle")
+                    ) {
+                        Text("প্রম্পট", fontSize = 11.5.sp, maxLines = 1)
+                        Icon(
+                            if (promptDetailsExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                            contentDescription = "প্রম্পট দেখুন",
+                            modifier = Modifier.size(15.dp)
+                        )
+                    }
+                }
+
+                AnimatedVisibility(visible = promptDetailsExpanded) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        HorizontalDivider(color = SlateOutline.copy(alpha = 0.6f))
+                        OutlinedTextField(
+                            value = config.extraInstruction,
+                            onValueChange = { onConfigChange(config.copy(extraInstruction = it)) },
+                            placeholder = { Text("অতিরিক্ত নির্দেশনা (ঐচ্ছিক, যেমন: রোল ১-৩০)", fontSize = 11.sp) },
+                            singleLine = true,
+                            textStyle = TextStyle(fontSize = 12.sp),
+                            shape = RoundedCornerShape(9.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Surface(
+                            color = SlateBg,
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(1.dp, SlateOutline),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = previewPrompt,
+                                fontSize = 10.5.sp,
+                                lineHeight = 15.sp,
+                                fontFamily = FontFamily.Monospace,
+                                color = SlateText,
+                                modifier = Modifier.padding(8.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 3. Compact Step 3: Return & Paste
+        Surface(
+            color = Color.White,
+            shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(1.dp, if (awaitingAiReturnFrom != null) TealPrimary.copy(alpha = 0.6f) else SlateOutline),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    StepMiniBadge("৩", active = awaitingAiReturnFrom != null)
+                    Text(
+                        if (awaitingAiReturnFrom != null) {
+                            "${awaitingAiReturnFrom.labelBn} থেকে উত্তর কপি করে পেস্ট করুন"
+                        } else {
+                            "AI থেকে উত্তর কপি করে পেস্ট করুন"
+                        },
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (awaitingAiReturnFrom != null) TealDark else SlateText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
@@ -823,218 +1075,51 @@ fun CsvAiBridgeTab(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    OutlinedButton(
-                        onClick = { onLaunchExternalAi(ExternalAiTarget.OTHER, promptText) },
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 48.dp)
-                            .testTag("csv_send_other_ai_btn")
-                    ) {
-                        Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("অন্য AI অ্যাপ", fontSize = 12.5.sp, maxLines = 1)
-                    }
-
-                    OutlinedButton(
-                        onClick = { onCopyPromptOnly(promptText) },
-                        shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(1.dp, if (promptCopiedRecently) EmeraldGrade else SlateOutline),
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 48.dp)
-                            .testTag("csv_bridge_copy_prompt_btn")
-                    ) {
-                        Icon(
-                            if (promptCopiedRecently) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
-                            contentDescription = null,
-                            tint = if (promptCopiedRecently) EmeraldGrade else SlateText,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            if (promptCopiedRecently) "কপি হয়েছে" else "প্রম্পট কপি",
-                            fontSize = 12.5.sp,
-                            color = if (promptCopiedRecently) EmeraldGrade else SlateText,
-                            maxLines = 1
-                        )
-                    }
-                }
-
-                // Collapsible Prompt Preview & Extra Note (collapsed by default for clean visual hierarchy)
-                OutlinedCard(
-                    colors = CardDefaults.outlinedCardColors(containerColor = SlateBg),
-                    border = BorderStroke(1.dp, SlateOutline),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { promptDetailsExpanded = !promptDetailsExpanded }
-                                .padding(horizontal = 12.dp, vertical = 10.dp)
-                                .testTag("csv_bridge_prompt_preview_toggle"),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                "প্রম্পট দেখুন ও অতিরিক্ত নোট যোগ করুন",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = SlateText
-                            )
-                            Icon(
-                                if (promptDetailsExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                                contentDescription = if (promptDetailsExpanded) "সংকুচিত করুন" else "বিস্তারিত দেখুন",
-                                tint = SlateMuted
-                            )
-                        }
-
-                        AnimatedVisibility(visible = promptDetailsExpanded) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                HorizontalDivider(color = SlateOutline)
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text("অঙ্ক:", fontSize = 12.sp, color = SlateMuted)
-                                    CsvDigitMode.entries.forEach { dMode ->
-                                        val sel = config.digitMode == dMode
-                                        FilterChip(
-                                            selected = sel,
-                                            onClick = { onConfigChange(config.copy(digitMode = dMode)) },
-                                            colors = appFilterChipColors(),
-                                            border = appFilterChipBorder(sel),
-                                            label = { Text(if (dMode == CsvDigitMode.BANGLA) "বাংলা (০-৯)" else "English (0-9)", fontSize = 11.5.sp) }
-                                        )
-                                    }
-                                }
-                                OutlinedTextField(
-                                    value = config.extraInstruction,
-                                    onValueChange = { onConfigChange(config.copy(extraInstruction = it)) },
-                                    label = { Text("অতিরিক্ত নির্দেশনা (ঐচ্ছিক)", fontSize = 11.5.sp) },
-                                    placeholder = { Text("যেমন: রোল ১-৩০, লাল কালির নম্বর ধরবে", fontSize = 11.5.sp) },
-                                    singleLine = true,
-                                    textStyle = TextStyle(fontSize = 12.5.sp),
-                                    shape = RoundedCornerShape(10.dp),
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                                Surface(
-                                    color = Color.White,
-                                    shape = RoundedCornerShape(10.dp),
-                                    border = BorderStroke(1.dp, SlateOutline),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Text(
-                                        text = promptText,
-                                        fontSize = 11.sp,
-                                        lineHeight = 16.sp,
-                                        fontFamily = FontFamily.Monospace,
-                                        color = SlateText,
-                                        modifier = Modifier.padding(10.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // 3. Step 3 Card: Come Back & Paste CSV Output
-        ElevatedCard(
-            colors = CardDefaults.elevatedCardColors(containerColor = Color.White),
-            shape = RoundedCornerShape(18.dp),
-            elevation = CardDefaults.elevatedCardElevation(defaultElevation = 1.5.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    StepCircleBadge(number = "৩", active = awaitingAiReturnFrom != null)
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            "AI থেকে উত্তর কপি করে ফিরে আসুন",
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = SlateText
-                        )
-                        Text(
-                            if (awaitingAiReturnFrom != null) {
-                                "${awaitingAiReturnFrom.labelBn}-এর ```csv ব্লক কপি করে এই অ্যাপে ফিরে এলেই শনাক্ত হবে"
-                            } else {
-                                "Gemini বা ChatGPT-তে ছবির ডেটা বের হলে Copy চেপে ফিরে পেস্ট করুন"
-                            },
-                            fontSize = 12.sp,
-                            color = if (awaitingAiReturnFrom != null) TealDark else SlateMuted,
-                            fontWeight = if (awaitingAiReturnFrom != null) FontWeight.SemiBold else FontWeight.Normal
-                        )
-                    }
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
                     Button(
                         onClick = { onPasteAndPreview(null) },
                         colors = ButtonDefaults.buttonColors(containerColor = TealPrimary),
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                         modifier = Modifier
-                            .weight(1.25f)
-                            .heightIn(min = 50.dp)
+                            .weight(1.3f)
+                            .heightIn(min = 44.dp)
                             .testTag("csv_bridge_paste_preview_btn")
                     ) {
-                        Icon(Icons.Rounded.ContentPaste, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(7.dp))
-                        Text("পেস্ট ও প্রিভিউ", fontSize = 13.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                        Icon(Icons.Rounded.ContentPaste, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("পেস্ট ও প্রিভিউ", fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                     }
 
                     OutlinedButton(
                         onClick = onOpenDirectEditor,
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                         modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 50.dp)
+                            .weight(0.9f)
+                            .heightIn(min = 44.dp)
                             .testTag("csv_bridge_open_editor_btn")
                     ) {
-                        Icon(Icons.Rounded.EditNote, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(5.dp))
-                        Text("এডিটর", fontSize = 13.sp, maxLines = 1)
+                        Icon(Icons.Rounded.EditNote, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("এডিটর", fontSize = 12.5.sp, maxLines = 1)
                     }
                 }
             }
         }
-
-        Spacer(Modifier.height(6.dp))
     }
 }
 
 @Composable
-private fun StepCircleBadge(
-    number: String,
-    active: Boolean
-) {
+private fun StepMiniBadge(number: String, active: Boolean) {
     Surface(
         color = if (active) TealPrimary else TealContainer,
         shape = CircleShape,
-        modifier = Modifier.size(28.dp)
+        modifier = Modifier.size(22.dp)
     ) {
         Box(contentAlignment = Alignment.Center) {
             Text(
                 text = number,
-                fontSize = 13.sp,
+                fontSize = 11.5.sp,
                 fontWeight = FontWeight.Bold,
                 color = if (active) Color.White else TealDark
             )
@@ -1043,88 +1128,87 @@ private fun StepCircleBadge(
 }
 
 @Composable
-private fun SmallQrPill(label: String) {
+private fun CompactBadgeToggle(
+    label: String,
+    selected: Boolean,
+    testTag: String,
+    onClick: () -> Unit
+) {
     Surface(
-        color = Color.White,
-        shape = RoundedCornerShape(6.dp),
-        border = BorderStroke(1.dp, TealContainer)
+        onClick = onClick,
+        color = if (selected) TealContainer else SlateBg,
+        shape = RoundedCornerShape(7.dp),
+        border = BorderStroke(1.dp, if (selected) TealPrimary.copy(alpha = 0.55f) else SlateOutline),
+        modifier = Modifier.testTag(testTag)
     ) {
-        Text(
-            label,
-            fontSize = 10.sp,
-            fontWeight = FontWeight.Bold,
-            color = TealDark,
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-        )
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            if (selected) {
+                Icon(Icons.Rounded.Check, contentDescription = null, tint = TealDark, modifier = Modifier.size(13.dp))
+            }
+            Text(
+                label,
+                fontSize = 11.sp,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                color = if (selected) TealDark else SlateText,
+                maxLines = 1
+            )
+        }
     }
 }
 
 @Composable
-private fun ExternalAiAppButton(
+private fun CompactAiTargetButton(
     title: String,
     subtitle: String,
-    badgeText: String,
     accentColor: Color,
     containerColor: Color,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     Surface(
         onClick = onClick,
         color = containerColor,
-        shape = RoundedCornerShape(14.dp),
-        border = BorderStroke(1.3.dp, accentColor.copy(alpha = 0.45f)),
-        modifier = modifier.heightIn(min = 66.dp)
+        shape = RoundedCornerShape(11.dp),
+        border = BorderStroke(1.2.dp, accentColor.copy(alpha = 0.42f)),
+        modifier = modifier.heightIn(min = 50.dp)
     ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(5.dp)
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+            Box(
+                modifier = Modifier
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .background(accentColor),
+                contentAlignment = Alignment.Center
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(28.dp)
-                        .clip(CircleShape)
-                        .background(accentColor),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
-                }
-                Surface(
-                    color = Color.White.copy(alpha = 0.85f),
-                    shape = RoundedCornerShape(6.dp),
-                    border = BorderStroke(0.8.dp, accentColor.copy(alpha = 0.3f))
-                ) {
-                    Text(
-                        badgeText,
-                        fontSize = 9.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = accentColor,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                    )
-                }
+                Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
             }
-            Text(
-                "$title-তে পাঠান",
-                fontSize = 13.5.sp,
-                fontWeight = FontWeight.Bold,
-                color = SlateText,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                subtitle,
-                fontSize = 11.sp,
-                color = accentColor,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    title,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = SlateText,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    subtitle,
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = accentColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }

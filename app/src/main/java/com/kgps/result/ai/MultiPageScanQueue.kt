@@ -1,0 +1,172 @@
+package com.kgps.result.ai
+
+import android.content.Context
+import android.graphics.Bitmap
+import com.kgps.result.BlankSheetQrMeta
+import com.kgps.result.bn
+import com.kgps.result.classNameBn
+import com.kgps.result.fromBn
+import com.kgps.result.termNameBn
+import java.io.File
+import java.io.FileOutputStream
+
+enum class QueuedPageStatus {
+    PENDING,
+    SCANNING,
+    DONE,
+    FAILED
+}
+
+data class QueuedScanPage(
+    val id: String,
+    val sourceCachePath: String,
+    val originalCachePath: String,
+    val hasEditBackup: Boolean = false,
+    val thumbnail: Bitmap? = null,
+    val detection: SheetScanDetection = SheetScanDetection(),
+    val resolvedQrMeta: BlankSheetQrMeta? = null,
+    val resolvedSource: String? = null,
+    val status: QueuedPageStatus = QueuedPageStatus.PENDING,
+    val errorMessage: String? = null,
+    val extractedClassSheet: ExtractedClassSheet? = null,
+    val extractedSingle: ExtractedMarksheet? = null
+) {
+    val scannedRowCount: Int
+        get() = extractedClassSheet?.rows?.size ?: if (extractedSingle != null) 1 else 0
+}
+
+data class MultiScanProgressState(
+    val isRunning: Boolean = false,
+    val currentPageNum: Int = 0,
+    val totalToScan: Int = 0,
+    val completedInRun: Int = 0,
+    val failedInRun: Int = 0,
+    val pauseCooldownSec: Int = 0,
+    val statusMessage: String = ""
+)
+
+object MultiPageScanQueue {
+    const val MAX_QUEUED_PAGES = 15
+    private const val QUEUE_DIR_NAME = "ai_scan_queue"
+
+    private fun queueDir(context: Context): File {
+        val dir = File(context.cacheDir, QUEUE_DIR_NAME)
+        if (!dir.exists()) dir.mkdirs()
+        return dir
+    }
+
+    fun cleanupQueueFiles(context: Context, keepPaths: Set<String> = emptySet()) {
+        runCatching {
+            val dir = File(context.cacheDir, QUEUE_DIR_NAME)
+            if (!dir.exists()) return
+            dir.listFiles()?.forEach { f ->
+                if (f.isFile && f.absolutePath !in keepPaths) {
+                    f.delete()
+                }
+            }
+        }
+    }
+
+    fun saveMasterBitmapToCache(context: Context, bitmap: Bitmap, tag: String): String? {
+        return runCatching {
+            val file = File(queueDir(context), "page_${tag}_${System.currentTimeMillis()}_${(100..999).random()}.jpg")
+            FileOutputStream(file).use { out ->
+                bitmap.compress(Bitmap.CompressFormat.JPEG, 92, out)
+            }
+            file.absolutePath
+        }.getOrNull()
+    }
+
+    fun decodeCachedBitmap(path: String): Bitmap? {
+        val file = File(path)
+        if (!file.exists()) return null
+        return runCatching {
+            android.graphics.BitmapFactory.decodeFile(file.absolutePath)
+        }.getOrNull()
+    }
+
+    fun buildThumbnail(src: Bitmap, documentEnhance: Boolean, maxSide: Int = 260): Bitmap? {
+        return runCatching {
+            VisionImageOptimizer.buildPreviewOrCleanBitmap(
+                src = src,
+                documentEnhance = documentEnhance,
+                maxLongestSide = maxSide
+            )
+        }.getOrNull()
+    }
+
+    /**
+     * একাধিক স্ক্যান করা শ্রেণি-নম্বরপত্র পাতার ফলাফল একত্রে একটি প্রিভিউ টেবিলে মার্জ করে:
+     * - রোল নম্বর অনুযায়ী প্রাকৃতিক ক্রমে সাজায়।
+     * - ভিন্ন শ্রেণি, প্রান্তিক বা বিষয় ধরা পড়লে সতর্কবার্তা যুক্ত করে।
+     * - শেয়ার্ড কার্যদিবস ও টেমপ্লেট মেটাডাটা সমন্বয় করে।
+     */
+    fun mergeExtractedClassSheets(
+        pageResults: List<Pair<Int, ExtractedClassSheet>>
+    ): ExtractedClassSheet? {
+        if (pageResults.isEmpty()) return null
+        if (pageResults.size == 1) return pageResults.first().second
+
+        val base = pageResults.first().second
+        val warnings = base.warnings.toMutableList()
+        val combinedWorkingDays = base.sharedWorkingDaysByTerm.toMutableMap()
+
+        val mismatchPages = mutableListOf<String>()
+        val mergedRows = mutableListOf<ScannedStudentRow>()
+
+        pageResults.forEachIndexed { idx, (pageNumber, sheet) ->
+            if (idx > 0) {
+                sheet.sharedWorkingDaysByTerm.forEach { (term, valStr) ->
+                    if (valStr.isNotBlank() && combinedWorkingDays[term].isNullOrBlank()) {
+                        combinedWorkingDays[term] = valStr
+                    }
+                }
+                val clsDiff = sheet.cls != base.cls
+                val termDiff = base.sheetKind == ClassSheetKind.SINGLE_TERM_MARKS && sheet.term != base.term
+                val subDiff = base.sheetKind != ClassSheetKind.ATTENDANCE_TRAITS &&
+                    sheet.subKey.isNotBlank() &&
+                    base.subKey.isNotBlank() &&
+                    sheet.subKey != base.subKey
+                if (clsDiff || termDiff || subDiff) {
+                    val desc = buildString {
+                        append("পাতা ${bn(pageNumber.toString())} (${classNameBn(sheet.cls)}")
+                        if (sheet.sheetKind == ClassSheetKind.SINGLE_TERM_MARKS) {
+                            append(" · ${termNameBn(sheet.term)}")
+                        }
+                        if (sheet.subKey.isNotBlank() && sheet.sheetKind != ClassSheetKind.ATTENDANCE_TRAITS) {
+                            append(" · ${sheet.subKey}")
+                        }
+                        append(")")
+                    }
+                    mismatchPages.add(desc)
+                }
+                sheet.warnings.forEach { w ->
+                    if (w !in warnings) warnings.add(w)
+                }
+            }
+            mergedRows.addAll(sheet.rows)
+        }
+
+        if (mismatchPages.isNotEmpty()) {
+            warnings.add(
+                0,
+                "সতর্কতা: মূল পাতার সাথে অমিল পাওয়া গেছে (${mismatchPages.joinToString(", ")}) — সংরক্ষণের আগে যাচাই করুন।"
+            )
+        }
+
+        val sortedRows = mergedRows.sortedWith(
+            compareBy<ScannedStudentRow> { row ->
+                fromBn(row.rollText.trim()).toIntOrNull() ?: Int.MAX_VALUE
+            }.thenBy { it.rollText.trim() }
+        )
+
+        val summary = "মোট ${bn(pageResults.size.toString())}টি পাতা থেকে ${bn(sortedRows.size.toString())} জন শিক্ষার্থীর তথ্য একত্রিত হয়েছে"
+
+        return base.copy(
+            rows = sortedRows,
+            warnings = warnings.distinct(),
+            sharedWorkingDaysByTerm = combinedWorkingDays,
+            summary = summary
+        )
+    }
+}
