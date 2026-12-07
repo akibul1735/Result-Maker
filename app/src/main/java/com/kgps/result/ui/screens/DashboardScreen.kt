@@ -29,7 +29,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.Image
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.material.icons.Icons
@@ -87,7 +86,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kgps.result.DashboardQuickToolId
 import com.kgps.result.DashboardToolUsageStore
-import com.kgps.result.MonthlyReturnLocalStore
 import com.kgps.result.PdfGen
 import com.kgps.result.ReportSummaryColumn
 import com.kgps.result.Settings
@@ -97,7 +95,6 @@ import com.kgps.result.backup.AutoBackupStatus
 import com.kgps.result.bn
 import com.kgps.result.classNameBn
 import com.kgps.result.cloud.TeacherPermissions
-import com.kgps.result.fiscalYearRangeLabelBn
 import com.kgps.result.fmt
 import com.kgps.result.partitionQuickTools
 import com.kgps.result.ui.components.BatchReportDialog
@@ -635,11 +632,8 @@ private fun DashboardHeroCard(
     permissionsSummary: String
 ) {
     val context = LocalContext.current
-    val logoBitmap = remember(context, settings.dpeLogo) {
-        PdfGen.resolveLogoBitmap(context, settings.dpeLogo)
-    }
-    val fiscalStartMonth = remember(context, settings.year) {
-        MonthlyReturnLocalStore.loadFiscalYearStartMonth(context)
+    val logoBitmap = remember(context) {
+        PdfGen.resolveLogoBitmap(context, "color")
     }
     Surface(
         shape = RoundedCornerShape(18.dp),
@@ -671,28 +665,27 @@ private fun DashboardHeroCard(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Surface(
-                    color = Color.White.copy(alpha = 0.16f),
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
-                    shape = RoundedCornerShape(11.dp),
-                    modifier = Modifier.size(42.dp)
+                    color = if (logoBitmap != null) Color.White else Color.White.copy(alpha = 0.16f),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = if (logoBitmap != null) 0.45f else 0.22f)),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.size(48.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
                         if (logoBitmap != null) {
                             Image(
                                 bitmap = logoBitmap.asImageBitmap(),
                                 contentDescription = "বিদ্যালয়ের লোগো",
-                                contentScale = ContentScale.Crop,
+                                contentScale = ContentScale.Fit,
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .padding(3.dp)
-                                    .clip(RoundedCornerShape(8.dp))
+                                    .padding(4.dp)
                             )
                         } else {
                             Icon(
                                 Icons.Rounded.School,
                                 contentDescription = "বিদ্যালয়",
                                 tint = Color.White,
-                                modifier = Modifier.size(21.dp)
+                                modifier = Modifier.size(22.dp)
                             )
                         }
                     }
@@ -708,7 +701,7 @@ private fun DashboardHeroCard(
                     )
                     Text(
                         text = buildString {
-                            append("শিক্ষাবর্ষ ${bn(settings.year)} · অর্থবছর ${fiscalYearRangeLabelBn(fiscalStartMonth)}")
+                            append("শিক্ষাবর্ষ ${bn(settings.year)}")
                             if (settings.schoolAddress.isNotBlank()) append(" · ${settings.schoolAddress}")
                         },
                         fontSize = 10.5.sp,
