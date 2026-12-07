@@ -135,7 +135,12 @@ fun CsvStepInputAndMapping(
     selectedClassFilter: Int? = null,
     onSelectedClassFilterChange: (Int?) -> Unit = {},
     skipDuplicates: Boolean = false,
-    onSkipDuplicatesChange: (Boolean) -> Unit = {}
+    onSkipDuplicatesChange: (Boolean) -> Unit = {},
+    scannedBanner: CsvScannedSheetBannerInfo? = null,
+    detectedClipboardCsv: String? = null,
+    detectedClipboardRowCount: Int = 0,
+    onUseDetectedClipboard: (String) -> Unit = {},
+    onDismissClipboardBanner: () -> Unit = {}
 ) {
     var mappingExpanded by remember(columns.size) {
         mutableStateOf(columns.any { it.isNew })
@@ -164,52 +169,125 @@ fun CsvStepInputAndMapping(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text(
-            "৩. AI বা এক্সেল থেকে CSV/টেবিল পেস্ট করুন অথবা ফাইল দিন",
-            fontWeight = FontWeight.Bold,
-            fontSize = 14.sp,
-            color = SlateText
-        )
+        if (!detectedClipboardCsv.isNullOrBlank() && rawText.trim() != detectedClipboardCsv.trim()) {
+            Surface(
+                color = TealSoft,
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.2.dp, TealPrimary.copy(alpha = 0.5f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(20.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            "ক্লিপবোর্ডে ${bn(detectedClipboardRowCount.toString())} জন শিক্ষার্থীর তথ্য পাওয়া গেছে",
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = TealDark
+                        )
+                        Text(
+                            "সরাসরি পেস্ট ও প্রিভিউ করতে পাশের বাটনে ট্যাপ করুন",
+                            fontSize = 11.sp,
+                            color = SlateMuted
+                        )
+                    }
+                    Button(
+                        onClick = { onUseDetectedClipboard(detectedClipboardCsv) },
+                        colors = ButtonDefaults.buttonColors(containerColor = TealPrimary),
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        modifier = Modifier.heightIn(min = 40.dp)
+                    ) {
+                        Text("ব্যবহার করুন", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+
+        if (scannedBanner != null) {
+            Surface(
+                color = TealContainer.copy(alpha = 0.55f),
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.4f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = TealDark, modifier = Modifier.size(17.dp))
+                    Text(
+                        "QR প্রসঙ্গ যুক্ত: ${scannedBanner.summaryBn}",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = TealDark
+                    )
+                }
+            }
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                "AI আউটপুট বা এক্সেল ডেটা পেস্ট করুন",
+                fontWeight = FontWeight.Bold,
+                fontSize = 15.sp,
+                color = SlateText
+            )
+            Text(
+                "CSV, Excel কপি, Markdown টেবিল অথবা .csv / .xlsx ফাইল সাপোর্ট করে",
+                fontSize = 12.sp,
+                color = SlateMuted
+            )
+        }
 
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Button(
                 onClick = onPasteClipboard,
                 colors = ButtonDefaults.buttonColors(containerColor = TealPrimary),
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(12.dp),
                 modifier = Modifier
                     .weight(1f)
+                    .heightIn(min = 48.dp)
                     .testTag("csv_paste_clipboard_btn")
             ) {
                 Icon(Icons.Rounded.ContentPaste, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("পেস্ট করুন", fontSize = 12.5.sp)
+                Spacer(Modifier.width(7.dp))
+                Text("পেস্ট করুন", fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
             }
 
             OutlinedButton(
                 onClick = onPickFile,
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.2.dp, TealPrimary),
                 modifier = Modifier
                     .weight(1f)
+                    .heightIn(min = 48.dp)
                     .testTag("csv_pick_file_btn")
             ) {
-                Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("ফাইল আপলোড", fontSize = 12.5.sp)
+                Icon(Icons.Rounded.UploadFile, contentDescription = null, tint = TealDark, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(7.dp))
+                Text("ফাইল (.csv/.xlsx)", fontSize = 13.sp, color = TealDark, fontWeight = FontWeight.SemiBold, maxLines = 1)
             }
         }
 
         OutlinedTextField(
             value = rawText,
             onValueChange = onRawTextChange,
-            label = { Text("CSV / Excel Tab / Markdown টেবিল / ```csv কোড ব্লক এখানে দিন", fontSize = 11.5.sp) },
+            label = { Text("CSV / Excel Tab / Markdown টেবিল / ```csv কোড ব্লক", fontSize = 12.sp) },
             minLines = if (parsedRows.isEmpty()) 6 else 4,
             maxLines = 8,
+            shape = RoundedCornerShape(12.dp),
             trailingIcon = if (rawText.isNotBlank()) {
                 {
                     TextButton(

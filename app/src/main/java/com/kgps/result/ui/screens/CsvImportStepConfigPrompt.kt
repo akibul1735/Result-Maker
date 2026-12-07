@@ -112,6 +112,7 @@ fun CsvStepOptions(
     scannedBanner: CsvScannedSheetBannerInfo? = null,
     onScanCamera: () -> Unit = {},
     onScanGallery: () -> Unit = {},
+    showQrScannerBanner: Boolean = true,
     onConfigChange: (CsvPromptConfig) -> Unit
 ) {
     val customFields = settings.customFields
@@ -141,9 +142,10 @@ fun CsvStepOptions(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        if (showQrScannerBanner) {
         // 0. Quick Camera / Gallery Sheet QR-Barcode Scanner -> Auto AI Prompt (বিকল্প ২)
         Surface(
             color = TealSoft,
@@ -274,6 +276,7 @@ fun CsvStepOptions(
             color = SlateMuted,
             modifier = Modifier.padding(top = 2.dp)
         )
+        }
 
         // 1. Module selector cards: Featured 3-Term Subject Sheet FIRST + 2x2 grid
         val gridModules = listOf(
@@ -1409,3 +1412,865 @@ fun CsvStepPrompt(
         Spacer(Modifier.height(4.dp))
     }
 }
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun CsvCustomPromptAndTemplateTab(
+    config: CsvPromptConfig,
+    students: List<Student>,
+    settings: Settings,
+    promptCopiedRecently: Boolean,
+    onConfigChange: (CsvPromptConfig) -> Unit,
+    onCopyPrompt: (String) -> Unit,
+    onCopyHeaderOnly: (String) -> Unit,
+    onCopyRosterTemplate: (String, Boolean) -> Unit,
+    onSaveTemplateFile: (String) -> Unit,
+    onOpenAiBridge: () -> Unit,
+    onGoToPasteTab: () -> Unit
+) {
+    val customFields = settings.customFields
+    val schoolClasses = remember(settings.customClasses) { activeSchoolClasses(settings) }
+    val effectiveCls = if (config.targetCls in 1..20) config.targetCls else 3
+    val availableCols = remember(
+        config.module,
+        config.targetCls,
+        config.targetTerm,
+        config.selectedSubjectKeys,
+        config.allTermsSelection,
+        config.multiTermSelection,
+        config.conciseMarks,
+        config.includeCustomFields,
+        customFields
+    ) {
+        CsvImportAssistant.availableColumnsForConfig(config, customFields)
+    }
+    val groupedCols = remember(availableCols) { availableCols.groupBy { it.group } }
+    val selectedCount = availableCols.count { it.required || config.selectedColumnKeys.contains(it.key) }
+    val headerPreview = remember(config, settings) {
+        CsvImportAssistant.buildHeaderLine(config, customFields, settings)
+    }
+    val promptText = remember(config, settings, students) {
+        CsvImportAssistant.buildAiPrompt(config, settings, students)
+    }
+    val classRosterCount = remember(config.targetCls, students) {
+        if (config.targetCls in 1..20) {
+            students.count { it.cls == config.targetCls && it.name.isNotBlank() }
+        } else 0
+    }
+    val prefilledTemplate = remember(config, students, settings) {
+        CsvImportAssistant.buildBlankTemplateCsv(config, students, settings, prefillRoster = true)
+    }
+    val blankTemplate = remember(config, students, settings) {
+        CsvImportAssistant.buildBlankTemplateCsv(config, students, settings, prefillRoster = false)
+    }
+
+    var columnsExpanded by remember { mutableStateOf(false) }
+    var templatesExpanded by remember { mutableStateOf(false) }
+    var promptExpanded by remember { mutableStateOf(false) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        // 1. Module Selector
+        val gridModules = listOf(
+            CsvImportModule.STUDENT_PROFILE,
+            CsvImportModule.TERM_MARKS,
+            CsvImportModule.ATTENDANCE_TRAITS,
+            CsvImportModule.FULL_RECORD
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            val mod3T = CsvImportModule.SUBJECT_ALL_TERMS
+            val sel3T = config.module == mod3T
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .testTag("csv_module_${mod3T.id}")
+                    .clickable {
+                        val safeCls = if (config.targetCls in 1..20) config.targetCls else 1
+                        val clsSubKeys = subjectsFor(safeCls, "ইসলাম").map { it.key }
+                        val firstSubKey = config.selectedSubjectKeys.firstOrNull { it in clsSubKeys } ?: clsSubKeys.first()
+                        val nextSubs = setOf(firstSubKey)
+                        val nextTerms = config.allTermsSelection.filter { it in 1..3 }.toSet().ifEmpty { setOf(1, 2, 3) }
+                        val nextCols = defaultSelectedColumnKeys(
+                            module = mod3T,
+                            targetCls = safeCls,
+                            targetTerm = config.targetTerm,
+                            customFields = customFields,
+                            selectedSubjects = nextSubs,
+                            allTermsSelection = nextTerms,
+                            multiTermSelection = config.multiTermSelection,
+                            conciseMarks = config.conciseMarks
+                        )
+                        onConfigChange(
+                            config.copy(
+                                module = mod3T,
+                                targetCls = safeCls,
+                                selectedSubjectKeys = nextSubs,
+                                allTermsSelection = nextTerms,
+                                selectedColumnKeys = nextCols
+                            )
+                        )
+                    },
+                shape = RoundedCornerShape(12.dp),
+                color = if (sel3T) TealContainer.copy(alpha = 0.85f) else Color.White,
+                border = BorderStroke(
+                    width = if (sel3T) 1.6.dp else 1.dp,
+                    color = if (sel3T) TealPrimary else SlateOutline
+                )
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(Icons.Rounded.TableChart, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(20.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(mod3T.titleBn, fontWeight = FontWeight.Bold, fontSize = 13.5.sp, color = TealDark)
+                        Text(mod3T.subtitleBn, fontSize = 11.sp, color = SlateMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    Surface(
+                        color = if (sel3T) TealPrimary else TealSoft,
+                        shape = RoundedCornerShape(6.dp)
+                    ) {
+                        Text(
+                            "৩ প্রান্তিক",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (sel3T) Color.White else TealDark,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                        )
+                    }
+                }
+            }
+
+            gridModules.chunked(2).forEach { pair ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    pair.forEach { mod ->
+                        val selected = config.module == mod
+                        val icon = when (mod) {
+                            CsvImportModule.STUDENT_PROFILE -> Icons.Rounded.Person
+                            CsvImportModule.TERM_MARKS -> Icons.Rounded.GridOn
+                            CsvImportModule.ATTENDANCE_TRAITS -> Icons.Rounded.FactCheck
+                            CsvImportModule.FULL_RECORD -> Icons.Rounded.Description
+                            CsvImportModule.SUBJECT_ALL_TERMS -> Icons.Rounded.TableChart
+                        }
+                        Surface(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(12.dp))
+                                .testTag("csv_module_${mod.id}")
+                                .clickable {
+                                    val nextMultiTerms = config.multiTermSelection.ifEmpty { setOf(config.targetTerm) }
+                                    val nextCols = defaultSelectedColumnKeys(
+                                        module = mod,
+                                        targetCls = config.targetCls,
+                                        targetTerm = config.targetTerm,
+                                        customFields = customFields,
+                                        selectedSubjects = config.selectedSubjectKeys,
+                                        allTermsSelection = config.allTermsSelection,
+                                        multiTermSelection = nextMultiTerms,
+                                        conciseMarks = config.conciseMarks
+                                    )
+                                    onConfigChange(
+                                        config.copy(
+                                            module = mod,
+                                            multiTermSelection = nextMultiTerms,
+                                            selectedColumnKeys = nextCols
+                                        )
+                                    )
+                                },
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (selected) TealContainer.copy(alpha = 0.75f) else Color.White,
+                            border = BorderStroke(
+                                width = if (selected) 1.5.dp else 1.dp,
+                                color = if (selected) TealPrimary else SlateOutline
+                            )
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 11.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(7.dp)
+                            ) {
+                                Icon(
+                                    icon,
+                                    contentDescription = null,
+                                    tint = if (selected) TealPrimary else SlateMuted,
+                                    modifier = Modifier.size(17.dp)
+                                )
+                                Text(
+                                    mod.titleBn,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                                    fontSize = 12.5.sp,
+                                    color = if (selected) TealDark else SlateText,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 2. Class, Term & Subjects Card
+        Card(
+            colors = CardDefaults.cardColors(containerColor = Color.White),
+            border = BorderStroke(1.dp, SlateOutline),
+            shape = RoundedCornerShape(14.dp)
+        ) {
+            Column(
+                modifier = Modifier.padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("শ্রেণি:", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = SlateMuted)
+                    schoolClasses.forEach { cDef ->
+                        val c = cDef.id
+                        val isClsSelected = config.targetCls == c
+                        CompactOptionPill(
+                            label = cDef.shortBn,
+                            selected = isClsSelected,
+                            testTag = "csv_opt_cls_$c",
+                            onClick = {
+                                val nextSubs = if (config.module == CsvImportModule.SUBJECT_ALL_TERMS) {
+                                    val subsForCls = subjectsFor(c, "ইসলাম").map { it.key }
+                                    val kept = config.selectedSubjectKeys.firstOrNull { it in subsForCls } ?: subsForCls.first()
+                                    setOf(kept)
+                                } else config.selectedSubjectKeys
+                                val nextCols = defaultSelectedColumnKeys(
+                                    module = config.module,
+                                    targetCls = c,
+                                    targetTerm = config.targetTerm,
+                                    customFields = customFields,
+                                    selectedSubjects = nextSubs,
+                                    allTermsSelection = config.allTermsSelection,
+                                    multiTermSelection = config.multiTermSelection,
+                                    conciseMarks = config.conciseMarks
+                                )
+                                onConfigChange(config.copy(targetCls = c, selectedSubjectKeys = nextSubs, selectedColumnKeys = nextCols))
+                            }
+                        )
+                    }
+                    if (config.module != CsvImportModule.SUBJECT_ALL_TERMS) {
+                        CompactOptionPill(
+                            label = "একাধিক",
+                            selected = config.targetCls == 0,
+                            testTag = "csv_opt_cls_multi",
+                            onClick = {
+                                val nextCols = defaultSelectedColumnKeys(
+                                    module = config.module,
+                                    targetCls = 0,
+                                    targetTerm = config.targetTerm,
+                                    customFields = customFields,
+                                    selectedSubjects = config.selectedSubjectKeys,
+                                    allTermsSelection = config.allTermsSelection,
+                                    multiTermSelection = config.multiTermSelection,
+                                    conciseMarks = config.conciseMarks
+                                )
+                                onConfigChange(config.copy(targetCls = 0, selectedColumnKeys = nextCols))
+                            }
+                        )
+                    }
+                }
+
+                if (config.module == CsvImportModule.SUBJECT_ALL_TERMS) {
+                    val clsSubjects = remember(effectiveCls, settings.customClasses) { subjectsFor(effectiveCls, "ইসলাম") }
+                    val activeSub = CsvImportAssistant.resolveSubjectForAllTerms(config)
+                    val activeTerms = effectiveTermsForConfig(config).toSet()
+                    val hasTotalSelected = activeTerms.any { t ->
+                        config.selectedColumnKeys.contains(mk(activeSub.key, t, "TOTAL"))
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("বিষয়:", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = SlateMuted)
+                        clsSubjects.forEach { s ->
+                            val isSelected = activeSub.key == s.key
+                            CompactOptionPill(
+                                label = s.bn.substringBefore(" ("),
+                                selected = isSelected,
+                                testTag = "csv_opt_sub_${s.key}",
+                                onClick = {
+                                    val nextSubs = setOf(s.key)
+                                    val nextCols = defaultSelectedColumnKeys(
+                                        module = config.module,
+                                        targetCls = effectiveCls,
+                                        targetTerm = config.targetTerm,
+                                        customFields = customFields,
+                                        selectedSubjects = nextSubs,
+                                        allTermsSelection = activeTerms,
+                                        multiTermSelection = config.multiTermSelection,
+                                        conciseMarks = config.conciseMarks
+                                    ).let { base ->
+                                        if (hasTotalSelected) base + activeTerms.map { t -> mk(s.key, t, "TOTAL") } else base
+                                    }
+                                    onConfigChange(config.copy(selectedSubjectKeys = nextSubs, selectedColumnKeys = nextCols))
+                                }
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("প্রান্তিক:", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = SlateMuted)
+                        CompactOptionPill(
+                            label = "সব ৩টি",
+                            selected = activeTerms == setOf(1, 2, 3),
+                            testTag = "csv_opt_multi_term_all",
+                            onClick = {
+                                val nextTerms = setOf(1, 2, 3)
+                                val nextCols = defaultSelectedColumnKeys(
+                                    module = config.module,
+                                    targetCls = effectiveCls,
+                                    targetTerm = config.targetTerm,
+                                    customFields = customFields,
+                                    selectedSubjects = setOf(activeSub.key),
+                                    allTermsSelection = nextTerms,
+                                    multiTermSelection = config.multiTermSelection,
+                                    conciseMarks = config.conciseMarks
+                                ).let { base ->
+                                    if (hasTotalSelected) base + nextTerms.map { t -> mk(activeSub.key, t, "TOTAL") } else base
+                                }
+                                onConfigChange(config.copy(allTermsSelection = nextTerms, selectedColumnKeys = nextCols))
+                            }
+                        )
+                        (1..3).forEach { t ->
+                            val isTermSel = activeTerms.contains(t)
+                            CompactOptionPill(
+                                label = termOrdinalBn(t),
+                                selected = isTermSel,
+                                testTag = "csv_opt_multi_term_$t",
+                                onClick = {
+                                    val nextTerms = if (isTermSel && activeTerms.size > 1) activeTerms - t else activeTerms + t
+                                    val nextCols = defaultSelectedColumnKeys(
+                                        module = config.module,
+                                        targetCls = effectiveCls,
+                                        targetTerm = config.targetTerm,
+                                        customFields = customFields,
+                                        selectedSubjects = setOf(activeSub.key),
+                                        allTermsSelection = nextTerms,
+                                        multiTermSelection = config.multiTermSelection,
+                                        conciseMarks = config.conciseMarks
+                                    ).let { base ->
+                                        if (hasTotalSelected) base + nextTerms.map { tr -> mk(activeSub.key, tr, "TOTAL") } else base
+                                    }
+                                    onConfigChange(config.copy(allTermsSelection = nextTerms, selectedColumnKeys = nextCols))
+                                }
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("কাঠামো:", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = SlateMuted)
+                        CompactOptionPill(
+                            label = if (config.useTwoRowGroupedHeader) "২-সারি হেডার ✓" else "১-সারি হেডার",
+                            selected = config.useTwoRowGroupedHeader,
+                            testTag = "csv_opt_2row_header",
+                            onClick = { onConfigChange(config.copy(useTwoRowGroupedHeader = !config.useTwoRowGroupedHeader)) }
+                        )
+                        CompactOptionPill(
+                            label = if (hasTotalSelected) "মোট কলাম সহ ✓" else "+ মোট কলাম",
+                            selected = hasTotalSelected,
+                            testTag = "csv_opt_toggle_total_col",
+                            onClick = {
+                                val nextCols = if (hasTotalSelected) {
+                                    config.selectedColumnKeys - activeTerms.map { t -> mk(activeSub.key, t, "TOTAL") }.toSet()
+                                } else {
+                                    config.selectedColumnKeys + activeTerms.map { t -> mk(activeSub.key, t, "TOTAL") }
+                                }
+                                onConfigChange(config.copy(selectedColumnKeys = nextCols))
+                            }
+                        )
+                    }
+                } else if (config.module != CsvImportModule.STUDENT_PROFILE) {
+                    val activeMultiTerms = effectiveTermsForConfig(config).toSet()
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("প্রান্তিক:", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = SlateMuted)
+                        CompactOptionPill(
+                            label = "সব ৩টি",
+                            selected = activeMultiTerms == setOf(1, 2, 3),
+                            testTag = "csv_opt_term_all",
+                            onClick = {
+                                val nextTerms = setOf(1, 2, 3)
+                                val nextCols = defaultSelectedColumnKeys(
+                                    module = config.module,
+                                    targetCls = config.targetCls,
+                                    targetTerm = 1,
+                                    customFields = customFields,
+                                    selectedSubjects = config.selectedSubjectKeys,
+                                    allTermsSelection = config.allTermsSelection,
+                                    multiTermSelection = nextTerms,
+                                    conciseMarks = config.conciseMarks
+                                )
+                                onConfigChange(config.copy(targetTerm = 1, multiTermSelection = nextTerms, selectedColumnKeys = nextCols))
+                            }
+                        )
+                        (1..3).forEach { t ->
+                            val isTermSel = activeMultiTerms.contains(t)
+                            CompactOptionPill(
+                                label = termOrdinalBn(t),
+                                selected = isTermSel,
+                                testTag = "csv_opt_term_$t",
+                                onClick = {
+                                    val nextTerms = if (isTermSel && activeMultiTerms.size > 1) activeMultiTerms - t else activeMultiTerms + t
+                                    val nextPrimary = nextTerms.minOrNull() ?: 1
+                                    val nextCols = defaultSelectedColumnKeys(
+                                        module = config.module,
+                                        targetCls = config.targetCls,
+                                        targetTerm = nextPrimary,
+                                        customFields = customFields,
+                                        selectedSubjects = config.selectedSubjectKeys,
+                                        allTermsSelection = config.allTermsSelection,
+                                        multiTermSelection = nextTerms,
+                                        conciseMarks = config.conciseMarks
+                                    )
+                                    onConfigChange(config.copy(targetTerm = nextPrimary, multiTermSelection = nextTerms, selectedColumnKeys = nextCols))
+                                }
+                            )
+                        }
+                    }
+                }
+
+                if (config.module == CsvImportModule.TERM_MARKS || config.module == CsvImportModule.FULL_RECORD) {
+                    val clsSubjects = remember(effectiveCls, settings.customClasses) { subjectsFor(effectiveCls, "ইসলাম") }
+                    val activeMultiTerms = effectiveTermsForConfig(config).toSet()
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("বিষয়:", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = SlateMuted)
+                        CompactOptionPill(
+                            label = "সব",
+                            selected = config.selectedSubjectKeys.isEmpty(),
+                            testTag = "csv_opt_sub_all",
+                            onClick = {
+                                val nextCols = defaultSelectedColumnKeys(
+                                    module = config.module,
+                                    targetCls = config.targetCls,
+                                    targetTerm = config.targetTerm,
+                                    customFields = customFields,
+                                    selectedSubjects = emptySet(),
+                                    allTermsSelection = config.allTermsSelection,
+                                    multiTermSelection = activeMultiTerms,
+                                    conciseMarks = config.conciseMarks
+                                )
+                                onConfigChange(config.copy(selectedSubjectKeys = emptySet(), selectedColumnKeys = nextCols))
+                            }
+                        )
+                        clsSubjects.forEach { s ->
+                            val isSelected = config.selectedSubjectKeys.contains(s.key)
+                            CompactOptionPill(
+                                label = s.bn.substringBefore(" ("),
+                                selected = isSelected,
+                                testTag = "csv_opt_sub_${s.key}",
+                                onClick = {
+                                    val nextSubs = if (isSelected) config.selectedSubjectKeys - s.key else config.selectedSubjectKeys + s.key
+                                    val nextCols = defaultSelectedColumnKeys(
+                                        module = config.module,
+                                        targetCls = config.targetCls,
+                                        targetTerm = config.targetTerm,
+                                        customFields = customFields,
+                                        selectedSubjects = nextSubs,
+                                        allTermsSelection = config.allTermsSelection,
+                                        multiTermSelection = activeMultiTerms,
+                                        conciseMarks = config.conciseMarks
+                                    )
+                                    onConfigChange(config.copy(selectedSubjectKeys = nextSubs, selectedColumnKeys = nextCols))
+                                }
+                            )
+                        }
+                    }
+                }
+
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    if (classRosterCount > 0) {
+                        FilterChip(
+                            selected = config.includeRosterInPrompt,
+                            onClick = { onConfigChange(config.copy(includeRosterInPrompt = !config.includeRosterInPrompt)) },
+                            leadingIcon = if (config.includeRosterInPrompt) {
+                                { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(15.dp)) }
+                            } else null,
+                            colors = appFilterChipColors(),
+                            border = appFilterChipBorder(config.includeRosterInPrompt),
+                            label = { Text("রোল-নাম তালিকা (${bn(classRosterCount.toString())})", fontSize = 11.5.sp) },
+                            modifier = Modifier.testTag("csv_toggle_roster_prompt")
+                        )
+                    }
+                    CsvDigitMode.entries.forEach { digitOpt ->
+                        val isDigitSelected = config.digitMode == digitOpt
+                        FilterChip(
+                            selected = isDigitSelected,
+                            onClick = { onConfigChange(config.copy(digitMode = digitOpt)) },
+                            colors = appFilterChipColors(),
+                            border = appFilterChipBorder(isDigitSelected),
+                            label = { Text(if (digitOpt == CsvDigitMode.BANGLA) "০-৯" else "0-9", fontSize = 11.5.sp) },
+                            modifier = Modifier.testTag("csv_digit_${digitOpt.id}")
+                        )
+                    }
+                    CsvDelimiterFormat.entries.forEach { fmtOpt ->
+                        val isFmtSelected = config.format == fmtOpt
+                        FilterChip(
+                            selected = isFmtSelected,
+                            onClick = { onConfigChange(config.copy(format = fmtOpt)) },
+                            colors = appFilterChipColors(),
+                            border = appFilterChipBorder(isFmtSelected),
+                            label = {
+                                Text(
+                                    when (fmtOpt) {
+                                        CsvDelimiterFormat.COMMA -> "CSV"
+                                        CsvDelimiterFormat.TAB -> "ট্যাব"
+                                        CsvDelimiterFormat.SEMICOLON -> "; CSV"
+                                    },
+                                    fontSize = 11.5.sp
+                                )
+                            },
+                            modifier = Modifier.testTag("csv_fmt_${fmtOpt.id}")
+                        )
+                    }
+                }
+            }
+        }
+
+        // 3. Collapsible Columns Card
+        Card(
+            colors = CardDefaults.cardColors(containerColor = Color.White),
+            border = BorderStroke(1.dp, SlateOutline),
+            shape = RoundedCornerShape(14.dp)
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { columnsExpanded = !columnsExpanded }
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                        .testTag("csv_cols_expand_toggle"),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "কলাম বাছুন (${bn(selectedCount.toString())}/${bn(availableCols.size.toString())}টি)",
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 13.sp,
+                        color = SlateText
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(
+                            onClick = { onConfigChange(config.copy(selectedColumnKeys = availableCols.map { it.key }.toSet())) },
+                            modifier = Modifier.testTag("csv_cols_select_all_btn")
+                        ) {
+                            Text("সব", fontSize = 11.5.sp)
+                        }
+                        TextButton(
+                            onClick = {
+                                onConfigChange(config.copy(selectedColumnKeys = availableCols.filter { it.required }.map { it.key }.toSet()))
+                            },
+                            modifier = Modifier.testTag("csv_cols_required_only_btn")
+                        ) {
+                            Text("জরুরি", fontSize = 11.5.sp)
+                        }
+                        Icon(
+                            if (columnsExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                            contentDescription = if (columnsExpanded) "সংকুচিত করুন" else "কলাম দেখুন",
+                            tint = SlateMuted
+                        )
+                    }
+                }
+                AnimatedVisibility(visible = columnsExpanded) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        HorizontalDivider(color = SlateOutline.copy(alpha = 0.6f))
+                        groupedCols.forEach { (groupName, groupCols) ->
+                            Text(groupName, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = TealDark)
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                groupCols.forEach { col ->
+                                    val isChecked = col.required || config.selectedColumnKeys.contains(col.key)
+                                    FilterChip(
+                                        selected = isChecked,
+                                        onClick = {
+                                            if (!col.required) {
+                                                val next = if (isChecked) config.selectedColumnKeys - col.key else config.selectedColumnKeys + col.key
+                                                onConfigChange(config.copy(selectedColumnKeys = next))
+                                            }
+                                        },
+                                        leadingIcon = {
+                                            if (col.required) {
+                                                Icon(Icons.Rounded.Lock, contentDescription = "আবশ্যক", modifier = Modifier.size(13.dp))
+                                            } else if (isChecked) {
+                                                Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(13.dp))
+                                            }
+                                        },
+                                        colors = if (col.required) {
+                                            FilterChipDefaults.filterChipColors(
+                                                selectedContainerColor = TealContainer,
+                                                selectedLabelColor = TealDark,
+                                                selectedLeadingIconColor = TealDark
+                                            )
+                                        } else appFilterChipColors(),
+                                        border = appFilterChipBorder(isChecked),
+                                        label = { Text(col.labelBn, fontSize = 11.5.sp) },
+                                        modifier = Modifier.testTag("csv_col_toggle_${col.key}")
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 4. Extra Instruction + Primary Actions
+        OutlinedTextField(
+            value = config.extraInstruction,
+            onValueChange = { onConfigChange(config.copy(extraInstruction = it)) },
+            label = { Text("অতিরিক্ত নির্দেশনা (ঐচ্ছিক)", fontSize = 11.5.sp) },
+            placeholder = { Text("যেমন: রোল ১-৩০, খালি ঘর ০ ধরবেন না", fontSize = 11.5.sp) },
+            singleLine = true,
+            textStyle = TextStyle(fontSize = 12.5.sp),
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("csv_extra_instruction_input")
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Button(
+                onClick = { onCopyPrompt(promptText) },
+                colors = ButtonDefaults.buttonColors(containerColor = TealPrimary),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp)
+                    .testTag("csv_copy_prompt_btn")
+            ) {
+                Icon(
+                    if (promptCopiedRecently) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(if (promptCopiedRecently) "প্রম্পট কপি হয়েছে" else "প্রম্পট কপি", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            }
+
+            OutlinedButton(
+                onClick = onOpenAiBridge,
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.2.dp, TealPrimary),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp)
+                    .testTag("csv_custom_go_ai_bridge_btn")
+            ) {
+                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = TealDark, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("AI-তে পাঠান →", fontSize = 13.sp, color = TealDark, fontWeight = FontWeight.Bold)
+            }
+        }
+
+        // 5. Collapsible Excel / CSV Template Tools
+        Card(
+            colors = CardDefaults.cardColors(containerColor = Color.White),
+            border = BorderStroke(1.dp, SlateOutline),
+            shape = RoundedCornerShape(14.dp)
+        ) {
+            Column {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { templatesExpanded = !templatesExpanded }
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                        .testTag("csv_templates_expand_toggle"),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "এক্সেল / CSV টেমপ্লেট ও হেডার টুলস",
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 13.sp,
+                        color = SlateText
+                    )
+                    Icon(
+                        if (templatesExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                        contentDescription = if (templatesExpanded) "সংকুচিত করুন" else "বিস্তারিত দেখুন",
+                        tint = SlateMuted
+                    )
+                }
+                AnimatedVisibility(visible = templatesExpanded) {
+                    Column(
+                        modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        HorizontalDivider(color = SlateOutline.copy(alpha = 0.6f))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                onClick = { onCopyRosterTemplate(prefilledTemplate, true) },
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.weight(1f).testTag("csv_copy_roster_sheet_btn")
+                            ) {
+                                Icon(Icons.Rounded.TableRows, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(5.dp))
+                                Text("রোল-নাম শিট কপি", fontSize = 11.5.sp, maxLines = 1)
+                            }
+                            OutlinedButton(
+                                onClick = { onCopyRosterTemplate(blankTemplate, false) },
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.weight(0.9f).testTag("csv_copy_blank_sheet_btn")
+                            ) {
+                                Text("ফাঁকা টেমপ্লেট", fontSize = 11.5.sp, maxLines = 1)
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                onClick = { onCopyHeaderOnly(headerPreview) },
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.weight(0.8f).testTag("csv_copy_header_btn")
+                            ) {
+                                Text("শুধু হেডার", fontSize = 11.5.sp, maxLines = 1)
+                            }
+                            OutlinedButton(
+                                onClick = { onSaveTemplateFile(prefilledTemplate) },
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.weight(1.2f).testTag("csv_save_template_file_btn")
+                            ) {
+                                Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(5.dp))
+                                Text(".csv ফাইল সেভ", fontSize = 11.5.sp, maxLines = 1)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 6. Collapsible Prompt Preview
+        Card(
+            colors = CardDefaults.cardColors(containerColor = Color.White),
+            border = BorderStroke(1.dp, SlateOutline),
+            shape = RoundedCornerShape(14.dp)
+        ) {
+            Column {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { promptExpanded = !promptExpanded }
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                        .testTag("csv_custom_prompt_preview_toggle"),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "তৈরি হওয়া AI প্রম্পট ও হেডার দেখুন",
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 13.sp,
+                        color = SlateText
+                    )
+                    Icon(
+                        if (promptExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                        contentDescription = if (promptExpanded) "সংকুচিত করুন" else "দেখুন",
+                        tint = SlateMuted
+                    )
+                }
+                AnimatedVisibility(visible = promptExpanded) {
+                    Column(
+                        modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        HorizontalDivider(color = SlateOutline.copy(alpha = 0.6f))
+                        Surface(
+                            color = TealSoft.copy(alpha = 0.7f),
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(1.dp, TealContainer),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "হেডার:\n$headerPreview",
+                                fontSize = 10.5.sp,
+                                lineHeight = 14.sp,
+                                fontFamily = FontFamily.Monospace,
+                                color = TealDark,
+                                modifier = Modifier.padding(8.dp)
+                            )
+                        }
+                        Surface(
+                            color = SlateBg,
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(1.dp, SlateOutline),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = promptText,
+                                fontSize = 11.sp,
+                                lineHeight = 16.sp,
+                                fontFamily = FontFamily.Monospace,
+                                color = SlateText,
+                                modifier = Modifier.padding(8.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        OutlinedButton(
+            onClick = onGoToPasteTab,
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp)
+                .testTag("csv_prompt_to_paste_btn")
+        ) {
+            Text("CSV / Excel পেস্ট বা ফাইল আপলোড করুন →", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        }
+        Spacer(Modifier.height(6.dp))
+    }
+}
+
