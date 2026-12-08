@@ -54,6 +54,7 @@ import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.SmartToy
+import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -70,6 +71,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -80,6 +82,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -95,11 +98,14 @@ import com.kgps.result.Settings
 import com.kgps.result.Student
 import com.kgps.result.activeSchoolClasses
 import com.kgps.result.ai.VisionFilterMode
+import com.kgps.result.ai.VisionImageOptimizer
 import com.kgps.result.bn
 import com.kgps.result.classShortBn
 import com.kgps.result.defaultSelectedColumnKeys
 import com.kgps.result.subjectsFor
 import com.kgps.result.termNameBn
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.kgps.result.ui.theme.AmberBg
 import com.kgps.result.ui.theme.AmberBorder
 import com.kgps.result.ui.theme.AmberNotice
@@ -159,6 +165,7 @@ fun CsvAiBridgeTab(
     onSelectFilterMode: (VisionFilterMode) -> Unit = { m -> onToggleDocumentClean(m.isEnhanced) },
     onRotatePhoto: (String) -> Unit = {},
     onOpenCropPhoto: (String) -> Unit = {},
+    onOpenZoomPhoto: (String) -> Unit = {},
     onRestorePhoto: (String) -> Unit = {},
     onRemovePhoto: (String) -> Unit,
     onClearAllPhotos: () -> Unit,
@@ -170,6 +177,7 @@ fun CsvAiBridgeTab(
     onOpenDirectEditor: () -> Unit,
     onOpenCustomTab: () -> Unit
 ) {
+    val ctx = LocalContext.current
     val basePrompt = remember(config, settings, students) {
         CsvImportAssistant.buildAiPrompt(config, settings, students)
     }
@@ -346,7 +354,7 @@ fun CsvAiBridgeTab(
 
                 if (attachedPhotos.isEmpty()) {
                     Button(
-                        onClick = onScanCamera,
+                        onClick = onScanDocument,
                         colors = ButtonDefaults.buttonColors(containerColor = TealPrimary),
                         shape = RoundedCornerShape(10.dp),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
@@ -355,26 +363,45 @@ fun CsvAiBridgeTab(
                             .heightIn(min = 46.dp)
                             .testTag("csv_bridge_mlkit_scanner_btn")
                     ) {
-                        Icon(Icons.Rounded.CameraAlt, contentDescription = "ক্যামেরা স্ক্যান চালু করুন", modifier = Modifier.size(18.dp))
+                        Icon(Icons.Rounded.DocumentScanner, contentDescription = "ডকুমেন্ট স্ক্যানার চালু করুন", modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(7.dp))
-                        Text("ক্যামেরা স্ক্যান (অটো ক্রপ ও সোজা)", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        Text("স্মার্ট ডক স্ক্যানার (ক্যামেরা ও গ্যালারি)", fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
                     }
-                    OutlinedButton(
-                        onClick = onScanGallery,
-                        shape = RoundedCornerShape(9.dp),
-                        border = BorderStroke(1.dp, SlateOutline),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 40.dp)
-                            .testTag("csv_bridge_gallery_btn")
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Icon(Icons.Rounded.PhotoLibrary, contentDescription = "গ্যালারি থেকে ছবি বাছুন", tint = SlateText, modifier = Modifier.size(15.dp))
-                        Spacer(Modifier.width(5.dp))
-                        Text("গ্যালারি (একাধিক ছবি)", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = SlateText, maxLines = 1)
+                        OutlinedButton(
+                            onClick = onScanCamera,
+                            shape = RoundedCornerShape(9.dp),
+                            border = BorderStroke(1.dp, SlateOutline),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 40.dp)
+                                .testTag("csv_bridge_camera_btn")
+                        ) {
+                            Icon(Icons.Rounded.CameraAlt, contentDescription = "ক্যামেরা", tint = SlateText, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("ক্যামেরা", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = SlateText, maxLines = 1)
+                        }
+                        OutlinedButton(
+                            onClick = onScanGallery,
+                            shape = RoundedCornerShape(9.dp),
+                            border = BorderStroke(1.dp, SlateOutline),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 40.dp)
+                                .testTag("csv_bridge_gallery_btn")
+                        ) {
+                            Icon(Icons.Rounded.PhotoLibrary, contentDescription = "গ্যালারি থেকে ছবি বাছুন", tint = SlateText, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("গ্যালারি (একাধিক)", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = SlateText, maxLines = 1)
+                        }
                     }
                     Text(
-                        "ডকুমেন্ট স্ক্যানার দিয়ে ক্যামেরা বা গ্যালারি থেকে পাতা নিয়ে অটো ক্রপ, সোজা ও পরিষ্কার করে একাধিক পাতা একসাথে Gemini/ChatGPT-তে পাঠান।",
+                        "ডকুমেন্ট স্ক্যানার দিয়ে ক্যামেরা বা গ্যালারি থেকে পাতা নিয়ে অটো ক্রপ, সোজা, ছায়া পরিষ্কার ও QR স্ক্যান করে একাধিক পাতা Gemini/ChatGPT-তে পাঠান।",
                         fontSize = 11.sp,
                         lineHeight = 15.sp,
                         color = SlateMuted
@@ -382,6 +409,9 @@ fun CsvAiBridgeTab(
                 } else {
                     // Compact horizontal thumbnail gallery strip + append buttons
                     val activePhoto = attachedPhotos.find { it.id == selectedPhotoId } ?: attachedPhotos.firstOrNull()
+                    val activePhotoIdx = if (activePhoto != null) {
+                        attachedPhotos.indexOfFirst { it.id == activePhoto.id }.coerceAtLeast(0)
+                    } else 0
                     LazyRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier
@@ -400,7 +430,9 @@ fun CsvAiBridgeTab(
                                 modifier = Modifier
                                     .width(62.dp)
                                     .height(78.dp)
-                                    .clickable { onSelectPhoto(photo.id) }
+                                    .clickable {
+                                        if (isSelected) onOpenZoomPhoto(photo.id) else onSelectPhoto(photo.id)
+                                    }
                                     .testTag("csv_bridge_photo_tile_$idx")
                             ) {
                                 Box(modifier = Modifier.fillMaxSize()) {
@@ -533,7 +565,86 @@ fun CsvAiBridgeTab(
                         }
                     }
 
-                    // Compact clarity filter presets + active-photo crop/straighten/rotate bar
+                    if (activePhoto != null) {
+                        val activePreviewBmp by produceState<Bitmap?>(
+                            initialValue = activePhoto.thumbnail?.takeIf { !it.isRecycled },
+                            key1 = activePhoto.id,
+                            key2 = activePhoto.shareUri
+                        ) {
+                            val decoded = withContext(Dispatchers.IO) {
+                                runCatching {
+                                    VisionImageOptimizer.decodeUriBitmap(ctx, activePhoto.shareUri, 1280)
+                                }.getOrNull()
+                            }
+                            if (decoded != null && !decoded.isRecycled) {
+                                value = decoded
+                            }
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 112.dp, max = 148.dp)
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(SlateSurfaceVariant)
+                                .clickable { onOpenZoomPhoto(activePhoto.id) }
+                                .testTag("csv_bridge_active_preview_box")
+                        ) {
+                            val previewToDraw = activePreviewBmp?.takeIf { !it.isRecycled }
+                                ?: activePhoto.thumbnail?.takeIf { !it.isRecycled }
+                            if (previewToDraw != null) {
+                                Image(
+                                    bitmap = previewToDraw.asImageBitmap(),
+                                    contentDescription = "নির্বাচিত ছবি প্রিভিউ — ফুল স্ক্রিন ও জুম করতে ট্যাপ করুন",
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 112.dp, max = 148.dp)
+                                )
+                            }
+                            Surface(
+                                color = Color.Black.copy(alpha = 0.64f),
+                                shape = RoundedCornerShape(6.dp),
+                                modifier = Modifier
+                                    .align(Alignment.TopStart)
+                                    .padding(6.dp)
+                            ) {
+                                Text(
+                                    text = buildString {
+                                        append("পাতা ${bn((activePhotoIdx + 1).toString())}/${bn(attachedPhotos.size.toString())}")
+                                        if (activePhoto.hasQrMatch) append(" · QR ✓")
+                                    },
+                                    color = Color.White,
+                                    fontSize = 9.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.5.dp)
+                                )
+                            }
+                            Surface(
+                                color = Color.Black.copy(alpha = 0.66f),
+                                shape = RoundedCornerShape(6.dp),
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .padding(6.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Icon(Icons.Rounded.ZoomIn, contentDescription = null, tint = Color.White, modifier = Modifier.size(12.dp))
+                                    Text(
+                                        text = if (attachedPhotos.size > 1) "ফুল স্ক্রিন · জুম · স্বাইপ" else "ফুল স্ক্রিন / জুম",
+                                        color = Color.White,
+                                        fontSize = 9.5.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Compact clarity filter presets + active-photo zoom/crop/straighten/rotate bar
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -541,6 +652,24 @@ fun CsvAiBridgeTab(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        if (activePhoto != null) {
+                            Surface(
+                                onClick = { onOpenZoomPhoto(activePhoto.id) },
+                                color = TealSoft,
+                                shape = RoundedCornerShape(7.dp),
+                                border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.55f)),
+                                modifier = Modifier.testTag("csv_bridge_zoom_photo_btn")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(Icons.Rounded.ZoomIn, contentDescription = "ফুল স্ক্রিন ও জুম", tint = TealDark, modifier = Modifier.size(13.dp))
+                                    Text("জুম", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = TealDark)
+                                }
+                            }
+                        }
                         VisionFilterMode.entries.forEach { mode ->
                             val selected = filterMode == mode
                             CompactBadgeToggle(

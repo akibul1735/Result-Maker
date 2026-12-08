@@ -161,7 +161,13 @@ fun BasicStudentImportDialog(
         if (rawText.isBlank()) Repo.CsvParsedSheet(emptyList(), null, null, null, false, 0)
         else Repo.parseSmartCsvSheet(rawText)
     }
-    val parsedRows = parsedSheet.rows
+    var editedRowCells by remember(rawText) { mutableStateOf<Map<Int, List<String>>>(emptyMap()) }
+    val parsedRows = remember(parsedSheet.rows, editedRowCells) {
+        if (editedRowCells.isEmpty()) parsedSheet.rows
+        else parsedSheet.rows.mapIndexed { idx, row ->
+            if (idx == 0) row else editedRowCells[idx - 1] ?: row
+        }
+    }
 
     var currentStep by remember(initialText) {
         mutableStateOf(
@@ -177,10 +183,10 @@ fun BasicStudentImportDialog(
         parsedSheet.detectedCls?.let { fallbackCls = it }
     }
 
-    var columns by remember(parsedRows, settings.customFields) {
+    var columns by remember(parsedSheet.rows, settings.customFields) {
         mutableStateOf(
             Repo.detectCsvColumns(
-                rows = parsedRows,
+                rows = parsedSheet.rows,
                 existingCustomFields = settings.customFields,
                 profileOnly = true
             )
@@ -234,7 +240,7 @@ fun BasicStudentImportDialog(
     }
 
     var selectedRowIndices by remember { mutableStateOf<Set<Int>>(emptySet()) }
-    LaunchedEffect(validationReport, selectedClassFilter, skipDuplicates) {
+    LaunchedEffect(rawText, columns, selectedClassFilter, skipDuplicates, classOverrides, fallbackCls) {
         if (selectedClassFilter != null &&
             validationReport.detectedClassSummaries.none { it.clsId == selectedClassFilter }
         ) {
@@ -483,38 +489,69 @@ fun BasicStudentImportDialog(
                             isAdmin = isAdmin
                         )
 
-                        BasicImportStep.PREVIEW -> CsvStepPreviewAndSave(
-                            report = validationReport,
-                            selectedRowIndices = selectedRowIndices,
-                            onToggleRow = { idx ->
-                                selectedRowIndices = if (selectedRowIndices.contains(idx)) {
-                                    selectedRowIndices - idx
-                                } else {
-                                    selectedRowIndices + idx
-                                }
-                            },
-                            onSelectAllValid = {
-                                selectedRowIndices = validationReport.rows
-                                    .filter { row ->
-                                        row.status != CsvRowStatus.ERROR &&
-                                            (selectedClassFilter == null || row.resolvedCls == selectedClassFilter) &&
-                                            !row.isDuplicateWithinCsv &&
-                                            (!skipDuplicates || !row.isDuplicateInExisting)
+                        BasicImportStep.PREVIEW -> {
+                            val classScopedTotal = if (selectedClassFilter == null) {
+                                validationReport.totalRows
+                            } else {
+                                validationReport.rows.count { it.resolvedCls == selectedClassFilter }
+                            }
+                            val impactAdd = finalSummary?.addedCount ?: 0
+                            val impactUpd = finalSummary?.updatedCount ?: 0
+                            val impactSkip = (classScopedTotal - impactAdd - impactUpd).coerceAtLeast(0)
+                            CsvStepPreviewAndSave(
+                                report = validationReport,
+                                selectedRowIndices = selectedRowIndices,
+                                onToggleRow = { idx ->
+                                    selectedRowIndices = if (selectedRowIndices.contains(idx)) {
+                                        selectedRowIndices - idx
+                                    } else {
+                                        selectedRowIndices + idx
                                     }
-                                    .map { it.dataRowIndex }
-                                    .toSet()
-                            },
-                            onClearSelection = { selectedRowIndices = emptySet() },
-                            filter = previewFilter,
-                            onFilterChange = { previewFilter = it },
-                            onJumpToInput = { currentStep = BasicImportStep.INPUT },
-                            selectedClassFilter = selectedClassFilter,
-                            onSelectedClassFilterChange = { selectedClassFilter = it },
-                            skipDuplicates = skipDuplicates,
-                            onSkipDuplicatesChange = { skipDuplicates = it },
-                            newCustomFieldLabels = pendingNewFields.map { it.newLabel.ifBlank { it.header } },
-                            nonAdminSchemaBlocked = !isAdmin && pendingSchemaAdditions
-                        )
+                                },
+                                onSelectAllValid = {
+                                    selectedRowIndices = validationReport.rows
+                                        .filter { row ->
+                                            row.status != CsvRowStatus.ERROR &&
+                                                (selectedClassFilter == null || row.resolvedCls == selectedClassFilter) &&
+                                                !row.isDuplicateWithinCsv &&
+                                                (!skipDuplicates || !row.isDuplicateInExisting)
+                                        }
+                                        .map { it.dataRowIndex }
+                                        .toSet()
+                                },
+                                onClearSelection = { selectedRowIndices = emptySet() },
+                                filter = previewFilter,
+                                onFilterChange = { previewFilter = it },
+                                onJumpToInput = { currentStep = BasicImportStep.INPUT },
+                                selectedClassFilter = selectedClassFilter,
+                                onSelectedClassFilterChange = { selectedClassFilter = it },
+                                skipDuplicates = skipDuplicates,
+                                onSkipDuplicatesChange = { skipDuplicates = it },
+                                newCustomFieldLabels = pendingNewFields.map { it.newLabel.ifBlank { it.header } },
+                                nonAdminSchemaBlocked = !isAdmin && pendingSchemaAdditions,
+                                columns = columns,
+                                existingStudents = students,
+                                onEditCell = { dataRowIdx, colIdx, newValue ->
+                                    val baseRow = editedRowCells[dataRowIdx]
+                                        ?: parsedSheet.rows.getOrNull(dataRowIdx + 1)
+                                        ?: emptyList()
+                                    val neededSize = maxOf(baseRow.size, colIdx + 1)
+                                    val updatedRow = MutableList(neededSize) { i ->
+                                        if (i == colIdx) newValue else baseRow.getOrNull(i).orEmpty()
+                                    }
+                                    editedRowCells = editedRowCells + (dataRowIdx to updatedRow)
+                                    if (!selectedRowIndices.contains(dataRowIdx)) {
+                                        val prevRow = validationReport.rows.find { it.dataRowIndex == dataRowIdx }
+                                        if (prevRow != null && prevRow.status == CsvRowStatus.ERROR) {
+                                            selectedRowIndices = selectedRowIndices + dataRowIdx
+                                        }
+                                    }
+                                },
+                                impactAddedCount = impactAdd,
+                                impactUpdatedCount = impactUpd,
+                                impactSkippedCount = impactSkip
+                            )
+                        }
                     }
                 }
 

@@ -550,7 +550,8 @@ interface AiRepository {
 
     suspend fun analyzeBirthCertificateImage(
         bitmap: Bitmap,
-        hintNote: String = ""
+        hintNote: String = "",
+        filterMode: VisionFilterMode? = null
     ): ExtractedBirthCertificate
 }
 
@@ -2056,7 +2057,8 @@ class DirectGeminiAiRepository(
 
     override suspend fun analyzeBirthCertificateImage(
         bitmap: Bitmap,
-        hintNote: String
+        hintNote: String,
+        filterMode: VisionFilterMode?
     ): ExtractedBirthCertificate {
         val apiKey = requireApiKey()
         val modelId = resolveModelId(AiModelMode.FAST)
@@ -2064,13 +2066,14 @@ class DirectGeminiAiRepository(
         val (encoded, isDark, hints) = withContext(Dispatchers.Default) {
             val dark = BirthCertPreprocessor.isDarkThemeImage(bitmap)
             val barcodeHints = BirthCertPreprocessor.extractBarcodeAndQrHints(bitmap)
-            val scaled = VisionImageOptimizer.scaleDownIfNeeded(bitmap, 1440)
-            val prepared = VisionImageOptimizer.prepareForVisionUpload(scaled, VisionFilterMode.fromBoolean(!dark))
+            val chosenMode = filterMode ?: VisionFilterMode.fromBoolean(!dark)
+            val scaled = VisionImageOptimizer.scaleDownIfNeeded(bitmap, 2048)
+            val prepared = VisionImageOptimizer.prepareForVisionUpload(scaled, chosenMode)
             if (scaled !== bitmap) scaled.recycle()
             Triple(prepared, dark, barcodeHints)
         }
 
-        val cacheKey = "bc|$modelId|${encoded.sha256Hex}|$isDark|${hints.barcodeBrn17}|${hints.qrVerifyUrl}|$cleanNote"
+        val cacheKey = "bc|$modelId|${encoded.sha256Hex}|${encoded.filterMode.id}|$isDark|${hints.barcodeBrn17}|${hints.qrVerifyUrl}|$cleanNote"
         synchronized(cacheLock) {
             birthCertCache[cacheKey]?.let { return it }
         }
@@ -3103,7 +3106,8 @@ class PlaceholderAiRepository : AiRepository {
 
     override suspend fun analyzeBirthCertificateImage(
         bitmap: Bitmap,
-        hintNote: String
+        hintNote: String,
+        filterMode: VisionFilterMode?
     ): ExtractedBirthCertificate {
         delay(400)
         return ExtractedBirthCertificate(

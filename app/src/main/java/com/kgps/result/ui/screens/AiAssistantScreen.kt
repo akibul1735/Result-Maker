@@ -11,7 +11,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -125,6 +124,7 @@ import com.kgps.result.BlankSheetCatalog
 import com.kgps.result.RELIGIONS
 import com.kgps.result.Repo
 import com.kgps.result.Student
+import androidx.compose.material.icons.rounded.CenterFocusStrong
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
@@ -132,8 +132,19 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import com.kgps.result.ui.components.BatchDocumentCameraDialog
 import com.kgps.result.ui.components.BiometricDeleteConfirmDialog
 import com.kgps.result.ui.components.CameraCaptureMode
+import com.kgps.result.ui.components.CompactFocusReviewBanner
+import com.kgps.result.ui.components.CompactMetricFilterChip
+import com.kgps.result.ui.components.CompactPinnedPhotoBar
+import com.kgps.result.ui.components.CompactReviewPhotoItem
+import com.kgps.result.ui.components.CompactSaveImpactBar
+import com.kgps.result.ui.components.CompactSmartSuggestionPill
+import com.kgps.result.ui.components.CompactViewModeSwitch
+import com.kgps.result.ui.components.FullScreenImagePage
+import com.kgps.result.ui.components.FullScreenImagePagerDialog
 import com.kgps.result.ui.components.OrderedThreeModelsCard
+import com.kgps.result.ui.components.ReviewViewMode
 import com.kgps.result.ui.components.ScanDelaySelectorCard
+import com.kgps.result.ui.components.findBestMatchingStudentByName
 import com.kgps.result.ai.AiModelMode
 import com.kgps.result.ai.ClassSheetImportScope
 import com.kgps.result.ai.ClassSheetKind
@@ -143,12 +154,14 @@ import com.kgps.result.ai.ExtractedMarksheet
 import com.kgps.result.ai.FieldConfidence
 import com.kgps.result.ai.GeminiApiConfig
 import com.kgps.result.ai.GeminiQuotaTracker
+import com.kgps.result.ai.MlKitDocumentScannerHelper
 import com.kgps.result.ai.ModelRateUsageSnapshot
 import com.kgps.result.ai.MultiPageScanQueue
 import com.kgps.result.ai.NormalizedCropQuad
 import com.kgps.result.ai.RowValidationReport
 import com.kgps.result.ai.ScannedStudentRow
 import com.kgps.result.ai.VisionFilterMode
+import com.kgps.result.ai.VisionImageOptimizer
 import com.kgps.result.ai.validateScannedStudentRow
 import com.kgps.result.bn
 import com.kgps.result.classNameBn
@@ -165,6 +178,7 @@ import com.kgps.result.ui.theme.AmberBg
 import com.kgps.result.ui.theme.AmberBorder
 import com.kgps.result.ui.theme.AmberNotice
 import com.kgps.result.ui.theme.EmeraldGrade
+import com.kgps.result.ui.theme.EmeraldSoft
 import com.kgps.result.ui.theme.RoseBg
 import com.kgps.result.ui.theme.RoseDanger
 import com.kgps.result.ui.theme.SlateBg
@@ -382,6 +396,40 @@ fun AiAssistantScreen(
         } else {
             showBatchCameraDialog = true
         }
+    }
+
+    val documentScannerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val uris = MlKitDocumentScannerHelper.extractScannedPageUris(result.data)
+            if (uris.isNotEmpty()) {
+                onPickScannedMarksheetUris(uris)
+            }
+        }
+    }
+
+    val launchSmartDocumentScanner: () -> Unit = {
+        val remainingSlots = (MultiPageScanQueue.MAX_QUEUED_PAGES - state.queuedPages.size).coerceAtLeast(0)
+        if (remainingSlots <= 0) {
+            Toast.makeText(
+                context,
+                "সর্বোচ্চ ${bn(MultiPageScanQueue.MAX_QUEUED_PAGES.toString())}টি পাতা কিউ করা যাবে",
+                Toast.LENGTH_SHORT
+            ).show()
+        } else {
+            MlKitDocumentScannerHelper.launchDocumentScanner(
+                context = context,
+                launcher = documentScannerLauncher,
+                pageLimit = remainingSlots,
+                galleryImportAllowed = true,
+                onUnsupportedOrError = { launchManualScannerCamera() }
+            )
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        MlKitDocumentScannerHelper.prewarmScanner(context)
     }
 
     val sortedStudents = remember(students) {
@@ -1015,7 +1063,7 @@ fun AiAssistantScreen(
                         multiScanProgress = state.multiScanProgress,
                         onLaunchDocumentScanner = {
                             activeConfigMenu = null
-                            launchManualScannerCamera()
+                            launchSmartDocumentScanner()
                         },
                         onLaunchCamera = {
                             activeConfigMenu = null
@@ -1109,11 +1157,41 @@ fun AiAssistantScreen(
 
                     // Class Sheet Interactive Preview & Manual Correction
                     state.classSheetResult?.let { sheet ->
+                        val previewPhotos = remember(state.queuedPages, state.activePageId, state.selectedImageBitmap) {
+                            if (state.queuedPages.isNotEmpty()) {
+                                state.queuedPages.mapIndexed { idx, pg ->
+                                    val isActive = pg.id == state.activePageId
+                                    val bmp = if (isActive) {
+                                        state.selectedImageBitmap?.takeIf { !it.isRecycled } ?: pg.thumbnail
+                                    } else {
+                                        pg.thumbnail
+                                    }
+                                    CompactReviewPhotoItem(
+                                        id = pg.id,
+                                        label = "পাতা ${bn((idx + 1).toString())}",
+                                        bitmap = bmp
+                                    )
+                                }
+                            } else {
+                                state.selectedImageBitmap?.takeIf { !it.isRecycled }?.let { bmp ->
+                                    listOf(CompactReviewPhotoItem(id = "single_sheet", label = "মূল নম্বরপত্র ছবি", bitmap = bmp))
+                                } ?: emptyList()
+                            }
+                        }
+                        val activePhotoIdx = remember(state.queuedPages, state.activePageId) {
+                            if (state.queuedPages.isEmpty()) 0
+                            else state.queuedPages.indexOfFirst { it.id == state.activePageId }.coerceAtLeast(0)
+                        }
                         ClassSheetPreviewSection(
                             sheet = sheet,
                             existingStudents = students,
                             permissions = permissions,
                             hasImage = state.selectedImageBitmap != null,
+                            photos = previewPhotos,
+                            activePhotoIndex = activePhotoIdx,
+                            onSelectPhotoIndex = { idx ->
+                                state.queuedPages.getOrNull(idx)?.let { pg -> onFocusQueuedPage(pg.id) }
+                            },
                             saving = state.savingClassSheet,
                             showOnlyIssues = showOnlyIssues,
                             alsoSyncToResultCard = alsoSyncToResultCard,
@@ -1215,11 +1293,74 @@ fun AiAssistantScreen(
         }
     }
 
-    if (zoomDialogOpen && state.selectedImageBitmap != null) {
-        ZoomablePhotoDialog(
-            bitmap = state.selectedImageBitmap,
-            onDismiss = { zoomDialogOpen = false }
-        )
+    if (zoomDialogOpen && (state.queuedPages.isNotEmpty() || state.selectedImageBitmap != null)) {
+        val queued = state.queuedPages
+        val pagerPages = remember(queued, state.activePageId, state.selectedImageBitmap, state.filterMode) {
+            if (queued.isNotEmpty()) {
+                queued.mapIndexed { idx, page ->
+                    val isActive = page.id == state.activePageId
+                    val activeBmp = if (isActive) state.selectedImageBitmap?.takeIf { !it.isRecycled } else null
+                    FullScreenImagePage(
+                        id = page.id,
+                        title = "পাতা ${bn((idx + 1).toString())}",
+                        subtitle = page.resolvedSource ?: if (page.detection.detectedCount > 0) "QR ✓" else state.filterMode.labelBn,
+                        previewBitmap = activeBmp ?: page.thumbnail,
+                        versionKey = page.sourceCachePath to state.filterMode,
+                        recycleOnDispose = true,
+                        loader = {
+                            val raw = MultiPageScanQueue.decodeCachedBitmap(page.sourceCachePath)
+                                ?: return@FullScreenImagePage null
+                            val filtered = VisionImageOptimizer.buildFilteredBitmap(raw, state.filterMode, 2048)
+                            if (filtered !== raw && !raw.isRecycled) raw.recycle()
+                            filtered
+                        }
+                    )
+                }
+            } else {
+                val singleBmp = state.selectedImageBitmap
+                if (singleBmp != null) {
+                    listOf(
+                        FullScreenImagePage(
+                            id = "single_marksheet",
+                            title = "মূল নম্বরপত্র ছবি",
+                            subtitle = state.filterMode.labelBn,
+                            previewBitmap = singleBmp,
+                            versionKey = state.filterMode,
+                            recycleOnDispose = false,
+                            loader = { singleBmp }
+                        )
+                    )
+                } else emptyList()
+            }
+        }
+        if (pagerPages.isNotEmpty()) {
+            val initialIdx = if (queued.isNotEmpty()) {
+                queued.indexOfFirst { it.id == state.activePageId }.coerceAtLeast(0)
+            } else 0
+            FullScreenImagePagerDialog(
+                pages = pagerPages,
+                initialPageIndex = initialIdx,
+                onPageSettled = { pageId, _ ->
+                    if (queued.isNotEmpty() && pageId != state.activePageId) {
+                        onFocusQueuedPage(pageId)
+                    }
+                },
+                onRotatePage = { pageId ->
+                    if (queued.isNotEmpty() && pageId != state.activePageId) {
+                        onFocusQueuedPage(pageId)
+                    }
+                    onRotateImage()
+                },
+                onOpenCropPage = { pageId ->
+                    zoomDialogOpen = false
+                    if (queued.isNotEmpty() && pageId != state.activePageId) {
+                        onFocusQueuedPage(pageId)
+                    }
+                    cropDialogOpen = true
+                },
+                onDismiss = { zoomDialogOpen = false }
+            )
+        }
     }
 
     if (showBatchCameraDialog) {
@@ -1705,6 +1846,9 @@ private fun ClassSheetPreviewSection(
     existingStudents: List<Student>,
     permissions: TeacherPermissions,
     hasImage: Boolean,
+    photos: List<CompactReviewPhotoItem> = emptyList(),
+    activePhotoIndex: Int = 0,
+    onSelectPhotoIndex: (Int) -> Unit = {},
     saving: Boolean,
     showOnlyIssues: Boolean,
     alsoSyncToResultCard: Boolean = false,
@@ -1728,6 +1872,34 @@ private fun ClassSheetPreviewSection(
     val subList = remember(sheet.cls) { subjectsFor(sheet.cls, RELIGIONS.first()) }
     val activeSub = subList.find { it.key == sheet.subKey } ?: subList.first()
 
+    var viewMode by remember { mutableStateOf(ReviewViewMode.CARD) }
+    var activeFilter by remember {
+        mutableStateOf(if (showOnlyIssues) ScannerPreviewFilter.ISSUES else ScannerPreviewFilter.ALL)
+    }
+    var focusMode by remember { mutableStateOf(false) }
+    var focusIssueCursor by remember { mutableIntStateOf(0) }
+    var photoPinned by remember { mutableStateOf(false) }
+
+    LaunchedEffect(showOnlyIssues) {
+        if (showOnlyIssues && activeFilter != ScannerPreviewFilter.ISSUES) {
+            activeFilter = ScannerPreviewFilter.ISSUES
+        } else if (!showOnlyIssues && activeFilter == ScannerPreviewFilter.ISSUES) {
+            activeFilter = ScannerPreviewFilter.ALL
+        }
+    }
+
+    val matchedByRowId = remember(sheet.rows, sheet.cls, existingStudents) {
+        sheet.rows.associate { r ->
+            val rInt = fromBn(r.rollText.trim()).toIntOrNull()
+            val normName = Repo.normalizeStudentNameForDup(r.name)
+            val matched = (rInt?.let { roll -> existingStudents.find { it.cls == sheet.cls && it.roll == roll } })
+                ?: normName.takeIf { it.isNotEmpty() }?.let { nn ->
+                    existingStudents.find { it.cls == sheet.cls && Repo.normalizeStudentNameForDup(it.name) == nn }
+                }
+            r.id to matched
+        }
+    }
+
     val rollDuplicates = remember(sheet.rows) {
         sheet.rows.filter { it.selected }
             .mapNotNull { fromBn(it.rollText.trim()).toIntOrNull() }
@@ -1748,17 +1920,10 @@ private fun ClassSheetPreviewSection(
         sheet.hasRollColumn,
         sheet.hasNameColumn,
         rollDuplicates,
-        existingStudents
+        matchedByRowId
     ) {
         sheet.rows.associate { r ->
-            val rInt = fromBn(r.rollText.trim()).toIntOrNull()
-            val normName = Repo.normalizeStudentNameForDup(r.name)
-            val hasDbName = existingStudents.any {
-                it.cls == sheet.cls && it.name.isNotBlank() && (
-                    (rInt != null && it.roll == rInt) ||
-                        (rInt == null && normName.isNotEmpty() && Repo.normalizeStudentNameForDup(it.name) == normName)
-                    )
-            }
+            val hasDbName = matchedByRowId[r.id]?.name?.isNotBlank() == true
             r.id to validateScannedStudentRow(
                 row = r,
                 cls = sheet.cls,
@@ -1783,7 +1948,34 @@ private fun ClassSheetPreviewSection(
         r != null && (r.uncertainWarnings.isNotEmpty() || r.arithmeticWarning != null)
     }
 
-    val visibleRows = if (showOnlyIssues) issueRows else sheet.rows
+    val isSeparateFormKind = sheet.sheetKind == ClassSheetKind.MONTHLY_ATTENDANCE || sheet.sheetKind == ClassSheetKind.CUSTOM_FORM
+    val newRows = sheet.rows.filter { matchedByRowId[it.id] == null }
+    val updateRows = sheet.rows.filter { matchedByRowId[it.id] != null }
+    val visibleRows = when (activeFilter) {
+        ScannerPreviewFilter.ALL -> sheet.rows
+        ScannerPreviewFilter.NEW -> newRows
+        ScannerPreviewFilter.UPDATE -> updateRows
+        ScannerPreviewFilter.ISSUES -> issueRows
+    }
+
+    val impactAddedCount = remember(sheet.rows, matchedByRowId, isSeparateFormKind, permissions.canManageStudents) {
+        if (isSeparateFormKind) selectedRows.size
+        else selectedRows.count { matchedByRowId[it.id] == null && permissions.canManageStudents }
+    }
+    val impactUpdatedCount = remember(sheet.rows, matchedByRowId, isSeparateFormKind, alsoSyncToResultCard) {
+        when {
+            sheet.sheetKind == ClassSheetKind.CUSTOM_FORM -> 0
+            sheet.sheetKind == ClassSheetKind.MONTHLY_ATTENDANCE ->
+                if (alsoSyncToResultCard) selectedRows.count { matchedByRowId[it.id] != null } else 0
+            else -> selectedRows.count { matchedByRowId[it.id] != null }
+        }
+    }
+    val impactSkippedCount = remember(sheet.rows, matchedByRowId, isSeparateFormKind, permissions.canManageStudents) {
+        val unselectedCount = sheet.rows.count { !it.selected }
+        val unauthNewCount = if (isSeparateFormKind || permissions.canManageStudents) 0
+        else selectedRows.count { matchedByRowId[it.id] == null }
+        unselectedCount + unauthNewCount
+    }
 
     var clsDrop by remember { mutableStateOf(false) }
     var termDrop by remember { mutableStateOf(false) }
@@ -1829,16 +2021,6 @@ private fun ClassSheetPreviewSection(
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
-                    }
-                }
-                if (hasImage) {
-                    OutlinedButton(
-                        onClick = onOpenZoomImage,
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                        shape = RoundedCornerShape(8.dp)
-                    ) {
-                        Icon(Icons.Rounded.ZoomIn, contentDescription = null, modifier = Modifier.size(14.dp))
-                        Text(" মূল ছবি", fontSize = 11.sp)
                     }
                 }
             }
@@ -2175,145 +2357,283 @@ private fun ClassSheetPreviewSection(
                 }
             }
 
-            // Issue & Filter Summary Bar
-            Surface(
-                color = if (issueRows.isNotEmpty()) RoseBg else Color(0xFFECFDF5),
-                border = BorderStroke(1.dp, if (issueRows.isNotEmpty()) RoseDanger.copy(alpha = 0.4f) else EmeraldGrade.copy(alpha = 0.45f)),
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.fillMaxWidth()
+            if (photos.isNotEmpty()) {
+                CompactPinnedPhotoBar(
+                    photos = photos,
+                    activeIndex = activePhotoIndex,
+                    pinned = photoPinned,
+                    onTogglePinned = { photoPinned = !photoPinned },
+                    onSelectIndex = onSelectPhotoIndex,
+                    onOpenFullScreen = onOpenZoomImage,
+                    testTagPrefix = "scanner_review_photo"
+                )
+            }
+
+            // Compact Clickable Metric Filter Strip + View Switch + Guided Focus
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Icon(
-                            if (issueRows.isNotEmpty()) Icons.Rounded.WarningAmber else Icons.Rounded.CheckCircle,
-                            contentDescription = null,
-                            tint = if (issueRows.isNotEmpty()) RoseDanger else EmeraldGrade,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Text(
-                            if (issueRows.isNotEmpty()) {
-                                "মোট ${bn(sheet.rows.size.toString())} জনের মধ্যে ${bn(issueRows.size.toString())}টি সারিতে সন্দেহযুক্ত/অমিল ঘর রয়েছে — লাল ঘরগুলো যাচাই করুন"
-                            } else {
-                                "সব ${bn(sheet.rows.size.toString())}টি সারির তথ্য ও হিসাব সম্পূর্ণ নিশ্চিত"
-                            },
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (issueRows.isNotEmpty()) RoseDanger else EmeraldGrade
-                        )
-                    }
+                CompactMetricFilterChip(
+                    label = "সব",
+                    count = sheet.rows.size,
+                    selected = activeFilter == ScannerPreviewFilter.ALL && !focusMode,
+                    accentColor = SlateText,
+                    softBg = SlateSurfaceVariant,
+                    onClick = {
+                        focusMode = false
+                        activeFilter = ScannerPreviewFilter.ALL
+                        if (showOnlyIssues) onToggleShowOnlyIssues()
+                    },
+                    testTag = "preview_filter_all_chip"
+                )
+                if (!isSeparateFormKind) {
+                    CompactMetricFilterChip(
+                        label = "নতুন",
+                        count = newRows.size,
+                        selected = activeFilter == ScannerPreviewFilter.NEW && !focusMode,
+                        accentColor = EmeraldGrade,
+                        softBg = EmeraldSoft,
+                        onClick = {
+                            focusMode = false
+                            activeFilter = ScannerPreviewFilter.NEW
+                            if (showOnlyIssues) onToggleShowOnlyIssues()
+                        },
+                        testTag = "preview_filter_new_chip"
+                    )
+                    CompactMetricFilterChip(
+                        label = "আপডেট",
+                        count = updateRows.size,
+                        selected = activeFilter == ScannerPreviewFilter.UPDATE && !focusMode,
+                        accentColor = TealDark,
+                        softBg = TealSoft,
+                        onClick = {
+                            focusMode = false
+                            activeFilter = ScannerPreviewFilter.UPDATE
+                            if (showOnlyIssues) onToggleShowOnlyIssues()
+                        },
+                        testTag = "preview_filter_update_chip"
+                    )
+                }
+                CompactMetricFilterChip(
+                    label = "সমস্যা",
+                    count = issueRows.size,
+                    selected = activeFilter == ScannerPreviewFilter.ISSUES && !focusMode,
+                    accentColor = if (issueRows.isNotEmpty()) RoseDanger else EmeraldGrade,
+                    softBg = if (issueRows.isNotEmpty()) RoseBg else EmeraldSoft,
+                    onClick = {
+                        focusMode = false
+                        activeFilter = ScannerPreviewFilter.ISSUES
+                        if (!showOnlyIssues) onToggleShowOnlyIssues()
+                    },
+                    testTag = "preview_filter_issues_chip"
+                )
+            }
 
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+            // Slim Mode / Focus / Bulk Actions Toolbar
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                CompactViewModeSwitch(
+                    mode = viewMode,
+                    onModeChange = { next ->
+                        focusMode = false
+                        viewMode = next
+                    },
+                    testTagPrefix = "scanner_view_mode"
+                )
+                if (issueRows.isNotEmpty() || focusMode) {
+                    Surface(
+                        onClick = {
+                            focusIssueCursor = 0
+                            focusMode = !focusMode
+                        },
+                        color = if (focusMode) RoseDanger else RoseBg,
+                        shape = RoundedCornerShape(7.dp),
+                        border = BorderStroke(1.dp, RoseDanger.copy(alpha = 0.45f)),
+                        modifier = Modifier.testTag("scanner_focus_review_btn")
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Box(Modifier.size(8.dp).clip(CircleShape).background(EmeraldGrade))
-                            Text("সবুজ = শিউর (নিশ্চিত)", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = EmeraldGrade)
-                        }
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Box(Modifier.size(8.dp).clip(CircleShape).background(RoseDanger))
-                            Text("লাল = সন্দেহযুক্ত / অমিল", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = RoseDanger)
-                        }
-                    }
-
-                    Row(
-                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        FilterChip(
-                            selected = !showOnlyIssues,
-                            onClick = { if (showOnlyIssues) onToggleShowOnlyIssues() },
-                            colors = appFilterChipColors(),
-                            border = appFilterChipBorder(!showOnlyIssues),
-                            modifier = Modifier.height(30.dp),
-                            label = {
-                                Text(
-                                    "সবগুলো (${bn(sheet.rows.size.toString())})",
-                                    fontSize = 10.5.sp,
-                                    fontWeight = if (!showOnlyIssues) FontWeight.Bold else FontWeight.Normal
-                                )
-                            }
-                        )
-                        if (issueRows.isNotEmpty()) {
-                            FilterChip(
-                                selected = showOnlyIssues,
-                                onClick = { if (!showOnlyIssues) onToggleShowOnlyIssues() },
-                                colors = appFilterChipColors(),
-                                border = appFilterChipBorder(showOnlyIssues),
-                                modifier = Modifier.height(30.dp).testTag("preview_filter_issues_chip"),
-                                label = {
-                                    Text(
-                                        "অস্পষ্ট/সমস্যা (${bn(issueRows.size.toString())})",
-                                        fontSize = 10.5.sp,
-                                        fontWeight = if (showOnlyIssues) FontWeight.Bold else FontWeight.Normal
-                                    )
-                                }
+                        Row(
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Icon(
+                                Icons.Rounded.CenterFocusStrong,
+                                contentDescription = null,
+                                tint = if (focusMode) Color.White else RoseDanger,
+                                modifier = Modifier.size(12.dp)
+                            )
+                            Text(
+                                text = "১টি করে ঠিক (${bn(issueRows.size.toString())})",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (focusMode) Color.White else RoseDanger,
+                                maxLines = 1
                             )
                         }
-                        AssistChip(
-                            onClick = { onSetAllSelected(selectedRows.size < sheet.rows.size) },
-                            modifier = Modifier.height(30.dp),
-                            label = {
-                                Text(
-                                    if (selectedRows.size < sheet.rows.size) "সব নির্বাচন" else "সব বাতিল",
-                                    fontSize = 10.5.sp
-                                )
-                            }
-                        )
-                        AssistChip(
-                            onClick = onAddBlankRow,
-                            modifier = Modifier.height(30.dp),
-                            leadingIcon = { Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(13.dp)) },
-                            label = { Text("সারি যোগ", fontSize = 10.5.sp) }
-                        )
-                        if (unreviewedIssueRows > 0) {
-                            AssistChip(
-                                onClick = onMarkAllVerified,
-                                modifier = Modifier.height(30.dp),
-                                leadingIcon = { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(13.dp)) },
-                                label = { Text("সব ঠিক আছে", fontSize = 10.5.sp) }
-                            )
+                    }
+                }
+                Surface(
+                    onClick = { onSetAllSelected(selectedRows.size < sheet.rows.size) },
+                    color = SlateSurfaceVariant,
+                    shape = RoundedCornerShape(7.dp),
+                    border = BorderStroke(1.dp, SlateOutline)
+                ) {
+                    Text(
+                        text = if (selectedRows.size < sheet.rows.size) "সব নির্বাচন" else "সব বাতিল",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = SlateText,
+                        maxLines = 1,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.5.dp)
+                    )
+                }
+                Surface(
+                    onClick = onAddBlankRow,
+                    color = SlateSurfaceVariant,
+                    shape = RoundedCornerShape(7.dp),
+                    border = BorderStroke(1.dp, SlateOutline)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Icon(Icons.Rounded.Add, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(12.dp))
+                        Text("সারি", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = TealDark)
+                    }
+                }
+                if (unreviewedIssueRows > 0) {
+                    Surface(
+                        onClick = onMarkAllVerified,
+                        color = EmeraldSoft,
+                        shape = RoundedCornerShape(7.dp),
+                        border = BorderStroke(1.dp, EmeraldGrade.copy(alpha = 0.45f)),
+                        modifier = Modifier.testTag("scanner_mark_all_verified_btn")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Icon(Icons.Rounded.Check, contentDescription = null, tint = EmeraldGrade, modifier = Modifier.size(12.dp))
+                            Text("সব ঠিক", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = EmeraldGrade)
                         }
                     }
                 }
             }
 
-            if (visibleRows.isEmpty()) {
+            val hasOtherTermTraitData = remember(sheet.rows, sheet.sharedWorkingDaysByTerm, sheet.term, sheet.templateColumnIds) {
+                sheet.term !in 1..3 ||
+                    sheet.templateColumnIds.any { it.startsWith("T2_") || it.startsWith("T3_") } ||
+                    sheet.sharedWorkingDaysByTerm.any { (t, v) -> t != sheet.term && v.isNotBlank() } ||
+                    sheet.rows.any { r ->
+                        r.traitValues.any { (k, v) ->
+                            v.isNotBlank() && (k.substringAfterLast('_', "").toIntOrNull() ?: sheet.term) != sheet.term
+                        }
+                    }
+            }
+
+            if (focusMode) {
+                val safeCursor = if (issueRows.isEmpty()) 0 else focusIssueCursor.coerceIn(0, issueRows.lastIndex)
+                CompactFocusReviewBanner(
+                    currentIndex = safeCursor,
+                    totalIssues = issueRows.size,
+                    onPrev = {
+                        if (issueRows.isNotEmpty()) {
+                            focusIssueCursor = if (safeCursor > 0) safeCursor - 1 else issueRows.lastIndex
+                        }
+                    },
+                    onNext = {
+                        if (issueRows.isNotEmpty()) {
+                            focusIssueCursor = (safeCursor + 1) % issueRows.size
+                        }
+                    },
+                    onExitFocus = { focusMode = false },
+                    testTagPrefix = "scanner_focus"
+                )
+                val focusRow = issueRows.getOrNull(safeCursor)
+                if (focusRow != null) {
+                    val report = reportsByRowId[focusRow.id] ?: RowValidationReport(emptyMap(), emptyMap())
+                    val matchedExisting = matchedByRowId[focusRow.id]
+                    val isNewUnauthorized = !isSeparateFormKind &&
+                        matchedExisting == null &&
+                        !permissions.canManageStudents
+                    val nextFreeRoll = if (report.hardErrors["roll"] != null) {
+                        findNextFreeRollForClass(sheet.cls, existingStudents, sheet.rows)
+                    } else null
+
+                    ScannedStudentPreviewCard(
+                        row = focusRow,
+                        cls = sheet.cls,
+                        existingStudents = existingStudents,
+                        nextFreeRoll = nextFreeRoll,
+                        activeSub = activeSub,
+                        activeTerm = sheet.term,
+                        hasOtherTermTraitData = hasOtherTermTraitData,
+                        scope = sheet.scope,
+                        sheetKind = sheet.sheetKind,
+                        monthlyWorkingDays = sheet.monthlyWorkingDays,
+                        customColumnTitles = sheet.customColumnTitles,
+                        hasRollColumn = sheet.hasRollColumn,
+                        hasNameColumn = sheet.hasNameColumn,
+                        report = report,
+                        isExistingStudent = matchedExisting != null,
+                        existingName = matchedExisting?.name,
+                        isNewUnauthorized = isNewUnauthorized,
+                        onToggleSelected = { onToggleRowSelected(focusRow.id) },
+                        onUpdateRoll = { onUpdateRowField(focusRow.id, it, null, null, null) },
+                        onUpdateName = { onUpdateRowField(focusRow.id, null, it, null, null) },
+                        onUpdateMark = { compKey, txt -> onUpdateRowField(focusRow.id, null, null, compKey to txt, null) },
+                        onVerifyField = { field -> onUpdateRowField(focusRow.id, null, null, null, field) },
+                        onRemoveRow = { onRemoveRow(focusRow.id) }
+                    )
+                }
+            } else if (visibleRows.isEmpty()) {
                 Text(
-                    if (showOnlyIssues) "কোনো অস্পষ্ট বা সমস্যাযুক্ত সারি অবশিষ্ট নেই!" else "কোনো সারি পাওয়া যায়নি। '+ সারি যোগ' দিয়ে লিখতে পারেন।",
-                    fontSize = 12.5.sp,
+                    if (activeFilter == ScannerPreviewFilter.ISSUES) "কোনো অস্পষ্ট বা সমস্যাযুক্ত সারি অবশিষ্ট নেই!"
+                    else "এই ফিল্টারে কোনো সারি নেই।",
+                    fontSize = 12.sp,
                     color = SlateMuted,
                     modifier = Modifier.padding(8.dp)
                 )
+            } else if (viewMode == ReviewViewMode.TABLE) {
+                ScannerCompactTableSection(
+                    sheet = sheet,
+                    rows = visibleRows,
+                    activeSub = activeSub,
+                    hasOtherTermTraitData = hasOtherTermTraitData,
+                    reportsByRowId = reportsByRowId,
+                    existingStudents = existingStudents,
+                    canManageStudents = permissions.canManageStudents,
+                    onToggleRowSelected = onToggleRowSelected,
+                    onUpdateRowField = onUpdateRowField,
+                    onRemoveRow = onRemoveRow
+                )
             } else {
-                val hasOtherTermTraitData = remember(sheet.rows, sheet.sharedWorkingDaysByTerm, sheet.term, sheet.templateColumnIds) {
-                    sheet.term !in 1..3 ||
-                        sheet.templateColumnIds.any { it.startsWith("T2_") || it.startsWith("T3_") } ||
-                        sheet.sharedWorkingDaysByTerm.any { (t, v) -> t != sheet.term && v.isNotBlank() } ||
-                        sheet.rows.any { r ->
-                            r.traitValues.any { (k, v) ->
-                                v.isNotBlank() && (k.substringAfterLast('_', "").toIntOrNull() ?: sheet.term) != sheet.term
-                            }
-                        }
-                }
                 visibleRows.forEach { row ->
                     val report = reportsByRowId[row.id] ?: RowValidationReport(emptyMap(), emptyMap())
-                    val rollInt = fromBn(row.rollText.trim()).toIntOrNull()
-                    val normName = Repo.normalizeStudentNameForDup(row.name)
-                    val matchedExisting = (rollInt?.let { r -> existingStudents.find { it.cls == sheet.cls && it.roll == r } })
-                        ?: normName.takeIf { it.isNotEmpty() }?.let { nn ->
-                            existingStudents.find { it.cls == sheet.cls && Repo.normalizeStudentNameForDup(it.name) == nn }
-                        }
-                    val isNewUnauthorized = sheet.sheetKind != ClassSheetKind.MONTHLY_ATTENDANCE &&
-                        sheet.sheetKind != ClassSheetKind.CUSTOM_FORM &&
+                    val matchedExisting = matchedByRowId[row.id]
+                    val isNewUnauthorized = !isSeparateFormKind &&
                         matchedExisting == null &&
                         !permissions.canManageStudents
+                    val nextFreeRoll = if (report.hardErrors["roll"] != null) {
+                        findNextFreeRollForClass(sheet.cls, existingStudents, sheet.rows)
+                    } else null
 
                     ScannedStudentPreviewCard(
                         row = row,
+                        cls = sheet.cls,
+                        existingStudents = existingStudents,
+                        nextFreeRoll = nextFreeRoll,
                         activeSub = activeSub,
                         activeTerm = sheet.term,
                         hasOtherTermTraitData = hasOtherTermTraitData,
@@ -2343,7 +2663,7 @@ private fun ClassSheetPreviewSection(
                 Text(
                     "লাল চিহ্নিত ${bn(hardErrorCount.toString())}টি সারির ত্রুটি ঠিক না করা পর্যন্ত সংরক্ষণ করা যাবে না।",
                     color = RoseDanger,
-                    fontSize = 12.sp,
+                    fontSize = 11.5.sp,
                     fontWeight = FontWeight.SemiBold
                 )
             }
@@ -2395,6 +2715,12 @@ private fun ClassSheetPreviewSection(
                 }
             }
 
+            CompactSaveImpactBar(
+                addedCount = impactAddedCount,
+                updatedCount = impactUpdatedCount,
+                skippedCount = impactSkippedCount
+            )
+
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 OutlinedButton(
                     onClick = onDismissPreview,
@@ -2437,6 +2763,9 @@ private fun ClassSheetPreviewSection(
 @Composable
 private fun ScannedStudentPreviewCard(
     row: ScannedStudentRow,
+    cls: Int = 1,
+    existingStudents: List<Student> = emptyList(),
+    nextFreeRoll: Int? = null,
     activeSub: com.kgps.result.Sub,
     activeTerm: Int,
     hasOtherTermTraitData: Boolean,
@@ -2589,6 +2918,35 @@ private fun ScannedStudentPreviewCard(
                                 }
                             }
                         }
+                    }
+                }
+            }
+
+            // 1-Tap Smart Suggestions for unmatched/duplicate roll
+            val fuzzyMatch = remember(row.id, row.name, cls, isExistingStudent, existingStudents) {
+                if (!isExistingStudent && row.name.isNotBlank()) {
+                    findBestMatchingStudentByName(cls, row.name, existingStudents)
+                } else null
+            }
+            if (fuzzyMatch != null || (report.hardErrors["roll"] != null && nextFreeRoll != null)) {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    if (report.hardErrors["roll"] != null && nextFreeRoll != null) {
+                        CompactSmartSuggestionPill(
+                            label = "ফাঁকা রোল ${bn(nextFreeRoll.toString())} দিন",
+                            accentColor = AmberNotice,
+                            bgColor = AmberBg,
+                            onClick = { onUpdateRoll(nextFreeRoll.toString()) }
+                        )
+                    }
+                    if (fuzzyMatch != null) {
+                        CompactSmartSuggestionPill(
+                            label = "প্রস্তাব: রোল ${bn(fuzzyMatch.roll.toString())} (${fuzzyMatch.name.take(14)})",
+                            onClick = { onUpdateRoll(fuzzyMatch.roll.toString()) }
+                        )
                     }
                 }
             }
@@ -2915,11 +3273,11 @@ private fun ScannedStudentPreviewCard(
                 ClassSheetKind.CUSTOM_FORM -> {
                     val customKeys = remember(row.marksText, customColumnTitles) {
                         val fromRow = row.marksText.keys.filter { it.startsWith("CUS_") }
-                        val fromTitles = customColumnTitles.indices.map { idx -> "CUS_${idx + 1}" }
+                        val fromTitles = customColumnTitles.indices.map { idx -> "CUS_$idx" }
                         val combined = (fromTitles + fromRow).distinct().sortedBy {
                             it.removePrefix("CUS_").toIntOrNull() ?: 999
                         }
-                        combined.ifEmpty { listOf("CUS_1", "CUS_2") }
+                        combined.ifEmpty { listOf("CUS_0", "CUS_1") }
                     }
                     FlowRow(
                         modifier = Modifier.fillMaxWidth(),
@@ -2928,8 +3286,8 @@ private fun ScannedStudentPreviewCard(
                     ) {
                         customKeys.forEach { k ->
                             val idx = k.removePrefix("CUS_").toIntOrNull()
-                            val label = idx?.let { customColumnTitles.getOrNull(it - 1) }?.takeIf { it.isNotBlank() }
-                                ?: idx?.let { "কলাম ${bn(it.toString())}" }
+                            val label = idx?.let { customColumnTitles.getOrNull(it) }?.takeIf { it.isNotBlank() }
+                                ?: idx?.let { "কলাম ${bn((it + 1).toString())}" }
                                 ?: k
                             EditableCellField(
                                 value = row.marksText[k] ?: "",
@@ -3380,72 +3738,3 @@ private fun EditableCellField(
         }
     }
 }
-
-@Composable
-private fun ZoomablePhotoDialog(
-    bitmap: Bitmap,
-    onDismiss: () -> Unit
-) {
-    var scale by remember { mutableFloatStateOf(1f) }
-    var offset by remember { mutableStateOf(Offset.Zero) }
-
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
-        Surface(
-            color = Color.Black,
-            modifier = Modifier.fillMaxSize()
-        ) {
-            Box(Modifier.fillMaxSize()) {
-                Image(
-                    bitmap = bitmap.asImageBitmap(),
-                    contentDescription = "মূল নম্বরপত্র ছবি",
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .pointerInput(Unit) {
-                            detectTransformGestures { _, pan, zoom, _ ->
-                                val nextScale = (scale * zoom).coerceIn(1f, 5f)
-                                scale = nextScale
-                                offset = if (nextScale == 1f) Offset.Zero else offset + pan
-                            }
-                        }
-                        .graphicsLayer(
-                            scaleX = scale,
-                            scaleY = scale,
-                            translationX = offset.x,
-                            translationY = offset.y
-                        )
-                )
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .align(Alignment.TopCenter)
-                        .background(Color.Black.copy(alpha = 0.55f))
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        "দুই আঙুলে জুম করে হাতের লেখা দেখুন",
-                        color = Color.White,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (scale > 1.05f) {
-                            TextButton(onClick = { scale = 1f; offset = Offset.Zero }) {
-                                Text("রিসেট", color = Color.White)
-                            }
-                        }
-                        IconButton(onClick = onDismiss) {
-                            Icon(Icons.Rounded.Close, contentDescription = "বন্ধ করুন", tint = Color.White)
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-

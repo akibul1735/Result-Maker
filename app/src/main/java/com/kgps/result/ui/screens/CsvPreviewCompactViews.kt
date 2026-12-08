@@ -1,0 +1,724 @@
+package com.kgps.result.ui.screens
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.DoNotDisturbOn
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.kgps.result.CsvRowStatus
+import com.kgps.result.CsvValidatedRow
+import com.kgps.result.RELIGIONS
+import com.kgps.result.Repo
+import com.kgps.result.Student
+import com.kgps.result.bn
+import com.kgps.result.classShortBn
+import com.kgps.result.fromBn
+import com.kgps.result.ui.components.CompactSmartSuggestionPill
+import com.kgps.result.ui.components.CompactTableCellInput
+import com.kgps.result.ui.components.findBestMatchingStudentByName
+import com.kgps.result.ui.theme.AmberBg
+import com.kgps.result.ui.theme.AmberBorder
+import com.kgps.result.ui.theme.AmberNotice
+import com.kgps.result.ui.theme.EmeraldGrade
+import com.kgps.result.ui.theme.RoseBg
+import com.kgps.result.ui.theme.RoseDanger
+import com.kgps.result.ui.theme.SlateBg
+import com.kgps.result.ui.theme.SlateMuted
+import com.kgps.result.ui.theme.SlateOutline
+import com.kgps.result.ui.theme.SlateSurfaceVariant
+import com.kgps.result.ui.theme.SlateText
+import com.kgps.result.ui.theme.TealContainer
+import com.kgps.result.ui.theme.TealDark
+import com.kgps.result.ui.theme.TealPrimary
+import com.kgps.result.ui.theme.TealSoft
+
+internal data class CsvEditableColumnSpec(
+    val colIndex: Int,
+    val labelBn: String,
+    val targetType: String,
+    val targetKey: String,
+    val isNumeric: Boolean,
+    val widthDp: Dp
+)
+
+internal fun buildEditableCsvColumns(columns: List<Repo.CsvColMapping>): List<CsvEditableColumnSpec> {
+    val active = columns.filter { it.targetType != "skip" }
+    val priorityOrder = { col: Repo.CsvColMapping ->
+        when {
+            col.targetType == "standard" && col.targetKey == "roll" -> 0
+            col.targetType == "standard" && col.targetKey == "name" -> 1
+            col.targetType == "standard" && col.targetKey == "cls" -> 2
+            col.targetType == "mark" -> 3
+            col.targetType == "text" -> 4
+            col.targetType == "standard" -> 5
+            else -> 6
+        }
+    }
+    return active.sortedWith(compareBy<Repo.CsvColMapping> { priorityOrder(it) }.thenBy { it.colIndex })
+        .map { col ->
+            val shortLabel = when (col.targetType) {
+                "standard" -> when (col.targetKey) {
+                    "cls" -> "শ্রেণি"
+                    "roll" -> "রোল"
+                    "name" -> "নাম"
+                    "guardian" -> "অভিভাবক"
+                    "mobile" -> "মোবাইল"
+                    "village" -> "গ্রাম"
+                    "post" -> "ডাকঘর"
+                    "union" -> "ইউনিয়ন"
+                    "upazila" -> "উপজেলা"
+                    "district" -> "জেলা"
+                    "religion" -> "ধর্ম"
+                    else -> col.header.take(10)
+                }
+                "mark" -> {
+                    val parts = col.targetKey.split("_")
+                    val sub = parts.getOrNull(0).orEmpty()
+                    val term = parts.getOrNull(1).orEmpty()
+                    val comp = parts.getOrNull(2).orEmpty()
+                    val subBn = when (sub) {
+                        "BAN" -> "বাং"
+                        "ENG" -> "ইং"
+                        "MAT" -> "গণি"
+                        "SCI" -> "বিজ্ঞা"
+                        "BGS" -> "বাওবি"
+                        "REL" -> "ধর্ম"
+                        "ART" -> "শিল্প"
+                        else -> sub.take(4)
+                    }
+                    val compBn = when (comp) {
+                        "CONT" -> "ধা"
+                        "WR" -> "সা"
+                        "TOTAL" -> "মো"
+                        else -> comp
+                    }
+                    "$subBn${bn(term)}·$compBn"
+                }
+                "text" -> {
+                    val p = col.targetKey.substringBefore("_")
+                    val t = col.targetKey.substringAfter("_", "")
+                    val tBn = if (t.isNotBlank()) bn(t) else ""
+                    when (p) {
+                        "DAYS" -> "কার্য$tBn"
+                        "PRES" -> "উপ$tBn"
+                        "ACT" -> "সহ$tBn"
+                        "DISC" -> "শৃ$tBn"
+                        "COND" -> "আচ$tBn"
+                        "REM" -> "মন্ত$tBn"
+                        else -> col.targetKey
+                    }
+                }
+                "create_new" -> col.newLabel.ifBlank { col.header }.take(10)
+                else -> col.header.take(10)
+            }
+            val isNumeric = col.targetType == "mark" ||
+                (col.targetType == "standard" && (col.targetKey == "roll" || col.targetKey == "mobile")) ||
+                (col.targetType == "text" && (col.targetKey.startsWith("DAYS_") || col.targetKey.startsWith("PRES_")))
+            val widthDp = when {
+                col.targetType == "standard" && col.targetKey == "roll" -> 52.dp
+                col.targetType == "standard" && col.targetKey == "cls" -> 58.dp
+                col.targetType == "standard" && col.targetKey == "name" -> 122.dp
+                col.targetType == "standard" && (col.targetKey == "guardian" || col.targetKey == "village") -> 105.dp
+                col.targetType == "standard" && col.targetKey == "mobile" -> 96.dp
+                col.targetType == "mark" -> 64.dp
+                col.targetType == "text" && col.targetKey.startsWith("REM_") -> 115.dp
+                col.targetType == "text" -> 58.dp
+                else -> 88.dp
+            }
+            CsvEditableColumnSpec(
+                colIndex = col.colIndex,
+                labelBn = shortLabel,
+                targetType = col.targetType,
+                targetKey = col.targetKey,
+                isNumeric = isNumeric,
+                widthDp = widthDp
+            )
+        }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun CompactCsvEditableRowCard(
+    row: CsvValidatedRow,
+    selected: Boolean,
+    skipDuplicates: Boolean,
+    editableColumns: List<CsvEditableColumnSpec>,
+    existingStudents: List<Student>,
+    forceExpanded: Boolean,
+    onToggle: () -> Unit,
+    onEditCell: ((dataRowIndex: Int, colIndex: Int, newValue: String) -> Unit)?,
+    onEnableUpdatesForDuplicates: () -> Unit
+) {
+    val isError = row.status == CsvRowStatus.ERROR
+    val isExcluded = row.isExcludedNonClass
+    val isDupBlocked = !isError && !isExcluded && (row.isDuplicateWithinCsv || (skipDuplicates && row.isDuplicateInExisting))
+    val isInteractive = !isError && !isDupBlocked
+    val hasIssues = row.status != CsvRowStatus.VALID || isDupBlocked
+
+    var expanded by remember(row.dataRowIndex, forceExpanded) {
+        mutableStateOf(forceExpanded || hasIssues)
+    }
+
+    val bg = when {
+        isExcluded || isDupBlocked -> SlateBg
+        row.status == CsvRowStatus.ERROR -> RoseBg
+        row.status == CsvRowStatus.WARNING -> AmberBg
+        selected -> TealContainer.copy(alpha = 0.34f)
+        else -> Color.White
+    }
+    val border = when {
+        isExcluded || isDupBlocked -> SlateOutline
+        row.status == CsvRowStatus.ERROR -> RoseDanger.copy(alpha = 0.48f)
+        row.status == CsvRowStatus.WARNING -> if (selected) AmberNotice else AmberBorder
+        selected -> TealPrimary
+        else -> SlateOutline
+    }
+    val badgeText = when {
+        isExcluded -> "বাদ"
+        isDupBlocked -> "ডুপ্লিকেট"
+        isError -> "ত্রুটি"
+        row.isUpdate -> "হালনাগাদ"
+        else -> "নতুন"
+    }
+    val badgeColor = when {
+        isExcluded || isDupBlocked -> SlateMuted
+        isError -> RoseDanger
+        row.isUpdate -> TealPrimary
+        else -> EmeraldGrade
+    }
+
+    val rollSpec = editableColumns.firstOrNull { it.targetType == "standard" && it.targetKey == "roll" }
+    val nameSpec = editableColumns.firstOrNull { it.targetType == "standard" && it.targetKey == "name" }
+    val clsSpec = editableColumns.firstOrNull { it.targetType == "standard" && it.targetKey == "cls" }
+    val extraSpecs = remember(editableColumns) {
+        editableColumns.filterNot {
+            it.targetType == "standard" && (it.targetKey == "roll" || it.targetKey == "name" || it.targetKey == "cls")
+        }
+    }
+
+    val nextFreeRoll = remember(row.resolvedCls, existingStudents, row.resolvedRoll) {
+        val cls = row.resolvedCls
+        if (cls == null || cls !in 1..20) null
+        else {
+            val used = existingStudents.filter { it.cls == cls }.map { it.roll }.toSet()
+            var candidate = 1
+            while (candidate in used) candidate++
+            candidate
+        }
+    }
+    val nameMatchedStudent = remember(row.resolvedCls, row.resolvedName, row.resolvedRoll, existingStudents) {
+        val cls = row.resolvedCls ?: return@remember null
+        findBestMatchingStudentByName(
+            cls = cls,
+            rawName = row.resolvedName,
+            existingStudents = existingStudents,
+            excludeRoll = row.resolvedRoll
+        )
+    }
+
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (isInteractive && !expanded) Modifier.clickable(onClick = onToggle) else Modifier),
+        colors = CardDefaults.cardColors(containerColor = bg),
+        border = BorderStroke(if (isInteractive && selected) 1.4.dp else 1.dp, border),
+        shape = RoundedCornerShape(9.dp)
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 5.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            // Ultra-compact Header Strip
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Checkbox(
+                    checked = isInteractive && selected,
+                    onCheckedChange = { if (isInteractive) onToggle() },
+                    enabled = isInteractive,
+                    modifier = Modifier
+                        .size(24.dp)
+                        .scale(0.82f)
+                        .testTag("csv_row_check_${row.dataRowIndex}")
+                )
+                val clsStr = row.resolvedClassLabel.ifBlank { row.resolvedCls?.let { classShortBn(it) } ?: "?" }
+                val rollStr = row.resolvedRoll?.let { "রোল ${bn(it.toString())}" } ?: "স্বয়ংক্রিয়"
+                val nameStr = row.resolvedName.ifBlank { "(নাম নেই)" }
+                Text(
+                    "$clsStr · $rollStr · $nameStr",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 11.5.sp,
+                    color = SlateText,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                if (row.isAutoCreatedClass) {
+                    Surface(color = TealContainer, shape = RoundedCornerShape(4.dp)) {
+                        Text(
+                            "নতুন শ্রেণি",
+                            fontSize = 8.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = TealDark,
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                        )
+                    }
+                }
+                Surface(color = badgeColor.copy(alpha = 0.14f), shape = RoundedCornerShape(4.dp)) {
+                    Text(
+                        badgeText,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = badgeColor,
+                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                    )
+                }
+                if (onEditCell != null && editableColumns.isNotEmpty()) {
+                    Surface(
+                        onClick = { expanded = !expanded },
+                        color = if (expanded) TealSoft else Color.White,
+                        shape = RoundedCornerShape(5.dp),
+                        border = BorderStroke(1.dp, if (expanded) TealPrimary.copy(alpha = 0.5f) else SlateOutline),
+                        modifier = Modifier.testTag("csv_row_edit_toggle_${row.dataRowIndex}")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Icon(Icons.Rounded.Edit, contentDescription = "সম্পাদনা", tint = TealDark, modifier = Modifier.size(11.dp))
+                            Icon(
+                                if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                contentDescription = null,
+                                tint = TealDark,
+                                modifier = Modifier.size(12.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Preview summary line when collapsed
+            if (!expanded && (row.parsedMarksCount > 0 || row.parsedFieldsPreview.isNotBlank())) {
+                val info = buildString {
+                    if (row.parsedMarksCount > 0) append("${bn(row.parsedMarksCount.toString())}টি নম্বর · ")
+                    append(row.parsedFieldsPreview)
+                }
+                Text(
+                    info,
+                    fontSize = 10.sp,
+                    color = SlateMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(start = 29.dp)
+                )
+            }
+
+            // Inline compact editable fields when expanded
+            AnimatedVisibility(visible = expanded && onEditCell != null) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 2.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    if (clsSpec != null || rollSpec != null || nameSpec != null) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            clsSpec?.let { spec ->
+                                Column(Modifier.width(56.dp)) {
+                                    Text(spec.labelBn, fontSize = 8.5.sp, color = SlateMuted)
+                                    CompactTableCellInput(
+                                        value = row.rawCells.getOrNull(spec.colIndex).orEmpty(),
+                                        onValueChange = { onEditCell?.invoke(row.dataRowIndex, spec.colIndex, it) },
+                                        isNumeric = false,
+                                        isError = row.resolvedCls == null,
+                                        centered = true
+                                    )
+                                }
+                            }
+                            rollSpec?.let { spec ->
+                                Column(Modifier.width(52.dp)) {
+                                    Text(spec.labelBn, fontSize = 8.5.sp, color = SlateMuted)
+                                    CompactTableCellInput(
+                                        value = row.rawCells.getOrNull(spec.colIndex).orEmpty(),
+                                        onValueChange = { onEditCell?.invoke(row.dataRowIndex, spec.colIndex, it) },
+                                        isNumeric = true,
+                                        isError = row.messages.any { it.contains("রোল") } && row.resolvedRoll == null,
+                                        isWarning = isDupBlocked,
+                                        isSure = !isError && !isDupBlocked && row.resolvedRoll != null,
+                                        centered = true
+                                    )
+                                }
+                            }
+                            nameSpec?.let { spec ->
+                                Column(Modifier.weight(1f)) {
+                                    Text(spec.labelBn, fontSize = 8.5.sp, color = SlateMuted)
+                                    CompactTableCellInput(
+                                        value = row.rawCells.getOrNull(spec.colIndex).orEmpty(),
+                                        onValueChange = { onEditCell?.invoke(row.dataRowIndex, spec.colIndex, it) },
+                                        isNumeric = false,
+                                        isError = row.resolvedName.isBlank() && row.resolvedRoll == null,
+                                        isWarning = row.resolvedName.isBlank() && !row.isUpdate,
+                                        isSure = row.resolvedName.isNotBlank() && !isError,
+                                        centered = false
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (extraSpecs.isNotEmpty()) {
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            extraSpecs.forEach { spec ->
+                                val raw = row.rawCells.getOrNull(spec.colIndex).orEmpty()
+                                val hasKeyWarn = row.messages.any {
+                                    it.contains(spec.targetKey, ignoreCase = true) ||
+                                        (spec.targetKey == "mobile" && it.contains("মোবাইল")) ||
+                                        (spec.targetKey == "religion" && it.contains("ধর্ম"))
+                                }
+                                Column(modifier = Modifier.widthIn(min = 56.dp, max = 128.dp)) {
+                                    Text(
+                                        spec.labelBn,
+                                        fontSize = 8.5.sp,
+                                        color = if (hasKeyWarn) AmberNotice else SlateMuted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    CompactTableCellInput(
+                                        value = raw,
+                                        onValueChange = { onEditCell?.invoke(row.dataRowIndex, spec.colIndex, it) },
+                                        isNumeric = spec.isNumeric,
+                                        isWarning = hasKeyWarn,
+                                        isSure = raw.isNotBlank() && !hasKeyWarn && !isError,
+                                        centered = spec.isNumeric
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Messages + 1-tap Smart Suggestions
+            if (row.messages.isNotEmpty()) {
+                val msgIcon = when {
+                    isExcluded -> Icons.Rounded.DoNotDisturbOn
+                    isError -> Icons.Rounded.ErrorOutline
+                    else -> Icons.Rounded.WarningAmber
+                }
+                val msgColor = when {
+                    isExcluded -> SlateText
+                    isError -> RoseDanger
+                    else -> AmberNotice
+                }
+                row.messages.forEach { msg ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        modifier = Modifier.padding(start = 29.dp)
+                    ) {
+                        Icon(msgIcon, contentDescription = null, tint = msgColor, modifier = Modifier.size(11.dp))
+                        Text(msg, fontSize = 10.sp, color = msgColor, lineHeight = 13.sp)
+                    }
+                }
+            } else {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    modifier = Modifier.padding(start = 29.dp)
+                ) {
+                    Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = EmeraldGrade, modifier = Modifier.size(11.dp))
+                    Text("সারি ${bn(row.lineNumber.toString())} · বৈধ", fontSize = 9.5.sp, color = EmeraldGrade)
+                }
+            }
+
+            if (onEditCell != null) {
+                val relSpec = editableColumns.firstOrNull { it.targetType == "standard" && it.targetKey == "religion" }
+                val hasRelWarn = relSpec != null && row.messages.any { it.contains("ধর্ম") }
+                val showDupSuggestions = isDupBlocked && row.isDuplicateInExisting && !row.isDuplicateWithinCsv
+                val showRollMatchSuggestion = rollSpec != null && nameMatchedStudent != null &&
+                    (row.resolvedRoll == null || row.messages.any { it.contains("আগেই আছে") })
+
+                if (showDupSuggestions || showRollMatchSuggestion || hasRelWarn) {
+                    FlowRow(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 29.dp),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        if (showDupSuggestions) {
+                            CompactSmartSuggestionPill(
+                                label = "হালনাগাদ চালু করুন",
+                                onClick = onEnableUpdatesForDuplicates,
+                                accentColor = TealDark,
+                                bgColor = TealSoft
+                            )
+                            if (rollSpec != null && nextFreeRoll != null) {
+                                CompactSmartSuggestionPill(
+                                    label = "ফাঁকা রোল ${bn(nextFreeRoll.toString())} দিন",
+                                    onClick = {
+                                        onEditCell(row.dataRowIndex, rollSpec.colIndex, nextFreeRoll.toString())
+                                    },
+                                    accentColor = EmeraldGrade,
+                                    bgColor = Color.White
+                                )
+                            }
+                        }
+                        if (showRollMatchSuggestion && nameMatchedStudent != null && rollSpec != null) {
+                            CompactSmartSuggestionPill(
+                                label = "প্রস্তাব: রোল ${bn(nameMatchedStudent.roll.toString())} (${nameMatchedStudent.name.take(12)})",
+                                onClick = {
+                                    onEditCell(row.dataRowIndex, rollSpec.colIndex, nameMatchedStudent.roll.toString())
+                                },
+                                accentColor = TealPrimary,
+                                bgColor = TealSoft
+                            )
+                        }
+                        if (hasRelWarn && relSpec != null) {
+                            CompactSmartSuggestionPill(
+                                label = "ধর্ম → ${RELIGIONS.first()}",
+                                onClick = {
+                                    onEditCell(row.dataRowIndex, relSpec.colIndex, RELIGIONS.first())
+                                },
+                                accentColor = AmberNotice,
+                                bgColor = Color.White
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun CsvCompactTableHeaderRow(
+    editableColumns: List<CsvEditableColumnSpec>,
+    horizontalScrollState: androidx.compose.foundation.ScrollState
+) {
+    Surface(
+        color = SlateSurfaceVariant,
+        border = BorderStroke(1.dp, SlateOutline),
+        shape = RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(horizontalScrollState)
+                .padding(horizontal = 6.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                "✓",
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                color = TealDark,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.width(24.dp)
+            )
+            Text(
+                "অবস্থা",
+                fontSize = 9.5.sp,
+                fontWeight = FontWeight.Bold,
+                color = TealDark,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.width(44.dp)
+            )
+            editableColumns.forEach { col ->
+                Text(
+                    col.labelBn,
+                    fontSize = 9.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = TealDark,
+                    textAlign = if (col.isNumeric || col.targetKey == "cls") TextAlign.Center else TextAlign.Start,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.width(col.widthDp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun CsvCompactTableDataRow(
+    row: CsvValidatedRow,
+    selected: Boolean,
+    skipDuplicates: Boolean,
+    editableColumns: List<CsvEditableColumnSpec>,
+    horizontalScrollState: androidx.compose.foundation.ScrollState,
+    onToggle: () -> Unit,
+    onEditCell: ((dataRowIndex: Int, colIndex: Int, newValue: String) -> Unit)?
+) {
+    val isError = row.status == CsvRowStatus.ERROR
+    val isExcluded = row.isExcludedNonClass
+    val isDupBlocked = !isError && !isExcluded && (row.isDuplicateWithinCsv || (skipDuplicates && row.isDuplicateInExisting))
+    val isInteractive = !isError && !isDupBlocked
+
+    val rowBg = when {
+        isExcluded || isDupBlocked -> SlateBg
+        isError -> RoseBg.copy(alpha = 0.7f)
+        row.status == CsvRowStatus.WARNING -> AmberBg.copy(alpha = 0.7f)
+        selected -> Color.White
+        else -> SlateBg.copy(alpha = 0.5f)
+    }
+    val statusDotColor = when {
+        isExcluded || isDupBlocked -> SlateMuted
+        isError -> RoseDanger
+        row.status == CsvRowStatus.WARNING -> AmberNotice
+        row.isUpdate -> TealPrimary
+        else -> EmeraldGrade
+    }
+    val shortBadge = when {
+        isExcluded -> "বাদ"
+        isDupBlocked -> "ডুপ"
+        isError -> "ত্রু"
+        row.isUpdate -> "আপ"
+        else -> "নতু"
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(rowBg)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(horizontalScrollState)
+                .padding(horizontal = 6.dp, vertical = 3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Checkbox(
+                checked = isInteractive && selected,
+                onCheckedChange = { if (isInteractive) onToggle() },
+                enabled = isInteractive,
+                modifier = Modifier
+                    .size(24.dp)
+                    .scale(0.8f)
+                    .testTag("csv_table_check_${row.dataRowIndex}")
+            )
+            Surface(
+                color = statusDotColor.copy(alpha = 0.14f),
+                shape = RoundedCornerShape(4.dp),
+                modifier = Modifier.width(44.dp)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 3.dp, vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Box(Modifier.size(5.dp).clip(CircleShape).background(statusDotColor))
+                    Spacer(Modifier.width(3.dp))
+                    Text(
+                        shortBadge,
+                        fontSize = 8.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = statusDotColor,
+                        maxLines = 1
+                    )
+                }
+            }
+            editableColumns.forEach { col ->
+                val valStr = row.rawCells.getOrNull(col.colIndex).orEmpty()
+                val cellErr = isError && (
+                    (col.targetKey == "roll" && row.resolvedRoll == null) ||
+                        (col.targetKey == "cls" && row.resolvedCls == null) ||
+                        (col.targetKey == "name" && row.resolvedName.isBlank() && row.resolvedRoll == null)
+                    )
+                val cellWarn = !cellErr && row.messages.any {
+                    it.contains(col.targetKey, ignoreCase = true) ||
+                        (col.targetKey == "roll" && isDupBlocked) ||
+                        (col.targetKey == "mobile" && it.contains("মোবাইল")) ||
+                        (col.targetKey == "religion" && it.contains("ধর্ম"))
+                }
+                CompactTableCellInput(
+                    value = valStr,
+                    onValueChange = { newTxt ->
+                        onEditCell?.invoke(row.dataRowIndex, col.colIndex, newTxt)
+                    },
+                    isNumeric = col.isNumeric,
+                    isError = cellErr,
+                    isWarning = cellWarn,
+                    isSure = !cellErr && !cellWarn && !isDupBlocked && valStr.isNotBlank(),
+                    readOnly = onEditCell == null,
+                    centered = col.isNumeric || col.targetKey == "cls",
+                    modifier = Modifier.width(col.widthDp)
+                )
+            }
+        }
+        if (row.messages.isNotEmpty()) {
+            Text(
+                text = "⚠ ${row.messages.first()}",
+                fontSize = 9.5.sp,
+                color = if (isError) RoseDanger else AmberNotice,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(start = 34.dp, end = 8.dp, bottom = 3.dp)
+            )
+        }
+        HorizontalDivider(color = SlateOutline.copy(alpha = 0.7f))
+    }
+}

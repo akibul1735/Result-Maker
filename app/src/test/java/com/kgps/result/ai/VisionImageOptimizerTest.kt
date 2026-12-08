@@ -441,4 +441,86 @@ class VisionImageOptimizerTest {
         assertTrue("Printed stroke shoulder should stay dark (<= 85) preserving stroke thickness, got $shoulder", shoulder <= 85)
         assertTrue("Interior white character loop must stay open/bright (>= 225), got $loopCenter", loopCenter >= 225)
     }
+
+    @Test
+    fun `enhanceMagicColorArgbPixelsInPlace whitens shadowed warm paper while preserving blue and red ink colors`() {
+        val w = 140
+        val h = 100
+        val pixels = IntArray(w * h)
+
+        // Left half: warm yellowish classroom paper; right half: shadowed warm paper
+        for (y in 0 until h) {
+            for (x in 0 until w) {
+                pixels[y * w + x] = if (x < w / 2) {
+                    argb(232, 224, 198)
+                } else {
+                    argb(148, 142, 122)
+                }
+            }
+        }
+        // Blue ballpoint stroke on left side
+        for (y in 35..38) {
+            for (x in 20..50) {
+                pixels[y * w + x] = argb(26, 62, 178)
+            }
+        }
+        // Red rubber-stamp stroke in shadow on right side
+        for (y in 60..63) {
+            for (x in 90..120) {
+                pixels[y * w + x] = argb(150, 32, 34)
+            }
+        }
+
+        VisionImageOptimizer.enhanceMagicColorArgbPixelsInPlace(pixels, w, h)
+
+        val warmPaper = pixels[15 * w + 25]
+        val shadowedPaper = pixels[15 * w + 115]
+        val wpR = (warmPaper ushr 16) and 0xFF
+        val wpG = (warmPaper ushr 8) and 0xFF
+        val wpB = warmPaper and 0xFF
+        val spR = (shadowedPaper ushr 16) and 0xFF
+        val spG = (shadowedPaper ushr 8) and 0xFF
+        val spB = shadowedPaper and 0xFF
+
+        assertTrue("Warm paper should whiten (>= 245 across channels), got ($wpR,$wpG,$wpB)", wpR >= 245 && wpG >= 245 && wpB >= 245)
+        assertTrue("Shadowed paper should whiten (>= 240 across channels), got ($spR,$spG,$spB)", spR >= 240 && spG >= 240 && spB >= 240)
+
+        val blueInk = pixels[36 * w + 35]
+        val biR = (blueInk ushr 16) and 0xFF
+        val biB = blueInk and 0xFF
+        assertTrue("Blue pen ink must preserve strong blue dominance (B - R >= 70), got R=$biR, B=$biB", biB - biR >= 70)
+
+        val redStamp = pixels[61 * w + 105]
+        val rsR = (redStamp ushr 16) and 0xFF
+        val rsB = redStamp and 0xFF
+        assertTrue("Red stamp in shadow must preserve strong red dominance (R - B >= 70), got R=$rsR, B=$rsB", rsR - rsB >= 70)
+    }
+
+    @Test
+    fun `applyCrispUnsharpInPlace sharpens soft stroke edge without altering uniform background`() {
+        val w = 32
+        val h = 32
+        val pixels = IntArray(w * h) { argb(230, 230, 230) }
+        for (y in 12..18) {
+            for (x in 10..20) {
+                pixels[y * w + x] = argb(40, 40, 40)
+            }
+        }
+        for (x in 10..20) {
+            pixels[11 * w + x] = argb(120, 120, 120)
+        }
+        val beforeBg = channel(pixels[4 * w + 4])
+        val beforeDarkEdge = channel(pixels[12 * w + 15])
+        val beforeLightEdge = channel(pixels[11 * w + 15])
+
+        VisionImageOptimizer.applyCrispUnsharpInPlace(pixels, w, h, strength = 0.28f)
+
+        val afterBg = channel(pixels[4 * w + 4])
+        val afterDarkEdge = channel(pixels[12 * w + 15])
+        val afterLightEdge = channel(pixels[11 * w + 15])
+
+        assertEquals("Uniform paper should stay untouched", beforeBg, afterBg)
+        assertTrue("Dark stroke edge should crisp darker ($beforeDarkEdge -> $afterDarkEdge)", afterDarkEdge < beforeDarkEdge)
+        assertTrue("Edge contrast separation should increase", (afterLightEdge - afterDarkEdge) > (beforeLightEdge - beforeDarkEdge))
+    }
 }

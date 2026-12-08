@@ -41,7 +41,7 @@ object MlKitDocumentScannerHelper {
             .setGalleryImportAllowed(galleryImportAllowed)
             .setPageLimit(pageLimit.coerceIn(1, 20))
             .setResultFormats(GmsDocumentScannerOptions.RESULT_FORMAT_JPEG)
-            .setScannerMode(GmsDocumentScannerOptions.SCANNER_MODE_BASE)
+            .setScannerMode(GmsDocumentScannerOptions.SCANNER_MODE_FULL)
             .build()
         return GmsDocumentScanning.getClient(options)
     }

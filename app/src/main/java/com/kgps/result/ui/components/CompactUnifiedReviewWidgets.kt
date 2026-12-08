@@ -1,0 +1,751 @@
+package com.kgps.result.ui.components
+
+import android.graphics.Bitmap
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.AutoFixHigh
+import androidx.compose.material.icons.rounded.CenterFocusStrong
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.GridOn
+import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.rounded.ViewAgenda
+import androidx.compose.material.icons.rounded.ZoomIn
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.kgps.result.Repo
+import com.kgps.result.Student
+import com.kgps.result.bn
+import com.kgps.result.ui.theme.AmberBg
+import com.kgps.result.ui.theme.AmberBorder
+import com.kgps.result.ui.theme.AmberNotice
+import com.kgps.result.ui.theme.EmeraldGrade
+import com.kgps.result.ui.theme.EmeraldSoft
+import com.kgps.result.ui.theme.RoseBg
+import com.kgps.result.ui.theme.RoseDanger
+import com.kgps.result.ui.theme.SlateBg
+import com.kgps.result.ui.theme.SlateMuted
+import com.kgps.result.ui.theme.SlateOutline
+import com.kgps.result.ui.theme.SlateSurfaceVariant
+import com.kgps.result.ui.theme.SlateText
+import com.kgps.result.ui.theme.TealContainer
+import com.kgps.result.ui.theme.TealDark
+import com.kgps.result.ui.theme.TealPrimary
+import com.kgps.result.ui.theme.TealSoft
+import kotlin.math.abs
+
+enum class ReviewViewMode(val id: String, val labelBn: String) {
+    CARD("card", "কার্ড"),
+    TABLE("table", "টেবিল")
+}
+
+data class CompactReviewPhotoItem(
+    val id: String,
+    val label: String,
+    val bitmap: Bitmap?
+)
+
+@Composable
+fun CompactPinnedPhotoBar(
+    photos: List<CompactReviewPhotoItem>,
+    activeIndex: Int,
+    pinned: Boolean,
+    onTogglePinned: () -> Unit,
+    onSelectIndex: (Int) -> Unit,
+    onOpenFullScreen: () -> Unit,
+    modifier: Modifier = Modifier,
+    testTagPrefix: String = "review_photo"
+) {
+    if (photos.isEmpty()) return
+    val safeIdx = activeIndex.coerceIn(0, photos.lastIndex)
+    val active = photos[safeIdx]
+    val bmp = active.bitmap?.takeIf { !it.isRecycled }
+
+    Surface(
+        color = SlateSurfaceVariant,
+        border = BorderStroke(1.dp, if (pinned) TealPrimary.copy(alpha = 0.5f) else SlateOutline),
+        shape = RoundedCornerShape(9.dp),
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 7.dp, vertical = 5.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    border = BorderStroke(1.dp, SlateOutline),
+                    color = Color.White,
+                    modifier = Modifier
+                        .size(width = 34.dp, height = 28.dp)
+                        .clickable { onOpenFullScreen() }
+                        .testTag("${testTagPrefix}_thumb_btn")
+                ) {
+                    if (bmp != null) {
+                        Image(
+                            bitmap = bmp.asImageBitmap(),
+                            contentDescription = "মূল ছবি প্রিভিউ",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(Icons.Rounded.ZoomIn, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(15.dp))
+                        }
+                    }
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (photos.size > 1) "${active.label} (${bn((safeIdx + 1).toString())}/${bn(photos.size.toString())})" else active.label,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = SlateText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = if (pinned) "ডাবল-ট্যাপ বা টেনে জুম করুন" else "পাশে পিন বা জুম-স্বাইপ করুন",
+                        fontSize = 9.5.sp,
+                        color = SlateMuted,
+                        maxLines = 1
+                    )
+                }
+                if (photos.size > 1) {
+                    Surface(
+                        onClick = { if (safeIdx > 0) onSelectIndex(safeIdx - 1) },
+                        enabled = safeIdx > 0,
+                        color = Color.White,
+                        shape = RoundedCornerShape(6.dp),
+                        border = BorderStroke(1.dp, SlateOutline)
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
+                            contentDescription = "আগের ছবি",
+                            tint = if (safeIdx > 0) SlateText else SlateMuted.copy(alpha = 0.4f),
+                            modifier = Modifier.padding(2.dp).size(18.dp)
+                        )
+                    }
+                    Surface(
+                        onClick = { if (safeIdx < photos.lastIndex) onSelectIndex(safeIdx + 1) },
+                        enabled = safeIdx < photos.lastIndex,
+                        color = Color.White,
+                        shape = RoundedCornerShape(6.dp),
+                        border = BorderStroke(1.dp, SlateOutline)
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                            contentDescription = "পরের ছবি",
+                            tint = if (safeIdx < photos.lastIndex) SlateText else SlateMuted.copy(alpha = 0.4f),
+                            modifier = Modifier.padding(2.dp).size(18.dp)
+                        )
+                    }
+                }
+                Surface(
+                    onClick = onOpenFullScreen,
+                    color = Color.White,
+                    shape = RoundedCornerShape(6.dp),
+                    border = BorderStroke(1.dp, SlateOutline),
+                    modifier = Modifier.testTag("${testTagPrefix}_zoom_btn")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Icon(Icons.Rounded.ZoomIn, contentDescription = "ফুলস্ক্রিন", tint = TealPrimary, modifier = Modifier.size(13.dp))
+                        Text("জুম", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = TealDark)
+                    }
+                }
+                Surface(
+                    onClick = onTogglePinned,
+                    color = if (pinned) TealPrimary else Color.White,
+                    shape = RoundedCornerShape(6.dp),
+                    border = BorderStroke(1.dp, if (pinned) TealPrimary else SlateOutline),
+                    modifier = Modifier.testTag("${testTagPrefix}_pin_btn")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Icon(
+                            Icons.Rounded.PushPin,
+                            contentDescription = if (pinned) "পিন সরান" else "ছবি পিন করুন",
+                            tint = if (pinned) Color.White else SlateText,
+                            modifier = Modifier.size(12.dp)
+                        )
+                        Text(
+                            if (pinned) "লুকান" else "পিন",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (pinned) Color.White else SlateText
+                        )
+                    }
+                }
+            }
+
+            AnimatedVisibility(
+                visible = pinned && bmp != null,
+                enter = fadeIn() + expandVertically(),
+                exit = fadeOut() + shrinkVertically()
+            ) {
+                if (bmp != null) {
+                    var scale by remember(active.id) { mutableFloatStateOf(1f) }
+                    var offset by remember(active.id) { mutableStateOf(Offset.Zero) }
+                    var boxSize by remember { mutableStateOf(IntSize.Zero) }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(126.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xFF0F172A))
+                            .clipToBounds()
+                            .onSizeChanged { boxSize = it }
+                            .pointerInput(active.id) {
+                                detectTapGestures(
+                                    onDoubleTap = { tap ->
+                                        if (scale > 1.25f) {
+                                            scale = 1f
+                                            offset = Offset.Zero
+                                        } else {
+                                            val target = 2.3f
+                                            val maxX = (boxSize.width * (target - 1f) * 0.5f).coerceAtLeast(0f)
+                                            val maxY = (boxSize.height * (target - 1f) * 0.5f).coerceAtLeast(0f)
+                                            val dx = ((boxSize.width * 0.5f) - tap.x) * (target - 1f) * 0.6f
+                                            val dy = ((boxSize.height * 0.5f) - tap.y) * (target - 1f) * 0.6f
+                                            scale = target
+                                            offset = Offset(dx.coerceIn(-maxX, maxX), dy.coerceIn(-maxY, maxY))
+                                        }
+                                    }
+                                )
+                            }
+                            .pointerInput(active.id) {
+                                awaitEachGesture {
+                                    awaitFirstDown(requireUnconsumed = false)
+                                    val touchSlop = viewConfiguration.touchSlop
+                                    var activeTransform = false
+                                    do {
+                                        val event = awaitPointerEvent()
+                                        val pressed = event.changes.count { it.pressed }
+                                        if (pressed >= 2 || scale > 1.02f) {
+                                            val z = event.calculateZoom()
+                                            val pan = event.calculatePan()
+                                            if (!activeTransform && (pressed >= 2 || pan.getDistance() > touchSlop || abs(z - 1f) > 0.02f)) {
+                                                activeTransform = true
+                                            }
+                                            if (activeTransform) {
+                                                val nextScale = (scale * z).coerceIn(1f, 5f)
+                                                scale = nextScale
+                                                if (nextScale <= 1.02f) {
+                                                    offset = Offset.Zero
+                                                } else {
+                                                    val maxX = (boxSize.width * (nextScale - 1f) * 0.5f).coerceAtLeast(0f)
+                                                    val maxY = (boxSize.height * (nextScale - 1f) * 0.5f).coerceAtLeast(0f)
+                                                    val next = offset + pan
+                                                    offset = Offset(next.x.coerceIn(-maxX, maxX), next.y.coerceIn(-maxY, maxY))
+                                                }
+                                                event.changes.forEach { if (it.positionChanged()) it.consume() }
+                                            }
+                                        }
+                                    } while (event.changes.any { it.pressed })
+                                    if (scale <= 1.02f) {
+                                        scale = 1f
+                                        offset = Offset.Zero
+                                    }
+                                }
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Image(
+                            bitmap = bmp.asImageBitmap(),
+                            contentDescription = "পিন করা মূল ছবি",
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer(
+                                    scaleX = scale,
+                                    scaleY = scale,
+                                    translationX = offset.x,
+                                    translationY = offset.y
+                                )
+                        )
+                        if (scale > 1.05f) {
+                            Surface(
+                                onClick = {
+                                    scale = 1f
+                                    offset = Offset.Zero
+                                },
+                                color = Color.Black.copy(alpha = 0.65f),
+                                shape = RoundedCornerShape(50),
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .padding(6.dp)
+                            ) {
+                                Text(
+                                    "রিসেট ${bn((scale * 100).toInt().toString())}%",
+                                    fontSize = 9.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun CompactMetricFilterChip(
+    label: String,
+    count: Int,
+    selected: Boolean,
+    accentColor: Color,
+    softBg: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    testTag: String? = null
+) {
+    val bg = if (selected) accentColor else softBg
+    val fg = if (selected) Color.White else accentColor
+    val borderColor = if (selected) accentColor else accentColor.copy(alpha = 0.28f)
+    Surface(
+        onClick = onClick,
+        color = bg,
+        shape = RoundedCornerShape(7.dp),
+        border = BorderStroke(if (selected) 1.3.dp else 1.dp, borderColor),
+        modifier = modifier.then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            Text(
+                text = label,
+                fontSize = 10.sp,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                color = fg,
+                maxLines = 1
+            )
+            Spacer(Modifier.width(3.dp))
+            Text(
+                text = bn(count.toString()),
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                color = fg,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+fun CompactViewModeSwitch(
+    mode: ReviewViewMode,
+    onModeChange: (ReviewViewMode) -> Unit,
+    modifier: Modifier = Modifier,
+    testTagPrefix: String = "review_mode"
+) {
+    Surface(
+        color = SlateSurfaceVariant,
+        border = BorderStroke(1.dp, SlateOutline),
+        shape = RoundedCornerShape(7.dp),
+        modifier = modifier
+    ) {
+        Row(
+            modifier = Modifier.padding(2.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            ReviewViewMode.entries.forEach { opt ->
+                val isSel = mode == opt
+                Surface(
+                    color = if (isSel) TealPrimary else Color.Transparent,
+                    shape = RoundedCornerShape(5.dp),
+                    modifier = Modifier
+                        .clickable { onModeChange(opt) }
+                        .testTag("${testTagPrefix}_${opt.id}")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (opt == ReviewViewMode.CARD) Icons.Rounded.ViewAgenda else Icons.Rounded.GridOn,
+                            contentDescription = opt.labelBn,
+                            tint = if (isSel) Color.White else SlateMuted,
+                            modifier = Modifier.size(12.dp)
+                        )
+                        Text(
+                            text = opt.labelBn,
+                            fontSize = 10.sp,
+                            fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
+                            color = if (isSel) Color.White else SlateText,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun CompactFocusReviewBanner(
+    currentIndex: Int,
+    totalIssues: Int,
+    onPrev: () -> Unit,
+    onNext: () -> Unit,
+    onExitFocus: () -> Unit,
+    modifier: Modifier = Modifier,
+    testTagPrefix: String = "focus_review"
+) {
+    Surface(
+        color = if (totalIssues > 0) RoseBg else EmeraldSoft,
+        border = BorderStroke(1.dp, if (totalIssues > 0) RoseDanger.copy(alpha = 0.45f) else EmeraldGrade.copy(alpha = 0.45f)),
+        shape = RoundedCornerShape(8.dp),
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Icon(
+                imageVector = if (totalIssues > 0) Icons.Rounded.CenterFocusStrong else Icons.Rounded.CheckCircle,
+                contentDescription = null,
+                tint = if (totalIssues > 0) RoseDanger else EmeraldGrade,
+                modifier = Modifier.size(15.dp)
+            )
+            Text(
+                text = if (totalIssues > 0) {
+                    "সমস্যা ${(bn((currentIndex + 1).toString()))}/${bn(totalIssues.toString())}"
+                } else {
+                    "সব সমস্যা সমাধান হয়েছে!"
+                },
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                color = if (totalIssues > 0) RoseDanger else EmeraldGrade,
+                modifier = Modifier.weight(1f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (totalIssues > 1) {
+                Surface(
+                    onClick = onPrev,
+                    color = Color.White,
+                    shape = RoundedCornerShape(6.dp),
+                    border = BorderStroke(1.dp, SlateOutline),
+                    modifier = Modifier.testTag("${testTagPrefix}_prev_btn")
+                ) {
+                    Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, contentDescription = "আগের সমস্যা", tint = SlateText, modifier = Modifier.padding(2.dp).size(17.dp))
+                }
+                Surface(
+                    onClick = onNext,
+                    color = Color.White,
+                    shape = RoundedCornerShape(6.dp),
+                    border = BorderStroke(1.dp, SlateOutline),
+                    modifier = Modifier.testTag("${testTagPrefix}_next_btn")
+                ) {
+                    Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = "পরের সমস্যা", tint = SlateText, modifier = Modifier.padding(2.dp).size(17.dp))
+                }
+            }
+            Surface(
+                onClick = onExitFocus,
+                color = Color.White,
+                shape = RoundedCornerShape(6.dp),
+                border = BorderStroke(1.dp, SlateOutline),
+                modifier = Modifier.testTag("${testTagPrefix}_exit_btn")
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Icon(Icons.Rounded.Close, contentDescription = "তালিকায় ফিরুন", tint = SlateText, modifier = Modifier.size(12.dp))
+                    Text("তালিকা", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = SlateText)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun CompactSmartSuggestionPill(
+    label: String,
+    onClick: () -> Unit,
+    accentColor: Color = TealPrimary,
+    bgColor: Color = TealSoft,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        onClick = onClick,
+        color = bgColor,
+        shape = RoundedCornerShape(6.dp),
+        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.4f)),
+        modifier = modifier
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Icon(Icons.Rounded.AutoFixHigh, contentDescription = null, tint = accentColor, modifier = Modifier.size(12.dp))
+            Text(
+                text = label,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = accentColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+fun CompactTableCellInput(
+    value: String,
+    onValueChange: (String) -> Unit,
+    isNumeric: Boolean,
+    isError: Boolean = false,
+    isWarning: Boolean = false,
+    isSure: Boolean = false,
+    readOnly: Boolean = false,
+    centered: Boolean = true,
+    placeholder: String = "",
+    modifier: Modifier = Modifier
+) {
+    val bg = when {
+        isError -> RoseBg
+        isWarning -> AmberBg
+        isSure -> EmeraldSoft
+        else -> Color.White
+    }
+    val border = when {
+        isError -> RoseDanger
+        isWarning -> AmberNotice
+        isSure -> EmeraldGrade.copy(alpha = 0.65f)
+        else -> SlateOutline
+    }
+    val textColor = when {
+        isError -> RoseDanger
+        isWarning -> AmberNotice
+        else -> SlateText
+    }
+    Surface(
+        color = bg,
+        shape = RoundedCornerShape(6.dp),
+        border = BorderStroke(if (isError || isWarning) 1.2.dp else 1.dp, border),
+        modifier = modifier.heightIn(min = 32.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 5.dp, vertical = 6.dp),
+            contentAlignment = if (centered) Alignment.Center else Alignment.CenterStart
+        ) {
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                readOnly = readOnly,
+                singleLine = true,
+                textStyle = TextStyle(
+                    fontSize = 11.5.sp,
+                    fontWeight = if (isError || isWarning || isSure) FontWeight.SemiBold else FontWeight.Normal,
+                    color = textColor,
+                    textAlign = if (centered) TextAlign.Center else TextAlign.Start
+                ),
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = if (isNumeric) KeyboardType.Decimal else KeyboardType.Text
+                ),
+                cursorBrush = SolidColor(border),
+                modifier = Modifier.fillMaxWidth(),
+                decorationBox = { inner ->
+                    if (value.isEmpty() && placeholder.isNotEmpty()) {
+                        Text(
+                            text = placeholder,
+                            fontSize = 10.5.sp,
+                            color = SlateMuted.copy(alpha = 0.65f),
+                            textAlign = if (centered) TextAlign.Center else TextAlign.Start,
+                            maxLines = 1,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    inner()
+                }
+            )
+        }
+    }
+}
+
+@Composable
+fun CompactSaveImpactBar(
+    addedCount: Int,
+    updatedCount: Int,
+    skippedCount: Int,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        color = SlateBg,
+        border = BorderStroke(1.dp, SlateOutline),
+        shape = RoundedCornerShape(7.dp),
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text("সেভ প্রভাব:", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = SlateMuted)
+            if (addedCount > 0) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Box(Modifier.size(6.dp).clip(CircleShape).background(EmeraldGrade))
+                    Text("নতুন ${bn(addedCount.toString())}", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = EmeraldGrade)
+                }
+            }
+            if (updatedCount > 0) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Box(Modifier.size(6.dp).clip(CircleShape).background(TealPrimary))
+                    Text("আপডেট ${bn(updatedCount.toString())}", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = TealDark)
+                }
+            }
+            if (skippedCount > 0) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Box(Modifier.size(6.dp).clip(CircleShape).background(AmberNotice))
+                    Text("বাদ ${bn(skippedCount.toString())}", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = AmberNotice)
+                }
+            }
+            if (addedCount == 0 && updatedCount == 0 && skippedCount == 0) {
+                Text("কোনো পরিবর্তিত সারি নির্বাচিত নেই", fontSize = 10.sp, color = SlateMuted)
+            }
+        }
+    }
+}
+
+fun findBestMatchingStudentByName(
+    cls: Int,
+    rawName: String,
+    existingStudents: List<Student>,
+    excludeRoll: Int? = null
+): Student? {
+    val norm = Repo.normalizeStudentNameForDup(rawName)
+    if (norm.length < 3) return null
+    val candidates = existingStudents.filter {
+        it.cls == cls && it.name.isNotBlank() && (excludeRoll == null || it.roll != excludeRoll)
+    }
+    if (candidates.isEmpty()) return null
+    candidates.firstOrNull { Repo.normalizeStudentNameForDup(it.name) == norm }?.let { return it }
+
+    var best: Student? = null
+    var bestScore = Int.MAX_VALUE
+    for (st in candidates) {
+        val cNorm = Repo.normalizeStudentNameForDup(st.name)
+        if (cNorm.contains(norm) || norm.contains(cNorm)) {
+            return st
+        }
+        val dist = levenshteinDistance(norm, cNorm)
+        val maxAllowed = if (maxOf(norm.length, cNorm.length) >= 8) 3 else 2
+        if (dist <= maxAllowed && dist < bestScore) {
+            bestScore = dist
+            best = st
+        }
+    }
+    return best
+}
+
+private fun levenshteinDistance(a: String, b: String): Int {
+    if (a == b) return 0
+    if (a.isEmpty()) return b.length
+    if (b.isEmpty()) return a.length
+    val dp = IntArray(b.length + 1) { it }
+    for (i in 1..a.length) {
+        var prev = dp[0]
+        dp[0] = i
+        for (j in 1..b.length) {
+            val temp = dp[j]
+            dp[j] = if (a[i - 1] == b[j - 1]) {
+                prev
+            } else {
+                1 + minOf(prev, dp[j], dp[j - 1])
+            }
+            prev = temp
+        }
+    }
+    return dp[b.length]
+}

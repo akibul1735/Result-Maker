@@ -631,30 +631,30 @@ internal fun ScannerPhotoAndActionCard(
             modifier = Modifier.padding(8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            // Primary Manual Camera Scanner (Auto Capture OFF + Tap-to-Focus + 15-page Batch + Local Crisp Filter) + Gallery
+            // Primary Smart Document Scanner (CamScanner full mode: camera + gallery + auto edge/shadow clean) + Batch Camera + Gallery
             Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Button(
-                    onClick = onLaunchCamera,
+                    onClick = onLaunchDocumentScanner,
                     enabled = !queueBusy && !queueFull,
                     colors = ButtonDefaults.buttonColors(containerColor = TealPrimary),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                    contentPadding = PaddingValues(horizontal = 9.dp, vertical = 6.dp),
                     modifier = Modifier
-                        .weight(1f)
+                        .weight(1.15f)
                         .height(40.dp)
                         .testTag("ai_mlkit_scanner_btn"),
                     shape = RoundedCornerShape(8.dp)
                 ) {
-                    Icon(Icons.Rounded.CameraAlt, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
+                    Icon(Icons.Rounded.DocumentScanner, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(5.dp))
                     Text(
                         text = if (queuedPages.isEmpty()) {
-                            "ক্যামেরা স্ক্যান (১৫ পাতা)"
+                            "ডক স্ক্যানার"
                         } else {
-                            "আরও ছবি (${bn(queuedPages.size.toString())}/${bn(MultiPageScanQueue.MAX_QUEUED_PAGES.toString())})"
+                            "স্ক্যান (${bn(queuedPages.size.toString())}/${bn(MultiPageScanQueue.MAX_QUEUED_PAGES.toString())})"
                         },
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.Bold,
@@ -663,16 +663,29 @@ internal fun ScannerPhotoAndActionCard(
                     )
                 }
                 OutlinedButton(
+                    onClick = onLaunchCamera,
+                    enabled = !queueBusy && !queueFull,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier
+                        .height(40.dp)
+                        .testTag("ai_batch_camera_btn")
+                ) {
+                    Icon(Icons.Rounded.CameraAlt, contentDescription = "ক্যামেরা", modifier = Modifier.size(15.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("ক্যামেরা", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                }
+                OutlinedButton(
                     onClick = onLaunchGallery,
                     enabled = !queueBusy && !queueFull,
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                     shape = RoundedCornerShape(8.dp),
                     modifier = Modifier
                         .height(40.dp)
                         .testTag("ai_pick_photo_btn")
                 ) {
-                    Icon(Icons.Rounded.PhotoLibrary, contentDescription = "গ্যালারি", modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(5.dp))
+                    Icon(Icons.Rounded.PhotoLibrary, contentDescription = "গ্যালারি", modifier = Modifier.size(15.dp))
+                    Spacer(Modifier.width(4.dp))
                     Text("গ্যালারি", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                 }
                 if (hasImage && !queueBusy) {
@@ -714,7 +727,9 @@ internal fun ScannerPhotoAndActionCard(
                             color = SlateSurfaceVariant,
                             modifier = Modifier
                                 .size(width = 68.dp, height = 78.dp)
-                                .clickable { onFocusPage(page.id) }
+                                .clickable {
+                                    if (isActive && selectedImageBitmap != null) onOpenZoom() else onFocusPage(page.id)
+                                }
                                 .testTag("ai_queue_page_${index + 1}")
                         ) {
                             Box(modifier = Modifier.fillMaxSize()) {
@@ -905,7 +920,11 @@ internal fun ScannerPhotoAndActionCard(
                                 horizontalArrangement = Arrangement.spacedBy(3.dp)
                             ) {
                                 Icon(Icons.Rounded.ZoomIn, contentDescription = null, tint = Color.White, modifier = Modifier.size(12.dp))
-                                Text("জুম", color = Color.White, fontSize = 9.5.sp)
+                                Text(
+                                    text = if (queuedPages.size > 1) "ফুল স্ক্রিন · স্বাইপ" else "জুম",
+                                    color = Color.White,
+                                    fontSize = 9.5.sp
+                                )
                             }
                         }
                     }

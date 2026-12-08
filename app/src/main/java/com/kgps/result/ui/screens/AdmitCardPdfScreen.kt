@@ -8,6 +8,7 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -332,8 +333,8 @@ fun AdmitCardPdfScreen(
         }
     }
 
-    val noticeGetContentLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.GetContent()
+    val noticePhotoPickerLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         processNoticeUriWithAi(uri)
     }
@@ -352,7 +353,9 @@ fun AdmitCardPdfScreen(
 
     fun openNoticeImagePicker() {
         runCatching {
-            noticeGetContentLauncher.launch("image/*")
+            noticePhotoPickerLauncher.launch(
+                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+            )
         }.onFailure {
             runCatching { noticeDocFallbackLauncher.launch(arrayOf("image/*")) }
         }

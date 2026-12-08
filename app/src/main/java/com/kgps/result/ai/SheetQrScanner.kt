@@ -291,6 +291,34 @@ object SheetQrScanner {
             )
         }
 
+        if (!fromOfflineQr && !fromThinQr && !fromBottomQr) {
+            val cleanedZones = listOf(
+                qrTopRightRegions[1] to QrSlot.TOP_RIGHT,
+                qrTopLeftRegions[1] to QrSlot.TOP_LEFT,
+                qrBottomRegions[1] to QrSlot.BOTTOM
+            )
+            for ((zone, slot) in cleanedZones) {
+                if (fromOfflineQr) break
+                val crop = extractNormalizedCrop(bitmap, zone) ?: continue
+                try {
+                    val upscaled = upscaleIfSmall(crop, minSideTarget = 720, maxFactor = 3.5f, maxOutSide = 1400)
+                    try {
+                        val cleaned = VisionImageOptimizer.enhanceDocumentBitmap(upscaled, VisionFilterMode.DOCUMENT_CLEAN)
+                        try {
+                            decodeAllQrsWithLuminance(cleaned, stopOnOfflineQr = (slot == QrSlot.TOP_RIGHT))
+                                .forEach { handleDecodedQrText(it, slot) }
+                        } finally {
+                            if (cleaned !== upscaled && !cleaned.isRecycled) cleaned.recycle()
+                        }
+                    } finally {
+                        if (upscaled !== crop && !upscaled.isRecycled) upscaled.recycle()
+                    }
+                } finally {
+                    if (crop !== bitmap && !crop.isRecycled) crop.recycle()
+                }
+            }
+        }
+
         return buildResult()
     }
 

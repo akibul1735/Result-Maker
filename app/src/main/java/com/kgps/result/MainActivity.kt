@@ -99,8 +99,10 @@ import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -460,12 +462,21 @@ private fun AuthenticatedWorkspaceHost(
     onSignOut: () -> Unit
 ) {
     val snackbarMessage by vm.snackbarMessage.collectAsStateWithLifecycle()
+    val snackbarCanUndo by vm.snackbarCanUndo.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
-    LaunchedEffect(snackbarMessage) {
+    LaunchedEffect(snackbarMessage, snackbarCanUndo) {
         val msg = snackbarMessage
         if (!msg.isNullOrBlank()) {
-            snackbarHostState.showSnackbar(msg)
-            vm.clearMessage()
+            val result = snackbarHostState.showSnackbar(
+                message = msg,
+                actionLabel = if (snackbarCanUndo) "ফিরিয়ে নিন" else null,
+                duration = if (snackbarCanUndo) SnackbarDuration.Long else SnackbarDuration.Short
+            )
+            if (result == SnackbarResult.ActionPerformed && snackbarCanUndo) {
+                vm.undoLastBatchCommit()
+            } else {
+                vm.clearMessage()
+            }
         }
     }
 
@@ -1649,7 +1660,15 @@ fun ResultMakerWorkspace(
                 isGeminiConfigured = isGeminiConfigured,
                 onDismiss = vm::closeBirthCertScanner,
                 onOpenAiSettings = { vm.navigate(NavSection.SETTINGS) },
-                onPickImageUri = vm::loadBirthCertImage,
+                onPickImageUri = { uri ->
+                    vm.loadBirthCertImage(uri, autoScanAfterLoad = false, fromDocumentScanner = false)
+                },
+                onPickScannedUri = { uri ->
+                    vm.loadBirthCertImage(uri, autoScanAfterLoad = false, fromDocumentScanner = true)
+                },
+                onSelectFilterMode = vm::setBirthCertFilterMode,
+                onApplyQuadEdit = vm::applyBirthCertQuadEdit,
+                onRestoreOriginal = vm::restoreOriginalBirthCertImage,
                 onRotateImage = vm::rotateBirthCertImage90,
                 onClearImage = vm::clearBirthCertImage,
                 onScanWithAi = vm::scanBirthCertWithAi,

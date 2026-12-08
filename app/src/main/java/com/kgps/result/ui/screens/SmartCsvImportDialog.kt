@@ -77,6 +77,7 @@ import com.kgps.result.CsvRowStatus
 import com.kgps.result.Repo
 import com.kgps.result.Settings
 import com.kgps.result.Student
+import com.kgps.result.ai.MlKitDocumentScannerHelper
 import com.kgps.result.ai.NormalizedCropQuad
 import com.kgps.result.ai.SheetQrScanner
 import com.kgps.result.ai.SheetScanDetection
@@ -88,6 +89,9 @@ import com.kgps.result.cloud.SheetTemplateCache
 import com.kgps.result.defaultSelectedColumnKeys
 import com.kgps.result.ui.components.BatchDocumentCameraDialog
 import com.kgps.result.ui.components.CameraCaptureMode
+import com.kgps.result.ui.components.CompactReviewPhotoItem
+import com.kgps.result.ui.components.FullScreenImagePage
+import com.kgps.result.ui.components.FullScreenImagePagerDialog
 import com.kgps.result.ui.components.ImageCropDialog
 import com.kgps.result.ui.theme.SlateBg
 import com.kgps.result.ui.theme.SlateMuted
@@ -162,6 +166,7 @@ fun SmartCsvImportDialog(
     var filterMode by remember { mutableStateOf(VisionFilterMode.DOCUMENT_CLEAN) }
     var attachImageWithShare by remember { mutableStateOf(true) }
     var cropTargetPhotoId by remember { mutableStateOf<String?>(null) }
+    var zoomTargetPhotoId by remember { mutableStateOf<String?>(null) }
     var cropPreviewBitmap by remember { mutableStateOf<Bitmap?>(null) }
 
     // External AI Bridge state (Gemini / ChatGPT)
@@ -177,7 +182,13 @@ fun SmartCsvImportDialog(
         if (rawText.isBlank()) Repo.CsvParsedSheet(emptyList(), null, null, null, false, 0)
         else Repo.parseSmartCsvSheet(rawText)
     }
-    val parsedRows = parsedSheet.rows
+    var editedRowCells by remember(rawText) { mutableStateOf<Map<Int, List<String>>>(emptyMap()) }
+    val parsedRows = remember(parsedSheet.rows, editedRowCells) {
+        if (editedRowCells.isEmpty()) parsedSheet.rows
+        else parsedSheet.rows.mapIndexed { idx, row ->
+            if (idx == 0) row else editedRowCells[idx - 1] ?: row
+        }
+    }
     var contextSubjectKey by remember { mutableStateOf<String?>(null) }
     var contextTerm by remember { mutableStateOf<Int?>(null) }
     var sharedWorkingDaysByTerm by remember { mutableStateOf<Map<Int, String>>(emptyMap()) }
@@ -682,8 +693,32 @@ fun SmartCsvImportDialog(
         }
     }
 
+    val sheetDocScannerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val uris = MlKitDocumentScannerHelper.extractScannedPageUris(result.data)
+            if (uris.isNotEmpty()) addAndScanSheetUris(uris, fromDocumentScanner = true)
+        }
+    }
+
     val launchSheetDocumentScanner: () -> Unit = {
-        launchSheetCamera()
+        val remaining = (ExternalAiBridgeHelper.MAX_ATTACHED_PHOTOS - attachedPhotos.size).coerceAtLeast(0)
+        if (remaining <= 0) {
+            Toast.makeText(
+                ctx,
+                "সর্বোচ্চ ${bn(ExternalAiBridgeHelper.MAX_ATTACHED_PHOTOS.toString())}টি ছবি যুক্ত করা যাবে",
+                Toast.LENGTH_SHORT
+            ).show()
+        } else {
+            MlKitDocumentScannerHelper.launchDocumentScanner(
+                context = ctx,
+                launcher = sheetDocScannerLauncher,
+                pageLimit = remaining,
+                galleryImportAllowed = true,
+                onUnsupportedOrError = { launchSheetCamera() }
+            )
+        }
     }
 
     fun pasteAndPreview(overrideText: String?) {
@@ -728,10 +763,10 @@ fun SmartCsvImportDialog(
     val promptFallbackTerm = if (promptConfig.module != CsvImportModule.STUDENT_PROFILE) {
         promptConfig.targetTerm.takeIf { it in 1..3 }
     } else null
-    var columns by remember(parsedRows, contextSubjectKey, contextTerm, parsedSheet.detectedTerm, promptFallbackTerm, settings.customFields) {
+    var columns by remember(parsedSheet.rows, contextSubjectKey, contextTerm, parsedSheet.detectedTerm, promptFallbackTerm, settings.customFields) {
         mutableStateOf(
             Repo.detectCsvColumns(
-                rows = parsedRows,
+                rows = parsedSheet.rows,
                 existingCustomFields = settings.customFields,
                 contextSubjectKey = contextSubjectKey,
                 contextTerm = parsedSheet.detectedTerm ?: contextTerm ?: promptFallbackTerm
@@ -778,7 +813,7 @@ fun SmartCsvImportDialog(
     }
 
     var selectedRowIndices by remember { mutableStateOf<Set<Int>>(emptySet()) }
-    LaunchedEffect(validationReport, selectedClassFilter, skipDuplicates) {
+    LaunchedEffect(rawText, columns, selectedClassFilter, skipDuplicates, classOverrides, fallbackCls) {
         if (selectedClassFilter != null &&
             validationReport.detectedClassSummaries.none { it.clsId == selectedClassFilter }
         ) {
@@ -1022,6 +1057,28 @@ fun SmartCsvImportDialog(
                             .fillMaxWidth()
                     ) {
                         if (inPreview) {
+                            val reviewPhotoItems = remember(attachedPhotos) {
+                                attachedPhotos.mapIndexed { idx, p ->
+                                    CompactReviewPhotoItem(
+                                        id = p.id,
+                                        label = p.qrSourceLabel?.let { "পাতা ${bn((idx + 1).toString())} · $it" }
+                                            ?: "পাতা ${bn((idx + 1).toString())}",
+                                        bitmap = p.thumbnail
+                                    )
+                                }
+                            }
+                            val activePhotoIdx = remember(attachedPhotos, selectedPhotoId) {
+                                attachedPhotos.indexOfFirst { it.id == selectedPhotoId }.coerceAtLeast(0)
+                            }
+                            val classScopedTotal = if (selectedClassFilter == null) {
+                                validationReport.totalRows
+                            } else {
+                                validationReport.rows.count { it.resolvedCls == selectedClassFilter }
+                            }
+                            val impactAdd = finalSummary?.addedCount ?: 0
+                            val impactUpd = finalSummary?.updatedCount ?: 0
+                            val impactSkip = (classScopedTotal - impactAdd - impactUpd).coerceAtLeast(0)
+
                             CsvStepPreviewAndSave(
                                 report = validationReport,
                                 selectedRowIndices = selectedRowIndices,
@@ -1056,7 +1113,41 @@ fun SmartCsvImportDialog(
                                 onSkipDuplicatesChange = {
                                     userOverrodeSkipDuplicates = true
                                     skipDuplicates = it
-                                }
+                                },
+                                columns = columns,
+                                existingStudents = students,
+                                onEditCell = { dataRowIdx, colIdx, newValue ->
+                                    val baseRow = editedRowCells[dataRowIdx]
+                                        ?: parsedSheet.rows.getOrNull(dataRowIdx + 1)
+                                        ?: emptyList()
+                                    val neededSize = maxOf(baseRow.size, colIdx + 1)
+                                    val updatedRow = MutableList(neededSize) { i ->
+                                        if (i == colIdx) newValue else baseRow.getOrNull(i).orEmpty()
+                                    }
+                                    editedRowCells = editedRowCells + (dataRowIdx to updatedRow)
+                                    val wasSelected = selectedRowIndices.contains(dataRowIdx)
+                                    if (!wasSelected) {
+                                        val prevRow = validationReport.rows.find { it.dataRowIndex == dataRowIdx }
+                                        if (prevRow != null && prevRow.status == CsvRowStatus.ERROR) {
+                                            selectedRowIndices = selectedRowIndices + dataRowIdx
+                                        }
+                                    }
+                                },
+                                photos = reviewPhotoItems,
+                                activePhotoIndex = activePhotoIdx,
+                                onSelectPhotoIndex = { idx ->
+                                    attachedPhotos.getOrNull(idx)?.let { selectedPhotoId = it.id }
+                                },
+                                onOpenFullScreenPhoto = {
+                                    val targetId = selectedPhotoId ?: attachedPhotos.firstOrNull()?.id
+                                    if (targetId != null) {
+                                        selectedPhotoId = targetId
+                                        zoomTargetPhotoId = targetId
+                                    }
+                                },
+                                impactAddedCount = impactAdd,
+                                impactUpdatedCount = impactUpd,
+                                impactSkippedCount = impactSkip
                             )
                         } else {
                             when (activeTab) {
@@ -1085,6 +1176,10 @@ fun SmartCsvImportDialog(
                                     onSelectFilterMode = ::selectFilterMode,
                                     onRotatePhoto = ::rotatePhoto,
                                     onOpenCropPhoto = ::openCropPhoto,
+                                    onOpenZoomPhoto = { photoId ->
+                                        selectedPhotoId = photoId
+                                        zoomTargetPhotoId = photoId
+                                    },
                                     onRestorePhoto = ::restorePhoto,
                                     onRemovePhoto = ::removePhoto,
                                     onClearAllPhotos = ::clearAllPhotos,
@@ -1312,6 +1407,40 @@ fun SmartCsvImportDialog(
                     }
                 },
                 onDismiss = { showBatchCameraDialog = false }
+            )
+        }
+        val zoomPhotoId = zoomTargetPhotoId
+        if (zoomPhotoId != null && attachedPhotos.isNotEmpty()) {
+            val initialZoomIdx = attachedPhotos.indexOfFirst { it.id == zoomPhotoId }.coerceAtLeast(0)
+            val pagerPages = remember(attachedPhotos, filterMode) {
+                attachedPhotos.mapIndexed { idx, photo ->
+                    FullScreenImagePage(
+                        id = photo.id,
+                        title = "পাতা ${bn((idx + 1).toString())}",
+                        subtitle = photo.qrSourceLabel ?: filterMode.labelBn,
+                        previewBitmap = photo.thumbnail,
+                        versionKey = photo.shareUri to filterMode,
+                        recycleOnDispose = true,
+                        loader = {
+                            VisionImageOptimizer.decodeUriBitmap(ctx, photo.shareUri, 2048)
+                        }
+                    )
+                }
+            }
+            FullScreenImagePagerDialog(
+                pages = pagerPages,
+                initialPageIndex = initialZoomIdx,
+                onPageSettled = { pageId, _ ->
+                    selectedPhotoId = pageId
+                },
+                onRotatePage = { pageId ->
+                    rotatePhoto(pageId)
+                },
+                onOpenCropPage = { pageId ->
+                    zoomTargetPhotoId = null
+                    openCropPhoto(pageId)
+                },
+                onDismiss = { zoomTargetPhotoId = null }
             )
         }
         val targetCropId = cropTargetPhotoId

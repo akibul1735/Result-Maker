@@ -49,7 +49,12 @@ object ExamRoutineNoticeExtractor {
         if (isPdf) {
             decodeFirstPdfPageBitmap(context, uri)
         } else {
-            VisionImageOptimizer.decodeUriBitmap(context, uri, maxLongestSide = 2400)
+            val raw = VisionImageOptimizer.decodeUriBitmap(context, uri, maxLongestSide = 2400) ?: return@withContext null
+            val auto = VisionImageOptimizer.autoStraightenAndCrop(raw)
+            if (auto.bitmap !== raw && !raw.isRecycled) {
+                raw.recycle()
+            }
+            auto.bitmap
         }
     }
 

@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CenterFocusStrong
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Class
@@ -56,6 +57,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -77,6 +79,7 @@ import com.kgps.result.CsvValidatedRow
 import com.kgps.result.CsvValidationReport
 import com.kgps.result.Repo
 import com.kgps.result.Settings
+import com.kgps.result.Student
 import com.kgps.result.activeSchoolClasses
 import com.kgps.result.bn
 import com.kgps.result.classNameBn
@@ -84,10 +87,18 @@ import com.kgps.result.classShortBn
 import com.kgps.result.fromBn
 import com.kgps.result.subjectsFor
 import com.kgps.result.termNameBn
+import com.kgps.result.ui.components.CompactFocusReviewBanner
+import com.kgps.result.ui.components.CompactMetricFilterChip
+import com.kgps.result.ui.components.CompactPinnedPhotoBar
+import com.kgps.result.ui.components.CompactReviewPhotoItem
+import com.kgps.result.ui.components.CompactSaveImpactBar
+import com.kgps.result.ui.components.CompactViewModeSwitch
+import com.kgps.result.ui.components.ReviewViewMode
 import com.kgps.result.ui.theme.AmberBg
 import com.kgps.result.ui.theme.AmberBorder
 import com.kgps.result.ui.theme.AmberNotice
 import com.kgps.result.ui.theme.EmeraldGrade
+import com.kgps.result.ui.theme.EmeraldSoft
 import com.kgps.result.ui.theme.RoseBg
 import com.kgps.result.ui.theme.RoseDanger
 import com.kgps.result.ui.theme.SlateBg
@@ -1040,7 +1051,17 @@ fun CsvStepPreviewAndSave(
     skipDuplicates: Boolean = false,
     onSkipDuplicatesChange: (Boolean) -> Unit = {},
     newCustomFieldLabels: List<String> = emptyList(),
-    nonAdminSchemaBlocked: Boolean = false
+    nonAdminSchemaBlocked: Boolean = false,
+    columns: List<Repo.CsvColMapping> = emptyList(),
+    existingStudents: List<Student> = emptyList(),
+    onEditCell: ((dataRowIndex: Int, colIndex: Int, newValue: String) -> Unit)? = null,
+    photos: List<CompactReviewPhotoItem> = emptyList(),
+    activePhotoIndex: Int = 0,
+    onSelectPhotoIndex: (Int) -> Unit = {},
+    onOpenFullScreenPhoto: () -> Unit = {},
+    impactAddedCount: Int? = null,
+    impactUpdatedCount: Int? = null,
+    impactSkippedCount: Int? = null
 ) {
     if (report.totalRows == 0) {
         Column(
@@ -1071,9 +1092,23 @@ fun CsvStepPreviewAndSave(
         return
     }
 
+    var viewMode by remember { mutableStateOf(ReviewViewMode.CARD) }
+    var focusMode by remember { mutableStateOf(false) }
+    var focusIssueCursor by remember { mutableIntStateOf(0) }
+    var photoPinned by remember { mutableStateOf(false) }
+
+    val editableColumns = remember(columns) { buildEditableCsvColumns(columns) }
+    val tableHScroll = rememberScrollState()
+
     val classScopedRows = remember(report.rows, selectedClassFilter) {
         if (selectedClassFilter == null) report.rows
         else report.rows.filter { it.resolvedCls == selectedClassFilter }
+    }
+    val issueScopedRows = remember(classScopedRows, skipDuplicates) {
+        classScopedRows.filter {
+            it.status != CsvRowStatus.VALID ||
+                (skipDuplicates && (it.isDuplicateInExisting || it.isDuplicateWithinCsv))
+        }
     }
     val filteredRows = remember(classScopedRows, filter, skipDuplicates) {
         when (filter) {
@@ -1126,71 +1161,164 @@ fun CsvStepPreviewAndSave(
         else report.autoCreatedClasses.filter { it.id == selectedClassFilter }
     }
 
+    val safeFocusIdx = if (issueScopedRows.isEmpty()) 0 else focusIssueCursor.coerceIn(0, issueScopedRows.lastIndex)
+    val displayedRows = if (focusMode) {
+        listOfNotNull(issueScopedRows.getOrNull(safeFocusIdx))
+    } else {
+        filteredRows
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 10.dp, vertical = 6.dp),
+            .padding(horizontal = 9.dp, vertical = 5.dp),
         verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
-        CsvClassFilterAndDuplicateCard(
-            detectedClasses = report.detectedClassSummaries,
-            totalUsableRows = report.rows.count { it.status != CsvRowStatus.ERROR },
-            duplicateCount = report.duplicateCount,
-            selectedClassFilter = selectedClassFilter,
-            onSelectedClassFilterChange = onSelectedClassFilterChange,
-            skipDuplicates = skipDuplicates,
-            onSkipDuplicatesChange = onSkipDuplicatesChange,
-            tagPrefix = "csv_preview"
-        )
-
-        // Compact single-line summary metrics strip
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            MetricPill("নতুন", bn(newScopedCount.toString()), EmeraldGrade, TealSoft, Modifier.weight(1f))
-            if (skipDuplicates) {
-                MetricPill("বাদ", bn(dupSkippedScopedCount.toString()), AmberNotice, AmberBg, Modifier.weight(1f))
-            } else {
-                MetricPill("আপডেট", bn(updateScopedCount.toString()), TealDark, TealContainer.copy(alpha = 0.55f), Modifier.weight(1f))
-            }
-            MetricPill("সতর্ক", bn(warningScopedCount.toString()), AmberNotice, AmberBg, Modifier.weight(1f))
-            MetricPill("ত্রুটি", bn(errorScopedCount.toString()), RoseDanger, RoseBg, Modifier.weight(1f))
+        if (photos.isNotEmpty()) {
+            CompactPinnedPhotoBar(
+                photos = photos,
+                activeIndex = activePhotoIndex,
+                pinned = photoPinned,
+                onTogglePinned = { photoPinned = !photoPinned },
+                onSelectIndex = onSelectPhotoIndex,
+                onOpenFullScreen = onOpenFullScreenPhoto,
+                testTagPrefix = "csv_preview_photo"
+            )
         }
 
-        // Compact single-row filter pills & bulk select actions
+        if (!focusMode) {
+            CsvClassFilterAndDuplicateCard(
+                detectedClasses = report.detectedClassSummaries,
+                totalUsableRows = report.rows.count { it.status != CsvRowStatus.ERROR },
+                duplicateCount = report.duplicateCount,
+                selectedClassFilter = selectedClassFilter,
+                onSelectedClassFilterChange = onSelectedClassFilterChange,
+                skipDuplicates = skipDuplicates,
+                onSkipDuplicatesChange = onSkipDuplicatesChange,
+                tagPrefix = "csv_preview"
+            )
+        }
+
+        // Unified clickable metrics-as-filter strip (replaces separate metric + filter bars to stay compact)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            CompactMetricFilterChip(
+                label = "সব",
+                count = classScopedRows.size,
+                selected = !focusMode && filter == CsvPreviewFilter.ALL,
+                accentColor = TealPrimary,
+                softBg = Color.White,
+                onClick = {
+                    focusMode = false
+                    onFilterChange(CsvPreviewFilter.ALL)
+                },
+                testTag = "csv_preview_filter_all"
+            )
+            CompactMetricFilterChip(
+                label = "নতুন",
+                count = newScopedCount,
+                selected = !focusMode && filter == CsvPreviewFilter.ADD,
+                accentColor = EmeraldGrade,
+                softBg = TealSoft,
+                onClick = {
+                    focusMode = false
+                    onFilterChange(CsvPreviewFilter.ADD)
+                },
+                testTag = "csv_preview_filter_add"
+            )
+            if (skipDuplicates) {
+                CompactMetricFilterChip(
+                    label = "বাদ",
+                    count = dupSkippedScopedCount,
+                    selected = !focusMode && filter == CsvPreviewFilter.ISSUES,
+                    accentColor = AmberNotice,
+                    softBg = AmberBg,
+                    onClick = {
+                        focusMode = false
+                        onFilterChange(CsvPreviewFilter.ISSUES)
+                    },
+                    testTag = "csv_preview_filter_skipped"
+                )
+            } else {
+                CompactMetricFilterChip(
+                    label = "আপডেট",
+                    count = updateScopedCount,
+                    selected = !focusMode && filter == CsvPreviewFilter.UPDATE,
+                    accentColor = TealDark,
+                    softBg = TealContainer.copy(alpha = 0.55f),
+                    onClick = {
+                        focusMode = false
+                        onFilterChange(CsvPreviewFilter.UPDATE)
+                    },
+                    testTag = "csv_preview_filter_update"
+                )
+            }
+            CompactMetricFilterChip(
+                label = "সমস্যা",
+                count = warningScopedCount + errorScopedCount,
+                selected = !focusMode && filter == CsvPreviewFilter.ISSUES,
+                accentColor = if (errorScopedCount > 0) RoseDanger else AmberNotice,
+                softBg = if (errorScopedCount > 0) RoseBg else AmberBg,
+                onClick = {
+                    focusMode = false
+                    onFilterChange(CsvPreviewFilter.ISSUES)
+                },
+                testTag = "csv_preview_filter_issues"
+            )
+        }
+
+        // Slim View-Mode + Guided Focus + Bulk Actions Toolbar
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                CsvPreviewFilter.entries.forEach { f ->
-                    val isFilterSel = filter == f
-                    Surface(
-                        onClick = { onFilterChange(f) },
-                        color = if (isFilterSel) TealPrimary else SlateBg,
-                        shape = RoundedCornerShape(7.dp),
-                        border = BorderStroke(1.dp, if (isFilterSel) TealPrimary else SlateOutline),
-                        modifier = Modifier.testTag("csv_preview_filter_${f.id}")
+            CompactViewModeSwitch(
+                mode = viewMode,
+                onModeChange = {
+                    focusMode = false
+                    viewMode = it
+                },
+                testTagPrefix = "csv_preview_view"
+            )
+            if (issueScopedRows.isNotEmpty()) {
+                Surface(
+                    onClick = {
+                        focusMode = !focusMode
+                        focusIssueCursor = 0
+                    },
+                    color = if (focusMode) RoseDanger else RoseBg,
+                    shape = RoundedCornerShape(7.dp),
+                    border = BorderStroke(1.dp, RoseDanger.copy(alpha = 0.45f)),
+                    modifier = Modifier.testTag("csv_focus_review_btn")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
+                        Icon(
+                            Icons.Rounded.CenterFocusStrong,
+                            contentDescription = null,
+                            tint = if (focusMode) Color.White else RoseDanger,
+                            modifier = Modifier.size(12.dp)
+                        )
                         Text(
-                            f.labelBn,
-                            fontSize = 10.5.sp,
-                            fontWeight = if (isFilterSel) FontWeight.Bold else FontWeight.Medium,
-                            color = if (isFilterSel) Color.White else SlateText,
-                            maxLines = 1,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            "১টি করে ঠিক (${bn(issueScopedRows.size.toString())})",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (focusMode) Color.White else RoseDanger,
+                            maxLines = 1
                         )
                     }
                 }
             }
+            Spacer(Modifier.weight(1f))
             Surface(
                 onClick = onSelectAllValid,
                 color = TealSoft,
@@ -1200,7 +1328,7 @@ fun CsvStepPreviewAndSave(
             ) {
                 Text(
                     "বৈধ সব",
-                    fontSize = 10.5.sp,
+                    fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
                     color = TealDark,
                     modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
@@ -1215,7 +1343,7 @@ fun CsvStepPreviewAndSave(
             ) {
                 Text(
                     "বাদ",
-                    fontSize = 10.5.sp,
+                    fontSize = 10.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = SlateMuted,
                     modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
@@ -1223,12 +1351,31 @@ fun CsvStepPreviewAndSave(
             }
         }
 
-        // Scrollable preview area (notices scroll cleanly with rows so preview always has generous space)
+        if (focusMode) {
+            CompactFocusReviewBanner(
+                currentIndex = safeFocusIdx,
+                totalIssues = issueScopedRows.size,
+                onPrev = {
+                    if (issueScopedRows.isNotEmpty()) {
+                        focusIssueCursor = if (safeFocusIdx > 0) safeFocusIdx - 1 else issueScopedRows.lastIndex
+                    }
+                },
+                onNext = {
+                    if (issueScopedRows.isNotEmpty()) {
+                        focusIssueCursor = (safeFocusIdx + 1) % issueScopedRows.size
+                    }
+                },
+                onExitFocus = { focusMode = false },
+                testTagPrefix = "csv_focus"
+            )
+        }
+
+        // Scrollable preview area
         LazyColumn(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(5.dp),
+            verticalArrangement = Arrangement.spacedBy(if (viewMode == ReviewViewMode.TABLE && !focusMode) 0.dp else 5.dp),
             contentPadding = PaddingValues(bottom = 4.dp)
         ) {
             if (report.hasMissingRollOrNameMapping) {
@@ -1371,72 +1518,80 @@ fun CsvStepPreviewAndSave(
                 }
             }
 
-            item(key = "preview_list_header") {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 2.dp, vertical = 1.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        "শিক্ষার্থী প্রিভিউ (${bn(filteredRows.size.toString())} জন)",
-                        fontSize = 10.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = SlateMuted
-                    )
-                    Text(
-                        "নির্বাচিত: ${bn(selectedRowIndices.size.toString())} জন",
-                        fontSize = 10.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = TealDark
-                    )
+            if (!focusMode) {
+                item(key = "preview_list_header") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 2.dp, vertical = 1.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            "প্রিভিউ (${bn(displayedRows.size.toString())} জন)",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = SlateMuted
+                        )
+                        Text(
+                            "নির্বাচিত: ${bn(selectedRowIndices.size.toString())} জন",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = TealDark
+                        )
+                    }
                 }
             }
 
-            items(filteredRows, key = { it.dataRowIndex }) { row ->
-                CsvPreviewRowCard(
-                    row = row,
-                    selected = selectedRowIndices.contains(row.dataRowIndex),
-                    skipDuplicates = skipDuplicates,
-                    onToggle = { onToggleRow(row.dataRowIndex) }
-                )
+            if (viewMode == ReviewViewMode.TABLE && !focusMode && editableColumns.isNotEmpty() && displayedRows.isNotEmpty()) {
+                item(key = "csv_table_header") {
+                    CsvCompactTableHeaderRow(
+                        editableColumns = editableColumns,
+                        horizontalScrollState = tableHScroll
+                    )
+                }
+                items(displayedRows, key = { it.dataRowIndex }) { row ->
+                    CsvCompactTableDataRow(
+                        row = row,
+                        selected = selectedRowIndices.contains(row.dataRowIndex),
+                        skipDuplicates = skipDuplicates,
+                        editableColumns = editableColumns,
+                        horizontalScrollState = tableHScroll,
+                        onToggle = { onToggleRow(row.dataRowIndex) },
+                        onEditCell = onEditCell
+                    )
+                }
+            } else {
+                items(displayedRows, key = { it.dataRowIndex }) { row ->
+                    if (onEditCell != null && editableColumns.isNotEmpty()) {
+                        CompactCsvEditableRowCard(
+                            row = row,
+                            selected = selectedRowIndices.contains(row.dataRowIndex),
+                            skipDuplicates = skipDuplicates,
+                            editableColumns = editableColumns,
+                            existingStudents = existingStudents,
+                            forceExpanded = focusMode,
+                            onToggle = { onToggleRow(row.dataRowIndex) },
+                            onEditCell = onEditCell,
+                            onEnableUpdatesForDuplicates = { onSkipDuplicatesChange(false) }
+                        )
+                    } else {
+                        CsvPreviewRowCard(
+                            row = row,
+                            selected = selectedRowIndices.contains(row.dataRowIndex),
+                            skipDuplicates = skipDuplicates,
+                            onToggle = { onToggleRow(row.dataRowIndex) }
+                        )
+                    }
+                }
             }
         }
-    }
-}
 
-@Composable
-private fun MetricPill(
-    label: String,
-    value: String,
-    textColor: Color,
-    bgColor: Color,
-    modifier: Modifier = Modifier
-) {
-    Surface(
-        modifier = modifier,
-        color = bgColor,
-        shape = RoundedCornerShape(8.dp),
-        border = BorderStroke(1.dp, textColor.copy(alpha = 0.25f))
-    ) {
-        Row(
-            modifier = Modifier.padding(vertical = 4.dp, horizontal = 4.dp),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                "$label ",
-                fontSize = 10.sp,
-                color = textColor,
-                maxLines = 1
-            )
-            Text(
-                value,
-                fontWeight = FontWeight.Bold,
-                fontSize = 12.sp,
-                color = textColor,
-                maxLines = 1
+        if (impactAddedCount != null && impactUpdatedCount != null && impactSkippedCount != null) {
+            CompactSaveImpactBar(
+                addedCount = impactAddedCount,
+                updatedCount = impactUpdatedCount,
+                skippedCount = impactSkippedCount
             )
         }
     }

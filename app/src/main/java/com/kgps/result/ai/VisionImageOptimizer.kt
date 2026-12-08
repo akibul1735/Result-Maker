@@ -33,6 +33,7 @@ enum class VisionFilterMode(
 ) {
     ORIGINAL("original", "মূল রঙিন"),
     DOCUMENT_CLEAN("clean", "স্ক্যানার ক্লিন"),
+    MAGIC_COLOR("magic", "ম্যাজিক কালার"),
     BRIGHT_TEXT("bright", "উজ্জ্বল লেখা");
 
     val isEnhanced: Boolean
@@ -119,11 +120,11 @@ data class PreparedVisionImage(
 
 object VisionImageOptimizer {
 
-    private const val TARGET_MAX_LONGEST_PX = 2400
-    private const val FALLBACK_MAX_LONGEST_PX = 1850
-    private const val SOFT_MAX_BYTES = 680_000
-    private const val HARD_MAX_BYTES = 920_000
-    private const val RESCALE_TRIGGER_BYTES = 1_100_000
+    private const val TARGET_MAX_LONGEST_PX = 2048
+    private const val FALLBACK_MAX_LONGEST_PX = 1600
+    private const val SOFT_MAX_BYTES = 450_000
+    private const val HARD_MAX_BYTES = 650_000
+    private const val RESCALE_TRIGGER_BYTES = 750_000
 
     /**
      * গ্যালারি, ফটো-পিকার বা ক্যামেরা URI থেকে নিরাপদে Bitmap ডিকোড করে:
@@ -1460,26 +1461,70 @@ object VisionImageOptimizer {
      * ২. কাগজের পটভূমি পরিষ্কার সাদায় (255) তুলে আনে, কিন্তু কলম/পেন্সিলের লেখা ও QR কোড
      *    ভাঙে না — বরং গাঢ় ও তীক্ষ্ণ করে যাতে AI ও মানুষ উভয়েই সহজে পড়তে পারে।
      */
-    fun enhanceDocumentBitmap(src: Bitmap, brightTextMode: Boolean = false): Bitmap {
+    fun enhanceDocumentBitmap(src: Bitmap, brightTextMode: Boolean = false): Bitmap =
+        enhanceDocumentBitmap(
+            src = src,
+            filterMode = if (brightTextMode) VisionFilterMode.BRIGHT_TEXT else VisionFilterMode.DOCUMENT_CLEAN
+        )
+
+    fun enhanceDocumentBitmap(src: Bitmap, filterMode: VisionFilterMode): Bitmap {
+        if (filterMode == VisionFilterMode.ORIGINAL) return src
         val w = src.width
         val h = src.height
         if (w <= 0 || h <= 0) return src
         if (w < 8 || h < 8) {
-            return enhanceSimpleLuminance(src, brightTextMode)
+            return enhanceSimpleLuminance(src, filterMode == VisionFilterMode.BRIGHT_TEXT)
         }
 
         val pixelCount = w * h
         val pixels = IntArray(pixelCount)
         src.getPixels(pixels, 0, w, 0, 0, w, h)
-        if (brightTextMode) {
-            enhanceBrightTextArgbPixelsInPlace(pixels, w, h)
-        } else {
-            enhanceDocumentArgbPixelsInPlace(pixels, w, h)
+        applyCrispUnsharpInPlace(pixels, w, h)
+        when (filterMode) {
+            VisionFilterMode.BRIGHT_TEXT -> enhanceBrightTextArgbPixelsInPlace(pixels, w, h)
+            VisionFilterMode.MAGIC_COLOR -> enhanceMagicColorArgbPixelsInPlace(pixels, w, h)
+            VisionFilterMode.DOCUMENT_CLEAN,
+            VisionFilterMode.ORIGINAL -> enhanceDocumentArgbPixelsInPlace(pixels, w, h)
         }
 
         val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         out.setPixels(pixels, 0, w, 0, 0, w, h)
         return out
+    }
+
+    internal fun applyCrispUnsharpInPlace(pixels: IntArray, w: Int, h: Int, strength: Float = 0.28f) {
+        if (w < 4 || h < 4 || pixels.size < w * h) return
+        val lum = IntArray(w * h)
+        for (i in 0 until w * h) {
+            val c = pixels[i]
+            val r = (c ushr 16) and 0xFF
+            val g = (c ushr 8) and 0xFF
+            val b = c and 0xFF
+            lum[i] = (77 * r + 150 * g + 29 * b) shr 8
+        }
+        for (y in 1 until h - 1) {
+            val row = y * w
+            val up = (y - 1) * w
+            val dn = (y + 1) * w
+            for (x in 1 until w - 1) {
+                val idx = row + x
+                val cLum = lum[idx]
+                val avg = (
+                    lum[up + x - 1] + lum[up + x] * 2 + lum[up + x + 1] +
+                        lum[row + x - 1] * 2 + cLum * 4 + lum[row + x + 1] * 2 +
+                        lum[dn + x - 1] + lum[dn + x] * 2 + lum[dn + x + 1]
+                    ) shr 4
+                val diff = cLum - avg
+                if (abs(diff) < 4) continue
+                val delta = (diff * strength).roundToInt()
+                val px = pixels[idx]
+                val a = px and (0xFF shl 24)
+                val r = (((px ushr 16) and 0xFF) + delta).coerceIn(0, 255)
+                val g = (((px ushr 8) and 0xFF) + delta).coerceIn(0, 255)
+                val b = ((px and 0xFF) + delta).coerceIn(0, 255)
+                pixels[idx] = a or (r shl 16) or (g shl 8) or b
+            }
+        }
     }
 
     internal fun enhanceDocumentArgbPixelsInPlace(pixels: IntArray, w: Int, h: Int) {
@@ -1504,6 +1549,172 @@ object VisionImageOptimizer {
             gamma = 2.85,
             shoulderPullPct = 48
         )
+    }
+
+    internal fun enhanceMagicColorArgbPixelsInPlace(pixels: IntArray, w: Int, h: Int) {
+        if (w <= 0 || h <= 0 || pixels.size < w * h) return
+        val pixelCount = w * h
+        val lum = IntArray(pixelCount)
+        val inkVal = IntArray(pixelCount)
+        for (i in 0 until pixelCount) {
+            val c = pixels[i]
+            val r = (c ushr 16) and 0xFF
+            val g = (c ushr 8) and 0xFF
+            val b = c and 0xFF
+            val yLum = (77 * r + 150 * g + 29 * b) shr 8
+            val minRgb = minOf(r, g, b)
+            lum[i] = yLum
+            inkVal[i] = (yLum * 2 + minRgb) / 3
+        }
+
+        val blockSize = (minOf(w, h) / 26).coerceIn(24, 72)
+        val gridW = ((w + blockSize - 1) / blockSize).coerceAtLeast(1)
+        val gridH = ((h + blockSize - 1) / blockSize).coerceAtLeast(1)
+        val rawGridR = FloatArray(gridW * gridH)
+        val rawGridG = FloatArray(gridW * gridH)
+        val rawGridB = FloatArray(gridW * gridH)
+        val rawGridL = FloatArray(gridW * gridH)
+        val sampleStep = if (blockSize >= 40) 2 else 1
+        val hist = IntArray(256)
+
+        for (by in 0 until gridH) {
+            val y0 = by * blockSize
+            val y1 = minOf(h, y0 + blockSize)
+            for (bx in 0 until gridW) {
+                val x0 = bx * blockSize
+                val x1 = minOf(w, x0 + blockSize)
+                hist.fill(0)
+                var count = 0
+                var y = y0
+                while (y < y1) {
+                    val rowOffset = y * w
+                    var x = x0
+                    while (x < x1) {
+                        hist[lum[rowOffset + x]]++
+                        count++
+                        x += sampleStep
+                    }
+                    y += sampleStep
+                }
+                val targetRank = (count * 0.85f).toInt().coerceIn(1, count.coerceAtLeast(1))
+                var acc = 0
+                var p85 = 220
+                for (v in 0..255) {
+                    acc += hist[v]
+                    if (acc >= targetRank) {
+                        p85 = v
+                        break
+                    }
+                }
+                val minPaperLum = (p85 - 10).coerceAtLeast(32)
+                var sumR = 0L
+                var sumG = 0L
+                var sumB = 0L
+                var paperCnt = 0
+                y = y0
+                while (y < y1) {
+                    val rowOffset = y * w
+                    var x = x0
+                    while (x < x1) {
+                        val idx = rowOffset + x
+                        if (lum[idx] >= minPaperLum) {
+                            val c = pixels[idx]
+                            sumR += (c ushr 16) and 0xFF
+                            sumG += (c ushr 8) and 0xFF
+                            sumB += c and 0xFF
+                            paperCnt++
+                        }
+                        x += sampleStep
+                    }
+                    y += sampleStep
+                }
+                val gi = by * gridW + bx
+                rawGridL[gi] = p85.toFloat().coerceAtLeast(48f)
+                if (paperCnt > 0) {
+                    rawGridR[gi] = (sumR.toFloat() / paperCnt).coerceAtLeast(48f)
+                    rawGridG[gi] = (sumG.toFloat() / paperCnt).coerceAtLeast(48f)
+                    rawGridB[gi] = (sumB.toFloat() / paperCnt).coerceAtLeast(48f)
+                } else {
+                    rawGridR[gi] = rawGridL[gi]
+                    rawGridG[gi] = rawGridL[gi]
+                    rawGridB[gi] = rawGridL[gi]
+                }
+            }
+        }
+
+        val smR = smoothGrid3x3(smoothGrid3x3(rawGridR, gridW, gridH), gridW, gridH)
+        val smG = smoothGrid3x3(smoothGrid3x3(rawGridG, gridW, gridH), gridW, gridH)
+        val smB = smoothGrid3x3(smoothGrid3x3(rawGridB, gridW, gridH), gridW, gridH)
+        val smL = smoothGrid3x3(smoothGrid3x3(rawGridL, gridW, gridH), gridW, gridH)
+
+        val blackFloor = 0.36f
+        val paperCeiling = 0.88f
+        val span = (paperCeiling - blackFloor).coerceAtLeast(0.1f)
+        val halfBlock = blockSize * 0.5f
+
+        for (y in 0 until h) {
+            val fy = ((y + 0.5f - halfBlock) / blockSize).coerceIn(0f, (gridH - 1).toFloat())
+            val gy0 = fy.toInt().coerceIn(0, gridH - 1)
+            val gy1 = (gy0 + 1).coerceAtMost(gridH - 1)
+            val ty = fy - gy0
+            val rowOffset = y * w
+            val g0 = gy0 * gridW
+            val g1 = gy1 * gridW
+
+            for (x in 0 until w) {
+                val fx = ((x + 0.5f - halfBlock) / blockSize).coerceIn(0f, (gridW - 1).toFloat())
+                val gx0 = fx.toInt().coerceIn(0, gridW - 1)
+                val gx1 = (gx0 + 1).coerceAtMost(gridW - 1)
+                val tx = fx - gx0
+
+                fun interp(grid: FloatArray): Float {
+                    val t0 = grid[g0 + gx0] + (grid[g0 + gx1] - grid[g0 + gx0]) * tx
+                    val t1 = grid[g1 + gx0] + (grid[g1 + gx1] - grid[g1 + gx0]) * tx
+                    return (t0 + (t1 - t0) * ty).coerceAtLeast(48f)
+                }
+
+                val bgR = interp(smR)
+                val bgG = interp(smG)
+                val bgB = interp(smB)
+                val bgL = interp(smL)
+
+                val idx = rowOffset + x
+                val c = pixels[idx]
+                val r = (c ushr 16) and 0xFF
+                val g = (c ushr 8) and 0xFF
+                val b = c and 0xFF
+                val maxC = maxOf(r, g, b)
+                val minC = minOf(r, g, b)
+                val chroma = maxC - minC
+
+                // White balance & shadow lift per channel relative to local paper color
+                val normR = ((r / bgR) * 255f).coerceIn(0f, 255f)
+                val normG = ((g / bgG) * 255f).coerceIn(0f, 255f)
+                val normB = ((b / bgB) * 255f).coerceIn(0f, 255f)
+                val ratio = (inkVal[idx] / bgL).coerceIn(0f, 1.2f)
+
+                if (ratio >= paperCeiling && chroma < 24) {
+                    val alpha = c and (0xFF shl 24)
+                    pixels[idx] = alpha or 0xFFFFFF
+                } else {
+                    val t = ((ratio - blackFloor) / span).coerceIn(0f, 1f)
+                    val targetLum = (t.toDouble().pow(1.95).toFloat() * 255f).coerceIn(0f, 255f)
+                    val curNormLum = ((0.299f * normR + 0.587f * normG + 0.114f * normB)).coerceAtLeast(1f)
+                    val gain = (targetLum / curNormLum).coerceIn(0.45f, 1.55f)
+                    // Boost ink saturation slightly when chroma is present (blue/red pen marks)
+                    val satBoost = if (chroma >= 18) 1.22f else 1.0f
+                    val baseR = (normR * gain).coerceIn(0f, 255f)
+                    val baseG = (normG * gain).coerceIn(0f, 255f)
+                    val baseB = (normB * gain).coerceIn(0f, 255f)
+                    val avgOut = (baseR + baseG + baseB) / 3f
+                    val outR = (avgOut + (baseR - avgOut) * satBoost).roundToInt().coerceIn(0, 255)
+                    val outG = (avgOut + (baseG - avgOut) * satBoost).roundToInt().coerceIn(0, 255)
+                    val outB = (avgOut + (baseB - avgOut) * satBoost).roundToInt().coerceIn(0, 255)
+                    val alpha = c and (0xFF shl 24)
+                    pixels[idx] = alpha or (outR shl 16) or (outG shl 8) or outB
+                }
+            }
+        }
     }
 
     private fun enhanceAdaptiveArgbPixelsInPlace(
@@ -1720,7 +1931,7 @@ object VisionImageOptimizer {
         if (filterMode == VisionFilterMode.ORIGINAL) return scaled
         val enhanced = enhanceDocumentBitmap(
             src = scaled,
-            brightTextMode = filterMode == VisionFilterMode.BRIGHT_TEXT
+            filterMode = filterMode
         )
         if (scaled !== src && scaled !== enhanced && !scaled.isRecycled) {
             scaled.recycle()
@@ -1761,7 +1972,7 @@ object VisionImageOptimizer {
         if (filterMode != VisionFilterMode.ORIGINAL) {
             val filtered = enhanceDocumentBitmap(
                 src = working,
-                brightTextMode = filterMode == VisionFilterMode.BRIGHT_TEXT
+                filterMode = filterMode
             )
             if (working !== src && working !== filtered && !working.isRecycled) {
                 working.recycle()
@@ -1769,15 +1980,15 @@ object VisionImageOptimizer {
             working = filtered
         }
 
-        var usedQuality = 90
+        var usedQuality = 88
         var jpegBytes = compressJpeg(working, usedQuality)
 
         if (jpegBytes.size > SOFT_MAX_BYTES) {
-            usedQuality = 86
+            usedQuality = 84
             jpegBytes = compressJpeg(working, usedQuality)
         }
         if (jpegBytes.size > HARD_MAX_BYTES) {
-            usedQuality = 82
+            usedQuality = 80
             jpegBytes = compressJpeg(working, usedQuality)
         }
         if (jpegBytes.size > RESCALE_TRIGGER_BYTES) {
@@ -1786,7 +1997,7 @@ object VisionImageOptimizer {
                 working.recycle()
             }
             working = rescaled
-            usedQuality = 85
+            usedQuality = 84
             jpegBytes = compressJpeg(working, usedQuality)
         }
 

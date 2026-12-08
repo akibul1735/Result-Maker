@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
@@ -41,18 +42,22 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.RotateRight
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentPaste
+import androidx.compose.material.icons.rounded.CropFree
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.DocumentScanner
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.QrCodeScanner
+import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.WarningAmber
@@ -111,10 +116,14 @@ import com.kgps.result.activeClassIds
 import com.kgps.result.ai.BirthCertFormat
 import com.kgps.result.ai.BirthCertPostProcessor
 import com.kgps.result.ai.ExtractedBirthCertificate
+import com.kgps.result.ai.MlKitDocumentScannerHelper
+import com.kgps.result.ai.NormalizedCropQuad
+import com.kgps.result.ai.VisionFilterMode
 import com.kgps.result.bn
 import com.kgps.result.classNameBn
 import com.kgps.result.cloud.TeacherPermissions
 import com.kgps.result.fromBn
+import com.kgps.result.ui.components.ImageCropDialog
 import com.kgps.result.ui.theme.AmberBg
 import com.kgps.result.ui.theme.AmberBorder
 import com.kgps.result.ui.theme.AmberNotice
@@ -150,6 +159,15 @@ fun BirthCertScanDialog(
     onDismiss: () -> Unit,
     onOpenAiSettings: () -> Unit,
     onPickImageUri: (Uri) -> Unit,
+    onPickScannedUri: (Uri) -> Unit = { onPickImageUri(it) },
+    onSelectFilterMode: (VisionFilterMode) -> Unit = {},
+    onApplyQuadEdit: ((
+        rotate90Steps: Int,
+        straightenDegrees: Float,
+        cropQuad: NormalizedCropQuad,
+        filterMode: VisionFilterMode
+    ) -> Unit)? = null,
+    onRestoreOriginal: () -> Unit = {},
     onRotateImage: () -> Unit,
     onClearImage: () -> Unit,
     onScanWithAi: (String) -> Unit,
@@ -172,10 +190,16 @@ fun BirthCertScanDialog(
     var pasteTextInput by remember { mutableStateOf("") }
     var showAddressSection by remember { mutableStateOf(false) }
     var showFullScreenImage by remember { mutableStateOf(false) }
+    var showCropDialog by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        MlKitDocumentScannerHelper.prewarmScanner(context)
+    }
 
     LaunchedEffect(state.selectedBitmap == null) {
         if (state.selectedBitmap == null) {
             showFullScreenImage = false
+            showCropDialog = false
         }
     }
 
@@ -289,7 +313,24 @@ fun BirthCertScanDialog(
         }
     }
 
-    val galleryLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+    fun launchFallbackCamera() {
+        runCatching { createTempBirthCertUri(context) }
+            .onSuccess { uri ->
+                pendingCameraUri = uri
+                cameraLauncher.launch(uri)
+            }
+    }
+
+    val documentScannerLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        val uri = MlKitDocumentScannerHelper.extractScannedPageUris(result.data).firstOrNull()
+        if (uri != null) {
+            onPickScannedUri(uri)
+        }
+    }
+
+    val galleryLauncher = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) {
             onPickImageUri(uri)
         }
@@ -442,6 +483,29 @@ fun BirthCertScanDialog(
                             modifier = Modifier.padding(8.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
+                            Button(
+                                onClick = {
+                                    onClearError()
+                                    MlKitDocumentScannerHelper.launchDocumentScanner(
+                                        context = context,
+                                        launcher = documentScannerLauncher,
+                                        pageLimit = 1,
+                                        galleryImportAllowed = true,
+                                        onUnsupportedOrError = { launchFallbackCamera() }
+                                    )
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = TealPrimary),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                shape = RoundedCornerShape(9.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .testTag("birth_cert_mlkit_scanner_btn")
+                            ) {
+                                Icon(Icons.Rounded.DocumentScanner, contentDescription = null, modifier = Modifier.size(17.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("স্মার্ট ডক স্ক্যানার (ক্যামেরা ও গ্যালারি)", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                            }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -449,11 +513,7 @@ fun BirthCertScanDialog(
                                 OutlinedButton(
                                     onClick = {
                                         onClearError()
-                                        runCatching { createTempBirthCertUri(context) }
-                                            .onSuccess { uri ->
-                                                pendingCameraUri = uri
-                                                cameraLauncher.launch(uri)
-                                            }
+                                        launchFallbackCamera()
                                     },
                                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
                                     shape = RoundedCornerShape(9.dp),
@@ -470,7 +530,9 @@ fun BirthCertScanDialog(
                                     onClick = {
                                         onClearError()
                                         runCatching {
-                                            galleryLauncher.launch("image/*")
+                                            galleryLauncher.launch(
+                                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                            )
                                         }.onFailure {
                                             docImageLauncher.launch(arrayOf("image/*"))
                                         }
@@ -574,21 +636,42 @@ fun BirthCertScanDialog(
                                             .fillMaxSize()
                                             .padding(3.dp)
                                     )
-                                    if (state.isDarkThemeDetected) {
-                                        Surface(
-                                            color = Color(0xCC0F172A),
-                                            shape = RoundedCornerShape(50),
+                                    if (state.isDarkThemeDetected || state.autoCleaned) {
+                                        Row(
                                             modifier = Modifier
                                                 .align(Alignment.TopStart)
-                                                .padding(6.dp)
+                                                .padding(6.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                                         ) {
-                                            Row(
-                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(3.dp)
-                                            ) {
-                                                Icon(Icons.Rounded.DarkMode, contentDescription = null, tint = Color.White, modifier = Modifier.size(11.dp))
-                                                Text("ডার্ক মোড", fontSize = 9.5.sp, color = Color.White)
+                                            if (state.isDarkThemeDetected) {
+                                                Surface(
+                                                    color = Color(0xCC0F172A),
+                                                    shape = RoundedCornerShape(50)
+                                                ) {
+                                                    Row(
+                                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                                    ) {
+                                                        Icon(Icons.Rounded.DarkMode, contentDescription = null, tint = Color.White, modifier = Modifier.size(11.dp))
+                                                        Text("ডার্ক মোড", fontSize = 9.5.sp, color = Color.White)
+                                                    }
+                                                }
+                                            }
+                                            if (state.autoCleaned) {
+                                                Surface(
+                                                    color = TealDark.copy(alpha = 0.88f),
+                                                    shape = RoundedCornerShape(50)
+                                                ) {
+                                                    Row(
+                                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                                    ) {
+                                                        Icon(Icons.Rounded.AutoFixHigh, contentDescription = null, tint = Color.White, modifier = Modifier.size(11.dp))
+                                                        Text("অটো-ক্রপ", fontSize = 9.5.sp, color = Color.White)
+                                                    }
+                                                }
                                             }
                                         }
                                     }
@@ -611,10 +694,48 @@ fun BirthCertScanDialog(
                                 }
 
                                 Row(
-                                    modifier = Modifier.fillMaxWidth(),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
+                                    VisionFilterMode.entries.forEach { mode ->
+                                        val selected = state.filterMode == mode
+                                        FilterChip(
+                                            selected = selected,
+                                            onClick = { onSelectFilterMode(mode) },
+                                            enabled = !state.scanning && !state.saving,
+                                            label = { Text(mode.labelBn, fontSize = 10.5.sp, maxLines = 1) },
+                                            colors = appFilterChipColors(),
+                                            border = appFilterChipBorder(selected),
+                                            modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                                        )
+                                    }
+                                }
+
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    if (onApplyQuadEdit != null) {
+                                        OutlinedButton(
+                                            onClick = { showCropDialog = true },
+                                            enabled = !state.scanning && !state.saving,
+                                            contentPadding = PaddingValues(horizontal = 9.dp, vertical = 4.dp),
+                                            shape = RoundedCornerShape(8.dp),
+                                            modifier = Modifier
+                                                .defaultMinSize(minHeight = 48.dp)
+                                                .testTag("birth_cert_crop_btn")
+                                        ) {
+                                            Icon(Icons.Rounded.CropFree, contentDescription = "ক্রপ ও সোজা", modifier = Modifier.size(15.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text("ক্রপ ও সোজা", fontSize = 11.sp, maxLines = 1)
+                                        }
+                                    }
                                     OutlinedButton(
                                         onClick = onRotateImage,
                                         enabled = !state.scanning && !state.saving,
@@ -624,7 +745,20 @@ fun BirthCertScanDialog(
                                     ) {
                                         Icon(Icons.AutoMirrored.Rounded.RotateRight, contentDescription = "ঘোরান", modifier = Modifier.size(15.dp))
                                         Spacer(Modifier.width(4.dp))
-                                        Text("ঘোরান", fontSize = 11.sp)
+                                        Text("ঘোরান", fontSize = 11.sp, maxLines = 1)
+                                    }
+                                    if (state.hasOriginalBackup) {
+                                        OutlinedButton(
+                                            onClick = onRestoreOriginal,
+                                            enabled = !state.scanning && !state.saving,
+                                            contentPadding = PaddingValues(horizontal = 9.dp, vertical = 4.dp),
+                                            shape = RoundedCornerShape(8.dp),
+                                            modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                                        ) {
+                                            Icon(Icons.Rounded.Restore, contentDescription = "আসল ছবি", modifier = Modifier.size(15.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text("আসল", fontSize = 11.sp, maxLines = 1)
+                                        }
                                     }
                                     IconButton(
                                         onClick = onClearImage,
@@ -633,12 +767,29 @@ fun BirthCertScanDialog(
                                     ) {
                                         Icon(Icons.Rounded.DeleteOutline, contentDescription = "ছবি মুছুন", tint = RoseDanger, modifier = Modifier.size(19.dp))
                                     }
-                                    Spacer(Modifier.weight(1f))
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    state.preparedStats?.let { st ->
+                                        val kb = (st.byteSize / 1024).coerceAtLeast(1)
+                                        Text(
+                                            text = "${bn(st.width.toString())}×${bn(st.height.toString())} · ~${bn(kb.toString())} KB · ${st.filterMode.labelBn}",
+                                            fontSize = 10.sp,
+                                            color = SlateMuted,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    } ?: Spacer(Modifier.weight(1f))
                                     Button(
                                         onClick = { onScanWithAi("") },
                                         enabled = isGeminiConfigured && !state.scanning && !state.saving,
                                         shape = RoundedCornerShape(9.dp),
-                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                                         modifier = Modifier
                                             .defaultMinSize(minHeight = 48.dp)
                                             .testTag("birth_cert_scan_btn")
@@ -1268,6 +1419,26 @@ fun BirthCertScanDialog(
         BirthCertFullScreenZoomDialog(
             bitmap = previewBitmap,
             onDismiss = { showFullScreenImage = false }
+        )
+    }
+
+    val cropTargetBitmap = state.cropSourceBitmap ?: state.selectedBitmap
+    val applyQuad = onApplyQuadEdit
+    if (showCropDialog && cropTargetBitmap != null && applyQuad != null) {
+        ImageCropDialog(
+            bitmap = cropTargetBitmap,
+            canRestoreOriginal = state.hasOriginalBackup,
+            initialFilterMode = state.filterMode,
+            onRotate90 = onRotateImage,
+            onRestoreOriginal = {
+                onRestoreOriginal()
+                showCropDialog = false
+            },
+            onApplyQuadEdit = { rot90, deg, quad, nextMode ->
+                applyQuad(rot90, deg, quad, nextMode)
+                showCropDialog = false
+            },
+            onDismiss = { showCropDialog = false }
         )
     }
 }

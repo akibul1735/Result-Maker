@@ -118,6 +118,11 @@ data class CsvImportModalState(
 data class BirthCertScanModalState(
     val isOpen: Boolean = false,
     val selectedBitmap: Bitmap? = null,
+    val cropSourceBitmap: Bitmap? = null,
+    val filterMode: VisionFilterMode = VisionFilterMode.DOCUMENT_CLEAN,
+    val autoCleaned: Boolean = false,
+    val hasOriginalBackup: Boolean = false,
+    val preparedStats: PreparedImageStats? = null,
     val loadingImage: Boolean = false,
     val scanning: Boolean = false,
     val saving: Boolean = false,
@@ -202,6 +207,8 @@ class ResultMakerViewModel(
     private val preloadedTemplateSchoolKeys = mutableSetOf<String>()
     private var originalMarksheetBitmap: Bitmap? = null
     private var activeMasterBitmap: Bitmap? = null
+    private var birthCertOriginalBitmap: Bitmap? = null
+    private var birthCertMasterBitmap: Bitmap? = null
     private var loadImageJob: Job? = null
     private var scanQueueJob: Job? = null
 
@@ -251,6 +258,13 @@ class ResultMakerViewModel(
         data object ListFiles : PendingDriveAction
         data class RestoreFile(val fileId: String) : PendingDriveAction
     }
+
+    private data class BatchCommitUndoSnapshot(
+        val schoolId: String,
+        val prevStudents: List<Student>?,
+        val prevSettings: Settings?,
+        val addedCustomFormRecordId: String? = null
+    )
 
     private val _pendingDriveConsent = MutableStateFlow<IntentSender?>(null)
     val pendingDriveConsent: StateFlow<IntentSender?> = _pendingDriveConsent.asStateFlow()
@@ -548,6 +562,11 @@ class ResultMakerViewModel(
 
     private val _snackbarMessage = MutableStateFlow<String?>(null)
     val snackbarMessage: StateFlow<String?> = _snackbarMessage.asStateFlow()
+
+    private val _snackbarCanUndo = MutableStateFlow(false)
+    val snackbarCanUndo: StateFlow<Boolean> = _snackbarCanUndo.asStateFlow()
+
+    private var pendingUndoSnapshot: BatchCommitUndoSnapshot? = null
 
     private val _aiState = MutableStateFlow(AiAssistantState())
     val aiState: StateFlow<AiAssistantState> = _aiState.asStateFlow()
@@ -1606,11 +1625,52 @@ class ResultMakerViewModel(
     }
 
     fun showMessage(msg: String) {
+        pendingUndoSnapshot = null
+        _snackbarCanUndo.value = false
+        _snackbarMessage.value = msg
+    }
+
+    private fun showUndoableMessage(msg: String, snapshot: BatchCommitUndoSnapshot) {
+        pendingUndoSnapshot = snapshot
+        _snackbarCanUndo.value = true
         _snackbarMessage.value = msg
     }
 
     fun clearMessage() {
+        pendingUndoSnapshot = null
+        _snackbarCanUndo.value = false
         _snackbarMessage.value = null
+    }
+
+    fun undoLastBatchCommit() {
+        val snapshot = pendingUndoSnapshot ?: return
+        pendingUndoSnapshot = null
+        _snackbarCanUndo.value = false
+        _snackbarMessage.value = null
+        val school = activeSchool.value?.takeIf { it.id == snapshot.schoolId } ?: return
+
+        viewModelScope.launch {
+            var failedMsg: String? = null
+            snapshot.addedCustomFormRecordId?.let { recId ->
+                _savedCustomForms.value = CustomFormLocalStore.deleteRecord(appContext, recId)
+            }
+            val prevSettings = snapshot.prevSettings
+            if (prevSettings != null) {
+                SchoolClassRegistry.update(prevSettings.customClasses)
+                val settingsRes = cloudRepo.updateSchoolSettings(school, prevSettings)
+                if (settingsRes.isFailure) {
+                    failedMsg = friendlyFirestoreErrorMessage(settingsRes.exceptionOrNull()!!)
+                }
+            }
+            val prevStudents = snapshot.prevStudents
+            if (failedMsg == null && prevStudents != null) {
+                val res = cloudRepo.syncBatchStudents(school.id, students.value, prevStudents, deleteRemoved = true)
+                if (res.isFailure) {
+                    failedMsg = friendlyFirestoreErrorMessage(res.exceptionOrNull()!!)
+                }
+            }
+            showMessage(failedMsg ?: "সর্বশেষ সেভ করা পরিবর্তন ফিরিয়ে নেওয়া হয়েছে")
+        }
     }
 
     private fun sanitizeStudentForPermissions(
@@ -2162,6 +2222,7 @@ class ResultMakerViewModel(
             return
         }
         val prevList = students.value
+        val prevSettingsSnapshot = if (hasSchemaAdditions && isUserAdmin) school.settings else null
         val existingById = prevList.associateBy { it.id }
         val safeStudents = if (isUserAdmin) {
             val nowMs = System.currentTimeMillis()
@@ -2205,7 +2266,14 @@ class ResultMakerViewModel(
                             append(", নতুন ফিল্ড ${bn(summary.createdFields.size.toString())}টি")
                         }
                     }
-                    showMessage(msg)
+                    showUndoableMessage(
+                        msg = msg,
+                        snapshot = BatchCommitUndoSnapshot(
+                            schoolId = school.id,
+                            prevStudents = prevList,
+                            prevSettings = prevSettingsSnapshot
+                        )
+                    )
                 }
                 .onFailure { e ->
                     showMessage(friendlyFirestoreErrorMessage(e))
@@ -5262,7 +5330,15 @@ class ResultMakerViewModel(
                         .onSuccess {
                             _selectedClass.value = cls
                             _aiState.update { it.copy(savingClassSheet = false, classSheetResult = null) }
-                            showMessage("আলাদা জমা ও রিজাল্ট কার্ডে (${bn(syncedStudentCount.toString())} জন) সংরক্ষিত হয়েছে")
+                            showUndoableMessage(
+                                msg = "আলাদা জমা ও রিজাল্ট কার্ডে (${bn(syncedStudentCount.toString())} জন) সংরক্ষিত হয়েছে",
+                                snapshot = BatchCommitUndoSnapshot(
+                                    schoolId = school.id,
+                                    prevStudents = prevList,
+                                    prevSettings = null,
+                                    addedCustomFormRecordId = record.id
+                                )
+                            )
                         }
                         .onFailure { e ->
                             _aiState.update { it.copy(savingClassSheet = false) }
@@ -5271,7 +5347,15 @@ class ResultMakerViewModel(
                 }
             } else {
                 _aiState.update { it.copy(classSheetResult = null) }
-                showMessage("$recordTitle আলাদা জমা হয়েছে (${bn(savedRows.size.toString())} জন) — ফাঁকা ফর্মের 'জমা' থেকে দেখতে পারবেন")
+                showUndoableMessage(
+                    msg = "$recordTitle আলাদা জমা হয়েছে (${bn(savedRows.size.toString())} জন) — ফাঁকা ফর্মের 'জমা' থেকে দেখতে পারবেন",
+                    snapshot = BatchCommitUndoSnapshot(
+                        schoolId = school.id,
+                        prevStudents = null,
+                        prevSettings = null,
+                        addedCustomFormRecordId = record.id
+                    )
+                )
             }
             return
         }
@@ -5488,7 +5572,14 @@ class ResultMakerViewModel(
                         if (updatedCount > 0) append("হালনাগাদ ${bn(updatedCount.toString())} জন")
                         if (skippedNoPerm > 0) append(" (${bn(skippedNoPerm.toString())} জন নতুন বাদ পড়েছে)")
                     }
-                    showMessage(msg)
+                    showUndoableMessage(
+                        msg = msg,
+                        snapshot = BatchCommitUndoSnapshot(
+                            schoolId = school.id,
+                            prevStudents = prevList,
+                            prevSettings = null
+                        )
+                    )
                 }
                 .onFailure { e ->
                     _aiState.update { it.copy(savingClassSheet = false) }
@@ -5791,12 +5882,16 @@ class ResultMakerViewModel(
             showMessage("নতুন শিক্ষার্থী যোগ বা স্ক্যান করার অনুমতি আপনার নেই")
             return
         }
+        birthCertOriginalBitmap = null
+        birthCertMasterBitmap = null
         _birthCertScanState.value = BirthCertScanModalState(isOpen = true)
     }
 
     fun closeBirthCertScanner() {
         birthCertLoadJob?.cancel()
         birthCertScanJob?.cancel()
+        birthCertOriginalBitmap = null
+        birthCertMasterBitmap = null
         _birthCertScanState.value = BirthCertScanModalState()
     }
 
@@ -5807,9 +5902,16 @@ class ResultMakerViewModel(
     fun clearBirthCertImage() {
         birthCertLoadJob?.cancel()
         birthCertScanJob?.cancel()
+        birthCertOriginalBitmap = null
+        birthCertMasterBitmap = null
         _birthCertScanState.update {
             it.copy(
                 selectedBitmap = null,
+                cropSourceBitmap = null,
+                filterMode = VisionFilterMode.DOCUMENT_CLEAN,
+                autoCleaned = false,
+                hasOriginalBackup = false,
+                preparedStats = null,
                 loadingImage = false,
                 scanning = false,
                 error = null,
@@ -5819,7 +5921,11 @@ class ResultMakerViewModel(
         }
     }
 
-    fun loadBirthCertImage(uri: Uri, autoScanAfterLoad: Boolean = false) {
+    fun loadBirthCertImage(
+        uri: Uri,
+        autoScanAfterLoad: Boolean = false,
+        fromDocumentScanner: Boolean = false
+    ) {
         birthCertLoadJob?.cancel()
         birthCertScanJob?.cancel()
         _birthCertScanState.update {
@@ -5844,13 +5950,33 @@ class ResultMakerViewModel(
                     }
                     return@launch
                 }
-                val isDark = withContext(Dispatchers.Default) {
-                    BirthCertPreprocessor.isDarkThemeImage(decoded)
-                }
+                val (masterBmp, isDark, initialFilter, didAutoTransform, autoCleaned, dispBmp, cropPrev, stats) =
+                    withContext(Dispatchers.Default) {
+                        val dark = BirthCertPreprocessor.isDarkThemeImage(decoded)
+                        val autoPrepared = if (!fromDocumentScanner && !dark) {
+                            VisionImageOptimizer.autoStraightenAndCrop(decoded)
+                        } else null
+                        val master = autoPrepared?.bitmap ?: decoded
+                        val didAuto = (autoPrepared?.anyAutoTransformApplied == true) && (master !== decoded)
+                        val cleanedFlag = fromDocumentScanner || didAuto
+                        val filter = if (dark) VisionFilterMode.ORIGINAL else VisionFilterMode.DOCUMENT_CLEAN
+                        val disp = VisionImageOptimizer.buildFilteredBitmap(master, filter, 2048)
+                        val cropSrc = VisionImageOptimizer.scaleDownIfNeeded(master, 2048)
+                        val st = VisionImageOptimizer.computeStatsOnly(master, filter)
+                        Tuple8Compat(master, dark, filter, didAuto, cleanedFlag, disp, cropSrc, st)
+                    }
+
+                birthCertOriginalBitmap = decoded
+                birthCertMasterBitmap = masterBmp
                 _birthCertScanState.update {
                     it.copy(
                         loadingImage = false,
-                        selectedBitmap = decoded,
+                        selectedBitmap = dispBmp,
+                        cropSourceBitmap = cropPrev,
+                        filterMode = initialFilter,
+                        autoCleaned = autoCleaned,
+                        hasOriginalBackup = didAutoTransform,
+                        preparedStats = stats,
                         isDarkThemeDetected = isDark,
                         error = null
                     )
@@ -5871,30 +5997,150 @@ class ResultMakerViewModel(
         }
     }
 
-    fun rotateBirthCertImage90() {
-        val current = _birthCertScanState.value.selectedBitmap ?: return
+    private data class Tuple8Compat<A, B, C, D, E, F, G, H>(
+        val a: A,
+        val b: B,
+        val c: C,
+        val d: D,
+        val e: E,
+        val f: F,
+        val g: G,
+        val h: H
+    )
+
+    fun setBirthCertFilterMode(mode: VisionFilterMode) {
         if (_birthCertScanState.value.loadingImage || _birthCertScanState.value.scanning) return
+        val master = birthCertMasterBitmap ?: _birthCertScanState.value.selectedBitmap ?: return
+        _birthCertScanState.update { it.copy(filterMode = mode, error = null) }
         viewModelScope.launch {
-            val rotated = withContext(Dispatchers.Default) {
-                VisionImageOptimizer.rotate90Clockwise(current)
+            val (dispBmp, stats) = withContext(Dispatchers.Default) {
+                val disp = VisionImageOptimizer.buildFilteredBitmap(master, mode, 2048)
+                val st = VisionImageOptimizer.computeStatsOnly(master, mode)
+                disp to st
             }
-            _birthCertScanState.update {
-                it.copy(selectedBitmap = rotated, error = null)
+            _birthCertScanState.update { cur ->
+                if (cur.filterMode == mode) {
+                    cur.copy(selectedBitmap = dispBmp, preparedStats = stats)
+                } else cur
             }
         }
     }
 
+    fun rotateBirthCertImage90() {
+        val currentMaster = birthCertMasterBitmap ?: _birthCertScanState.value.selectedBitmap ?: return
+        if (_birthCertScanState.value.loadingImage || _birthCertScanState.value.scanning) return
+        val filterMode = _birthCertScanState.value.filterMode
+        viewModelScope.launch {
+            val (rotatedMaster, dispBmp, cropPrev, stats) = withContext(Dispatchers.Default) {
+                val r = VisionImageOptimizer.rotate90Clockwise(currentMaster)
+                val disp = VisionImageOptimizer.buildFilteredBitmap(r, filterMode, 2048)
+                val cropSrc = VisionImageOptimizer.scaleDownIfNeeded(r, 2048)
+                val st = VisionImageOptimizer.computeStatsOnly(r, filterMode)
+                Tuple4Compat(r, disp, cropSrc, st)
+            }
+            birthCertMasterBitmap = rotatedMaster
+            _birthCertScanState.update {
+                it.copy(
+                    selectedBitmap = dispBmp,
+                    cropSourceBitmap = cropPrev,
+                    preparedStats = stats,
+                    hasOriginalBackup = true,
+                    autoCleaned = false,
+                    error = null
+                )
+            }
+        }
+    }
+
+    fun applyBirthCertQuadEdit(
+        rotate90Steps: Int,
+        straightenDegrees: Float,
+        cropQuad: NormalizedCropQuad,
+        filterMode: VisionFilterMode
+    ) {
+        val currentMaster = birthCertMasterBitmap ?: _birthCertScanState.value.selectedBitmap ?: return
+        if (_birthCertScanState.value.loadingImage || _birthCertScanState.value.scanning) return
+        _birthCertScanState.update { it.copy(filterMode = filterMode, error = null) }
+        viewModelScope.launch {
+            val (transformedMaster, dispBmp, cropPrev, stats) = withContext(Dispatchers.Default) {
+                val transformed = VisionImageOptimizer.transformQuadBitmap(
+                    src = currentMaster,
+                    rotate90Steps = rotate90Steps,
+                    straightenDegrees = straightenDegrees,
+                    cropQuad = cropQuad
+                )
+                val disp = VisionImageOptimizer.buildFilteredBitmap(transformed, filterMode, 2048)
+                val cropSrc = VisionImageOptimizer.scaleDownIfNeeded(transformed, 2048)
+                val st = VisionImageOptimizer.computeStatsOnly(transformed, filterMode)
+                Tuple4Compat(transformed, disp, cropSrc, st)
+            }
+            birthCertMasterBitmap = transformedMaster
+            _birthCertScanState.update {
+                it.copy(
+                    selectedBitmap = dispBmp,
+                    cropSourceBitmap = cropPrev,
+                    filterMode = filterMode,
+                    preparedStats = stats,
+                    hasOriginalBackup = true,
+                    autoCleaned = false,
+                    error = null
+                )
+            }
+        }
+    }
+
+    fun restoreOriginalBirthCertImage() {
+        val orig = birthCertOriginalBitmap ?: return
+        if (_birthCertScanState.value.loadingImage || _birthCertScanState.value.scanning) return
+        viewModelScope.launch {
+            val (isDark, resetFilter, dispBmp, cropPrev, stats) = withContext(Dispatchers.Default) {
+                val dark = BirthCertPreprocessor.isDarkThemeImage(orig)
+                val filter = if (dark) VisionFilterMode.ORIGINAL else VisionFilterMode.DOCUMENT_CLEAN
+                val disp = VisionImageOptimizer.buildFilteredBitmap(orig, filter, 2048)
+                val cropSrc = VisionImageOptimizer.scaleDownIfNeeded(orig, 2048)
+                val st = VisionImageOptimizer.computeStatsOnly(orig, filter)
+                Tuple5Compat(dark, filter, disp, cropSrc, st)
+            }
+            birthCertMasterBitmap = orig
+            _birthCertScanState.update {
+                it.copy(
+                    selectedBitmap = dispBmp,
+                    cropSourceBitmap = cropPrev,
+                    filterMode = resetFilter,
+                    isDarkThemeDetected = isDark,
+                    preparedStats = stats,
+                    hasOriginalBackup = false,
+                    autoCleaned = false,
+                    error = null
+                )
+            }
+        }
+    }
+
+    private data class Tuple5Compat<A, B, C, D, E>(
+        val first: A,
+        val second: B,
+        val third: C,
+        val fourth: D,
+        val fifth: E
+    )
+
     fun scanBirthCertWithAi(hintNote: String = "") {
-        val bmp = _birthCertScanState.value.selectedBitmap ?: run {
+        val stateSnap = _birthCertScanState.value
+        val scanBmp = birthCertMasterBitmap ?: stateSnap.selectedBitmap ?: run {
             _birthCertScanState.update { it.copy(error = "আগে জন্ম নিবন্ধন সনদের ছবি তুলুন বা নির্বাচন করুন।") }
             return
         }
-        if (_birthCertScanState.value.scanning) return
+        if (stateSnap.scanning) return
         birthCertScanJob?.cancel()
         _birthCertScanState.update { it.copy(scanning = true, error = null) }
         birthCertScanJob = viewModelScope.launch {
             try {
-                val res = aiRepository.analyzeBirthCertificateImage(bmp, hintNote)
+                val res = aiRepository.analyzeBirthCertificateImage(
+                    bitmap = scanBmp,
+                    hintNote = hintNote,
+                    filterMode = stateSnap.filterMode
+                )
                 _birthCertScanState.update {
                     it.copy(
                         scanning = false,
