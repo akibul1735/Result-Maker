@@ -32,6 +32,11 @@ object BlankSheetLocalStore {
                 put(k.toString(), v)
             }
         }
+        val monthWdObj = JSONObject().apply {
+            cfg.monthlyWorkingDays.forEach { (m, v) ->
+                if (v.isNotBlank()) put(m.toString(), v)
+            }
+        }
         val obj = JSONObject().apply {
             if (cfg.subjectKey != null) put("subjectKey", cfg.subjectKey) else put("subjectKeyIsNull", true)
             put("customSubjectTitle", cfg.customSubjectTitle)
@@ -52,6 +57,8 @@ object BlankSheetLocalStore {
             put("includeQrCode", cfg.includeQrCode)
             put("includeBarcode", cfg.includeBarcode)
             put("bottomCodeStyle", cfg.bottomCodeStyle.name)
+            put("hideTermInHeader", cfg.hideTermInHeader)
+            put("monthlyWorkingDays", monthWdObj)
         }
         val encoded = obj.toString()
         val prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -157,6 +164,16 @@ object BlankSheetLocalStore {
                     if (v.isNotBlank()) wdMap[kInt] = v
                 }
             }
+            val monthWdMap = mutableMapOf<Int, String>()
+            o.optJSONObject("monthlyWorkingDays")?.let { mObj ->
+                val keys = mObj.keys()
+                while (keys.hasNext()) {
+                    val kStr = keys.next()
+                    val mInt = kStr.toIntOrNull() ?: continue
+                    val v = mObj.optString(kStr)
+                    if (mInt in 1..12 && v.isNotBlank()) monthWdMap[mInt] = v
+                }
+            }
             val subjectKey = if (o.optBoolean("subjectKeyIsNull", false)) {
                 null
             } else {
@@ -185,7 +202,9 @@ object BlankSheetLocalStore {
                 includeQrCode = o.optBoolean("includeQrCode", fallback.includeQrCode),
                 includeBarcode = o.optBoolean("includeBarcode", fallback.includeBarcode),
                 bottomCodeStyle = runCatching { BlankBottomCodeStyle.valueOf(o.optString("bottomCodeStyle")) }
-                    .getOrDefault(fallback.bottomCodeStyle)
+                    .getOrDefault(fallback.bottomCodeStyle),
+                hideTermInHeader = o.optBoolean("hideTermInHeader", fallback.hideTermInHeader),
+                monthlyWorkingDays = monthWdMap.ifEmpty { fallback.monthlyWorkingDays }
             )
         } catch (_: Exception) {
             fallback

@@ -116,6 +116,11 @@ object MultiPageScanQueue {
         val base = pageResults.first().second
         val warnings = base.warnings.toMutableList()
         val combinedWorkingDays = base.sharedWorkingDaysByTerm.toMutableMap()
+        val combinedMonthWorkingDays = base.monthlyWorkingDays.toMutableMap()
+        val combinedCustomTitles = base.customColumnTitles.toMutableList()
+        var mergedHasRoll = base.hasRollColumn
+        var mergedHasName = base.hasNameColumn
+        var mergedHideTerm = base.hideTermInHeader
 
         val mismatchPages = mutableListOf<String>()
         val mergedRows = mutableListOf<ScannedStudentRow>()
@@ -127,9 +132,25 @@ object MultiPageScanQueue {
                         combinedWorkingDays[term] = valStr
                     }
                 }
+                sheet.monthlyWorkingDays.forEach { (month, valStr) ->
+                    if (valStr.isNotBlank() && combinedMonthWorkingDays[month].isNullOrBlank()) {
+                        combinedMonthWorkingDays[month] = valStr
+                    }
+                }
+                if (combinedCustomTitles.isEmpty() && sheet.customColumnTitles.isNotEmpty()) {
+                    combinedCustomTitles.addAll(sheet.customColumnTitles)
+                }
+                if (sheet.hasRollColumn) mergedHasRoll = true
+                if (sheet.hasNameColumn) mergedHasName = true
+                if (sheet.hideTermInHeader) mergedHideTerm = true
                 val clsDiff = sheet.cls != base.cls
                 val termDiff = base.sheetKind == ClassSheetKind.SINGLE_TERM_MARKS && sheet.term != base.term
-                val subDiff = base.sheetKind != ClassSheetKind.ATTENDANCE_TRAITS &&
+                val isClassLevel = base.sheetKind in setOf(
+                    ClassSheetKind.ATTENDANCE_TRAITS,
+                    ClassSheetKind.MONTHLY_ATTENDANCE,
+                    ClassSheetKind.CUSTOM_FORM
+                )
+                val subDiff = !isClassLevel &&
                     sheet.subKey.isNotBlank() &&
                     base.subKey.isNotBlank() &&
                     sheet.subKey != base.subKey
@@ -139,7 +160,7 @@ object MultiPageScanQueue {
                         if (sheet.sheetKind == ClassSheetKind.SINGLE_TERM_MARKS) {
                             append(" · ${termNameBn(sheet.term)}")
                         }
-                        if (sheet.subKey.isNotBlank() && sheet.sheetKind != ClassSheetKind.ATTENDANCE_TRAITS) {
+                        if (sheet.subKey.isNotBlank() && sheet.sheetKind !in setOf(ClassSheetKind.ATTENDANCE_TRAITS, ClassSheetKind.MONTHLY_ATTENDANCE, ClassSheetKind.CUSTOM_FORM)) {
                             append(" · ${sheet.subKey}")
                         }
                         append(")")
@@ -172,6 +193,11 @@ object MultiPageScanQueue {
             rows = sortedRows,
             warnings = warnings.distinct(),
             sharedWorkingDaysByTerm = combinedWorkingDays,
+            monthlyWorkingDays = combinedMonthWorkingDays,
+            customColumnTitles = combinedCustomTitles,
+            hasRollColumn = mergedHasRoll,
+            hasNameColumn = mergedHasName,
+            hideTermInHeader = mergedHideTerm,
             summary = summary
         )
     }

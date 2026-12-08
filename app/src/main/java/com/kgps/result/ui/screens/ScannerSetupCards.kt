@@ -163,6 +163,8 @@ internal fun ScannerConfigMenuBar(
             ClassSheetKind.SINGLE_TERM_MARKS -> "শ্রেণি · ১ প্রা."
             ClassSheetKind.THREE_TERM_MARKS -> "শ্রেণি · ৩ প্রা."
             ClassSheetKind.ATTENDANCE_TRAITS -> "শ্রেণি · হাজিরা"
+            ClassSheetKind.MONTHLY_ATTENDANCE -> "শ্রেণি · মাসিক"
+            ClassSheetKind.CUSTOM_FORM -> "শ্রেণি · কাস্টম"
             null -> "শ্রেণি তালিকা"
         }
         else -> "একক (১ জন)"
@@ -177,6 +179,14 @@ internal fun ScannerConfigMenuBar(
             val cText = clsHint?.let { classShortBn(it) } ?: "অটো"
             when (sheetKindHint) {
                 ClassSheetKind.ATTENDANCE_TRAITS -> "$cText · উপস্থিতি"
+                ClassSheetKind.MONTHLY_ATTENDANCE -> {
+                    val tText = termHint?.let { "${bn(it.toString())} প্রা." } ?: "প্রান্তিক ছাড়া"
+                    "$cText · $tText · মাসিক"
+                }
+                ClassSheetKind.CUSTOM_FORM -> {
+                    val tText = termHint?.let { "${bn(it.toString())} প্রা." }
+                    if (tText != null) "$cText · $tText · কাস্টম" else "$cText · কাস্টম"
+                }
                 ClassSheetKind.THREE_TERM_MARKS -> "$cText · ৩ প্রা. · ${subLabel ?: "অটো"}"
                 else -> {
                     val tText = termHint?.let { "${bn(it.toString())} প্রা." } ?: "অটো"
@@ -356,7 +366,7 @@ internal fun ScannerConfigMenuBar(
                                     }
 
                                     if (scanMode != "single") {
-                                        // শীটের ধরন (অটো / ১ প্রান্তিক / ৩ প্রান্তিক / উপস্থিতি)
+                                        // শীটের ধরন (অটো / ১ প্রান্তিক / ৩ প্রান্তিক / উপস্থিতি / মাসিক / কাস্টম)
                                         Surface(
                                             color = SlateSurfaceVariant,
                                             border = BorderStroke(1.dp, SlateOutline),
@@ -366,6 +376,7 @@ internal fun ScannerConfigMenuBar(
                                             Row(
                                                 Modifier
                                                     .fillMaxWidth()
+                                                    .horizontalScroll(rememberScrollState())
                                                     .padding(2.dp),
                                                 horizontalArrangement = Arrangement.spacedBy(2.dp)
                                             ) {
@@ -373,7 +384,9 @@ internal fun ScannerConfigMenuBar(
                                                     null to "অটো",
                                                     ClassSheetKind.SINGLE_TERM_MARKS to "১ প্রান্তিক",
                                                     ClassSheetKind.THREE_TERM_MARKS to "৩ প্রান্তিক",
-                                                    ClassSheetKind.ATTENDANCE_TRAITS to "উপস্থিতি"
+                                                    ClassSheetKind.ATTENDANCE_TRAITS to "উপস্থিতি",
+                                                    ClassSheetKind.MONTHLY_ATTENDANCE to "মাসিক",
+                                                    ClassSheetKind.CUSTOM_FORM to "কাস্টম"
                                                 ).forEach { (kindOpt, label) ->
                                                     val isSel = sheetKindHint == kindOpt
                                                     val tagKey = kindOpt?.name?.lowercase() ?: "auto"
@@ -381,7 +394,6 @@ internal fun ScannerConfigMenuBar(
                                                         color = if (isSel) TealPrimary else Color.Transparent,
                                                         shape = RoundedCornerShape(6.dp),
                                                         modifier = Modifier
-                                                            .weight(1f)
                                                             .clickable { onChangeSheetKind(kindOpt) }
                                                             .testTag("scan_kind_${tagKey}_btn")
                                                     ) {
@@ -393,7 +405,7 @@ internal fun ScannerConfigMenuBar(
                                                             textAlign = TextAlign.Center,
                                                             maxLines = 1,
                                                             overflow = TextOverflow.Ellipsis,
-                                                            modifier = Modifier.padding(horizontal = 3.dp, vertical = 5.dp)
+                                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
                                                         )
                                                     }
                                                 }
@@ -405,8 +417,13 @@ internal fun ScannerConfigMenuBar(
                                             termHint = termHint,
                                             subKeyHint = subKeyHint,
                                             permissions = permissions,
-                                            showTerm = sheetKindHint == null || sheetKindHint == ClassSheetKind.SINGLE_TERM_MARKS,
-                                            showSubject = sheetKindHint != ClassSheetKind.ATTENDANCE_TRAITS,
+                                            showTerm = sheetKindHint == null ||
+                                                sheetKindHint == ClassSheetKind.SINGLE_TERM_MARKS ||
+                                                sheetKindHint == ClassSheetKind.MONTHLY_ATTENDANCE ||
+                                                sheetKindHint == ClassSheetKind.CUSTOM_FORM,
+                                            showSubject = sheetKindHint == null ||
+                                                sheetKindHint == ClassSheetKind.SINGLE_TERM_MARKS ||
+                                                sheetKindHint == ClassSheetKind.THREE_TERM_MARKS,
                                             onChangeCls = onChangeCls,
                                             onChangeTerm = onChangeTerm,
                                             onChangeSub = onChangeSub

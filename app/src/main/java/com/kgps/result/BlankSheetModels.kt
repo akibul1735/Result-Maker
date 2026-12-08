@@ -11,6 +11,13 @@ enum class BlankColAlign {
     CENTER
 }
 
+enum class BlankRollNameMode(val labelBn: String) {
+    BOTH("রোল+নাম"),
+    ROLL_ONLY("শুধু রোল"),
+    NAME_ONLY("শুধু নাম"),
+    NONE("নেই")
+}
+
 enum class BlankSheetOrientation(val labelBn: String) {
     PORTRAIT("খাড়া A4"),
     LANDSCAPE("আড়াআড়ি A4")
@@ -60,6 +67,14 @@ enum class BlankSheetPreset(val labelBn: String, val columnIds: List<String>) {
             "T1_PRES", "T1_ACT", "T1_DISC", "T1_COND",
             "T2_PRES", "T2_ACT", "T2_DISC", "T2_COND",
             "T3_PRES", "T3_ACT", "T3_DISC", "T3_COND"
+        )
+    ),
+    MONTHLY_ATTENDANCE(
+        "মাসিক উপস্থিতি",
+        listOf(
+            "ROLL", "NAME",
+            "M_ATT_01", "M_ATT_02", "M_ATT_03", "M_ATT_04", "M_ATT_05",
+            "M_ATT_TOTAL"
         )
     ),
     SINGLE_TERM_ATTENDANCE_TRAITS(
@@ -130,6 +145,39 @@ object BlankSheetCatalog {
         )
     }
 
+    val MONTH_SHORT_NAMES_BN: List<String> = listOf(
+        "জানু", "ফেব", "মার্চ", "এপ্রি", "মে", "জুন",
+        "জুলা", "আগ", "সেপ্টে", "অক্টো", "নভে", "ডিসে"
+    )
+
+    val MONTH_FULL_NAMES_BN: List<String> = listOf(
+        "জানুয়ারি", "ফেব্রুয়ারি", "মার্চ", "এপ্রিল", "মে", "জুন",
+        "জুলাই", "আগস্ট", "সেপ্টেম্বর", "অক্টোবর", "নভেম্বর", "ডিসেম্বর"
+    )
+
+    val MONTHLY_ATTENDANCE_IDS: Set<String> = (1..12).map { m ->
+        "M_ATT_${m.toString().padStart(2, '0')}"
+    }.toSet()
+
+    const val MONTHLY_TOTAL_ID: String = "M_ATT_TOTAL"
+
+    private fun monthlyAttColumns(): List<BlankSheetColumn> = (1..12).map { m ->
+        val mStr = m.toString().padStart(2, '0')
+        val shortName = MONTH_SHORT_NAMES_BN[m - 1]
+        val fullName = MONTH_FULL_NAMES_BN[m - 1]
+        BlankSheetColumn(
+            id = "M_ATT_$mStr",
+            titleBn = "$shortName\nউপস্থিত",
+            widthWeight = 0.85f,
+            pickerLabelBn = fullName
+        )
+    } + BlankSheetColumn(
+        id = MONTHLY_TOTAL_ID,
+        titleBn = "মোট",
+        widthWeight = 0.88f,
+        pickerLabelBn = "মোট উপস্থিত"
+    )
+
     val ALL_COLUMNS: List<BlankSheetColumn> = listOf(
         BlankSheetColumn("ROLL", "রোল", widthWeight = 0.65f, fillWith = BlankColFill.ROLL, align = BlankColAlign.CENTER),
         BlankSheetColumn("NAME", "নাম", widthWeight = 2.35f, fillWith = BlankColFill.NAME, align = BlankColAlign.LEFT),
@@ -143,6 +191,7 @@ object BlankSheetCatalog {
     ) +
         threeTermMarkColsFor(1) + threeTermMarkColsFor(2) + threeTermMarkColsFor(3) +
         threeTermTraitColsFor(1) + threeTermTraitColsFor(2) + threeTermTraitColsFor(3) +
+        monthlyAttColumns() +
         listOf(
             BlankSheetColumn("GRADE", "গ্রেড", widthWeight = 0.78f),
             BlankSheetColumn("GP", "জিপি", widthWeight = 0.72f),
@@ -202,9 +251,113 @@ object BlankSheetCatalog {
     fun hasSingleTermTraitColumns(columns: List<BlankSheetColumn>): Boolean =
         columns.any { it.id in SINGLE_TERM_TRAIT_IDS }
 
+    fun monthColId(month: Int): String = "M_ATT_${month.coerceIn(1, 12).toString().padStart(2, '0')}"
+
+    fun monthFromColId(id: String): Int? {
+        val m = Regex("^M_ATT_(\\d{2})$").matchEntire(id.trim().uppercase()) ?: return null
+        return m.groupValues[1].toIntOrNull()?.takeIf { it in 1..12 }
+    }
+
+    fun isMonthlyAttendanceActive(columns: List<BlankSheetColumn>): Boolean =
+        columns.any { it.id in MONTHLY_ATTENDANCE_IDS || it.id == MONTHLY_TOTAL_ID }
+
+    fun activeMonthlyNumbers(columns: List<BlankSheetColumn>): List<Int> =
+        columns.mapNotNull { monthFromColId(it.id) }.distinct().sorted()
+
+    fun sumActiveMonthWorkingDays(
+        columns: List<BlankSheetColumn>,
+        monthlyWorkingDays: Map<Int, String>
+    ): Int? {
+        val activeMonths = activeMonthlyNumbers(columns)
+        if (activeMonths.isEmpty()) return null
+        var sum = 0
+        var hasAny = false
+        activeMonths.forEach { m ->
+            val digits = fromBn(monthlyWorkingDays[m].orEmpty()).filter { it.isDigit() }
+            val num = digits.toIntOrNull()
+            if (num != null && num > 0) {
+                sum += num
+                hasAny = true
+            }
+        }
+        return if (hasAny) sum else null
+    }
+
+    fun isCustomOnlyForm(columns: List<BlankSheetColumn>): Boolean =
+        !isThreeTermMarksActive(columns) &&
+            !isThreeTermAttendanceTraitsActive(columns) &&
+            !isMonthlyAttendanceActive(columns) &&
+            !isSingleTermAttendanceTraitsActive(columns) &&
+            columns.none { it.compKey != null } &&
+            columns.any { it.isCustom || it.id.startsWith("CUSTOM_") || it.id.startsWith("CUS:") }
+
+    fun rollNameMode(columns: List<BlankSheetColumn>): BlankRollNameMode {
+        val hasRoll = columns.any { it.id == "ROLL" }
+        val hasName = columns.any { it.id == "NAME" }
+        return when {
+            hasRoll && hasName -> BlankRollNameMode.BOTH
+            hasRoll -> BlankRollNameMode.ROLL_ONLY
+            hasName -> BlankRollNameMode.NAME_ONLY
+            else -> BlankRollNameMode.NONE
+        }
+    }
+
+    fun withRollNameMode(
+        columns: List<BlankSheetColumn>,
+        mode: BlankRollNameMode
+    ): List<BlankSheetColumn> {
+        val existingRoll = columns.find { it.id == "ROLL" } ?: byId("ROLL")!!
+        val existingName = columns.find { it.id == "NAME" } ?: byId("NAME")!!
+        val rest = columns.filterNot { it.id == "ROLL" || it.id == "NAME" }
+        return buildList {
+            if (mode == BlankRollNameMode.BOTH || mode == BlankRollNameMode.ROLL_ONLY) {
+                add(existingRoll)
+            }
+            if (mode == BlankRollNameMode.BOTH || mode == BlankRollNameMode.NAME_ONLY) {
+                add(existingName)
+            }
+            addAll(rest)
+        }
+    }
+
+    fun toggleMonthlyColumn(
+        columns: List<BlankSheetColumn>,
+        month: Int
+    ): List<BlankSheetColumn> {
+        val cleanMonth = month.coerceIn(1, 12)
+        val colId = monthColId(cleanMonth)
+        val exists = columns.any { it.id == colId }
+        if (exists) {
+            val remaining = columns.filterNot { it.id == colId }
+            return if (remaining.any { it.id in MONTHLY_ATTENDANCE_IDS }) remaining else columns
+        }
+        val newCol = byId(colId) ?: return columns
+        val insertIdx = columns.indexOfFirst { existing ->
+            val existingMonth = monthFromColId(existing.id)
+            (existingMonth != null && existingMonth > cleanMonth) ||
+                existing.id in setOf(MONTHLY_TOTAL_ID, "REMARK", "SIGN", "GRADE", "GP", "MERIT") ||
+                existing.isCustom
+        }.let { if (it < 0) columns.size else it }
+        return columns.toMutableList().apply { add(insertIdx, newCol) }
+    }
+
+    fun toggleMonthlyTotalColumn(
+        columns: List<BlankSheetColumn>,
+        includeTotal: Boolean
+    ): List<BlankSheetColumn> {
+        val hasTotal = columns.any { it.id == MONTHLY_TOTAL_ID }
+        if (includeTotal && hasTotal) return columns
+        if (!includeTotal) return columns.filterNot { it.id == MONTHLY_TOTAL_ID }
+        val totalCol = byId(MONTHLY_TOTAL_ID) ?: return columns
+        val lastMonthIdx = columns.indexOfLast { it.id in MONTHLY_ATTENDANCE_IDS }
+        val insertIdx = if (lastMonthIdx >= 0) lastMonthIdx + 1 else columns.size
+        return columns.toMutableList().apply { add(insertIdx, totalCol) }
+    }
+
     fun isSingleTermAttendanceTraitsActive(columns: List<BlankSheetColumn>): Boolean =
         !isThreeTermMarksActive(columns) &&
             !isThreeTermAttendanceTraitsActive(columns) &&
+            !isMonthlyAttendanceActive(columns) &&
             columns.none { it.compKey != null } &&
             (hasSingleTermTraitColumns(columns) || columns.any { it.id == "ATT" })
 
@@ -237,8 +390,16 @@ object BlankSheetCatalog {
         isThreeTermMarksActive(current) -> ALL_COLUMNS.filter { col ->
             col.id in setOf("ROLL", "NAME", "GRADE", "GP", "MERIT", "REMARK", "SIGN") || col.id in THREE_TERM_MARK_IDS
         }
+        isMonthlyAttendanceActive(current) -> ALL_COLUMNS.filter { col ->
+            col.id in setOf("ROLL", "NAME", "REMARK", "SIGN") ||
+                col.id in MONTHLY_ATTENDANCE_IDS ||
+                col.id == MONTHLY_TOTAL_ID
+        }
         else -> ALL_COLUMNS.filter { col ->
-            col.id !in THREE_TERM_MARK_IDS && col.id !in THREE_TERM_TRAIT_IDS
+            col.id !in THREE_TERM_MARK_IDS &&
+                col.id !in THREE_TERM_TRAIT_IDS &&
+                col.id !in MONTHLY_ATTENDANCE_IDS &&
+                col.id != MONTHLY_TOTAL_ID
         }
     }
 
@@ -332,26 +493,31 @@ object BlankSheetCatalog {
         cls: Int,
         subjectKey: String?,
         term: Int,
-        columns: List<BlankSheetColumn>
+        columns: List<BlankSheetColumn>,
+        hideTermInHeader: Boolean = false
     ): String {
         val is3TMarks = isThreeTermMarksActive(columns)
         val is3TTraits = isThreeTermAttendanceTraitsActive(columns)
+        val isMonthlyAtt = isMonthlyAttendanceActive(columns)
         val hasAtt = columns.any { it.id == "ATT" }
         val hasSingleTraits = hasSingleTermTraitColumns(columns)
         val hasMarks = columns.any { it.compKey != null }
         val subPart = when {
+            isMonthlyAtt && !hasMarks -> "MATT"
             is3TTraits && !is3TMarks && !hasMarks -> "ATT"
             !is3TTraits && (hasAtt || hasSingleTraits) && !hasMarks -> "ATT"
             !subjectKey.isNullOrBlank() && subjectKey != ALL_SUBJECTS_KEY -> subjectKey
             else -> "GEN"
         }
         val termPart = when {
+            hideTermInHeader && !is3TMarks && !is3TTraits -> "NT"
             is3TMarks || is3TTraits -> "3T"
             term in 1..3 -> "T$term"
             term == 0 -> "ANN"
             else -> "TC"
         }
         val layoutPart = when {
+            isMonthlyAtt && !hasMarks -> "MATT"
             is3TTraits && !is3TMarks -> "TRAITS"
             is3TMarks -> "3MARKS"
             !is3TTraits && hasSingleTraits && !hasMarks -> "TRAITS"
@@ -372,9 +538,13 @@ object BlankSheetCatalog {
         val cols = config.columns.ifEmpty { DEFAULT_COLUMNS }
         val is3TMarks = isThreeTermMarksActive(cols)
         val is3TTraits = isThreeTermAttendanceTraitsActive(cols)
+        val isMonthlyAtt = isMonthlyAttendanceActive(cols)
         val hasMarks = cols.any { it.compKey != null }
+        val isCustomForm = isCustomOnlyForm(cols)
         val hasSingleTraits = hasSingleTermTraitColumns(cols) && !is3TTraits && !hasMarks
-        val hasAttSingle = (cols.any { it.id == "ATT" } || hasSingleTraits) && !is3TTraits && !hasMarks
+        val hasAttSingle = (cols.any { it.id == "ATT" } || hasSingleTraits) && !is3TTraits && !isMonthlyAtt && !hasMarks
+        val hasRoll = cols.any { it.id == "ROLL" }
+        val hasName = cols.any { it.id == "NAME" }
         val primaryCls = config.primarySelectedClass
         val clsLabel = when {
             config.selectedClasses.size > 1 ->
@@ -388,64 +558,100 @@ object BlankSheetCatalog {
 
         val headers = mutableListOf<String>()
         if (!is3TMarks) headers.add("শ্রেণি")
-        headers.addAll(listOf("রোল নম্বর", "শিক্ষার্থীর নাম"))
+        if (hasRoll) headers.add("রোল নম্বর")
+        if (hasName) headers.add("শিক্ষার্থীর নাম")
 
         cols.forEach { col ->
-            when (col.id) {
-                "ROLL", "NAME", "GRADE", "GP", "MERIT", "SIGN" -> {}
-                "TB" -> headers.add("পাঠ্যবই")
-                "ACT" -> headers.add("কাজ")
-                "LANG" -> headers.add("ভাষা")
-                "CT" -> headers.add("অভীক্ষা")
-                "CONT" -> headers.add("ধারাবাহিক")
-                "WR" -> headers.add("লিখিত")
-                "TOTAL" -> headers.add("মোট")
-                "ATT" -> headers.add("${termNameBn(termNum)} - মোট উপস্থিতি")
-                "TRAIT_ACT" -> headers.add("${termNameBn(termNum)} - সহপাঠক্রমিক")
-                "TRAIT_DISC" -> headers.add("${termNameBn(termNum)} - শৃঙ্খলাবোধ")
-                "TRAIT_COND" -> headers.add("${termNameBn(termNum)} - আচরণ")
-                "REMARK" -> headers.add("${termNameBn(termNum)} - শিক্ষকের মন্তব্য")
-                "T1_CONT" -> headers.add("১ম প্রান্তিক - ধারাবাহিক")
-                "T1_WR" -> headers.add("১ম প্রান্তিক - সামষ্টিক")
-                "T1_TOTAL" -> headers.add("১ম প্রান্তিক - মোট")
-                "T2_CONT" -> headers.add("২য় প্রান্তিক - ধারাবাহিক")
-                "T2_WR" -> headers.add("২য় প্রান্তিক - সামষ্টিক")
-                "T2_TOTAL" -> headers.add("২য় প্রান্তিক - মোট")
-                "T3_CONT" -> headers.add("৩য় প্রান্তিক - ধারাবাহিক")
-                "T3_WR" -> headers.add("৩য় প্রান্তিক - সামষ্টিক")
-                "T3_TOTAL" -> headers.add("৩য় প্রান্তিক - মোট")
-                "T1_DAYS" -> headers.add("১ম প্রান্তিক - মোট কার্যদিবস")
-                "T1_PRES" -> headers.add("১ম প্রান্তিক - মোট উপস্থিতি")
-                "T1_ACT" -> headers.add("১ম প্রান্তিক - সহপাঠক্রমিক")
-                "T1_DISC" -> headers.add("১ম প্রান্তিক - শৃঙ্খলাবোধ")
-                "T1_COND" -> headers.add("১ম প্রান্তিক - আচরণ")
-                "T2_DAYS" -> headers.add("২য় প্রান্তিক - মোট কার্যদিবস")
-                "T2_PRES" -> headers.add("২য় প্রান্তিক - মোট উপস্থিতি")
-                "T2_ACT" -> headers.add("২য় প্রান্তিক - সহপাঠক্রমিক")
-                "T2_DISC" -> headers.add("২য় প্রান্তিক - শৃঙ্খলাবোধ")
-                "T2_COND" -> headers.add("২য় প্রান্তিক - আচরণ")
-                "T3_DAYS" -> headers.add("৩য় প্রান্তিক - মোট কার্যদিবস")
-                "T3_PRES" -> headers.add("৩য় প্রান্তিক - মোট উপস্থিতি")
-                "T3_ACT" -> headers.add("৩য় প্রান্তিক - সহপাঠক্রমিক")
-                "T3_DISC" -> headers.add("৩য় প্রান্তিক - শৃঙ্খলাবোধ")
-                "T3_COND" -> headers.add("৩য় প্রান্তিক - আচরণ")
-                else -> if (col.isCustom) {
+            val monthNum = monthFromColId(col.id)
+            when {
+                col.id in setOf("ROLL", "NAME", "GRADE", "GP", "MERIT", "SIGN") -> {}
+                monthNum != null -> {
+                    val mName = MONTH_FULL_NAMES_BN.getOrNull(monthNum - 1) ?: col.pickerLabelBn
+                    headers.add("$mName উপস্থিত")
+                }
+                col.id == MONTHLY_TOTAL_ID -> headers.add("মোট উপস্থিত")
+                col.id == "TB" -> headers.add("পাঠ্যবই")
+                col.id == "ACT" -> headers.add("কাজ")
+                col.id == "LANG" -> headers.add("ভাষা")
+                col.id == "CT" -> headers.add("অভীক্ষা")
+                col.id == "CONT" -> headers.add("ধারাবাহিক")
+                col.id == "WR" -> headers.add("লিখিত")
+                col.id == "TOTAL" -> headers.add("মোট")
+                col.id == "ATT" -> headers.add("${termNameBn(termNum)} - মোট উপস্থিতি")
+                col.id == "TRAIT_ACT" -> headers.add("${termNameBn(termNum)} - সহপাঠক্রমিক")
+                col.id == "TRAIT_DISC" -> headers.add("${termNameBn(termNum)} - শৃঙ্খলাবোধ")
+                col.id == "TRAIT_COND" -> headers.add("${termNameBn(termNum)} - আচরণ")
+                col.id == "REMARK" -> headers.add("${termNameBn(termNum)} - শিক্ষকের মন্তব্য")
+                col.id == "T1_CONT" -> headers.add("১ম প্রান্তিক - ধারাবাহিক")
+                col.id == "T1_WR" -> headers.add("১ম প্রান্তিক - সামষ্টিক")
+                col.id == "T1_TOTAL" -> headers.add("১ম প্রান্তিক - মোট")
+                col.id == "T2_CONT" -> headers.add("২য় প্রান্তিক - ধারাবাহিক")
+                col.id == "T2_WR" -> headers.add("২য় প্রান্তিক - সামষ্টিক")
+                col.id == "T2_TOTAL" -> headers.add("২য় প্রান্তিক - মোট")
+                col.id == "T3_CONT" -> headers.add("৩য় প্রান্তিক - ধারাবাহিক")
+                col.id == "T3_WR" -> headers.add("৩য় প্রান্তিক - সামষ্টিক")
+                col.id == "T3_TOTAL" -> headers.add("৩য় প্রান্তিক - মোট")
+                col.id == "T1_DAYS" -> headers.add("১ম প্রান্তিক - মোট কার্যদিবস")
+                col.id == "T1_PRES" -> headers.add("১ম প্রান্তিক - মোট উপস্থিতি")
+                col.id == "T1_ACT" -> headers.add("১ম প্রান্তিক - সহপাঠক্রমিক")
+                col.id == "T1_DISC" -> headers.add("১ম প্রান্তিক - শৃঙ্খলাবোধ")
+                col.id == "T1_COND" -> headers.add("১ম প্রান্তিক - আচরণ")
+                col.id == "T2_DAYS" -> headers.add("২য় প্রান্তিক - মোট কার্যদিবস")
+                col.id == "T2_PRES" -> headers.add("২য় প্রান্তিক - মোট উপস্থিতি")
+                col.id == "T2_ACT" -> headers.add("২য় প্রান্তিক - সহপাঠক্রমিক")
+                col.id == "T2_DISC" -> headers.add("২য় প্রান্তিক - শৃঙ্খলাবোধ")
+                col.id == "T2_COND" -> headers.add("২য় প্রান্তিক - আচরণ")
+                col.id == "T3_DAYS" -> headers.add("৩য় প্রান্তিক - মোট কার্যদিবস")
+                col.id == "T3_PRES" -> headers.add("৩য় প্রান্তিক - মোট উপস্থিতি")
+                col.id == "T3_ACT" -> headers.add("৩য় প্রান্তিক - সহপাঠক্রমিক")
+                col.id == "T3_DISC" -> headers.add("৩য় প্রান্তিক - শৃঙ্খলাবোধ")
+                col.id == "T3_COND" -> headers.add("৩য় প্রান্তিক - আচরণ")
+                col.isCustom -> {
                     val lbl = if (!col.groupBn.isNullOrBlank()) "${col.groupBn} - ${col.titleBn}" else col.titleBn
                     headers.add(lbl)
                 }
             }
         }
 
-        val effectiveSubLabel = if (is3TTraits || hasAttSingle) "উপস্থিতি ও গুণাবলি (ATT)" else "$subName ($subKeyLabel)"
-        val effectiveMetaSub = if (is3TTraits || hasAttSingle) "উপস্থিতি ও গুণাবলি" else subName
+        val effectiveSubLabel = when {
+            isMonthlyAtt -> "মাসিক উপস্থিতি (MATT)"
+            is3TTraits || hasAttSingle -> "উপস্থিতি ও গুণাবলি (ATT)"
+            isCustomForm -> "${subName.ifBlank { "কাস্টম ফর্ম" }} (CUSTOM)"
+            else -> "$subName ($subKeyLabel)"
+        }
+        val effectiveMetaSub = when {
+            isMonthlyAtt -> if (config.subjectKey == null && config.customSubjectTitle.isNotBlank()) config.customSubjectTitle.trim() else "মাসিক উপস্থিতি"
+            is3TTraits || hasAttSingle -> "উপস্থিতি ও গুণাবলি"
+            else -> subName
+        }
+        val termDisplayLabel = when {
+            config.hideTermInHeader -> "প্রযোজ্য নয়"
+            is3TMarks || is3TTraits -> "৩ প্রান্তিক"
+            else -> termNameBn(termNum)
+        }
 
         return buildString {
-            appendLine("আমি একটি প্রাথমিক বিদ্যালয়ের পূরণকৃত নম্বর/উপস্থিতি ফর্মের ছবি/PDF দিচ্ছি। ছবির সব সারির তথ্য হুবহু পড়ে কেবল একটি ```csv কোড ব্লকের ভেতরে CSV দিন।")
-            appendLine("তথ্য: শ্রেণি: $clsLabel | বিষয়: $effectiveSubLabel | প্রান্তিক: ${if (is3TMarks || is3TTraits) "৩ প্রান্তিক" else termNameBn(termNum)}")
+            appendLine("আমি একটি প্রাথমিক বিদ্যালয়ের পূরণকৃত ফর্মের ছবি/PDF দিচ্ছি। ছবির সব সারির তথ্য হুবহু পড়ে কেবল একটি ```csv কোড ব্লকের ভেতরে CSV দিন।")
+            appendLine("তথ্য: শ্রেণি: $clsLabel | বিষয়: $effectiveSubLabel | প্রান্তিক: $termDisplayLabel")
             appendLine("নিয়ম:")
-            appendLine("১) প্রথম সারিতে মেটা-তথ্য হিসেবে লিখুন: শ্রেণি: ${primaryCls ?: "<ছবি থেকে>"}, বিষয়: $effectiveMetaSub, প্রান্তিক: ${if (is3TMarks || is3TTraits) "৩ প্রান্তিক" else termNameBn(termNum)}")
-            if (is3TTraits || hasAttSingle) {
+            appendLine("১) প্রথম সারিতে মেটা-তথ্য হিসেবে লিখুন: শ্রেণি: ${primaryCls ?: "<ছবি থেকে>"}, বিষয়: $effectiveMetaSub, প্রান্তিক: $termDisplayLabel")
+            if (isMonthlyAtt) {
+                val activeMonths = activeMonthlyNumbers(cols)
+                val wdLine = activeMonths.mapNotNull { m ->
+                    val wd = fromBn(config.monthlyWorkingDays[m].orEmpty()).filter { it.isDigit() }
+                    if (wd.isNotEmpty()) "${MONTH_SHORT_NAMES_BN[m - 1]}: $wd" else null
+                }
+                val sumWd = sumActiveMonthWorkingDays(cols, config.monthlyWorkingDays)
+                if (wdLine.isNotEmpty()) {
+                    appendLine("২) মাসিক কার্যদিবস: ${wdLine.joinToString(", ")}${sumWd?.let { " | মোট: $it দিন" }.orEmpty()}। 'মোট উপস্থিত' কলাম না থাকলে কেবল মাসগুলো দিন।")
+                } else {
+                    appendLine("২) ছবির উপরের কার্যদিবস থাকলে উল্লেখ করুন; আর মোট কলাম ফাঁকা বা অনুপস্থিত থাকলে অনুমান করবেন না।")
+                }
+            } else if (is3TTraits || hasAttSingle) {
                 appendLine("২) ছবির উপরে 'মোট কার্যদিবস' লেখা থাকলে দ্বিতীয় সারিতে 'মোট কার্যদিবস — ১ম প্রান্তিক: <দিন> দিন ...' লিখুন। গুণাবলির (সক্রিয়তা/সহপাঠ, শৃঙ্খলা, আচরণ) ঘরে কেবল ক (উত্তম), খ (সন্তোষজনক) বা গ (উন্নতি প্রয়োজন) দিন।")
+            }
+            if (!hasRoll || !hasName) {
+                appendLine("• দ্রষ্টব্য: এই শিটে ${if (!hasRoll) "রোল কলাম নেই" else ""}${if (!hasRoll && !hasName) " ও " else ""}${if (!hasName) "নাম কলাম নেই" else ""} — টেবিলের ক্রম অনুযায়ী সারি দিন।")
             }
             appendLine("৩) এরপর টেবিলের হেডার হুবহু এই কলামে রাখুন:")
             appendLine(headers.joinToString(","))
@@ -481,7 +687,9 @@ data class BlankSheetConfig(
     val includeBarcode: Boolean = true,
     val bottomCodeStyle: BlankBottomCodeStyle = BlankBottomCodeStyle.THIN_QR,
     val rowFitMode: BlankSheetRowFitMode = BlankSheetRowFitMode.FIXED_ROWS,
-    val autoFitPageCount: Int = 2
+    val autoFitPageCount: Int = 2,
+    val hideTermInHeader: Boolean = false,
+    val monthlyWorkingDays: Map<Int, String> = emptyMap()
 ) {
     val primarySelectedClass: Int?
         get() = when {
@@ -533,10 +741,13 @@ data class BlankSheetPageSpec(
     val qrPayload: String = "",
     val bottomThinQrPayload: String = "",
     val bottomCodeStyle: BlankBottomCodeStyle = BlankBottomCodeStyle.THIN_QR,
-    val barcodeText: String = ""
+    val barcodeText: String = "",
+    val hideTermInHeader: Boolean = false,
+    val monthlyWorkingDays: Map<Int, String> = emptyMap(),
+    val showMonthlyWorkingDaysStrip: Boolean = false
 ) {
     val showSharedWorkingDaysStrip: Boolean
-        get() = sharedWorkingDaysTerms.isNotEmpty()
+        get() = sharedWorkingDaysTerms.isNotEmpty() || showMonthlyWorkingDaysStrip
 }
 
 object BlankSheetPlanner {
@@ -553,11 +764,14 @@ object BlankSheetPlanner {
         val extraBlank = config.extraBlankRowsPerClass.coerceIn(0, 20)
         val isThreeTermMarks = BlankSheetCatalog.isThreeTermMarksActive(safeCols)
         val isThreeTermTraits = BlankSheetCatalog.isThreeTermAttendanceTraitsActive(safeCols)
+        val isMonthlyAttendance = BlankSheetCatalog.isMonthlyAttendanceActive(safeCols)
         val isSingleTermTraits = BlankSheetCatalog.isSingleTermAttendanceTraitsActive(safeCols)
+        val isCustomFormOnly = BlankSheetCatalog.isCustomOnlyForm(safeCols)
         val isClassLevelTraitsOnly = (isThreeTermTraits || isSingleTermTraits) && !isThreeTermMarks && safeCols.none { it.compKey != null }
+        val isClassLevelMonthlyOnly = isMonthlyAttendance && !isThreeTermMarks && safeCols.none { it.compKey != null }
         val hasPerRowDaysCol = safeCols.any { it.id in setOf("T1_DAYS", "T2_DAYS", "T3_DAYS") }
         val hasSingleAttCol = safeCols.any { it.id == "ATT" } || BlankSheetCatalog.hasSingleTermTraitColumns(safeCols)
-        val sharedWorkingDaysTerms = if (config.showSharedWorkingDaysHeader) {
+        val sharedWorkingDaysTerms = if (config.showSharedWorkingDaysHeader && !isMonthlyAttendance) {
             when {
                 isThreeTermTraits && !hasPerRowDaysCol -> listOf(1, 2, 3)
                 !isThreeTermTraits && hasSingleAttCol && config.term in 1..3 -> listOf(config.term)
@@ -566,12 +780,20 @@ object BlankSheetPlanner {
         } else {
             emptyList()
         }
-        val termTitle = if (isThreeTermMarks || isThreeTermTraits) {
-            "৩ প্রান্তিক"
-        } else {
-            BlankSheetCatalog.termLabelFor(config.term, config.customTermTitle)
+        val activeMonthNums = BlankSheetCatalog.activeMonthlyNumbers(safeCols)
+        val cleanMonthlyWd = config.monthlyWorkingDays
+            .filterKeys { it in activeMonthNums }
+            .mapValues { (_, v) -> fromBn(v).filter { it.isDigit() } }
+            .filterValues { it.isNotEmpty() }
+        val showMonthlyStrip = config.showSharedWorkingDaysHeader && isMonthlyAttendance && cleanMonthlyWd.isNotEmpty()
+
+        val termTitle = when {
+            isThreeTermMarks || isThreeTermTraits -> "৩ প্রান্তিক"
+            config.hideTermInHeader -> ""
+            else -> BlankSheetCatalog.termLabelFor(config.term, config.customTermTitle)
         }
-        val isAllSubjects = config.subjectKey == BlankSheetCatalog.ALL_SUBJECTS_KEY && !isClassLevelTraitsOnly
+        val isAllSubjects = config.subjectKey == BlankSheetCatalog.ALL_SUBJECTS_KEY &&
+            !isClassLevelTraitsOnly && !isClassLevelMonthlyOnly && !isCustomFormOnly
 
         val effectiveAllowed = sortClassIds(allowedClassIds, settings)
         val isAllClassesMode = config.selectedClasses.isEmpty() && config.selectedClass == null
@@ -665,6 +887,14 @@ object BlankSheetPlanner {
 
             val subjectPairs: List<Pair<String?, String>> = when {
                 isClassLevelTraitsOnly -> listOf(null to "উপস্থিতি ও গুণাবলি")
+                isClassLevelMonthlyOnly -> {
+                    val customMonthly = if (config.subjectKey == null && config.customSubjectTitle.isNotBlank()) {
+                        config.customSubjectTitle.trim()
+                    } else {
+                        "মাসিক উপস্থিতি"
+                    }
+                    listOf(null to customMonthly)
+                }
                 isAllSubjects -> subjectsFor(cls, "ইসলাম").map { sub ->
                     sub.key to BlankSheetCatalog.shortSubjectTitleForSub(sub)
                 }
@@ -690,6 +920,17 @@ object BlankSheetPlanner {
         }
 
         val totalPages = rawPages.size
+        val effectiveWorkingDaysByTerm = if (isMonthlyAttendance && cleanMonthlyWd.isNotEmpty()) {
+            val sumWd = BlankSheetCatalog.sumActiveMonthWorkingDays(safeCols, cleanMonthlyWd)
+            if (sumWd != null && config.term in 1..3) {
+                config.workingDaysByTerm + (config.term to sumWd.toString())
+            } else {
+                config.workingDaysByTerm
+            }
+        } else {
+            config.workingDaysByTerm
+        }
+
         return rawPages.mapIndexed { idx, raw ->
             val clsShort = classShortBn(raw.cls, settings)
             val baseSpec = BlankSheetPageSpec(
@@ -706,19 +947,23 @@ object BlankSheetPlanner {
                 rowsPerPageCapacity = raw.rowsPerPageCapacity,
                 rows = raw.rows,
                 columns = safeCols,
-                showSubjectMaxInHeader = if (isClassLevelTraitsOnly) false else config.showSubjectMaxInHeader,
+                showSubjectMaxInHeader = if (isClassLevelTraitsOnly || isClassLevelMonthlyOnly) false else config.showSubjectMaxInHeader,
                 subjectKey = raw.subjectKey,
                 numeralStyle = config.numeralStyle,
                 studentCountOnPage = raw.rows.count { it.isStudentRow },
-                isClassLevelForm = isClassLevelTraitsOnly,
+                isClassLevelForm = isClassLevelTraitsOnly || isClassLevelMonthlyOnly,
                 sharedWorkingDaysTerms = sharedWorkingDaysTerms,
-                workingDaysByTerm = config.workingDaysByTerm,
+                workingDaysByTerm = effectiveWorkingDaysByTerm,
                 sheetRefCode = BlankSheetCatalog.buildSheetRefCode(
                     cls = raw.cls,
                     subjectKey = raw.subjectKey,
                     term = config.term,
-                    columns = safeCols
-                )
+                    columns = safeCols,
+                    hideTermInHeader = config.hideTermInHeader && !isThreeTermMarks && !isThreeTermTraits
+                ),
+                hideTermInHeader = config.hideTermInHeader && !isThreeTermMarks && !isThreeTermTraits,
+                monthlyWorkingDays = cleanMonthlyWd,
+                showMonthlyWorkingDaysStrip = showMonthlyStrip
             )
             val meta = SheetQrCodec.fromPageConfig(baseSpec, config.term)
             val thinPayload = SheetQrCodec.encodeThinTemplateQr(meta.templateId)
@@ -734,7 +979,8 @@ object BlankSheetPlanner {
                         subjectKey = raw.subjectKey,
                         term = config.term,
                         columns = safeCols,
-                        templateId = meta.templateId
+                        templateId = meta.templateId,
+                        hideTermInHeader = baseSpec.hideTermInHeader
                     )
                 } else ""
             )

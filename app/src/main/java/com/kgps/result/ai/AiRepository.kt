@@ -418,7 +418,9 @@ enum class ClassSheetImportScope {
 enum class ClassSheetKind(val labelBn: String) {
     SINGLE_TERM_MARKS("১ প্রান্তিক নম্বর"),
     THREE_TERM_MARKS("৩ প্রান্তিক নম্বর"),
-    ATTENDANCE_TRAITS("উপস্থিতি ও গুণাবলি")
+    ATTENDANCE_TRAITS("উপস্থিতি ও গুণাবলি"),
+    MONTHLY_ATTENDANCE("মাসিক উপস্থিতি"),
+    CUSTOM_FORM("কাস্টম ফর্ম")
 }
 
 data class ExtractedClassSheet(
@@ -432,7 +434,13 @@ data class ExtractedClassSheet(
     val scope: ClassSheetImportScope = ClassSheetImportScope.BOTH,
     val sheetKind: ClassSheetKind = ClassSheetKind.SINGLE_TERM_MARKS,
     val sharedWorkingDaysByTerm: Map<Int, String> = emptyMap(),
-    val templateColumnIds: List<String> = emptyList()
+    val templateColumnIds: List<String> = emptyList(),
+    val monthlyWorkingDays: Map<Int, String> = emptyMap(),
+    val sheetTitle: String = "",
+    val customColumnTitles: List<String> = emptyList(),
+    val hasRollColumn: Boolean = true,
+    val hasNameColumn: Boolean = true,
+    val hideTermInHeader: Boolean = false
 )
 
 data class RowValidationReport(
@@ -459,7 +467,10 @@ fun validateScannedStudentRow(
     hasExistingDbName: Boolean = false,
     scope: ClassSheetImportScope = ClassSheetImportScope.BOTH,
     sheetKind: ClassSheetKind = ClassSheetKind.SINGLE_TERM_MARKS,
-    sharedWorkingDaysByTerm: Map<Int, String> = emptyMap()
+    sharedWorkingDaysByTerm: Map<Int, String> = emptyMap(),
+    monthlyWorkingDays: Map<Int, String> = emptyMap(),
+    hasRollColumn: Boolean = true,
+    hasNameColumn: Boolean = true
 ): RowValidationReport = ScanConstraintSolver.validateRow(
     row = row,
     cls = cls,
@@ -468,7 +479,10 @@ fun validateScannedStudentRow(
     hasExistingDbName = hasExistingDbName,
     scope = scope,
     sheetKind = sheetKind,
-    sharedWorkingDaysByTerm = sharedWorkingDaysByTerm
+    sharedWorkingDaysByTerm = sharedWorkingDaysByTerm,
+    monthlyWorkingDays = monthlyWorkingDays,
+    hasRollColumn = hasRollColumn,
+    hasNameColumn = hasNameColumn
 )
 
 data class AiChatReply(
@@ -892,6 +906,45 @@ private fun JSONObject.optCleanString(key: String): String {
     return if (raw.equals("null", ignoreCase = true)) "" else raw
 }
 
+private fun normalizeMonthFromKey(rawKey: String): Int? {
+    val trimmed = rawKey.trim()
+    if (trimmed.isEmpty()) return null
+    val up = trimmed.uppercase()
+    val low = trimmed.lowercase()
+    Regex("^M_ATT_0?(\\d{1,2})$").find(up)?.let { m ->
+        return m.groupValues[1].toIntOrNull()?.takeIf { it in 1..12 }
+    }
+    when (up) {
+        "M1" -> return 1
+        "M2" -> return 2
+        "M3" -> return 3
+        "M4" -> return 4
+        "M5" -> return 5
+        "M6" -> return 6
+        "M7" -> return 7
+        "M8" -> return 8
+        "M9" -> return 9
+        "MA" -> return 10
+        "MB" -> return 11
+        "MC" -> return 12
+    }
+    return when {
+        low.contains("জানু") || low.contains("jan") -> 1
+        low.contains("ফেব") || low.contains("feb") -> 2
+        low.contains("মার্চ") || low.contains("mar") -> 3
+        low.contains("এপ্রি") || low.contains("apr") -> 4
+        low == "মে" || low.startsWith("মে ") || low.startsWith("মে\n") || low.contains("মে উপ") || low.contains("মে হাজিরা") || low == "may" -> 5
+        low.contains("জুন") || low.contains("jun") -> 6
+        low.contains("জুলা") || low.contains("jul") -> 7
+        low.contains("আগ") || low.contains("aug") -> 8
+        low.contains("সেপ্টে") || low.contains("sep") -> 9
+        low.contains("অক্টো") || low.contains("oct") -> 10
+        low.contains("নভে") || low.contains("nov") -> 11
+        low.contains("ডিসে") || low.contains("dec") -> 12
+        else -> null
+    }
+}
+
 private fun normalizeMarkJsonKey(rawKey: String): String? {
     val trimmed = rawKey.trim()
     if (trimmed.isEmpty()) return null
@@ -920,6 +973,19 @@ private fun normalizeMarkJsonKey(rawKey: String): String? {
         return null
     }
 
+    // মাসিক উপস্থিতি ও কাস্টম কলাম
+    if (up == BlankSheetCatalog.MONTHLY_TOTAL_ID || up == "MT" ||
+        low.contains("মোট উপস্থিত") || low.contains("সর্বমোট উপস্থিত")
+    ) {
+        return BlankSheetCatalog.MONTHLY_TOTAL_ID
+    }
+    normalizeMonthFromKey(trimmed)?.let { m ->
+        return BlankSheetCatalog.monthColId(m)
+    }
+    Regex("^CUS[:_](\\d+)$").find(up)?.let { m ->
+        return "CUS_${m.groupValues[1]}"
+    }
+
     return when {
         up in setOf("TB", "TEXTBOOK") || low.contains("পাঠ্যবই") || low == "পাঠ্য" -> "TB"
         up in setOf("ACT", "CLASSWORK", "ACTIVITY") || low == "কাজ" || low.contains("সক্রিয়") || low.contains("সক্রিয়") -> "ACT"
@@ -943,21 +1009,25 @@ internal fun parseExtractedClassSheetJson(
 ): ExtractedClassSheet {
     val refCode = json.optCleanString("refCode").uppercase()
         .ifBlank { qrMeta?.refCode.orEmpty() }
-    val refMatch = Regex("REF\\s*:\\s*C(\\d{1,2})-([A-Z]+)-([A-Z0-9]+)(?:-([A-Z0-9]+))?").find(refCode)
+    val refMatch = Regex("REF\\s*:\\s*C(\\d{1,2})-([A-Z0-9_]+)-([A-Z0-9]+)(?:-([A-Z0-9]+))?").find(refCode)
     val refCls = refMatch?.groupValues?.getOrNull(1)?.toIntOrNull()?.takeIf { it in 1..20 }
     val refSub = refMatch?.groupValues?.getOrNull(2)?.takeIf {
         it.isNotBlank() &&
             it != "ATT" &&
             it != "GEN" &&
+            it != "MATT" &&
+            it != "CUSTOM" &&
             !it.equals("ALL", ignoreCase = true) &&
             !it.equals(BlankSheetCatalog.ALL_SUBJECTS_KEY, ignoreCase = true)
     }
-    val refTerm = when (refMatch?.groupValues?.getOrNull(3)) {
+    val refTermToken = refMatch?.groupValues?.getOrNull(3).orEmpty()
+    val refTerm = when (refTermToken) {
         "T1" -> 1
         "T2" -> 2
         "T3" -> 3
         else -> null
     }
+    val refHideTerm = refTermToken == "NT"
     val refLayout = refMatch?.groupValues?.getOrNull(4).orEmpty()
 
     val qrSub = qrMeta?.subjectKey?.trim()?.takeIf {
@@ -972,7 +1042,10 @@ internal fun parseExtractedClassSheetJson(
     }
 
     val detectedCls = (clsHint ?: qrMeta?.cls ?: refCls ?: json.optInt("cls", 3)).coerceIn(1, 20)
-    val detectedTerm = (termHint ?: qrMeta?.term?.takeIf { it in 1..3 } ?: refTerm ?: json.optInt("term", 1)).coerceIn(1, 3)
+    val hideTerm = json.optBoolean("hideTermInHeader", false) ||
+        qrMeta?.hideTermInHeader == true ||
+        refHideTerm
+    val detectedTerm = (termHint ?: qrMeta?.term?.takeIf { it in 1..3 } ?: refTerm ?: json.optInt("term", 1).takeIf { it in 1..3 } ?: 1).coerceIn(1, 3)
     val rawSub = (qrSub ?: refSub ?: json.optCleanString("subKey")).trim()
     val validSubs = subjectsFor(detectedCls, RELIGIONS.first()).map { it.key }.toSet()
     val normalizedSub = normalizeDetectedSubjectKey(rawSub, detectedCls, validSubs)
@@ -1006,6 +1079,22 @@ internal fun parseExtractedClassSheetJson(
         }
     }
 
+    val monthlyWdObj = json.optJSONObject("monthlyWorkingDays") ?: JSONObject()
+    val parsedMonthlyWorkingDays = linkedMapOf<Int, String>()
+    qrMeta?.monthlyWorkingDays?.forEach { (m, d) ->
+        if (m in 1..12 && d.isNotBlank()) parsedMonthlyWorkingDays[m] = fromBn(d).filter { it.isDigit() }
+    }
+    monthlyWdObj.keys().forEach { k ->
+        val mNum = fromBn(k.trim()).toIntOrNull()?.takeIf { it in 1..12 } ?: normalizeMonthFromKey(k)
+        if (mNum != null) {
+            val cleanWd = fromBn(monthlyWdObj.optCleanString(k)).filter { it.isDigit() }
+                .toIntOrNull()?.takeIf { it in 1..31 }?.toString()
+            if (!cleanWd.isNullOrBlank()) {
+                parsedMonthlyWorkingDays[mNum] = cleanWd
+            }
+        }
+    }
+
     val rawSheetKind = json.optCleanString("sheetKind").uppercase()
     val looksLikeTraitsSheet =
         sheetKindHint == ClassSheetKind.ATTENDANCE_TRAITS ||
@@ -1013,6 +1102,12 @@ internal fun parseExtractedClassSheetJson(
             rawSheetKind == "ATTENDANCE_TRAITS" ||
             refLayout == "TRAITS" ||
             refLayout == "ATT"
+    val looksLikeMonthlyHint =
+        sheetKindHint == ClassSheetKind.MONTHLY_ATTENDANCE ||
+            qrMeta?.sheetKind == ClassSheetKind.MONTHLY_ATTENDANCE ||
+            rawSheetKind == "MONTHLY_ATTENDANCE" ||
+            refLayout == "MATT" ||
+            parsedMonthlyWorkingDays.isNotEmpty()
 
     fun normalizeTraitJsonKey(rawKey: String): String? {
         val trimmed = rawKey.trim()
@@ -1058,6 +1153,15 @@ internal fun parseExtractedClassSheetJson(
         return "${mappedBase}_$termNum"
     }
 
+    val jsonCustomTitlesArr = json.optJSONArray("customColumnTitles")
+    val parsedJsonCustomTitles = if (jsonCustomTitlesArr != null) {
+        (0 until jsonCustomTitlesArr.length()).mapNotNull { i ->
+            jsonCustomTitlesArr.optString(i)?.trim()?.takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) }
+        }
+    } else emptyList()
+    val resolvedCustomTitles = (qrMeta?.customColumnTitles?.takeIf { it.isNotEmpty() } ?: parsedJsonCustomTitles)
+    val resolvedSheetTitle = json.optCleanString("sheetTitle")
+
     val rowsArr = findRowArray(json) ?: JSONArray()
     val rawParsed = (0 until rowsArr.length()).mapNotNull { idx ->
         val obj = rowsArr.optJSONObject(idx) ?: return@mapNotNull null
@@ -1094,14 +1198,19 @@ internal fun parseExtractedClassSheetJson(
                     putTraitValue(salvagedTraitKey, v)
                 } else {
                     val normMark = normalizeMarkJsonKey(k)
-                    when (normMark) {
-                        null -> Unit
-                        "CONT" -> if (promotedCont.isBlank()) promotedCont = fromBn(v)
-                        "TOTAL" -> {
+                    when {
+                        normMark == null -> Unit
+                        normMark == "CONT" -> if (promotedCont.isBlank()) promotedCont = fromBn(v)
+                        normMark == "TOTAL" -> {
                             val numStr = fromBn(v)
                             if (promotedGrand.isBlank()) promotedGrand = numStr
-                            if (isArtSub) marksMap["TOTAL"] = numStr
+                            if (looksLikeMonthlyHint) {
+                                marksMap[BlankSheetCatalog.MONTHLY_TOTAL_ID] = numStr
+                            } else if (isArtSub) {
+                                marksMap["TOTAL"] = numStr
+                            }
                         }
+                        normMark.startsWith("CUS_") -> marksMap[normMark] = v.trim()
                         else -> marksMap[normMark] = fromBn(v)
                     }
                 }
@@ -1127,7 +1236,7 @@ internal fun parseExtractedClassSheetJson(
                     "roll", "name", "remark" -> k.trim().lowercase()
                     "cont", "continuous", "sheetcontinuoustotal" -> "CONT"
                     "grand", "grandtotal", "sheetgrandtotal" -> "GRAND"
-                    else -> up
+                    else -> normalizeMarkJsonKey(k) ?: up
                 }
                 aiIssues[normKey] = reason
             }
@@ -1157,28 +1266,54 @@ internal fun parseExtractedClassSheetJson(
     }
 
     val hasThreeTermKeys = rawParsed.any { r -> r.marksText.keys.any { it.startsWith("T1_") || it.startsWith("T2_") || it.startsWith("T3_") } }
+    val hasMonthlyKeys = rawParsed.any { r ->
+        r.marksText.keys.any { it in BlankSheetCatalog.MONTHLY_ATTENDANCE_IDS || it == BlankSheetCatalog.MONTHLY_TOTAL_ID }
+    } || parsedMonthlyWorkingDays.isNotEmpty()
+    val hasCustomKeys = rawParsed.any { r -> r.marksText.keys.any { it.startsWith("CUS_") } }
+    val hasStandardMarkKeys = rawParsed.any { r ->
+        r.marksText.keys.any { it in setOf("TB", "ACT", "LANG", "CT", "CONT", "WR", "TOTAL") || it.startsWith("T1_") || it.startsWith("T2_") || it.startsWith("T3_") } ||
+            !r.sheetContinuousTotal.isNullOrBlank() ||
+            !r.sheetGrandTotal.isNullOrBlank()
+    }
     val hasTraitKeys = rawParsed.any { it.traitValues.isNotEmpty() } || sharedWorkingDays.isNotEmpty()
 
     val resolvedSheetKind = when {
         sheetKindHint != null -> sheetKindHint
         qrMeta != null -> qrMeta.sheetKind
+        refLayout == "MATT" -> ClassSheetKind.MONTHLY_ATTENDANCE
+        refLayout == "CUSTOM" -> ClassSheetKind.CUSTOM_FORM
         refLayout == "TRAITS" || refLayout == "ATT" -> ClassSheetKind.ATTENDANCE_TRAITS
         refLayout == "3MARKS" -> ClassSheetKind.THREE_TERM_MARKS
+        rawSheetKind == "MONTHLY_ATTENDANCE" -> ClassSheetKind.MONTHLY_ATTENDANCE
+        rawSheetKind == "CUSTOM_FORM" -> ClassSheetKind.CUSTOM_FORM
         rawSheetKind == "THREE_TERM_MARKS" -> ClassSheetKind.THREE_TERM_MARKS
         rawSheetKind == "ATTENDANCE_TRAITS" -> ClassSheetKind.ATTENDANCE_TRAITS
+        hasMonthlyKeys -> ClassSheetKind.MONTHLY_ATTENDANCE
         hasThreeTermKeys -> ClassSheetKind.THREE_TERM_MARKS
-        hasTraitKeys && rawParsed.none { r -> r.marksText.isNotEmpty() || !r.sheetContinuousTotal.isNullOrBlank() || !r.sheetGrandTotal.isNullOrBlank() } ->
-            ClassSheetKind.ATTENDANCE_TRAITS
+        hasCustomKeys && !hasStandardMarkKeys && !hasTraitKeys -> ClassSheetKind.CUSTOM_FORM
+        hasTraitKeys && !hasStandardMarkKeys -> ClassSheetKind.ATTENDANCE_TRAITS
         else -> ClassSheetKind.SINGLE_TERM_MARKS
     }
+
+    // If sheet was promoted to MONTHLY_ATTENDANCE cleanly after parsing, promote any leftover sheetGrandTotal -> M_ATT_TOTAL
+    val normalizedRawParsed = if (resolvedSheetKind == ClassSheetKind.MONTHLY_ATTENDANCE) {
+        rawParsed.map { r ->
+            if (!r.marksText.containsKey(BlankSheetCatalog.MONTHLY_TOTAL_ID) && !r.sheetGrandTotal.isNullOrBlank()) {
+                r.copy(
+                    marksText = r.marksText + (BlankSheetCatalog.MONTHLY_TOTAL_ID to r.sheetGrandTotal),
+                    sheetGrandTotal = null
+                )
+            } else r
+        }
+    } else rawParsed
 
     val metaFound = json.optJSONObject("metaFound")
     val missingMeta = mutableListOf<String>()
     if (clsHint == null && qrMeta == null && refCls == null && metaFound != null && !metaFound.optBoolean("cls", true)) missingMeta.add("শ্রেণি")
-    if (resolvedSheetKind == ClassSheetKind.SINGLE_TERM_MARKS) {
+    if (resolvedSheetKind == ClassSheetKind.SINGLE_TERM_MARKS && !hideTerm) {
         if (termHint == null && qrMeta?.term !in 1..3 && refTerm == null && metaFound != null && !metaFound.optBoolean("term", true)) missingMeta.add("প্রান্তিক")
     }
-    if (resolvedSheetKind != ClassSheetKind.ATTENDANCE_TRAITS) {
+    if (resolvedSheetKind !in setOf(ClassSheetKind.ATTENDANCE_TRAITS, ClassSheetKind.MONTHLY_ATTENDANCE, ClassSheetKind.CUSTOM_FORM)) {
         val qrHasSub = qrSub != null
         if (cleanSubHint == null && !qrHasSub && refSub == null && (metaFound != null && !metaFound.optBoolean("sub", true) || normalizedSub == null)) {
             missingMeta.add("বিষয়")
@@ -1196,11 +1331,23 @@ internal fun parseExtractedClassSheetJson(
     val qrHasWrCol = qrMeta?.columnIds?.any { it == "WR" }
     val qrHasTotalCol = qrMeta?.columnIds?.any { it == "TOTAL" }
 
-    val sheetHasAnyName = rawParsed.any { it.name.isNotBlank() }
-    val sheetHasAnyBreakdown = rawParsed.any { r -> compKeysSet.any { !r.marksText[it].isNullOrBlank() } }
-    val sheetHasAnyCont = sheetHasAnyBreakdown || rawParsed.any { !it.sheetContinuousTotal.isNullOrBlank() }
-    val sheetHasAnyWr = rawParsed.any { !it.marksText["WR"].isNullOrBlank() }
-    val sheetHasAnyGrand = rawParsed.any { !it.sheetGrandTotal.isNullOrBlank() }
+    val sheetHasAnyRoll = normalizedRawParsed.any { it.rollText.isNotBlank() }
+    val sheetHasAnyName = normalizedRawParsed.any { it.name.isNotBlank() }
+    val hasRollColumn = when {
+        qrMeta?.columnIds?.isNotEmpty() == true -> "ROLL" in qrMeta.columnIds
+        resolvedSheetKind in setOf(ClassSheetKind.MONTHLY_ATTENDANCE, ClassSheetKind.CUSTOM_FORM) && normalizedRawParsed.isNotEmpty() -> sheetHasAnyRoll
+        else -> true
+    }
+    val hasNameColumn = when {
+        qrMeta?.columnIds?.isNotEmpty() == true -> "NAME" in qrMeta.columnIds
+        resolvedSheetKind in setOf(ClassSheetKind.MONTHLY_ATTENDANCE, ClassSheetKind.CUSTOM_FORM) && normalizedRawParsed.isNotEmpty() -> sheetHasAnyName
+        else -> true
+    }
+
+    val sheetHasAnyBreakdown = normalizedRawParsed.any { r -> compKeysSet.any { !r.marksText[it].isNullOrBlank() } }
+    val sheetHasAnyCont = sheetHasAnyBreakdown || normalizedRawParsed.any { !it.sheetContinuousTotal.isNullOrBlank() }
+    val sheetHasAnyWr = normalizedRawParsed.any { !it.marksText["WR"].isNullOrBlank() }
+    val sheetHasAnyGrand = normalizedRawParsed.any { !it.sheetGrandTotal.isNullOrBlank() }
 
     val resolvedScope = when {
         resolvedSheetKind != ClassSheetKind.SINGLE_TERM_MARKS -> ClassSheetImportScope.BOTH
@@ -1214,10 +1361,11 @@ internal fun parseExtractedClassSheetJson(
         else -> ClassSheetImportScope.BOTH
     }
 
-    val parsedRows = rawParsed.map { row ->
+    val parsedRows = normalizedRawParsed.map { row ->
         val cleanedIssues = row.aiIssues.filterKeys { key ->
             when {
-                key == "name" && ((qrMeta?.columnIds?.contains("NAME") == false) || (!sheetHasAnyName && row.name.isBlank())) -> false
+                key == "roll" && !hasRollColumn && row.rollText.isBlank() -> false
+                key == "name" && (!hasNameColumn || (!sheetHasAnyName && row.name.isBlank())) -> false
                 resolvedSheetKind == ClassSheetKind.SINGLE_TERM_MARKS && key in compKeysSet && ((qrHasBreakdownCol == false) || (!sheetHasAnyBreakdown && row.marksText[key].isNullOrBlank())) -> false
                 resolvedSheetKind == ClassSheetKind.SINGLE_TERM_MARKS && key == "CONT" && qrHasContCol == false -> false
                 resolvedSheetKind == ClassSheetKind.SINGLE_TERM_MARKS && key == "WR" && qrHasWrCol == false -> false
@@ -1232,7 +1380,10 @@ internal fun parseExtractedClassSheetJson(
             cls = detectedCls,
             subKey = detectedSub,
             scope = resolvedScope,
-            sheetKind = resolvedSheetKind
+            sheetKind = resolvedSheetKind,
+            monthlyWorkingDays = parsedMonthlyWorkingDays,
+            hasRollColumn = hasRollColumn,
+            hasNameColumn = hasNameColumn
         )
     }
 
@@ -1250,6 +1401,10 @@ internal fun parseExtractedClassSheetJson(
                     "${classNameBn(detectedCls)} শ্রেণি · ৩ প্রান্তিক নম্বর — ${bn(parsedRows.size.toString())} জন শনাক্ত।"
                 ClassSheetKind.ATTENDANCE_TRAITS ->
                     "${classNameBn(detectedCls)} শ্রেণি · উপস্থিতি ও গুণাবলি — ${bn(parsedRows.size.toString())} জন শনাক্ত।"
+                ClassSheetKind.MONTHLY_ATTENDANCE ->
+                    "${classNameBn(detectedCls)} শ্রেণি · মাসিক উপস্থিতি${if (hideTerm) "" else " (${termNameBn(detectedTerm)})"} — ${bn(parsedRows.size.toString())} জন শনাক্ত।"
+                ClassSheetKind.CUSTOM_FORM ->
+                    "${classNameBn(detectedCls)} শ্রেণি · ${resolvedSheetTitle.ifBlank { "কাস্টম ফর্ম" }} — ${bn(parsedRows.size.toString())} জন শনাক্ত।"
                 ClassSheetKind.SINGLE_TERM_MARKS -> {
                     val scopeNote = when (resolvedScope) {
                         ClassSheetImportScope.CONT_ONLY -> " · শুধু ধারাবাহিক"
@@ -1266,7 +1421,13 @@ internal fun parseExtractedClassSheetJson(
         scope = resolvedScope,
         sheetKind = resolvedSheetKind,
         sharedWorkingDaysByTerm = sharedWorkingDays,
-        templateColumnIds = qrMeta?.columnIds.orEmpty()
+        templateColumnIds = qrMeta?.columnIds.orEmpty(),
+        monthlyWorkingDays = parsedMonthlyWorkingDays,
+        sheetTitle = resolvedSheetTitle,
+        customColumnTitles = resolvedCustomTitles,
+        hasRollColumn = hasRollColumn,
+        hasNameColumn = hasNameColumn,
+        hideTermInHeader = hideTerm
     )
 }
 
@@ -1695,6 +1856,10 @@ class DirectGeminiAiRepository(
         }
 
         val scopeRule = when {
+            effKindHint == ClassSheetKind.MONTHLY_ATTENDANCE ->
+                "4. মাসিক উপস্থিতি শিট (`MONTHLY_ATTENDANCE`): প্রতিটি মাসের উপস্থিতি `marks`-এ `M_ATT_01` (জানু)..`M_ATT_12` (ডিসে) এবং মোট উপস্থিতি থাকলে `M_ATT_TOTAL` কী-তে দিন (না থাকলে ফাঁকা রাখুন)। উপরের ব্যানার বা হেডারে `(কা: XX)` থাকলে `monthlyWorkingDays`-এ `\"1\":\"22\"` আকারে দিন। রোল বা নাম কলাম না থাকলে জোর করে দেবেন না।"
+            effKindHint == ClassSheetKind.CUSTOM_FORM ->
+                "4. কাস্টম ফর্ম (`CUSTOM_FORM`): উপরের শিরোনাম `sheetTitle`-এ, কলামের শিরোনামগুলো `customColumnTitles`-এ এবং প্রতি সারির ঘরগুলো `marks`-এ `\"CUS_0\"`, `\"CUS_1\"`... কী-তে দিন। রোল/নাম কলাম থাকলে তা পড়ুন।"
             effKindHint == ClassSheetKind.ATTENDANCE_TRAITS ->
                 "4. উপস্থিতি ও গুণাবলি শিট (`ATTENDANCE_TRAITS`): উপরের মোট কার্যদিবস স্ট্রিপ থাকলে `sharedWorkingDays` (`\"1\"`,`\"2\"`,`\"3\"`)-এ দিন, এবং প্রতি সারিতে `traits`-এ `DAYS_t`, `PRES_t`, `ACT_t` (সক্রিয়তা/সহপাঠ), `DISC_t` (শৃঙ্খলা), `COND_t` (আচরণ), `REM_t` (মন্তব্য) দিন (গুণাবলি মান `ক`, `খ` বা `গ`; `marks` দেবেন না)।"
             effKindHint == ClassSheetKind.THREE_TERM_MARKS ->
@@ -1711,15 +1876,21 @@ class DirectGeminiAiRepository(
                 4. ছবির কলাম ও শিরোনাম দেখে সঠিক `sheetKind` বেছে নিন:
                    (ক) "SINGLE_TERM_MARKS": ১ প্রান্তিক নম্বর শিট (পূর্ণাঙ্গ `TB,ACT,LANG,CT,CONT,WR,TOTAL`, সংক্ষিপ্ত `CONT,WR,TOTAL`, শুধু ধারাবাহিক, শুধু সামষ্টিক, অথবা সহজ মোট `TOTAL` + থাকলে `remark`)। কেবল `মোট` থাকলে `sheetGrandTotal` দিন, `CONT`/`WR` অনুমান করবেন না।
                    (খ) "THREE_TERM_MARKS": ৩ প্রান্তিক নম্বর শিট (পাশাপাশি ১ম, ২য়, ৩য় প্রান্তিকের ধারাবাহিক/সামষ্টিক/মোট) → `marks`-এ `"T1_CONT","T1_WR","T1_TOTAL","T2_CONT","T2_WR","T2_TOTAL","T3_CONT","T3_WR","T3_TOTAL"` দিন।
-                   (গ) "ATTENDANCE_TRAITS": উপস্থিতি ও গুণাবলি/হাজিরা শিট → উপরের মোট কার্যদিবস স্ট্রিপ থাকলে `sharedWorkingDays` ও প্রতি সারির `traits`-এ `DAYS_1..3`, `PRES_1..3`, `ACT_1..3`, `DISC_1..3`, `COND_1..3`, `REM_1..3` দিন (গুণাবলি `ক`/`খ`/`গ`)।
+                   (গ) "ATTENDANCE_TRAITS": প্রান্তিকভিত্তিক উপস্থিতি ও গুণাবলি শিট → উপরের মোট কার্যদিবস স্ট্রিপ থাকলে `sharedWorkingDays` ও প্রতি সারির `traits`-এ `DAYS_1..3`, `PRES_1..3`, `ACT_1..3`, `DISC_1..3`, `COND_1..3`, `REM_1..3` দিন (গুণাবলি `ক`/`খ`/`গ`)।
+                   (ঘ) "MONTHLY_ATTENDANCE": মাসভিত্তিক উপস্থিতি শিট (জানুয়ারি..ডিসেম্বর উপস্থিত, মোট উপস্থিত, কার্যদিবস) → `monthlyWorkingDays` ও `marks`-এ `M_ATT_01..M_ATT_12`, `M_ATT_TOTAL` দিন।
+                   (ঙ) "CUSTOM_FORM": কাস্টম কলামযুক্ত ফর্ম → `sheetTitle`, `customColumnTitles` ও `marks`-এ `CUS_0`, `CUS_1`... দিন।
                 """.trimIndent()
         }
         val forcedKindHint = effKindHint?.let { "ফরম্যাট অবশ্যই: ${it.name}" } ?: "ফরম্যাট: ছবি অনুযায়ী স্বয়ংক্রিয়"
         val qrInstructionsBlock = resolvedQr?.let { SheetQrCodec.buildAiPromptInstructions(it) }.orEmpty()
-        val structLine = if (effKindHint == ClassSheetKind.ATTENDANCE_TRAITS) {
-            "উপস্থিতি ও গুণাবলি কাঠামো: কার্যদিবস=DAYS_t, উপস্থিত/উপস্থিতি=PRES_t, সক্রিয়তা/সহপাঠ=ACT_t, শৃঙ্খলা=DISC_t, আচরণ=COND_t, মন্তব্য=REM_t; গুণাবলি মান: ক (উত্তম), খ (সন্তোষজনক), গ (উন্নতি প্রয়োজন)"
-        } else {
-            "বিষয় কাঠামো: $subsInfo"
+        val structLine = when (effKindHint) {
+            ClassSheetKind.ATTENDANCE_TRAITS ->
+                "উপস্থিতি ও গুণাবলি কাঠামো: কার্যদিবস=DAYS_t, উপস্থিত/হাজিরা=PRES_t, সক্রিয়তা/সহপাঠ=ACT_t, শৃঙ্খলা=DISC_t, আচরণ=COND_t, মন্তব্য=REM_t; গুণাবলি মান: ক (উত্তম), খ (সন্তোষজনক), গ (উন্নতি প্রয়োজন)"
+            ClassSheetKind.MONTHLY_ATTENDANCE ->
+                "মাসিক উপস্থিতি কাঠামো: জানুয়ারি=M_ATT_01 .. ডিসেম্বর=M_ATT_12, মোট=M_ATT_TOTAL; প্রতিটি মাসের কার্যদিবস পেলে monthlyWorkingDays (\"1\"..\"12\") দিন"
+            ClassSheetKind.CUSTOM_FORM ->
+                "কাস্টম ফর্ম কাঠামো: প্রতিটি কাস্টম কলাম ক্রমানুসারে `CUS_0`, `CUS_1`, ... এবং শিরোনাম `customColumnTitles`-এ দিন"
+            else -> "বিষয় কাঠামো: $subsInfo"
         }
         val dynamicSchemaJson = SheetQrCodec.buildDynamicRowJsonSchema(
             meta = resolvedQr,
@@ -1732,7 +1903,10 @@ class DirectGeminiAiRepository(
 
         val prompt = buildString {
             appendLine("বাংলাদেশ প্রাথমিক শ্রেণি-ফর্ম/নম্বরপত্র OCR। নিচের ফুটারে `REF:C...` কোড বা উপরের ব্যানার ও কলাম পড়ে সব সারির তথ্য শুধু JSON-এ দিন।")
-            appendLine("ইঙ্গিত: শ্রেণি=${effClsHint ?: "ছবি_থেকে_শনাক্ত(1-20)"}, প্রান্তিক=${effTermHint ?: "ছবি_থেকে_শনাক্ত(1-3)"}, বিষয়=${if (effKindHint == ClassSheetKind.ATTENDANCE_TRAITS) "উপস্থিতি ও গুণাবলি (প্রযোজ্য নয়)" else effSubHint ?: "ছবি_থেকে_শনাক্ত"}, $forcedKindHint, নোট=${cleanNote.ifBlank { "নেই" }}")
+            val subjectLabelForHint = if (effKindHint in setOf(ClassSheetKind.ATTENDANCE_TRAITS, ClassSheetKind.MONTHLY_ATTENDANCE, ClassSheetKind.CUSTOM_FORM)) {
+                "প্রযোজ্য নয়"
+            } else effSubHint ?: "ছবি_থেকে_শনাক্ত"
+            appendLine("ইঙ্গিত: শ্রেণি=${effClsHint ?: "ছবি_থেকে_শনাক্ত(1-20)"}, প্রান্তিক=${effTermHint ?: "ছবি_থেকে_শনাক্ত(1-3)"}, বিষয়=$subjectLabelForHint, $forcedKindHint, নোট=${cleanNote.ifBlank { "নেই" }}")
             if (qrInstructionsBlock.isNotBlank()) {
                 appendLine(qrInstructionsBlock)
             }
@@ -1742,7 +1916,7 @@ class DirectGeminiAiRepository(
             appendLine("2. CT ঘরে \"০৬+০৭=১৩/২=০৭\" থাকলে \"=\" পরের গড় মান (\"7\") ও `rawNotes`-এ সংক্ষেপে লিখুন।")
             appendLine("3. `A`/`অনু` থাকলে \"0\" ও `rawNotes`-এ \"অনুপস্থিত (A)\"; ফাঁকা ঘর \"\"। গ্রেড/জিপি/স্বাক্ষর কলাম বাদ দিন।")
             appendLine(scopeRule)
-            appendLine("5. টেবিলে মুদ্রিত প্রতিটি শিক্ষার্থীর সারি (`roll` ও থাকলে `name`) অবশ্যই `rows`-এ রাখুন, এমনকি তাদের নম্বর ঘরগুলো ফাঁকা থাকলেও (`marks:{}`)। যে ঘরগুলোতে কোনো নম্বর বা লেখা নেই, সেগুলোর ফাঁকা কী (`\"\"`) বাদ দিয়ে JSON সংক্ষিপ্ত রাখুন। `refCode`-এ ফুটারে `REF:...` পেলে সেটি দিন, নাহলে \"${resolvedQr?.refCode.orEmpty()}\"।")
+            appendLine("5. টেবিলে মুদ্রিত প্রতিটি শিক্ষার্থীর সারি (থাকলে `roll` ও `name`) অবশ্যই `rows`-এ রাখুন, এমনকি তাদের মান ফাঁকা থাকলেও (`marks:{}`)। যে ঘরগুলোতে কোনো মান নেই, সেগুলোর ফাঁকা কী (`\"\"`) বাদ দিয়ে JSON সংক্ষিপ্ত রাখুন। `refCode`-এ ফুটারে `REF:...` পেলে সেটি দিন, নাহলে \"${resolvedQr?.refCode.orEmpty()}\"।")
             appendLine("6. ছবিতে আসলে কোনো লেখা/সংখ্যা অস্পষ্ট হলে তবেই `uncertainFields`-এ কারণ দিন। `metaFound`-এ শ্রেণি/প্রান্তিক/বিষয় পেলে true দিন।")
             append("JSON: $dynamicSchemaJson")
         }
@@ -1836,9 +2010,11 @@ class DirectGeminiAiRepository(
             appendLine("2. `CLASS_SHEET` হলে `sheetKind`:")
             appendLine("   - \"SINGLE_TERM_MARKS\": ১ প্রান্তিক নম্বর (রোল, নাম, `TB,ACT,LANG,CT,CONT,WR,TOTAL`)।")
             appendLine("   - \"THREE_TERM_MARKS\": ৩ প্রান্তিক নম্বর (`T1_CONT,T1_WR,T1_TOTAL .. T3_TOTAL`)।")
-            appendLine("   - \"ATTENDANCE_TRAITS\": উপস্থিতি ও গুণাবলি শিট (যেমন: রোল, নাম, উপস্থিত/উপস্থিতি, সক্রিয়তা/সহপাঠ, শৃঙ্খলা, আচরণ — ১ প্রান্তিক বা ৩ প্রান্তিক)। উপরের মোট কার্যদিবস থাকলে `sharedWorkingDays` ও প্রতি সারির `traits`-এ `DAYS_t, PRES_t, ACT_t, DISC_t, COND_t, REM_t` দিন (গুণাবলি `ক`/`খ`/`গ`, `marks` `{}` রাখুন)।")
+            appendLine("   - \"ATTENDANCE_TRAITS\": উপস্থিতি ও গুণাবলি শিট (`DAYS_t, PRES_t, ACT_t, DISC_t, COND_t, REM_t`)।")
+            appendLine("   - \"MONTHLY_ATTENDANCE\": মাসিক উপস্থিতি শিট (`monthlyWorkingDays` + `marks`-এ `M_ATT_01..12`, `M_ATT_TOTAL`)।")
+            appendLine("   - \"CUSTOM_FORM\": কাস্টম কলাম ফর্ম (`sheetTitle`, `customColumnTitles` + `marks`-এ `CUS_0`, `CUS_1`...)।")
             appendLine("3. টেবিলে মুদ্রিত প্রতিটি শিক্ষার্থীর সারি (`roll` ও থাকলে `name`) অবশ্যই `rows`-এ রাখুন, এমনকি তাদের নম্বর ঘরগুলো ফাঁকা থাকলেও (`marks:{}`)। ফাঁকা ঘরগুলোর অপ্রয়োজনীয় `\"\"` কী বাদ দিয়ে JSON সংক্ষিপ্ত রাখুন।")
-            append("JSON স্কিমা: {\"scanMode\":\"CLASS_SHEET\",\"sheetKind\":\"SINGLE_TERM_MARKS\",\"refCode\":\"\",\"cls\":3,\"term\":1,\"subKey\":\"MATH\",\"metaFound\":{\"cls\":true,\"term\":true,\"sub\":true},\"sharedWorkingDays\":{\"1\":\"\",\"2\":\"\",\"3\":\"\"},\"summary\":\"\",\"warnings\":[],\"rows\":[{\"roll\":\"1\",\"name\":\"\",\"marks\":{\"TB\":\"\",\"ACT\":\"\",\"LANG\":\"\",\"CT\":\"\",\"WR\":\"\",\"T1_CONT\":\"\",\"T1_WR\":\"\"},\"sheetContinuousTotal\":\"\",\"sheetGrandTotal\":\"\",\"remark\":\"\",\"traits\":{\"PRES_1\":\"\",\"ACT_1\":\"\",\"DISC_1\":\"\",\"COND_1\":\"\",\"REM_1\":\"\"},\"rawNotes\":\"\",\"uncertainFields\":{}}],\"student\":{\"name\":\"\",\"cls\":3,\"roll\":1,\"guardian\":\"\",\"religion\":\"ইসলাম\"},\"marks\":[],\"attendanceAndTraits\":{\"days\":\"\",\"present\":\"\",\"act\":\"\",\"disc\":\"\",\"cond\":\"\",\"remark\":\"\"},\"uncertainNotes\":[]}")
+            append("JSON স্কিমা: {\"scanMode\":\"CLASS_SHEET\",\"sheetKind\":\"SINGLE_TERM_MARKS\",\"refCode\":\"\",\"sheetTitle\":\"\",\"cls\":3,\"term\":1,\"subKey\":\"MATH\",\"metaFound\":{\"cls\":true,\"term\":true,\"sub\":true},\"sharedWorkingDays\":{\"1\":\"\",\"2\":\"\",\"3\":\"\"},\"monthlyWorkingDays\":{},\"customColumnTitles\":[],\"summary\":\"\",\"warnings\":[],\"rows\":[{\"roll\":\"1\",\"name\":\"\",\"marks\":{\"TB\":\"\",\"ACT\":\"\",\"LANG\":\"\",\"CT\":\"\",\"WR\":\"\",\"M_ATT_01\":\"\",\"M_ATT_TOTAL\":\"\",\"CUS_0\":\"\"},\"sheetContinuousTotal\":\"\",\"sheetGrandTotal\":\"\",\"remark\":\"\",\"traits\":{\"PRES_1\":\"\",\"ACT_1\":\"\",\"DISC_1\":\"\",\"COND_1\":\"\",\"REM_1\":\"\"},\"rawNotes\":\"\",\"uncertainFields\":{}}],\"student\":{\"name\":\"\",\"cls\":3,\"roll\":1,\"guardian\":\"\",\"religion\":\"ইসলাম\"},\"marks\":[],\"attendanceAndTraits\":{\"days\":\"\",\"present\":\"\",\"act\":\"\",\"disc\":\"\",\"cond\":\"\",\"remark\":\"\"},\"uncertainNotes\":[]}")
         }
 
         val payload = buildVisionJsonPayload(encoded.base64, prompt, maxOutputTokens = 8192)
@@ -2758,6 +2934,78 @@ class PlaceholderAiRepository : AiRepository {
                 scope = ClassSheetImportScope.BOTH,
                 sheetKind = ClassSheetKind.ATTENDANCE_TRAITS,
                 sharedWorkingDaysByTerm = mapOf(1 to "62", 2 to "65")
+            )
+        }
+        if (resolvedKind == ClassSheetKind.MONTHLY_ATTENDANCE) {
+            val monthWd = mapOf(1 to "22", 2 to "20", 3 to "21", 4 to "18", 5 to "10")
+            val rowsMonthly = listOf(
+                ScannedStudentRow(
+                    rollText = "1",
+                    name = "আরিয়ান ইসলাম খালিদ",
+                    marksText = mapOf(
+                        "M_ATT_01" to "20", "M_ATT_02" to "19", "M_ATT_03" to "21",
+                        "M_ATT_04" to "17", "M_ATT_05" to "9"
+                    )
+                ),
+                ScannedStudentRow(
+                    rollText = "2",
+                    name = "খাদিজা তুল কুবরা",
+                    marksText = mapOf(
+                        "M_ATT_01" to "18", "M_ATT_02" to "20", "M_ATT_03" to "19",
+                        "M_ATT_04" to "16", "M_ATT_05" to "10", "M_ATT_TOTAL" to "80"
+                    ),
+                    aiIssues = mapOf("M_ATT_04" to "হাতের লেখা কিছুটা অস্পষ্ট")
+                )
+            ).map {
+                ScanConstraintSolver.reconcileInterdependencies(
+                    row = it,
+                    cls = cls,
+                    subKey = sub,
+                    scope = ClassSheetImportScope.BOTH,
+                    sheetKind = ClassSheetKind.MONTHLY_ATTENDANCE,
+                    monthlyWorkingDays = monthWd
+                )
+            }
+            return ExtractedClassSheet(
+                cls = cls,
+                term = term,
+                subKey = sub,
+                summary = "[নমুনা] মাসিক উপস্থিতি প্রিভিউ (মোট কার্যদিবস: ৯১ দিন)।",
+                warnings = listOf("এটি একটি নমুনা স্ক্যান — রোল ১-এর 'মোট' স্বয়ংক্রিয়ভাবে যোগ হয়েছে।"),
+                rows = rowsMonthly,
+                isSample = true,
+                scope = ClassSheetImportScope.BOTH,
+                sheetKind = ClassSheetKind.MONTHLY_ATTENDANCE,
+                monthlyWorkingDays = monthWd,
+                templateColumnIds = listOf("ROLL", "NAME", "M_ATT_01", "M_ATT_02", "M_ATT_03", "M_ATT_04", "M_ATT_05", "M_ATT_TOTAL")
+            )
+        }
+        if (resolvedKind == ClassSheetKind.CUSTOM_FORM) {
+            val rowsCustom = listOf(
+                ScannedStudentRow(
+                    rollText = "1",
+                    name = "আরিয়ান ইসলাম খালিদ",
+                    marksText = mapOf("CUS_0" to "হ্যাঁ", "CUS_1" to "১২"),
+                    remark = "সক্রিয়"
+                ),
+                ScannedStudentRow(
+                    rollText = "2",
+                    name = "খাদিজা তুল কুবরা",
+                    marksText = mapOf("CUS_0" to "হ্যাঁ", "CUS_1" to "১০")
+                )
+            )
+            return ExtractedClassSheet(
+                cls = cls,
+                term = term,
+                subKey = sub,
+                summary = "[নমুনা] কাস্টম ফর্ম প্রিভিউ।",
+                warnings = listOf("এটি একটি নমুনা কাস্টম ফর্ম।"),
+                rows = rowsCustom,
+                isSample = true,
+                scope = ClassSheetImportScope.BOTH,
+                sheetKind = ClassSheetKind.CUSTOM_FORM,
+                sheetTitle = "কাস্টম মূল্যায়ন ফর্ম",
+                customColumnTitles = listOf("বাড়ির কাজ", "বই পড়া")
             )
         }
 

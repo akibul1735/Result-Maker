@@ -551,6 +551,9 @@ class ResultMakerViewModel(
     private val _aiState = MutableStateFlow(AiAssistantState())
     val aiState: StateFlow<AiAssistantState> = _aiState.asStateFlow()
 
+    private val _savedCustomForms = MutableStateFlow(CustomFormLocalStore.loadRecords(appContext))
+    val savedCustomForms: StateFlow<List<SavedCustomFormRecord>> = _savedCustomForms.asStateFlow()
+
     private val _draftingRemarkTerm = MutableStateFlow<Int?>(null)
     val draftingRemarkTerm: StateFlow<Int?> = _draftingRemarkTerm.asStateFlow()
 
@@ -813,6 +816,9 @@ class ResultMakerViewModel(
                         (evt.area == LocalDataArea.SIGNATURES || evt.area == LocalDataArea.ADMIT_CARD)
                     ) {
                         _signatureVersion.value = _signatureVersion.value + 1
+                    }
+                    if (evt is LocalDataEvent.AreaChanged && evt.area == LocalDataArea.CUSTOM_FORMS) {
+                        _savedCustomForms.value = CustomFormLocalStore.loadRecords(appContext)
                     }
                     val triggersSync = evt !is LocalDataEvent.AreaChanged || evt.area.triggersAutoSync
                     if (triggersSync && modularDriveSyncJob?.isActive == true) {
@@ -2379,6 +2385,7 @@ class ResultMakerViewModel(
                 withContext(Dispatchers.IO) {
                     Repo.restoreExtraBackupSections(appContext, bundle, replaceToolUsage = true)
                 }
+                _savedCustomForms.value = CustomFormLocalStore.loadRecords(appContext)
                 val snap = RestoredSchoolSnapshot(
                     students = bundle.students,
                     settings = bundle.settings,
@@ -4590,7 +4597,8 @@ class ResultMakerViewModel(
         _aiState.update { st ->
             val current = st.classSheetResult ?: return@update st
             val safeCls = cls.coerceIn(1, 20)
-            val safeTerm = term.coerceIn(1, 3)
+            val nextHideTerm = term <= 0
+            val safeTerm = if (nextHideTerm) current.term.coerceIn(1, 3) else term.coerceIn(1, 3)
             val hasWritten = (subjectsFor(safeCls, RELIGIONS.first()).find { it.key == subKey }?.written ?: 0) > 0
             val nextScope = if (!hasWritten && current.scope == ClassSheetImportScope.WR_ONLY) {
                 ClassSheetImportScope.BOTH
@@ -4599,7 +4607,16 @@ class ResultMakerViewModel(
             }
             val nextRows = if (safeCls != current.cls || subKey != current.subKey || nextScope != current.scope) {
                 current.rows.map { r ->
-                    ScanConstraintSolver.reconcileInterdependencies(r, safeCls, subKey, nextScope, current.sheetKind)
+                    ScanConstraintSolver.reconcileInterdependencies(
+                        row = r,
+                        cls = safeCls,
+                        subKey = subKey,
+                        scope = nextScope,
+                        sheetKind = current.sheetKind,
+                        monthlyWorkingDays = current.monthlyWorkingDays,
+                        hasRollColumn = current.hasRollColumn,
+                        hasNameColumn = current.hasNameColumn
+                    )
                 }
             } else {
                 current.rows
@@ -4610,6 +4627,7 @@ class ResultMakerViewModel(
                     term = safeTerm,
                     subKey = subKey,
                     scope = nextScope,
+                    hideTermInHeader = nextHideTerm,
                     rows = nextRows
                 )
             )
@@ -4627,7 +4645,16 @@ class ResultMakerViewModel(
                 else -> newScope
             }
             val nextRows = current.rows.map { r ->
-                ScanConstraintSolver.reconcileInterdependencies(r, current.cls, current.subKey, safeScope, current.sheetKind)
+                ScanConstraintSolver.reconcileInterdependencies(
+                    row = r,
+                    cls = current.cls,
+                    subKey = current.subKey,
+                    scope = safeScope,
+                    sheetKind = current.sheetKind,
+                    monthlyWorkingDays = current.monthlyWorkingDays,
+                    hasRollColumn = current.hasRollColumn,
+                    hasNameColumn = current.hasNameColumn
+                )
             }
             st.copy(classSheetResult = current.copy(scope = safeScope, rows = nextRows))
         }
@@ -4639,7 +4666,16 @@ class ResultMakerViewModel(
             if (current.sheetKind == newKind) return@update st
             val safeScope = if (newKind != ClassSheetKind.SINGLE_TERM_MARKS) ClassSheetImportScope.BOTH else current.scope
             val nextRows = current.rows.map { r ->
-                ScanConstraintSolver.reconcileInterdependencies(r, current.cls, current.subKey, safeScope, newKind)
+                ScanConstraintSolver.reconcileInterdependencies(
+                    row = r,
+                    cls = current.cls,
+                    subKey = current.subKey,
+                    scope = safeScope,
+                    sheetKind = newKind,
+                    monthlyWorkingDays = current.monthlyWorkingDays,
+                    hasRollColumn = current.hasRollColumn,
+                    hasNameColumn = current.hasNameColumn
+                )
             }
             st.copy(
                 classSheetResult = current.copy(
@@ -4660,6 +4696,31 @@ class ResultMakerViewModel(
                 if (cleaned.isEmpty()) remove(safeTerm) else put(safeTerm, cleaned)
             }
             st.copy(classSheetResult = current.copy(sharedWorkingDaysByTerm = nextMap))
+        }
+    }
+
+    fun updateClassSheetMonthWorkingDays(month: Int, rawDays: String) {
+        _aiState.update { st ->
+            val current = st.classSheetResult ?: return@update st
+            val safeMonth = month.coerceIn(1, 12)
+            val cleaned = fromBn(rawDays).filter { it.isDigit() }
+                .toIntOrNull()?.coerceIn(0, 31)?.takeIf { it > 0 }?.toString().orEmpty()
+            val nextMap = current.monthlyWorkingDays.toMutableMap().apply {
+                if (cleaned.isEmpty()) remove(safeMonth) else put(safeMonth, cleaned)
+            }
+            val nextRows = current.rows.map { r ->
+                ScanConstraintSolver.reconcileInterdependencies(
+                    row = r,
+                    cls = current.cls,
+                    subKey = current.subKey,
+                    scope = current.scope,
+                    sheetKind = current.sheetKind,
+                    monthlyWorkingDays = nextMap,
+                    hasRollColumn = current.hasRollColumn,
+                    hasNameColumn = current.hasNameColumn
+                )
+            }
+            st.copy(classSheetResult = current.copy(monthlyWorkingDays = nextMap, rows = nextRows))
         }
     }
 
@@ -4768,6 +4829,15 @@ class ResultMakerViewModel(
                                     nextDeduced.remove("WR")
                                     nextResolved.remove("WR")
                                 }
+                                // মাসিক উপস্থিতিতে কোনো মাস এডিট করলে আগের অনুমিত মোট মুছে পুনরায় যোগ করুন
+                                if (current.sheetKind == ClassSheetKind.MONTHLY_ATTENDANCE &&
+                                    editedKey in BlankSheetCatalog.MONTHLY_ATTENDANCE_IDS &&
+                                    BlankSheetCatalog.MONTHLY_TOTAL_ID in nextDeduced
+                                ) {
+                                    nextMarks = nextMarks.toMutableMap().apply { remove(BlankSheetCatalog.MONTHLY_TOTAL_ID) }
+                                    nextDeduced.remove(BlankSheetCatalog.MONTHLY_TOTAL_ID)
+                                    nextResolved.remove(BlankSheetCatalog.MONTHLY_TOTAL_ID)
+                                }
                             }
                         }
                     }
@@ -4793,11 +4863,14 @@ class ResultMakerViewModel(
                     )
                     if (editedKey != null) {
                         ScanConstraintSolver.reconcileInterdependencies(
-                            updatedRow,
-                            current.cls,
-                            current.subKey,
-                            current.scope,
-                            current.sheetKind
+                            row = updatedRow,
+                            cls = current.cls,
+                            subKey = current.subKey,
+                            scope = current.scope,
+                            sheetKind = current.sheetKind,
+                            monthlyWorkingDays = current.monthlyWorkingDays,
+                            hasRollColumn = current.hasRollColumn,
+                            hasNameColumn = current.hasNameColumn
                         )
                     } else {
                         updatedRow
@@ -4813,7 +4886,7 @@ class ResultMakerViewModel(
             val current = st.classSheetResult ?: return@update st
             val maxRoll = current.rows.mapNotNull { fromBn(it.rollText.trim()).toIntOrNull() }.maxOrNull() ?: 0
             val newRow = ScannedStudentRow(
-                rollText = (maxRoll + 1).toString(),
+                rollText = if (current.hasRollColumn) (maxRoll + 1).toString() else "",
                 name = "",
                 marksText = emptyMap()
             )
@@ -4837,9 +4910,11 @@ class ResultMakerViewModel(
             val extraTraits = (1..3).flatMap { t ->
                 listOf("DAYS_$t", "PRES_$t", "ACT_$t", "DISC_$t", "COND_$t", "REM_$t")
             }
+            val extraMonthly = BlankSheetCatalog.MONTHLY_ATTENDANCE_IDS + BlankSheetCatalog.MONTHLY_TOTAL_ID
+            val extraCustom = (0 until 15).map { "CUS_$it" }
             val baseVerifyKeys = setOf(
                 "roll", "name", "remark", "TB", "ACT", "LANG", "CT", "WR", "TOTAL", "CONT", "GRAND", "arithmetic"
-            ) + extraThreeTerm + extraTraits
+            ) + extraThreeTerm + extraTraits + extraMonthly + extraCustom
             val nextRows = current.rows.map { r ->
                 val allKeys = r.aiIssues.keys + baseVerifyKeys
                 r.copy(resolvedFields = r.resolvedFields + allKeys)
@@ -4852,7 +4927,103 @@ class ResultMakerViewModel(
         _aiState.update { it.copy(classSheetResult = null) }
     }
 
-    fun commitScannedClassSheet() {
+    private fun findExistingStudentIndex(list: List<Student>, cls: Int, roll: Int?, name: String): Int {
+        if (roll != null && roll > 0) {
+            val byRoll = list.indexOfFirst { it.cls == cls && it.roll == roll }
+            if (byRoll >= 0) return byRoll
+        }
+        val normName = Repo.normalizeStudentNameForDup(name)
+        if (normName.isNotEmpty()) {
+            val byName = list.indexOfFirst { it.cls == cls && Repo.normalizeStudentNameForDup(it.name) == normName }
+            if (byName >= 0) return byName
+        }
+        return -1
+    }
+
+    fun syncCustomFormToResultCard(recordId: String) {
+        val record = CustomFormLocalStore.loadRecords(appContext).find { it.id == recordId } ?: run {
+            showMessage("সংরক্ষিত ফর্মটি খুঁজে পাওয়া যায়নি")
+            return
+        }
+        val school = activeSchool.value ?: return
+        val perm = school.permissionsFor(currentUserId)
+        val cls = record.cls.coerceIn(1, 20)
+        val term = record.term
+        if (term !in 1..3) {
+            showMessage("রিজাল্ট কার্ডে নিতে হলে প্রান্তিক (১ম–৩য়) নির্ধারিত থাকতে হবে")
+            return
+        }
+        if (!perm.canAccessClass(cls) || !perm.canEditAttendance) {
+            showMessage("এই শ্রেণির রিজাল্ট কার্ডে উপস্থিতি আপডেটের অনুমতি আপনার নেই")
+            return
+        }
+
+        val prevList = students.value
+        val out = prevList.toMutableList()
+        var updatedCount = 0
+
+        record.rows.forEach { row ->
+            val pos = when {
+                !row.studentId.isNullOrBlank() -> out.indexOfFirst { it.id == row.studentId }.takeIf { it >= 0 }
+                    ?: findExistingStudentIndex(out, cls, row.roll, row.name)
+                else -> findExistingStudentIndex(out, cls, row.roll, row.name)
+            }
+            if (pos < 0) return@forEach
+
+            val monthTotal = row.totalPresent ?: run {
+                val monthNums = BlankSheetCatalog.MONTHLY_ATTENDANCE_IDS
+                    .mapNotNull { k -> fromBn(row.values[k].orEmpty()).toDoubleOrNull() }
+                if (monthNums.isNotEmpty()) monthNums.sum().toInt() else null
+            }
+            val base = out[pos]
+            val nextX = base.x.toMutableMap()
+            var modified = false
+            if (monthTotal != null) {
+                nextX["PRES_$term"] = monthTotal.toString()
+                modified = true
+            }
+            record.termWorkingDays?.takeIf { it > 0 }?.let { wd ->
+                nextX["DAYS_$term"] = wd.toString()
+                modified = true
+            }
+            if (!modified) return@forEach
+
+            val candidate = base.copy(x = nextX)
+            val safe = if (school.isAdmin(currentUserId)) {
+                StudentAuditHelper.stampForSave(candidate = candidate, existing = base, canManageStudents = true)
+            } else {
+                sanitizeStudentForPermissions(candidate, base, perm)
+            }
+            if (safe != null && safe != base) {
+                out[pos] = safe
+                updatedCount++
+            }
+        }
+
+        if (updatedCount == 0) {
+            showMessage("রিজাল্ট কার্ডে মিলিয়ে আপডেট করার মতো কোনো শিক্ষার্থী পাওয়া যায়নি")
+            return
+        }
+
+        viewModelScope.launch {
+            cloudRepo.syncBatchStudents(school.id, prevList, out, deleteRemoved = false)
+                .onSuccess {
+                    _savedCustomForms.value = CustomFormLocalStore.markSyncedToResultCard(appContext, record.id)
+                    _selectedClass.value = cls
+                    showMessage("রিজাল্ট কার্ডে (${termNameBn(term)}) ${bn(updatedCount.toString())} জন শিক্ষার্থীর উপস্থিতি আপডেট হয়েছে")
+                }
+                .onFailure { e ->
+                    showMessage(friendlyFirestoreErrorMessage(e))
+                }
+        }
+    }
+
+    fun deleteCustomFormRecord(recordId: String) {
+        _savedCustomForms.value = CustomFormLocalStore.deleteRecord(appContext, recordId)
+        showMessage("সংরক্ষিত ফর্ম মুছে ফেলা হয়েছে")
+    }
+
+    fun commitScannedClassSheet(alsoSyncToResultCard: Boolean = false) {
         val sheet = _aiState.value.classSheetResult ?: return
         val school = activeSchool.value ?: return
         if (_aiState.value.savingClassSheet) return
@@ -4866,14 +5037,20 @@ class ResultMakerViewModel(
             showMessage("এই শ্রেণিতে (${classNameBn(cls, settings.value)}) ডেটা সংরক্ষণের অনুমতি আপনার নেই")
             return
         }
-        if (sheet.sheetKind == ClassSheetKind.ATTENDANCE_TRAITS) {
-            if (!perm.canEditAttendance) {
-                showMessage("উপস্থিতি ও গুণাবলি পরিবর্তনের অনুমতি আপনার নেই")
-                return
+        when (sheet.sheetKind) {
+            ClassSheetKind.ATTENDANCE_TRAITS, ClassSheetKind.MONTHLY_ATTENDANCE -> {
+                if (!perm.canEditAttendance) {
+                    showMessage("উপস্থিতি ও গুণাবলি পরিবর্তনের অনুমতি আপনার নেই")
+                    return
+                }
             }
-        } else if (!perm.canEditSubject(subKey)) {
-            showMessage("এই বিষয়ে নম্বর পরিবর্তনের অনুমতি আপনার নেই")
-            return
+            ClassSheetKind.CUSTOM_FORM -> Unit
+            else -> {
+                if (!perm.canEditSubject(subKey)) {
+                    showMessage("এই বিষয়ে নম্বর পরিবর্তনের অনুমতি আপনার নেই")
+                    return
+                }
+            }
         }
 
         val selectedRows = sheet.rows.filter { it.selected }
@@ -4887,7 +5064,8 @@ class ResultMakerViewModel(
         val duplicates = rollCounts.filterValues { it > 1 }.keys
         val hasHardError = selectedRows.any { row ->
             val rInt = fromBn(row.rollText.trim()).toIntOrNull()
-            val hasDbName = rInt != null && prevList.any { it.cls == cls && it.roll == rInt && it.name.isNotBlank() }
+            val matchedIdx = findExistingStudentIndex(prevList, cls, rInt, row.name)
+            val hasDbName = matchedIdx >= 0 && prevList[matchedIdx].name.isNotBlank()
             validateScannedStudentRow(
                 row = row,
                 cls = cls,
@@ -4896,11 +5074,182 @@ class ResultMakerViewModel(
                 hasExistingDbName = hasDbName,
                 scope = sheet.scope,
                 sheetKind = sheet.sheetKind,
-                sharedWorkingDaysByTerm = sheet.sharedWorkingDaysByTerm
+                sharedWorkingDaysByTerm = sheet.sharedWorkingDaysByTerm,
+                monthlyWorkingDays = sheet.monthlyWorkingDays,
+                hasRollColumn = sheet.hasRollColumn,
+                hasNameColumn = sheet.hasNameColumn
             ).hasHardError
         }
         if (hasHardError) {
             showMessage("লাল চিহ্নিত ত্রুটিপূর্ণ ঘরগুলো ঠিক করে আবার সংরক্ষণ করুন")
+            return
+        }
+
+        if (sheet.sheetKind == ClassSheetKind.MONTHLY_ATTENDANCE || sheet.sheetKind == ClassSheetKind.CUSTOM_FORM) {
+            val discoveredKeys = linkedSetOf<String>()
+            sheet.templateColumnIds.forEach { cid ->
+                when {
+                    cid in BlankSheetCatalog.MONTHLY_ATTENDANCE_IDS || cid == BlankSheetCatalog.MONTHLY_TOTAL_ID -> discoveredKeys.add(cid)
+                    cid.startsWith("CUS:") -> discoveredKeys.add("CUS_" + cid.removePrefix("CUS:"))
+                }
+            }
+            selectedRows.forEach { row ->
+                row.marksText.keys.forEach { k ->
+                    if (k in BlankSheetCatalog.MONTHLY_ATTENDANCE_IDS || k == BlankSheetCatalog.MONTHLY_TOTAL_ID || k.startsWith("CUS_")) {
+                        discoveredKeys.add(k)
+                    }
+                }
+            }
+            if (sheet.sheetKind == ClassSheetKind.MONTHLY_ATTENDANCE) {
+                sheet.monthlyWorkingDays.keys.sorted().forEach { m ->
+                    discoveredKeys.add(BlankSheetCatalog.monthColId(m))
+                }
+                if (discoveredKeys.any { it in BlankSheetCatalog.MONTHLY_ATTENDANCE_IDS }) {
+                    discoveredKeys.add(BlankSheetCatalog.MONTHLY_TOTAL_ID)
+                }
+            }
+
+            val monthCols = discoveredKeys
+                .filter { it in BlankSheetCatalog.MONTHLY_ATTENDANCE_IDS }
+                .sorted()
+            val customCols = discoveredKeys
+                .filter { it.startsWith("CUS_") }
+                .sortedBy { it.removePrefix("CUS_").toIntOrNull() ?: Int.MAX_VALUE }
+            val otherCols = discoveredKeys.filter {
+                it !in BlankSheetCatalog.MONTHLY_ATTENDANCE_IDS &&
+                    it != BlankSheetCatalog.MONTHLY_TOTAL_ID &&
+                    !it.startsWith("CUS_")
+            }
+
+            val activeMonthWorkingDaysSum = monthCols.sumOf { mk ->
+                val m = BlankSheetCatalog.monthFromColId(mk) ?: return@sumOf 0
+                fromBn(sheet.monthlyWorkingDays[m].orEmpty()).toIntOrNull()?.takeIf { it > 0 } ?: 0
+            }.takeIf { it > 0 }
+
+            val savedCols = buildList {
+                monthCols.forEach { mk ->
+                    val m = BlankSheetCatalog.monthFromColId(mk) ?: return@forEach
+                    val wd = fromBn(sheet.monthlyWorkingDays[m].orEmpty()).toIntOrNull()?.takeIf { it > 0 }
+                    add(SavedFormColumn(id = mk, label = "${BlankSheetCatalog.MONTH_FULL_NAMES_BN[m - 1]} উপস্থিত", workingDays = wd))
+                }
+                if (BlankSheetCatalog.MONTHLY_TOTAL_ID in discoveredKeys) {
+                    add(SavedFormColumn(id = BlankSheetCatalog.MONTHLY_TOTAL_ID, label = "মোট উপস্থিত", workingDays = activeMonthWorkingDaysSum))
+                }
+                customCols.forEach { ck ->
+                    val idx = ck.removePrefix("CUS_").toIntOrNull()
+                    val title = idx?.let { sheet.customColumnTitles.getOrNull(it) }?.takeIf { it.isNotBlank() }
+                        ?: "কলাম ${(idx ?: 0) + 1}"
+                    add(SavedFormColumn(id = ck, label = title))
+                }
+                otherCols.forEach { ok ->
+                    add(SavedFormColumn(id = ok, label = ok))
+                }
+            }
+
+            val out = prevList.toMutableList()
+            var syncedStudentCount = 0
+
+            val savedRows = selectedRows.mapIndexed { idx, row ->
+                val rollNum = fromBn(row.rollText.trim()).toIntOrNull()?.takeIf { it > 0 }
+                val matchedIdx = findExistingStudentIndex(out, cls, rollNum, row.name)
+                val matched = if (matchedIdx >= 0) out[matchedIdx] else null
+
+                val values = linkedMapOf<String, String>()
+                row.marksText.forEach { (k, v) ->
+                    if (v.isNotBlank()) values[k] = v.trim()
+                }
+                var computedTotal: Int? = fromBn(values[BlankSheetCatalog.MONTHLY_TOTAL_ID].orEmpty())
+                    .toDoubleOrNull()?.let { kotlin.math.round(it).toInt() }
+                if (sheet.sheetKind == ClassSheetKind.MONTHLY_ATTENDANCE) {
+                    val monthNums = monthCols.mapNotNull { mk ->
+                        fromBn(values[mk].orEmpty()).toDoubleOrNull()
+                    }
+                    if (computedTotal == null && monthNums.isNotEmpty()) {
+                        computedTotal = kotlin.math.round(monthNums.sum()).toInt()
+                        values[BlankSheetCatalog.MONTHLY_TOTAL_ID] = computedTotal.toString()
+                    }
+                }
+                if (row.remark.isNotBlank()) {
+                    values["REMARK"] = row.remark.trim()
+                }
+
+                if (alsoSyncToResultCard && sheet.sheetKind == ClassSheetKind.MONTHLY_ATTENDANCE && matched != null && matchedIdx >= 0 && perm.canEditAttendance) {
+                    val nextX = matched.x.toMutableMap()
+                    var mod = false
+                    if (computedTotal != null) {
+                        nextX["PRES_$term"] = computedTotal.toString()
+                        mod = true
+                    }
+                    if (activeMonthWorkingDaysSum != null) {
+                        nextX["DAYS_$term"] = activeMonthWorkingDaysSum.toString()
+                        mod = true
+                    }
+                    if (mod) {
+                        val candidate = matched.copy(x = nextX)
+                        val safe = if (school.isAdmin(currentUserId)) {
+                            StudentAuditHelper.stampForSave(candidate = candidate, existing = matched, canManageStudents = true)
+                        } else {
+                            sanitizeStudentForPermissions(candidate, matched, perm)
+                        }
+                        if (safe != null && safe != matched) {
+                            out[matchedIdx] = safe
+                            syncedStudentCount++
+                        }
+                    }
+                }
+
+                val effectiveName = if (matched != null && matched.name.isNotBlank() && !row.useScannedNameForExisting) {
+                    matched.name
+                } else {
+                    row.name.trim().ifBlank { matched?.name.orEmpty() }
+                }
+
+                SavedCustomFormRow(
+                    rowKey = matched?.id ?: rollNum?.let { "roll_$it" } ?: "row_${idx + 1}",
+                    studentId = matched?.id,
+                    roll = rollNum ?: matched?.roll,
+                    name = effectiveName,
+                    values = values,
+                    totalPresent = computedTotal
+                )
+            }
+
+            val effectiveTerm = if (sheet.hideTermInHeader) -1 else term
+            val recordTitle = sheet.sheetTitle.ifBlank {
+                if (sheet.sheetKind == ClassSheetKind.MONTHLY_ATTENDANCE) "মাসিক উপস্থিতি" else "কাস্টম ফর্ম"
+            }
+            val record = SavedCustomFormRecord(
+                id = "${cls}_${effectiveTerm}_${sheet.sheetKind.name}_${System.currentTimeMillis()}",
+                cls = cls,
+                term = effectiveTerm,
+                titleBn = recordTitle,
+                sheetKindName = sheet.sheetKind.name,
+                columns = savedCols,
+                termWorkingDays = activeMonthWorkingDaysSum,
+                rows = savedRows,
+                syncedToResultCardAtMs = if (alsoSyncToResultCard && syncedStudentCount > 0) System.currentTimeMillis() else null
+            )
+
+            _savedCustomForms.value = CustomFormLocalStore.upsertRecord(appContext, record)
+
+            if (alsoSyncToResultCard && syncedStudentCount > 0) {
+                _aiState.update { it.copy(savingClassSheet = true) }
+                viewModelScope.launch {
+                    cloudRepo.syncBatchStudents(school.id, prevList, out, deleteRemoved = false)
+                        .onSuccess {
+                            _selectedClass.value = cls
+                            _aiState.update { it.copy(savingClassSheet = false, classSheetResult = null) }
+                            showMessage("আলাদা জমা ও রিজাল্ট কার্ডে (${bn(syncedStudentCount.toString())} জন) সংরক্ষিত হয়েছে")
+                        }
+                        .onFailure { e ->
+                            _aiState.update { it.copy(savingClassSheet = false) }
+                            showMessage("ফর্ম আলাদা জমা হয়েছে, তবে রিজাল্ট কার্ড সিঙ্ক ব্যর্থ: ${friendlyFirestoreErrorMessage(e)}")
+                        }
+                }
+            } else {
+                _aiState.update { it.copy(classSheetResult = null) }
+                showMessage("$recordTitle আলাদা জমা হয়েছে (${bn(savedRows.size.toString())} জন) — ফাঁকা ফর্মের 'জমা' থেকে দেখতে পারবেন")
+            }
             return
         }
 
@@ -4996,6 +5345,7 @@ class ResultMakerViewModel(
                     }
                 }
 
+                ClassSheetKind.MONTHLY_ATTENDANCE, ClassSheetKind.CUSTOM_FORM -> Unit
                 ClassSheetKind.SINGLE_TERM_MARKS -> {
                     val hasBreakdown = compKeys.any { !row.marksText[it]?.trim().isNullOrEmpty() }
                     val isGrandTotalOnly = !isArt &&

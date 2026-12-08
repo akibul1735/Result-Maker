@@ -1,5 +1,6 @@
 package com.kgps.result.ai
 
+import com.kgps.result.BlankSheetCatalog
 import com.kgps.result.RELIGIONS
 import com.kgps.result.bn
 import com.kgps.result.fmtEn
@@ -59,8 +60,61 @@ object ScanConstraintSolver {
         cls: Int,
         subKey: String,
         scope: ClassSheetImportScope = ClassSheetImportScope.BOTH,
-        sheetKind: ClassSheetKind = ClassSheetKind.SINGLE_TERM_MARKS
+        sheetKind: ClassSheetKind = ClassSheetKind.SINGLE_TERM_MARKS,
+        monthlyWorkingDays: Map<Int, String> = emptyMap(),
+        @Suppress("UNUSED_PARAMETER") hasRollColumn: Boolean = true,
+        @Suppress("UNUSED_PARAMETER") hasNameColumn: Boolean = true
     ): ScannedStudentRow {
+        if (sheetKind == ClassSheetKind.MONTHLY_ATTENDANCE) {
+            val marks = row.marksText.toMutableMap()
+            val resolved = row.resolvedFields.toMutableSet()
+            val deduced = row.deducedFields.toMutableMap()
+            val aiIssuesNorm = row.aiIssues.entries.associate { (k, v) -> normalizeIssueKey(k) to v }
+
+            var monthSum = 0.0
+            var anyMonthVal = false
+            (1..12).forEach { m ->
+                val mKey = BlankSheetCatalog.monthColId(m)
+                val raw = marks[mKey]?.trim().orEmpty()
+                if (raw.isNotEmpty()) {
+                    val clean = fromBn(raw)
+                    marks[mKey] = clean
+                    val n = clean.toDoubleOrNull()
+                    val isUncertain = aiIssuesNorm.containsKey(mKey) && mKey !in resolved
+                    val maxWd = fromBn(monthlyWorkingDays[m].orEmpty()).toIntOrNull() ?: 31
+                    if (n != null && n >= -0.001 && n <= maxWd.toDouble() + 0.001 && !isUncertain) {
+                        monthSum += n
+                        anyMonthVal = true
+                    }
+                }
+            }
+
+            val totalKey = BlankSheetCatalog.MONTHLY_TOTAL_ID
+            val rawTotal = marks[totalKey]?.trim().orEmpty().let { fromBn(it) }
+            if (rawTotal.isNotEmpty()) marks[totalKey] = rawTotal
+            val isTotalUncertain = aiIssuesNorm.containsKey(totalKey) && totalKey !in resolved
+            val validExistingTotal = rawTotal.toDoubleOrNull()?.takeIf { it >= -0.001 && !isTotalUncertain }
+
+            if (anyMonthVal && validExistingTotal == null && totalKey !in resolved) {
+                val formatted = fmtEn(monthSum)
+                marks[totalKey] = formatted
+                resolved.add(totalKey)
+                deduced[totalKey] = "মাসগুলোর যোগফল = ${bn(formatted)}"
+            }
+            return row.copy(
+                marksText = marks,
+                resolvedFields = resolved,
+                deducedFields = deduced
+            )
+        }
+
+        if (sheetKind == ClassSheetKind.CUSTOM_FORM) {
+            val marks = row.marksText.mapValues { (k, v) ->
+                if (k.startsWith("CUS_")) v.trim() else v
+            }
+            return row.copy(marksText = marks)
+        }
+
         if (sheetKind == ClassSheetKind.ATTENDANCE_TRAITS) {
             val normalizedTraits = row.traitValues.toMutableMap()
             (1..3).forEach { t ->
@@ -349,7 +403,10 @@ object ScanConstraintSolver {
         hasExistingDbName: Boolean = false,
         scope: ClassSheetImportScope = ClassSheetImportScope.BOTH,
         sheetKind: ClassSheetKind = ClassSheetKind.SINGLE_TERM_MARKS,
-        sharedWorkingDaysByTerm: Map<Int, String> = emptyMap()
+        sharedWorkingDaysByTerm: Map<Int, String> = emptyMap(),
+        monthlyWorkingDays: Map<Int, String> = emptyMap(),
+        hasRollColumn: Boolean = true,
+        hasNameColumn: Boolean = true
     ): RowValidationReport {
         val hard = mutableMapOf<String, String>()
         val warn = mutableMapOf<String, String>()
@@ -358,10 +415,45 @@ object ScanConstraintSolver {
 
         val rollClean = fromBn(row.rollText.trim())
         val rollNum = rollClean.toIntOrNull()
-        if (rollClean.isBlank() || rollNum == null || rollNum <= 0) {
-            hard["roll"] = "সঠিক রোল লিখুন (১, ২, ৩...)"
-        } else if (rollNum in duplicateRolls) {
-            hard["roll"] = "রোল ${bn(rollNum.toString())} একাধিক সারিতে আছে"
+        val rollRequired = hasRollColumn ||
+            (sheetKind != ClassSheetKind.MONTHLY_ATTENDANCE && sheetKind != ClassSheetKind.CUSTOM_FORM)
+        if (rollRequired) {
+            if (rollClean.isBlank() || rollNum == null || rollNum <= 0) {
+                hard["roll"] = "সঠিক রোল লিখুন (১, ২, ৩...)"
+            } else if (rollNum in duplicateRolls) {
+                hard["roll"] = "রোল ${bn(rollNum.toString())} একাধিক সারিতে আছে"
+            }
+        } else if (rollClean.isNotBlank()) {
+            if (rollNum == null || rollNum <= 0) {
+                hard["roll"] = "সঠিক রোল লিখুন (১, ২, ৩...)"
+            } else if (rollNum in duplicateRolls) {
+                hard["roll"] = "রোল ${bn(rollNum.toString())} একাধিক সারিতে আছে"
+            }
+        }
+
+        if (sheetKind == ClassSheetKind.MONTHLY_ATTENDANCE) {
+            return validateMonthlyAttendanceRow(
+                row = row,
+                aiNorm = aiNorm,
+                dbNameActive = dbNameActive,
+                hard = hard,
+                warn = warn,
+                monthlyWorkingDays = monthlyWorkingDays,
+                hasRollColumn = hasRollColumn,
+                hasNameColumn = hasNameColumn
+            )
+        }
+
+        if (sheetKind == ClassSheetKind.CUSTOM_FORM) {
+            return validateCustomFormRow(
+                row = row,
+                aiNorm = aiNorm,
+                dbNameActive = dbNameActive,
+                hard = hard,
+                warn = warn,
+                hasRollColumn = hasRollColumn,
+                hasNameColumn = hasNameColumn
+            )
         }
 
         if (sheetKind == ClassSheetKind.ATTENDANCE_TRAITS) {
@@ -880,6 +972,196 @@ object ScanConstraintSolver {
                     v.isEmpty() -> FieldConfidence.NEUTRAL
                     else -> FieldConfidence.SURE
                 }
+            }
+        }
+
+        return RowValidationReport(
+            hardErrors = hard,
+            uncertainWarnings = warn,
+            arithmeticWarning = null,
+            calculatedContinuous = null,
+            calculatedGrandTotal = null,
+            fieldConfidences = confidences,
+            mismatchFields = emptySet(),
+            quickFixes = emptyList(),
+            isSummaryOnlyMode = true
+        )
+    }
+
+    private fun validateMonthlyAttendanceRow(
+        row: ScannedStudentRow,
+        aiNorm: Map<String, String>,
+        dbNameActive: Boolean,
+        hard: MutableMap<String, String>,
+        warn: MutableMap<String, String>,
+        monthlyWorkingDays: Map<Int, String>,
+        hasRollColumn: Boolean,
+        hasNameColumn: Boolean
+    ): RowValidationReport {
+        aiNorm.forEach { (field, reason) ->
+            if (field == "roll" && !hasRollColumn && row.rollText.isBlank()) return@forEach
+            if (field == "name" && (!hasNameColumn || dbNameActive || row.name.isBlank())) return@forEach
+            if (field !in row.resolvedFields) {
+                warn[field] = reason.ifBlank { "লেখা অস্পষ্ট — যাচাই করুন" }
+            }
+        }
+
+        val confidences = mutableMapOf<String, FieldConfidence>()
+        confidences["roll"] = when {
+            "roll" in hard || "roll" in warn -> FieldConfidence.SUSPECT
+            !hasRollColumn && row.rollText.isBlank() -> FieldConfidence.NEUTRAL
+            else -> FieldConfidence.SURE
+        }
+        confidences["name"] = when {
+            "name" in hard || "name" in warn -> FieldConfidence.SUSPECT
+            !hasNameColumn && row.name.isBlank() -> FieldConfidence.NEUTRAL
+            !dbNameActive && row.name.isBlank() -> FieldConfidence.NEUTRAL
+            else -> FieldConfidence.SURE
+        }
+        confidences["remark"] = when {
+            "remark" in warn -> FieldConfidence.SUSPECT
+            row.remark.isBlank() -> FieldConfidence.NEUTRAL
+            else -> FieldConfidence.SURE
+        }
+
+        val activeMonthNums = ((1..12).filter { m ->
+            monthlyWorkingDays[m]?.isNotBlank() == true ||
+                row.marksText.containsKey(BlankSheetCatalog.monthColId(m)) ||
+                aiNorm.containsKey(BlankSheetCatalog.monthColId(m))
+        }).distinct().sorted()
+
+        var calcSum = 0.0
+        var hasAnyMonth = false
+        var workingDaysSum = 0
+
+        activeMonthNums.forEach { m ->
+            val mKey = BlankSheetCatalog.monthColId(m)
+            val wd = fromBn(monthlyWorkingDays[m].orEmpty()).toIntOrNull()?.takeIf { it in 1..31 }
+            if (wd != null) workingDaysSum += wd
+            val raw = row.marksText[mKey]?.trim().orEmpty()
+            if (raw.isEmpty()) {
+                confidences[mKey] = if (mKey in warn) FieldConfidence.SUSPECT else FieldConfidence.NEUTRAL
+            } else {
+                val n = fromBn(raw).toDoubleOrNull()
+                if (n == null || n < 0.0 || n > 31.0) {
+                    hard[mKey] = "০–৩১ এর মধ্যে সঠিক দিন লিখুন"
+                    confidences[mKey] = FieldConfidence.SUSPECT
+                } else if (wd != null && n > wd.toDouble() + 0.001) {
+                    hard[mKey] = "${BlankSheetCatalog.MONTH_SHORT_NAMES_BN[m - 1]} কার্যদিবস (${bn(wd.toString())})-এর বেশি"
+                    confidences[mKey] = FieldConfidence.SUSPECT
+                } else {
+                    calcSum += n
+                    hasAnyMonth = true
+                    confidences[mKey] = if (mKey in warn) FieldConfidence.SUSPECT else FieldConfidence.SURE
+                }
+            }
+        }
+
+        val totalKey = BlankSheetCatalog.MONTHLY_TOTAL_ID
+        val rawTotal = row.marksText[totalKey]?.trim().orEmpty()
+        val parsedTotal = if (rawTotal.isNotEmpty()) {
+            val n = fromBn(rawTotal).toDoubleOrNull()
+            when {
+                n == null || n < 0.0 -> {
+                    hard[totalKey] = "সঠিক মোট সংখ্যা লিখুন"
+                    null
+                }
+                workingDaysSum > 0 && n > workingDaysSum.toDouble() + 0.001 -> {
+                    hard[totalKey] = "মোট কার্যদিবস (${bn(workingDaysSum.toString())})-এর বেশি"
+                    null
+                }
+                else -> n
+            }
+        } else null
+
+        val mismatchFields = mutableSetOf<String>()
+        val fixes = mutableListOf<ArithFixSuggestion>()
+        var arithWarn: String? = null
+
+        if ("arithmetic" !in row.resolvedFields && hasAnyMonth && parsedTotal != null && abs(parsedTotal - calcSum) > 0.01) {
+            mismatchFields.add(totalKey)
+            activeMonthNums.forEach { m ->
+                val mk = BlankSheetCatalog.monthColId(m)
+                if (!row.marksText[mk].isNullOrBlank()) mismatchFields.add(mk)
+            }
+            arithWarn = "মাসগুলোর যোগফল ${bn(fmtEn(calcSum))}, কিন্তু মোট ${bn(fmtEn(parsedTotal))}"
+            fixes.add(
+                ArithFixSuggestion(
+                    labelBn = "মোট = ${bn(fmtEn(calcSum))} করুন",
+                    targetField = totalKey,
+                    newValue = fmtEn(calcSum)
+                )
+            )
+        }
+
+        confidences[totalKey] = when {
+            totalKey in hard || totalKey in warn || totalKey in mismatchFields -> FieldConfidence.SUSPECT
+            rawTotal.isEmpty() -> FieldConfidence.NEUTRAL
+            else -> FieldConfidence.SURE
+        }
+
+        row.marksText.keys.filter { it.startsWith("CUS_") }.forEach { ck ->
+            val v = row.marksText[ck]?.trim().orEmpty()
+            confidences[ck] = when {
+                ck in hard || ck in warn -> FieldConfidence.SUSPECT
+                v.isEmpty() -> FieldConfidence.NEUTRAL
+                else -> FieldConfidence.SURE
+            }
+        }
+
+        return RowValidationReport(
+            hardErrors = hard,
+            uncertainWarnings = warn,
+            arithmeticWarning = arithWarn,
+            calculatedContinuous = null,
+            calculatedGrandTotal = parsedTotal ?: if (hasAnyMonth) calcSum else null,
+            fieldConfidences = confidences,
+            mismatchFields = mismatchFields,
+            quickFixes = fixes,
+            isSummaryOnlyMode = true
+        )
+    }
+
+    private fun validateCustomFormRow(
+        row: ScannedStudentRow,
+        aiNorm: Map<String, String>,
+        dbNameActive: Boolean,
+        hard: MutableMap<String, String>,
+        warn: MutableMap<String, String>,
+        hasRollColumn: Boolean,
+        hasNameColumn: Boolean
+    ): RowValidationReport {
+        aiNorm.forEach { (field, reason) ->
+            if (field == "roll" && !hasRollColumn && row.rollText.isBlank()) return@forEach
+            if (field == "name" && (!hasNameColumn || dbNameActive || row.name.isBlank())) return@forEach
+            if (field !in row.resolvedFields) {
+                warn[field] = reason.ifBlank { "লেখা অস্পষ্ট — যাচাই করুন" }
+            }
+        }
+
+        val confidences = mutableMapOf<String, FieldConfidence>()
+        confidences["roll"] = when {
+            "roll" in hard || "roll" in warn -> FieldConfidence.SUSPECT
+            !hasRollColumn && row.rollText.isBlank() -> FieldConfidence.NEUTRAL
+            else -> FieldConfidence.SURE
+        }
+        confidences["name"] = when {
+            "name" in hard || "name" in warn -> FieldConfidence.SUSPECT
+            !hasNameColumn && row.name.isBlank() -> FieldConfidence.NEUTRAL
+            !dbNameActive && row.name.isBlank() -> FieldConfidence.NEUTRAL
+            else -> FieldConfidence.SURE
+        }
+        confidences["remark"] = when {
+            "remark" in warn -> FieldConfidence.SUSPECT
+            row.remark.isBlank() -> FieldConfidence.NEUTRAL
+            else -> FieldConfidence.SURE
+        }
+        row.marksText.keys.forEach { k ->
+            val v = row.marksText[k]?.trim().orEmpty()
+            confidences[k] = when {
+                k in hard || k in warn -> FieldConfidence.SUSPECT
+                v.isEmpty() -> FieldConfidence.NEUTRAL
+                else -> FieldConfidence.SURE
             }
         }
 

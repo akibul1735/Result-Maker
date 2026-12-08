@@ -621,4 +621,67 @@ class SheetQrCodecTest {
         )
         return result.text
     }
+
+    @Test
+    fun monthlyAttendanceAndCustomFormK2RoundTripPreservesWorkingDaysAndNoTermFlag() {
+        val monthCols = BlankSheetCatalog.presetColumns(BlankSheetPreset.MONTHLY_ATTENDANCE)
+        val wdMap = mapOf(1 to "20", 2 to "18", 3 to "21", 4 to "19", 5 to "11")
+        val pageSpec = BlankSheetPageSpec(
+            cls = 4,
+            classTitleBn = "চতুর্থ",
+            subjectTitleBn = "উপস্থিতি",
+            termTitleBn = "",
+            classPageIndex = 1,
+            classTotalPages = 1,
+            globalPageNumber = 1,
+            totalPages = 1,
+            totalStudentsInClass = 30,
+            rowsPerPageCapacity = 30,
+            rows = emptyList(),
+            columns = monthCols,
+            showSubjectMaxInHeader = false,
+            subjectKey = null,
+            numeralStyle = BlankNumeralStyle.BENGALI,
+            hideTermInHeader = true,
+            monthlyWorkingDays = wdMap,
+            sheetRefCode = BlankSheetCatalog.buildSheetRefCode(
+                cls = 4,
+                subjectKey = null,
+                term = 1,
+                columns = monthCols,
+                hideTermInHeader = true
+            )
+        )
+        val meta = SheetQrCodec.fromPageConfig(pageSpec, term = 1)
+        val encoded = SheetQrCodec.encodePayload(meta)
+        assertTrue("K2 payload should stay compact, was ${encoded.length}: $encoded", encoded.length <= 75)
+        val decoded = SheetQrCodec.decodePayload(encoded)
+        assertNotNull(decoded)
+        assertEquals(ClassSheetKind.MONTHLY_ATTENDANCE, decoded!!.sheetKind)
+        assertTrue(decoded.hideTermInHeader)
+        assertEquals(wdMap, decoded.monthlyWorkingDays)
+        assertEquals(monthCols.map { it.id }, decoded.columnIds)
+
+        // Custom Form with Name-only + 2 custom columns
+        val customCols = listOfNotNull(
+            BlankSheetCatalog.byId("NAME"),
+            BlankSheetColumn(id = "CUSTOM_1", titleBn = "মৌখিক", isCustom = true),
+            BlankSheetColumn(id = "CUSTOM_2", titleBn = "বাড়ির কাজ", isCustom = true)
+        )
+        val (inferredKind, _) = SheetQrCodec.inferSheetKindAndScope(customCols)
+        assertEquals(ClassSheetKind.CUSTOM_FORM, inferredKind)
+
+        val customPage = pageSpec.copy(
+            columns = customCols,
+            hideTermInHeader = false,
+            monthlyWorkingDays = emptyMap()
+        )
+        val customMeta = SheetQrCodec.fromPageConfig(customPage, term = 2)
+        val customDecoded = SheetQrCodec.decodePayload(SheetQrCodec.encodePayload(customMeta))
+        assertNotNull(customDecoded)
+        assertEquals(ClassSheetKind.CUSTOM_FORM, customDecoded!!.sheetKind)
+        assertEquals(listOf("মৌখিক", "বাড়ির কাজ"), customDecoded.customColumnTitles)
+        assertTrue("ROLL" !in customDecoded.columnIds)
+        assertTrue("NAME" in customDecoded.columnIds)
+    }
 }

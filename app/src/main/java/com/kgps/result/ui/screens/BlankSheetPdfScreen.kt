@@ -48,6 +48,9 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -112,6 +115,8 @@ import com.kgps.result.BlankSheetOrientation
 import com.kgps.result.BlankSheetPageSpec
 import com.kgps.result.BlankSheetPlanner
 import com.kgps.result.BlankSheetRowFitMode
+import com.kgps.result.CustomFormLocalStore
+import com.kgps.result.SavedCustomFormRecord
 import com.kgps.result.Settings
 import com.kgps.result.Student
 import com.kgps.result.activeClassIds
@@ -120,6 +125,7 @@ import com.kgps.result.classNameBn
 import com.kgps.result.classShortBn
 import com.kgps.result.cloud.TeacherPermissions
 import com.kgps.result.termNameBn
+import com.kgps.result.ui.theme.EmeraldGrade
 import com.kgps.result.ui.theme.RoseDanger
 import com.kgps.result.ui.theme.SlateMuted
 import com.kgps.result.ui.theme.SlateOutline
@@ -140,6 +146,9 @@ fun BlankSheetPdfScreen(
     onExportPdf: (pages: List<BlankSheetPageSpec>, orientation: BlankSheetOrientation, fileName: String) -> Unit,
     onPrint: (pages: List<BlankSheetPageSpec>, orientation: BlankSheetOrientation, jobName: String) -> Unit,
     onCacheTemplates: (List<BlankSheetPageSpec>) -> Unit = {},
+    savedCustomForms: List<SavedCustomFormRecord> = emptyList(),
+    onSyncCustomFormToResultCard: (String) -> Unit = {},
+    onDeleteCustomForm: (String) -> Unit = {},
     onBack: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
@@ -192,6 +201,7 @@ fun BlankSheetPdfScreen(
     var showFullscreen by remember { mutableStateOf(false) }
     var pendingExportAction by remember { mutableStateOf<AdmitExportAction?>(null) }
     var showResetConfirm by remember { mutableStateOf(false) }
+    var showSavedFormsDialog by remember { mutableStateOf(false) }
     var qrMenuExpanded by remember { mutableStateOf(false) }
     var panelHeightFraction by remember { mutableFloatStateOf(0.50f) }
     var isCustomPanelHeight by remember { mutableStateOf(false) }
@@ -278,20 +288,22 @@ fun BlankSheetPdfScreen(
         }
     }
 
-    val selectedSubjectLabel = remember(config.subjectKey, config.customSubjectTitle, isClassLevelTraitsOnly) {
-        if (isClassLevelTraitsOnly) {
-            "উপস্থিতি ও গুণাবলি"
-        } else {
-            BlankSheetCatalog.subjectTitleFor(config.subjectKey, config.customSubjectTitle)
-                .ifBlank { "সাধারণ" }
+    val isMonthlyAttendance = remember(config.columns) {
+        BlankSheetCatalog.isMonthlyAttendanceActive(config.columns)
+    }
+    val selectedSubjectLabel = remember(config.subjectKey, config.customSubjectTitle, isClassLevelTraitsOnly, isMonthlyAttendance) {
+        when {
+            isClassLevelTraitsOnly -> "উপস্থিতি ও গুণাবলি"
+            isMonthlyAttendance && config.subjectKey == null && config.customSubjectTitle.isBlank() -> "মাসিক উপস্থিতি"
+            else -> BlankSheetCatalog.subjectTitleFor(config.subjectKey, config.customSubjectTitle).ifBlank { "সাধারণ" }
         }
     }
 
-    val selectedTermLabel = remember(config.term, config.customTermTitle, isThreeTermMarks, isThreeTermTraits) {
-        if (isThreeTermMarks || isThreeTermTraits) {
-            "৩ প্রান্তিক"
-        } else {
-            when (config.term) {
+    val selectedTermLabel = remember(config.term, config.customTermTitle, config.hideTermInHeader, isThreeTermMarks, isThreeTermTraits) {
+        when {
+            isThreeTermMarks || isThreeTermTraits -> "৩ প্রান্তিক"
+            config.hideTermInHeader -> "প্রান্তিক ছাড়া"
+            else -> when (config.term) {
                 1, 2, 3 -> termNameBn(config.term)
                 0 -> "চূড়ান্ত মূল্যায়ন"
                 -1 -> config.customTermTitle.ifBlank { "শিরোনামহীন" }
@@ -498,6 +510,35 @@ fun BlankSheetPdfScreen(
                                         }
                                         config = config.copy(bottomCodeStyle = nextStyle)
                                     }
+                                )
+                            }
+                        }
+                    }
+
+                    if (savedCustomForms.isNotEmpty()) {
+                        Surface(
+                            onClick = { showSavedFormsDialog = true },
+                            color = TealSoft,
+                            border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.4f)),
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.heightIn(min = 34.dp).testTag("blank_saved_forms_btn")
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Description,
+                                    contentDescription = "সংরক্ষিত ফর্ম",
+                                    tint = TealPrimary,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    text = "জমা (${bn(savedCustomForms.size.toString())})",
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = TealDark
                                 )
                             }
                         }
@@ -1067,4 +1108,172 @@ fun BlankSheetPdfScreen(
             }
         )
     }
+
+    if (showSavedFormsDialog) {
+        SavedCustomFormsDialog(
+            records = savedCustomForms,
+            settings = settings,
+            onSyncToResultCard = { recId ->
+                onSyncCustomFormToResultCard(recId)
+            },
+            onCopyCsv = { rec ->
+                clipboard.setText(AnnotatedString(CustomFormLocalStore.buildCsv(rec)))
+                Toast.makeText(ctx, "ফর্মের CSV কপি হয়েছে", Toast.LENGTH_SHORT).show()
+            },
+            onDelete = { recId ->
+                onDeleteCustomForm(recId)
+            },
+            onDismiss = { showSavedFormsDialog = false }
+        )
+    }
+}
+
+@Composable
+private fun SavedCustomFormsDialog(
+    records: List<SavedCustomFormRecord>,
+    settings: Settings,
+    onSyncToResultCard: (String) -> Unit,
+    onCopyCsv: (SavedCustomFormRecord) -> Unit,
+    onDelete: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                "সংরক্ষিত মাসিক উপস্থিতি ও কাস্টম ফর্ম (${bn(records.size.toString())})",
+                fontWeight = FontWeight.Bold,
+                fontSize = 15.sp
+            )
+        },
+        text = {
+            if (records.isEmpty()) {
+                Text(
+                    "এখনো কোনো স্ক্যানকৃত মাসিক বা কাস্টম ফর্ম আলাদাভাবে সংরক্ষণ করা হয়নি। AI স্ক্যানার থেকে স্ক্যান করে এখানে জমা রাখতে পারবেন।",
+                    fontSize = 12.5.sp,
+                    color = SlateMuted
+                )
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 420.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    records.forEach { rec ->
+                        val termBadge = if (rec.term in 1..3) termNameBn(rec.term) else "প্রান্তিক ছাড়া"
+                        val isMonthlyAtt = rec.sheetKindName == "MONTHLY_ATTENDANCE"
+                        val isSynced = rec.syncedToResultCardAtMs != null
+                        val totalWd = rec.termWorkingDays ?: rec.columns.mapNotNull { it.workingDays }.sum().takeIf { it > 0 }
+                        Surface(
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, SlateOutline),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth().testTag("saved_custom_form_${rec.id}")
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(9.dp),
+                                verticalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            text = rec.titleBn.ifBlank {
+                                                if (isMonthlyAtt) "মাসিক উপস্থিতি" else "কাস্টম ফর্ম"
+                                            },
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 12.5.sp,
+                                            color = SlateText,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = buildString {
+                                                append("${classShortBn(rec.cls, settings)} · $termBadge · ${bn(rec.rows.size.toString())} জন")
+                                                if (totalWd != null) append(" · কা: ${bn(totalWd.toString())} দিন")
+                                            },
+                                            fontSize = 10.5.sp,
+                                            color = SlateMuted,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Surface(
+                                        color = if (isSynced) EmeraldGrade.copy(alpha = 0.14f) else TealSoft,
+                                        shape = RoundedCornerShape(6.dp)
+                                    ) {
+                                        Text(
+                                            text = if (isSynced) "কার্ডে আপডেটেড" else "আলাদা জমা",
+                                            fontSize = 9.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (isSynced) EmeraldGrade else TealDark,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    val canSyncResultCard = isMonthlyAtt && rec.term in 1..3 && rec.rows.any { it.totalPresent != null }
+                                    if (canSyncResultCard) {
+                                        Button(
+                                            onClick = { onSyncToResultCard(rec.id) },
+                                            colors = ButtonDefaults.buttonColors(containerColor = TealPrimary),
+                                            contentPadding = PaddingValues(horizontal = 9.dp, vertical = 4.dp),
+                                            shape = RoundedCornerShape(7.dp),
+                                            modifier = Modifier.height(32.dp).testTag("saved_form_sync_${rec.id}")
+                                        ) {
+                                            Text(
+                                                if (isSynced) "পুনরায় কার্ডে নিন" else "রিজাল্ট কার্ডে নিন",
+                                                fontSize = 10.5.sp,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                    }
+                                    Surface(
+                                        onClick = { onCopyCsv(rec) },
+                                        color = TealSoft,
+                                        border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.35f)),
+                                        shape = RoundedCornerShape(7.dp),
+                                        modifier = Modifier.height(32.dp).testTag("saved_form_csv_${rec.id}")
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                            modifier = Modifier.padding(horizontal = 8.dp)
+                                        ) {
+                                            Icon(Icons.Rounded.ContentCopy, contentDescription = "CSV কপি", tint = TealDark, modifier = Modifier.size(13.dp))
+                                            Text("CSV", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = TealDark)
+                                        }
+                                    }
+                                    Spacer(Modifier.weight(1f))
+                                    IconButton(
+                                        onClick = { onDelete(rec.id) },
+                                        modifier = Modifier.size(32.dp).testTag("saved_form_delete_${rec.id}")
+                                    ) {
+                                        Icon(Icons.Rounded.DeleteOutline, contentDescription = "ফর্ম মুছুন", tint = RoseDanger, modifier = Modifier.size(16.dp))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.heightIn(min = 48.dp)
+            ) {
+                Text("বন্ধ")
+            }
+        }
+    )
 }

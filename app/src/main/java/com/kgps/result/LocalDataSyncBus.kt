@@ -15,11 +15,12 @@ enum class LocalDataArea {
     REPORT_PREFS,
     APP_UI_PREFS,
     TOOL_USAGE,
-    SIGNATURES;
+    SIGNATURES,
+    CUSTOM_FORMS;
 
     val triggersAutoSync: Boolean
         get() = when (this) {
-            MONTHLY_RETURN, SIGNATURES, TESTIMONIAL, ADMIT_CARD -> true
+            MONTHLY_RETURN, SIGNATURES, TESTIMONIAL, ADMIT_CARD, CUSTOM_FORMS -> true
             SEAT_PLAN, BLANK_SHEET, REPORT_PREFS, APP_UI_PREFS, TOOL_USAGE -> false
         }
 }

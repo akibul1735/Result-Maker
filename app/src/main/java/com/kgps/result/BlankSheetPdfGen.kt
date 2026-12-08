@@ -337,10 +337,10 @@ object BlankSheetPdfGen {
             page.subjectTitleBn.isNotBlank() -> "বিষয়: ${page.subjectTitleBn}"
             else -> "বিষয়: ......................"
         }
-        val termBannerText = if (page.termTitleBn.isNotBlank()) {
-            "প্রান্তিক: ${page.termTitleBn}"
-        } else {
-            "প্রান্তিক: ......................"
+        val termBannerText = when {
+            page.hideTermInHeader -> ""
+            page.termTitleBn.isNotBlank() -> "প্রান্তিক: ${page.termTitleBn}"
+            else -> "প্রান্তিক: ......................"
         }
 
         val bannerPaint = dualTextPaint(
@@ -355,45 +355,59 @@ object BlankSheetPdfGen {
         val minBannerGap = 10f
         val innerBannerW = max(60f, contentW - bannerPadX * 2f)
 
-        var useTrueCenter = true
-        while (bannerPaint.textSize > 6.6f) {
-            val lw = PdfGen.measureMixedText(classBannerText, bannerPaint)
-            val cw = PdfGen.measureMixedText(subjectBannerText, bannerPaint)
-            val rw = PdfGen.measureMixedText(termBannerText, bannerPaint)
-            val fitsCentered = (lw + minBannerGap + cw / 2f <= innerBannerW / 2f) &&
-                (rw + minBannerGap + cw / 2f <= innerBannerW / 2f)
-            if (fitsCentered) break
-            if (bannerPaint.textSize <= 7.8f && lw + cw + rw + minBannerGap * 2f <= innerBannerW) {
-                useTrueCenter = false
-                break
+        if (page.hideTermInHeader) {
+            while (bannerPaint.textSize > 5.8f) {
+                val lw = PdfGen.measureMixedText(classBannerText, bannerPaint)
+                val rw = PdfGen.measureMixedText(subjectBannerText, bannerPaint)
+                if (lw + rw + minBannerGap <= innerBannerW) break
+                bannerPaint.textSize -= 0.25f
             }
-            bannerPaint.textSize -= 0.25f
-        }
-        while (bannerPaint.textSize > 5.8f) {
-            val lw = PdfGen.measureMixedText(classBannerText, bannerPaint)
-            val cw = PdfGen.measureMixedText(subjectBannerText, bannerPaint)
-            val rw = PdfGen.measureMixedText(termBannerText, bannerPaint)
-            if (lw + cw + rw + minBannerGap * 2f <= innerBannerW) break
-            useTrueCenter = false
-            bannerPaint.textSize -= 0.25f
-        }
-
-        val metaY = metaTop + (metaH + bannerPaint.textSize * 0.72f) / 2f
-        val lwFinal = PdfGen.measureMixedText(classBannerText, bannerPaint)
-        val rwFinal = PdfGen.measureMixedText(termBannerText, bannerPaint)
-        val leftX = marginX + bannerPadX
-        val rightX = marginX + contentW - bannerPadX
-        val centerX = if (useTrueCenter) {
-            pageW / 2f
+            val metaY = metaTop + (metaH + bannerPaint.textSize * 0.72f) / 2f
+            val leftX = marginX + bannerPadX
+            val rightX = marginX + contentW - bannerPadX
+            PdfGen.drawMixedText(c, classBannerText, leftX, metaY, bannerPaint, Paint.Align.LEFT)
+            PdfGen.drawMixedText(c, subjectBannerText, rightX, metaY, bannerPaint, Paint.Align.RIGHT)
         } else {
-            val gapStart = leftX + lwFinal + minBannerGap
-            val gapEnd = rightX - rwFinal - minBannerGap
-            (gapStart + gapEnd) / 2f
-        }
+            var useTrueCenter = true
+            while (bannerPaint.textSize > 6.6f) {
+                val lw = PdfGen.measureMixedText(classBannerText, bannerPaint)
+                val cw = PdfGen.measureMixedText(subjectBannerText, bannerPaint)
+                val rw = PdfGen.measureMixedText(termBannerText, bannerPaint)
+                val fitsCentered = (lw + minBannerGap + cw / 2f <= innerBannerW / 2f) &&
+                    (rw + minBannerGap + cw / 2f <= innerBannerW / 2f)
+                if (fitsCentered) break
+                if (bannerPaint.textSize <= 7.8f && lw + cw + rw + minBannerGap * 2f <= innerBannerW) {
+                    useTrueCenter = false
+                    break
+                }
+                bannerPaint.textSize -= 0.25f
+            }
+            while (bannerPaint.textSize > 5.8f) {
+                val lw = PdfGen.measureMixedText(classBannerText, bannerPaint)
+                val cw = PdfGen.measureMixedText(subjectBannerText, bannerPaint)
+                val rw = PdfGen.measureMixedText(termBannerText, bannerPaint)
+                if (lw + cw + rw + minBannerGap * 2f <= innerBannerW) break
+                useTrueCenter = false
+                bannerPaint.textSize -= 0.25f
+            }
 
-        PdfGen.drawMixedText(c, classBannerText, leftX, metaY, bannerPaint, Paint.Align.LEFT)
-        PdfGen.drawMixedText(c, subjectBannerText, centerX, metaY, bannerPaint, Paint.Align.CENTER)
-        PdfGen.drawMixedText(c, termBannerText, rightX, metaY, bannerPaint, Paint.Align.RIGHT)
+            val metaY = metaTop + (metaH + bannerPaint.textSize * 0.72f) / 2f
+            val lwFinal = PdfGen.measureMixedText(classBannerText, bannerPaint)
+            val rwFinal = PdfGen.measureMixedText(termBannerText, bannerPaint)
+            val leftX = marginX + bannerPadX
+            val rightX = marginX + contentW - bannerPadX
+            val centerX = if (useTrueCenter) {
+                pageW / 2f
+            } else {
+                val gapStart = leftX + lwFinal + minBannerGap
+                val gapEnd = rightX - rwFinal - minBannerGap
+                (gapStart + gapEnd) / 2f
+            }
+
+            PdfGen.drawMixedText(c, classBannerText, leftX, metaY, bannerPaint, Paint.Align.LEFT)
+            PdfGen.drawMixedText(c, subjectBannerText, centerX, metaY, bannerPaint, Paint.Align.CENTER)
+            PdfGen.drawMixedText(c, termBannerText, rightX, metaY, bannerPaint, Paint.Align.RIGHT)
+        }
 
         val cols = page.columns.ifEmpty { BlankSheetCatalog.DEFAULT_COLUMNS }
         val hasGroupedHeader = cols.any { !it.groupBn.isNullOrBlank() }
@@ -406,7 +420,22 @@ object BlankSheetPdfGen {
             c.drawRoundRect(wdRect, 2.5f, 2.5f, metaFillPaint)
             c.drawRoundRect(wdRect, 2.5f, 2.5f, borderPaint)
 
-            val wdText = if (page.sharedWorkingDaysTerms.size == 1) {
+            val wdText = if (page.showMonthlyWorkingDaysStrip) {
+                val activeMonths = BlankSheetCatalog.activeMonthlyNumbers(cols)
+                val monthParts = activeMonths.mapNotNull { m ->
+                    val raw = page.monthlyWorkingDays[m]?.let { fromBn(it).filter(Char::isDigit) }.orEmpty()
+                    if (raw.isEmpty()) null
+                    else "${BlankSheetCatalog.MONTH_SHORT_NAMES_BN[m - 1]} ${BlankSheetCatalog.formatDigits(raw, numStyle)}"
+                }
+                val sumWd = BlankSheetCatalog.sumActiveMonthWorkingDays(cols, page.monthlyWorkingDays)
+                val prefix = if (!page.hideTermInHeader && page.term in 1..3) {
+                    "কার্যদিবস (${termNameBn(page.term)}): "
+                } else {
+                    "কার্যদিবস: "
+                }
+                val sumPart = sumWd?.let { "  |  মোট: ${BlankSheetCatalog.formatInt(it, numStyle)} দিন" }.orEmpty()
+                prefix + monthParts.joinToString(" · ") + sumPart
+            } else if (page.sharedWorkingDaysTerms.size == 1) {
                 val t = page.sharedWorkingDaysTerms.first()
                 val raw = page.workingDaysByTerm[t]?.let { fromBn(it).trim() }.orEmpty()
                 val valStr = if (raw.isNotEmpty()) {
@@ -430,7 +459,7 @@ object BlankSheetPdfGen {
 
             val wdPaint = dualTextPaint(ctx, 8.8f, bold = true, bnFontId = fontId, enFontId = enFontId, color = 0xFF000000.toInt())
             val maxWdTextW = max(40f, contentW - 14f)
-            PdfGen.shrinkMixedToFit(wdPaint, wdText, maxWdTextW, step = 0.25f, minSize = 6.4f)
+            PdfGen.shrinkMixedToFit(wdPaint, wdText, maxWdTextW, step = 0.25f, minSize = 6.2f)
             val wdBaseline = wdTop + (wdH + wdPaint.textSize * 0.72f) / 2f
             PdfGen.drawMixedText(c, wdText, pageW / 2f, wdBaseline, wdPaint, Paint.Align.CENTER)
             wdTop + wdH + 7f
@@ -458,15 +487,17 @@ object BlankSheetPdfGen {
             else -> 22f
         }
         val tableBottomLimit = pageH - marginBottom - footerReservedH
-        val hasMaxSubHeader = page.showSubjectMaxInHeader && cols.any { col ->
+        val hasMonthlyWdHeader = BlankSheetCatalog.isMonthlyAttendanceActive(cols) &&
+            (page.monthlyWorkingDays.isNotEmpty() || cols.any { it.titleBn.contains('\n') })
+        val hasMaxSubHeader = (page.showSubjectMaxInHeader && cols.any { col ->
             BlankSheetCatalog.resolveMaxHint(page.cls, page.subjectKey, col.compKey) != null
-        }
+        }) || hasMonthlyWdHeader
         val groupRowH = 17f
         val subRowH = if (hasMaxSubHeader) 27f else 21f
         val tableHeaderH = if (hasGroupedHeader) {
             groupRowH + subRowH
         } else if (hasMaxSubHeader) {
-            30f
+            32f
         } else {
             24f
         }
@@ -523,22 +554,44 @@ object BlankSheetPdfGen {
             }
         }
 
+        fun columnHeaderLines(col: BlankSheetColumn): List<String> {
+            val baseLines = col.titleBn.split("\n")
+            val monthNum = BlankSheetCatalog.monthFromColId(col.id)
+            if (monthNum != null) {
+                val wd = page.monthlyWorkingDays[monthNum]?.let { fromBn(it).filter(Char::isDigit) }.orEmpty()
+                return if (wd.isNotEmpty()) {
+                    baseLines + "(কা: ${BlankSheetCatalog.formatDigits(wd, numStyle)})"
+                } else {
+                    baseLines
+                }
+            }
+            if (col.id == BlankSheetCatalog.MONTHLY_TOTAL_ID) {
+                val sumWd = BlankSheetCatalog.sumActiveMonthWorkingDays(cols, page.monthlyWorkingDays)
+                return if (sumWd != null) {
+                    baseLines + "(কা: ${BlankSheetCatalog.formatInt(sumWd, numStyle)})"
+                } else {
+                    baseLines
+                }
+            }
+            val maxHint = if (page.showSubjectMaxInHeader) {
+                BlankSheetCatalog.resolveMaxHint(page.cls, page.subjectKey, col.compKey)
+            } else {
+                null
+            }
+            return if (maxHint != null) {
+                baseLines + "(${BlankSheetCatalog.formatInt(maxHint, numStyle)})"
+            } else {
+                baseLines
+            }
+        }
+
         if (!hasGroupedHeader) {
             cols.forEachIndexed { idx, col ->
                 val cx = colXPositions[idx]
                 val w = colWidths[idx]
                 c.drawRect(cx, tableTop, cx + w, tableTop + tableHeaderH, headerStrokePaint)
 
-                val maxHint = if (page.showSubjectMaxInHeader) {
-                    BlankSheetCatalog.resolveMaxHint(page.cls, page.subjectKey, col.compKey)
-                } else {
-                    null
-                }
-                val lines = if (maxHint != null) {
-                    col.titleBn.split("\n") + "(${BlankSheetCatalog.formatInt(maxHint, numStyle)})"
-                } else {
-                    col.titleBn.split("\n")
-                }
+                val lines = columnHeaderLines(col)
                 val baseSize = if (cols.size >= 9) 8.2f else 9.0f
                 drawHeaderLines(lines, cx, tableTop, w, tableHeaderH, baseSize)
             }
@@ -556,17 +609,7 @@ object BlankSheetPdfGen {
                     val cx = colXPositions[idx]
                     val w = colWidths[idx]
                     c.drawRect(cx, tableTop, cx + w, tableTop + tableHeaderH, headerStrokePaint)
-                    val maxHint = if (page.showSubjectMaxInHeader) {
-                        BlankSheetCatalog.resolveMaxHint(page.cls, page.subjectKey, col.compKey)
-                    } else {
-                        null
-                    }
-                    val lines = if (maxHint != null) {
-                        col.titleBn.split("\n") + "(${BlankSheetCatalog.formatInt(maxHint, numStyle)})"
-                    } else {
-                        col.titleBn.split("\n")
-                    }
-                    drawHeaderLines(lines, cx, tableTop, w, tableHeaderH, 9.0f)
+                    drawHeaderLines(columnHeaderLines(col), cx, tableTop, w, tableHeaderH, 9.0f)
                     idx++
                 } else {
                     var endIdx = idx

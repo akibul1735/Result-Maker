@@ -29,7 +29,9 @@ data class BlankSheetQrMeta(
     val workingDaysByTerm: Map<Int, String> = emptyMap(),
     val pageIndex: Int = 1,
     val totalPages: Int = 1,
-    val refCode: String = ""
+    val refCode: String = "",
+    val hideTermInHeader: Boolean = false,
+    val monthlyWorkingDays: Map<Int, String> = emptyMap()
 )
 
 data class DecodedSheetChannel(
@@ -93,6 +95,19 @@ object SheetQrCodec {
         "TRAIT_ACT" to "TA",
         "TRAIT_DISC" to "TD",
         "TRAIT_COND" to "TC",
+        "M_ATT_01" to "M1",
+        "M_ATT_02" to "M2",
+        "M_ATT_03" to "M3",
+        "M_ATT_04" to "M4",
+        "M_ATT_05" to "M5",
+        "M_ATT_06" to "M6",
+        "M_ATT_07" to "M7",
+        "M_ATT_08" to "M8",
+        "M_ATT_09" to "M9",
+        "M_ATT_10" to "MA",
+        "M_ATT_11" to "MB",
+        "M_ATT_12" to "MC",
+        "M_ATT_TOTAL" to "MT",
         "REMARK" to "E",
         "SIGN" to "Z"
     )
@@ -106,7 +121,8 @@ object SheetQrCodec {
         "\$G" to BlankSheetPreset.SINGLE_TERM_ATTENDANCE_TRAITS.columnIds,
         "\$3" to BlankSheetPreset.THREE_TERM_MARKS.columnIds,
         "\$4" to BlankSheetCatalog.threeTermMarksColumns(includeTotal = true).map { it.id },
-        "\$R" to BlankSheetPreset.THREE_TERM_ATTENDANCE_TRAITS.columnIds
+        "\$R" to BlankSheetPreset.THREE_TERM_ATTENDANCE_TRAITS.columnIds,
+        "\$M" to BlankSheetPreset.MONTHLY_ATTENDANCE.columnIds
     )
     private val presetCodeToCols = presetShortcuts.toMap()
 
@@ -115,10 +131,15 @@ object SheetQrCodec {
     ): Pair<ClassSheetKind, ClassSheetImportScope> {
         val is3TMarks = BlankSheetCatalog.isThreeTermMarksActive(columns)
         val is3TTraits = BlankSheetCatalog.isThreeTermAttendanceTraitsActive(columns)
+        val isMonthlyAtt = BlankSheetCatalog.isMonthlyAttendanceActive(columns)
         val hasMarks = columns.any { it.compKey != null }
+        val isCustomForm = BlankSheetCatalog.isCustomOnlyForm(columns)
         val hasSingleTraits = BlankSheetCatalog.hasSingleTermTraitColumns(columns) && !is3TTraits && !hasMarks
-        val hasAttSingle = (columns.any { it.id == "ATT" } || hasSingleTraits) && !is3TTraits && !hasMarks
+        val hasAttSingle = (columns.any { it.id == "ATT" } || hasSingleTraits) && !is3TTraits && !isMonthlyAtt && !hasMarks
 
+        if (isMonthlyAtt && !is3TMarks && !hasMarks) {
+            return ClassSheetKind.MONTHLY_ATTENDANCE to ClassSheetImportScope.BOTH
+        }
         if (is3TTraits && !is3TMarks && !hasMarks) {
             return ClassSheetKind.ATTENDANCE_TRAITS to ClassSheetImportScope.BOTH
         }
@@ -127,6 +148,9 @@ object SheetQrCodec {
         }
         if (is3TMarks) {
             return ClassSheetKind.THREE_TERM_MARKS to ClassSheetImportScope.BOTH
+        }
+        if (isCustomForm) {
+            return ClassSheetKind.CUSTOM_FORM to ClassSheetImportScope.BOTH
         }
 
         val hasCont = columns.any { it.compKey in setOf("TB", "ACT", "LANG", "CT", "CONT") }
@@ -158,6 +182,10 @@ object SheetQrCodec {
             append(meta.customColumnTitles.joinToString(",")).append('|')
             meta.workingDaysByTerm.toSortedMap().entries.forEach { (k, v) ->
                 append(k).append(':').append(v).append(';')
+            }
+            if (meta.hideTermInHeader) append("|HT")
+            meta.monthlyWorkingDays.toSortedMap().entries.forEach { (m, v) ->
+                append('M').append(m).append(':').append(v).append(';')
             }
         }
         val digest = MessageDigest.getInstance("SHA-256").digest(canonical.toByteArray(Charsets.UTF_8))
@@ -202,6 +230,10 @@ object SheetQrCodec {
         val cleanWd = page.workingDaysByTerm
             .mapValues { (_, v) -> fromBn(v).filter { it.isDigit() } }
             .filterValues { it.isNotEmpty() }
+        val cleanMonthWd = page.monthlyWorkingDays
+            .filterKeys { it in 1..12 }
+            .mapValues { (_, v) -> fromBn(v).filter { it.isDigit() } }
+            .filterValues { it.isNotEmpty() }
 
         val draft = BlankSheetQrMeta(
             version = 2,
@@ -217,7 +249,9 @@ object SheetQrCodec {
             workingDaysByTerm = cleanWd,
             pageIndex = page.classPageIndex,
             totalPages = page.classTotalPages,
-            refCode = page.sheetRefCode
+            refCode = page.sheetRefCode,
+            hideTermInHeader = page.hideTermInHeader,
+            monthlyWorkingDays = cleanMonthWd
         )
         val tid = page.templateId.takeIf { it.isNotBlank() } ?: computeTemplateId(draft)
         return draft.copy(templateId = tid)
@@ -253,6 +287,8 @@ object SheetQrCodec {
             ClassSheetKind.SINGLE_TERM_MARKS -> "1M"
             ClassSheetKind.THREE_TERM_MARKS -> "3M"
             ClassSheetKind.ATTENDANCE_TRAITS -> "AT"
+            ClassSheetKind.MONTHLY_ATTENDANCE -> "MA"
+            ClassSheetKind.CUSTOM_FORM -> "CF"
         }
         val scopeCode = when (meta.importScope) {
             ClassSheetImportScope.AUTO -> "A"
@@ -277,11 +313,18 @@ object SheetQrCodec {
                 }
             }
 
-        val wdCode = if (meta.workingDaysByTerm.isEmpty()) {
-            "."
-        } else {
-            meta.workingDaysByTerm.toSortedMap().entries.joinToString("+") { (t, d) -> "$t:$d" }
+        val wdTokens = buildList {
+            meta.workingDaysByTerm.toSortedMap().entries.forEach { (t, d) ->
+                val digits = fromBn(d).filter(Char::isDigit)
+                if (digits.isNotEmpty()) add("$t:$digits")
+            }
+            meta.monthlyWorkingDays.toSortedMap().entries.forEach { (m, d) ->
+                val digits = fromBn(d).filter(Char::isDigit)
+                if (m in 1..12 && digits.isNotEmpty()) add("M$m:$digits")
+            }
+            if (meta.hideTermInHeader) add("H")
         }
+        val wdCode = if (wdTokens.isEmpty()) "." else wdTokens.joinToString("+")
 
         val base = listOf(
             "K2",
@@ -315,9 +358,10 @@ object SheetQrCodec {
         subjectKey: String?,
         term: Int,
         columns: List<BlankSheetColumn>,
-        templateId: String = ""
+        templateId: String = "",
+        hideTermInHeader: Boolean = false
     ): String {
-        val baseRef = BlankSheetCatalog.buildSheetRefCode(cls, subjectKey, term, columns)
+        val baseRef = BlankSheetCatalog.buildSheetRefCode(cls, subjectKey, term, columns, hideTermInHeader)
             .removePrefix("REF:")
             .uppercase()
         val cleanTid = templateId.trim().uppercase().filter { it in 'A'..'Z' || it in '0'..'9' }
@@ -381,6 +425,8 @@ object SheetQrCodec {
         val kind = when (parts[4].trim().uppercase()) {
             "3M" -> ClassSheetKind.THREE_TERM_MARKS
             "AT" -> ClassSheetKind.ATTENDANCE_TRAITS
+            "MA" -> ClassSheetKind.MONTHLY_ATTENDANCE
+            "CF" -> ClassSheetKind.CUSTOM_FORM
             else -> ClassSheetKind.SINGLE_TERM_MARKS
         }
         val scope = when (parts[5].trim().uppercase()) {
@@ -419,14 +465,30 @@ object SheetQrCodec {
         }.ifEmpty { BlankSheetCatalog.DEFAULT_COLUMNS.map { it.id } }
 
         val wdMap = linkedMapOf<Int, String>()
+        val monthWdMap = linkedMapOf<Int, String>()
+        var hideTerm = false
         val wdRaw = parts[10].trim()
         if (wdRaw.isNotEmpty() && wdRaw != ".") {
-            wdRaw.split('+').forEach { pair ->
-                val kv = pair.split(':')
-                val t = kv.getOrNull(0)?.toIntOrNull()
-                val d = kv.getOrNull(1)?.filter { it.isDigit() }
-                if (t in 1..3 && !d.isNullOrEmpty()) {
-                    wdMap[t!!] = d
+            wdRaw.split('+').forEach { token ->
+                val cleanTok = token.trim().uppercase()
+                when {
+                    cleanTok == "H" -> hideTerm = true
+                    cleanTok.startsWith("M") -> {
+                        val kv = cleanTok.drop(1).split(':')
+                        val m = kv.getOrNull(0)?.toIntOrNull()
+                        val d = kv.getOrNull(1)?.filter { it.isDigit() }
+                        if (m in 1..12 && !d.isNullOrEmpty()) {
+                            monthWdMap[m!!] = d
+                        }
+                    }
+                    else -> {
+                        val kv = cleanTok.split(':')
+                        val t = kv.getOrNull(0)?.toIntOrNull()
+                        val d = kv.getOrNull(1)?.filter { it.isDigit() }
+                        if (t in 1..3 && !d.isNullOrEmpty()) {
+                            wdMap[t!!] = d
+                        }
+                    }
                 }
             }
         }
@@ -456,7 +518,9 @@ object SheetQrCodec {
             workingDaysByTerm = wdMap,
             pageIndex = pageIdx,
             totalPages = totalPages,
-            refCode = BlankSheetCatalog.buildSheetRefCode(cls, sub, term, colsForRef)
+            refCode = BlankSheetCatalog.buildSheetRefCode(cls, sub, term, colsForRef, hideTerm),
+            hideTermInHeader = hideTerm,
+            monthlyWorkingDays = monthWdMap
         )
         return draft.copy(templateId = computeTemplateId(draft))
     }
@@ -539,17 +603,23 @@ object SheetQrCodec {
     ): BlankSheetQrMeta? {
         val cls = clsRaw.toIntOrNull()?.takeIf { it in 1..20 } ?: return null
         val subUpper = subRaw.uppercase()
-        val sub = subUpper.takeIf { it != "ATT" && it != "GEN" }
+        val sub = subUpper.takeIf { it != "ATT" && it != "MATT" && it != "GEN" }
+        val hideTerm = termRaw.equals("NT", ignoreCase = true)
         val term = when (termRaw.uppercase()) {
             "T1" -> 1
             "T2" -> 2
             "T3" -> 3
             "ANN" -> 0
-            "TC" -> -1
+            "TC", "NT" -> -1
             else -> 1
         }
         val isThreeTermRef = termRaw.equals("3T", ignoreCase = true)
         val (kind, presetCols) = when (layoutRaw.uppercase()) {
+            "MATT" -> ClassSheetKind.MONTHLY_ATTENDANCE to BlankSheetCatalog.presetColumns(BlankSheetPreset.MONTHLY_ATTENDANCE)
+            "CUSTOM" -> ClassSheetKind.CUSTOM_FORM to listOfNotNull(
+                BlankSheetCatalog.byId("ROLL"),
+                BlankSheetCatalog.byId("NAME")
+            )
             "TRAITS" -> ClassSheetKind.ATTENDANCE_TRAITS to BlankSheetCatalog.presetColumns(
                 if (isThreeTermRef) BlankSheetPreset.THREE_TERM_ATTENDANCE_TRAITS
                 else BlankSheetPreset.SINGLE_TERM_ATTENDANCE_TRAITS
@@ -572,7 +642,8 @@ object SheetQrCodec {
             sheetKind = kind,
             importScope = ClassSheetImportScope.BOTH,
             columnIds = presetCols.map { it.id },
-            refCode = refText
+            refCode = refText,
+            hideTermInHeader = hideTerm
         )
     }
 
@@ -626,7 +697,11 @@ object SheetQrCodec {
             "${classNameBn(meta.cls)} শ্রেণি"
         }
         val parts = mutableListOf(clsLabel)
-        if (meta.sheetKind != ClassSheetKind.ATTENDANCE_TRAITS && !meta.subjectKey.isNullOrBlank()) {
+        val isClassLevel = meta.sheetKind in setOf(
+            ClassSheetKind.ATTENDANCE_TRAITS,
+            ClassSheetKind.MONTHLY_ATTENDANCE
+        )
+        if (!isClassLevel && !meta.subjectKey.isNullOrBlank()) {
             val subLabel = BlankSheetCatalog.subjectTitleFor(meta.subjectKey, "").ifBlank { meta.subjectKey }
             parts.add(subLabel)
         }
@@ -634,11 +709,19 @@ object SheetQrCodec {
             ClassSheetKind.THREE_TERM_MARKS -> parts.add("৩ প্রান্তিক নম্বর")
             ClassSheetKind.ATTENDANCE_TRAITS -> {
                 val isMultiTerm = meta.columnIds.any { it.startsWith("T2_") || it.startsWith("T3_") } || meta.term !in 1..3
-                if (!isMultiTerm) parts.add(termNameBn(meta.term))
+                if (!isMultiTerm && !meta.hideTermInHeader) parts.add(termNameBn(meta.term))
                 parts.add("উপস্থিতি ও গুণাবলি")
             }
+            ClassSheetKind.MONTHLY_ATTENDANCE -> {
+                if (meta.term in 1..3 && !meta.hideTermInHeader) parts.add(termNameBn(meta.term))
+                parts.add("মাসিক উপস্থিতি")
+            }
+            ClassSheetKind.CUSTOM_FORM -> {
+                if (meta.term in 1..3 && !meta.hideTermInHeader) parts.add(termNameBn(meta.term))
+                parts.add("কাস্টম ফর্ম")
+            }
             ClassSheetKind.SINGLE_TERM_MARKS -> {
-                if (meta.term in 1..3) parts.add(termNameBn(meta.term))
+                if (meta.term in 1..3 && !meta.hideTermInHeader) parts.add(termNameBn(meta.term))
                 when (meta.importScope) {
                     ClassSheetImportScope.CONT_ONLY -> parts.add("শুধু ধারাবাহিক")
                     ClassSheetImportScope.WR_ONLY -> parts.add("শুধু সামষ্টিক")
@@ -672,49 +755,62 @@ object SheetQrCodec {
             val label = if (customMatch != null) {
                 val cIdx = customMatch.groupValues[1].toIntOrNull() ?: 0
                 val customTitle = meta.customColumnTitles.getOrNull(cIdx).orEmpty().ifBlank { "কাস্টম" }
-                "$customTitle (কাস্টম কলাম -> প্রয়োজনে rawNotes-এ রাখুন)"
+                "$customTitle -> marks.CUS_$cIdx"
             } else {
                 val col = BlankSheetCatalog.byId(colToken)
+                val monthNum = BlankSheetCatalog.monthFromColId(colToken)
                 val maxHint = if (meta.showSubjectMaxInHeader && col?.compKey != null) {
                     BlankSheetCatalog.resolveMaxHint(meta.cls, meta.subjectKey, col.compKey)
                 } else {
                     null
                 }
-                val jsonTarget = when (colToken) {
-                    "ROLL" -> "roll"
-                    "NAME" -> "name"
-                    "TB", "ACT", "LANG", "CT", "WR",
-                    "T1_CONT", "T1_WR", "T1_TOTAL",
-                    "T2_CONT", "T2_WR", "T2_TOTAL",
-                    "T3_CONT", "T3_WR", "T3_TOTAL" -> "marks.$colToken"
-                    "CONT" -> "sheetContinuousTotal"
-                    "TOTAL" -> "sheetGrandTotal"
-                    "REMARK" -> "remark"
-                    "ATT" -> "traits.PRES_${meta.term.coerceIn(1, 3)}"
-                    "TRAIT_ACT" -> "traits.ACT_${meta.term.coerceIn(1, 3)}"
-                    "TRAIT_DISC" -> "traits.DISC_${meta.term.coerceIn(1, 3)}"
-                    "TRAIT_COND" -> "traits.COND_${meta.term.coerceIn(1, 3)}"
-                    "T1_DAYS" -> "traits.DAYS_1"
-                    "T2_DAYS" -> "traits.DAYS_2"
-                    "T3_DAYS" -> "traits.DAYS_3"
-                    "T1_PRES" -> "traits.PRES_1"
-                    "T2_PRES" -> "traits.PRES_2"
-                    "T3_PRES" -> "traits.PRES_3"
-                    "T1_ACT" -> "traits.ACT_1"
-                    "T2_ACT" -> "traits.ACT_2"
-                    "T3_ACT" -> "traits.ACT_3"
-                    "T1_DISC" -> "traits.DISC_1"
-                    "T2_DISC" -> "traits.DISC_2"
-                    "T3_DISC" -> "traits.DISC_3"
-                    "T1_COND" -> "traits.COND_1"
-                    "T2_COND" -> "traits.COND_2"
-                    "T3_COND" -> "traits.COND_3"
-                    "GRADE", "GP", "MERIT", "SIGN" -> "উপেক্ষা করুন"
+                val jsonTarget = when {
+                    colToken == "ROLL" -> "roll"
+                    colToken == "NAME" -> "name"
+                    monthNum != null -> "marks.$colToken"
+                    colToken == BlankSheetCatalog.MONTHLY_TOTAL_ID -> "marks.M_ATT_TOTAL"
+                    colToken in setOf(
+                        "TB", "ACT", "LANG", "CT", "WR",
+                        "T1_CONT", "T1_WR", "T1_TOTAL",
+                        "T2_CONT", "T2_WR", "T2_TOTAL",
+                        "T3_CONT", "T3_WR", "T3_TOTAL"
+                    ) -> "marks.$colToken"
+                    colToken == "CONT" -> "sheetContinuousTotal"
+                    colToken == "TOTAL" -> "sheetGrandTotal"
+                    colToken == "REMARK" -> "remark"
+                    colToken == "ATT" -> "traits.PRES_${meta.term.coerceIn(1, 3)}"
+                    colToken == "TRAIT_ACT" -> "traits.ACT_${meta.term.coerceIn(1, 3)}"
+                    colToken == "TRAIT_DISC" -> "traits.DISC_${meta.term.coerceIn(1, 3)}"
+                    colToken == "TRAIT_COND" -> "traits.COND_${meta.term.coerceIn(1, 3)}"
+                    colToken == "T1_DAYS" -> "traits.DAYS_1"
+                    colToken == "T2_DAYS" -> "traits.DAYS_2"
+                    colToken == "T3_DAYS" -> "traits.DAYS_3"
+                    colToken == "T1_PRES" -> "traits.PRES_1"
+                    colToken == "T2_PRES" -> "traits.PRES_2"
+                    colToken == "T3_PRES" -> "traits.PRES_3"
+                    colToken == "T1_ACT" -> "traits.ACT_1"
+                    colToken == "T2_ACT" -> "traits.ACT_2"
+                    colToken == "T3_ACT" -> "traits.ACT_3"
+                    colToken == "T1_DISC" -> "traits.DISC_1"
+                    colToken == "T2_DISC" -> "traits.DISC_2"
+                    colToken == "T3_DISC" -> "traits.DISC_3"
+                    colToken == "T1_COND" -> "traits.COND_1"
+                    colToken == "T2_COND" -> "traits.COND_2"
+                    colToken == "T3_COND" -> "traits.COND_3"
+                    colToken in setOf("GRADE", "GP", "MERIT", "SIGN") -> "উপেক্ষা করুন"
                     else -> colToken
                 }
                 val title = col?.pickerLabelBn ?: colToken
-                val maxTxt = maxHint?.let { " [সর্বোচ্চ $it]" }.orEmpty()
-                "$title$maxTxt -> $jsonTarget"
+                val extraHint = when {
+                    monthNum != null -> meta.monthlyWorkingDays[monthNum]?.takeIf { it.isNotBlank() }?.let { " [কার্যদিবস $it]" }.orEmpty()
+                    colToken == BlankSheetCatalog.MONTHLY_TOTAL_ID -> {
+                        val activeMonths = meta.columnIds.mapNotNull { BlankSheetCatalog.monthFromColId(it) }
+                        val sum = activeMonths.mapNotNull { meta.monthlyWorkingDays[it]?.toIntOrNull() }.sum()
+                        if (sum > 0) " [মোট কার্যদিবস $sum]" else ""
+                    }
+                    else -> maxHint?.let { " [সর্বোচ্চ $it]" }.orEmpty()
+                }
+                "$title$extraHint -> $jsonTarget"
             }
             "${idx + 1}) $label"
         }
@@ -726,19 +822,24 @@ object SheetQrCodec {
         }
         val subName = cleanSubKey?.let { BlankSheetCatalog.subjectTitleFor(it, "") }.orEmpty()
         val subStr = when {
+            meta.sheetKind == ClassSheetKind.MONTHLY_ATTENDANCE -> "মাসিক উপস্থিতি"
             meta.sheetKind == ClassSheetKind.ATTENDANCE_TRAITS -> "উপস্থিতি ও গুণাবলি"
+            meta.sheetKind == ClassSheetKind.CUSTOM_FORM -> subName.ifBlank { "কাস্টম ফর্ম" }
             cleanSubKey != null -> "$subName ($cleanSubKey)"
             else -> "ছবির উপরের শিরোনাম বা REF থেকে শনাক্ত করুন (BAN/ENG/MATH/SOC/SCI/BGW/REL/PE/ART)"
         }
         val isMultiTermTraits = meta.sheetKind == ClassSheetKind.ATTENDANCE_TRAITS &&
             (meta.columnIds.any { it.startsWith("T2_") || it.startsWith("T3_") } || meta.term !in 1..3)
         val termLabel = when {
+            meta.hideTermInHeader -> "প্রান্তিক ছাড়া (নেই)"
             meta.sheetKind == ClassSheetKind.THREE_TERM_MARKS -> "৩ প্রান্তিক"
             isMultiTermTraits -> "৩ প্রান্তিক"
             meta.term in 1..3 -> termNameBn(meta.term)
             else -> "চূড়ান্ত মূল্যায়ন/সাধারণ"
         }
         val colListStr = columnHeaderDescription(meta).joinToString(" | ")
+        val hasRoll = "ROLL" in meta.columnIds
+        val hasName = "NAME" in meta.columnIds
         val hasBreakdown = meta.columnIds.any { it in setOf("TB", "ACT", "LANG", "CT") }
         val hasCont = meta.columnIds.any { it == "CONT" }
         val hasWr = meta.columnIds.any { it == "WR" }
@@ -746,12 +847,27 @@ object SheetQrCodec {
 
         return buildString {
             appendLine("[নিশ্চিত শিট কাঠামো — QR কোড ও টেমপ্লেট থেকে প্রাপ্ত]:")
-            appendLine("- নিশ্চিত তথ্য: cls=${meta.cls}, subKey=${cleanSubKey ?: "ছবি_থেকে_শনাক্ত"}, term=${if (meta.term in 1..3) meta.term else "ছবি_অনুযায়ী"}, sheetKind=${meta.sheetKind.name}, বিষয়=$subStr, প্রান্তিক=$termLabel, পৃষ্ঠা=${meta.pageIndex}/${meta.totalPages}।")
+            appendLine("- নিশ্চিত তথ্য: cls=${meta.cls}, subKey=${cleanSubKey ?: "ছবি_থেকে_শনাক্ত"}, term=${if (meta.term in 1..3 && !meta.hideTermInHeader) meta.term else "প্রযোজ্য_নয়"}, sheetKind=${meta.sheetKind.name}, বিষয়=$subStr, প্রান্তিক=$termLabel, পৃষ্ঠা=${meta.pageIndex}/${meta.totalPages}।")
             appendLine("- টেবিলের বাম থেকে ডান কলাম ক্রম (হুবহু এই কলামগুলোই টেবিলে আছে): $colListStr।")
+            if (!hasRoll || !hasName) {
+                appendLine("- দ্রষ্টব্য: টেবিলে ${if (!hasRoll) "রোল কলাম নেই" else ""}${if (!hasRoll && !hasName) " এবং " else ""}${if (!hasName) "নাম কলাম নেই" else ""} — টেবিলের ক্রম অনুযায়ী প্রতিটি সারি দিন (`roll` না থাকলে \"\" দিন)।")
+            }
             appendLine("- মুদ্রিত সংখ্যা ধরন: ${meta.numeralStyle.labelBn}; তবে আউটপুট JSON-এ সব সংখ্যা ইংরেজি অঙ্কে (0-9) দিন।")
+            if (meta.monthlyWorkingDays.isNotEmpty()) {
+                val mWdStr = meta.monthlyWorkingDays.entries.sortedBy { it.key }.joinToString(", ") { (m, d) ->
+                    "${BlankSheetCatalog.MONTH_SHORT_NAMES_BN.getOrElse(m - 1) { m.toString() }}=$d"
+                }
+                appendLine("- মাসিক কার্যদিবস: $mWdStr (monthlyWorkingDays-এ বসান)।")
+            }
             if (meta.workingDaysByTerm.isNotEmpty()) {
                 val wdStr = meta.workingDaysByTerm.entries.joinToString(", ") { (t, d) -> "${termNameBn(t)}=$d দিন" }
                 appendLine("- প্রাপ্ত মোট কার্যদিবস: $wdStr (sharedWorkingDays-এ বসান)।")
+            }
+            if (meta.sheetKind == ClassSheetKind.MONTHLY_ATTENDANCE) {
+                appendLine("- এটি মাসিক উপস্থিতি ফর্ম: প্রতিটি মাসের উপস্থিতি `marks.M_ATT_01`..`M_ATT_12` এবং মোট উপস্থিতি কলাম থাকলে তবেই `marks.M_ATT_TOTAL`-এ দিন; মোট কলাম না থাকলে বা ফাঁকা থাকলে অনুমান করবেন না।")
+            }
+            if (meta.sheetKind == ClassSheetKind.CUSTOM_FORM) {
+                appendLine("- এটি কাস্টম ফর্ম: প্রতিটি কাস্টম কলামের মান `marks.CUS_0`, `marks.CUS_1`, ... কী-তে হুবহু দিন এবং শিরোনাম পেলে `sheetTitle`-এ দিন।")
             }
             if (meta.sheetKind == ClassSheetKind.ATTENDANCE_TRAITS) {
                 val tSuffix = if (isMultiTermTraits) "1..3" else meta.term.coerceIn(1, 3).toString()
@@ -768,8 +884,8 @@ object SheetQrCodec {
                     appendLine("- এটি শুধু সামষ্টিক/লিখিত নম্বর ফর্ম: কেবল `marks.WR` দিন; ধারাবাহিক বা `sheetGrandTotal` অনুমান করবেন না।")
                 }
             }
-            if (meta.customColumnTitles.isNotEmpty()) {
-                append("- কাস্টম কলাম (${meta.customColumnTitles.joinToString(", ")}) ডাটা থাকলেও `marks` নষ্ট করবেন না, প্রয়োজনে `rawNotes`-এ উল্লেখ করুন।")
+            if (meta.customColumnTitles.isNotEmpty() && meta.sheetKind != ClassSheetKind.CUSTOM_FORM) {
+                append("- কাস্টম কলাম (${meta.customColumnTitles.joinToString(", ")}) `marks.CUS_0`, `marks.CUS_1`... কী-তে রাখুন।")
             }
         }.trim()
     }
@@ -796,8 +912,53 @@ object SheetQrCodec {
         val safeCls = effCls ?: meta?.cls ?: 3
         val safeTerm = effTerm ?: meta?.term?.takeIf { it in 1..3 } ?: 1
         val cols = meta?.columnIds?.takeIf { it.isNotEmpty() }
+        val hasRoll = cols == null || "ROLL" in cols
+        val hasName = cols == null || "NAME" in cols
+        val hasRem = cols == null || "REMARK" in cols
+        val customColsInOrder = cols?.filter { it.startsWith("CUS:") }
+            ?.map { "CUS_" + it.removePrefix("CUS:") }
+            .orEmpty()
 
         val rowExample = when (resolvedKind) {
+            ClassSheetKind.MONTHLY_ATTENDANCE -> {
+                val monthKeys = cols?.filter { it in BlankSheetCatalog.MONTHLY_ATTENDANCE_IDS || it == BlankSheetCatalog.MONTHLY_TOTAL_ID }
+                    .orEmpty()
+                    .ifEmpty {
+                        listOf("M_ATT_01", "M_ATT_02", "M_ATT_03", "M_ATT_04", "M_ATT_05", "M_ATT_TOTAL")
+                    }
+                val allMarkKeys = monthKeys + customColsInOrder
+                val marksJson = allMarkKeys.joinToString(",") { "\"$it\":\"\"" }
+                buildString {
+                    append("{")
+                    val parts = mutableListOf<String>()
+                    if (hasRoll) parts.add("\"roll\":\"1\"")
+                    if (hasName) parts.add("\"name\":\"\"")
+                    parts.add("\"marks\":{$marksJson}")
+                    if (hasRem) parts.add("\"remark\":\"\"")
+                    parts.add("\"rawNotes\":\"\"")
+                    parts.add("\"uncertainFields\":{}")
+                    append(parts.joinToString(","))
+                    append("}")
+                }
+            }
+
+            ClassSheetKind.CUSTOM_FORM -> {
+                val customKeys = customColsInOrder.ifEmpty { listOf("CUS_0", "CUS_1") }
+                val marksJson = customKeys.joinToString(",") { "\"$it\":\"\"" }
+                buildString {
+                    append("{")
+                    val parts = mutableListOf<String>()
+                    if (hasRoll) parts.add("\"roll\":\"1\"")
+                    if (hasName) parts.add("\"name\":\"\"")
+                    parts.add("\"marks\":{$marksJson}")
+                    if (hasRem) parts.add("\"remark\":\"\"")
+                    parts.add("\"rawNotes\":\"\"")
+                    parts.add("\"uncertainFields\":{}")
+                    append(parts.joinToString(","))
+                    append("}")
+                }
+            }
+
             ClassSheetKind.ATTENDANCE_TRAITS -> {
                 val traitKeys = if (cols != null) {
                     buildList {
@@ -829,8 +990,6 @@ object SheetQrCodec {
                 } else {
                     listOf("PRES_$safeTerm", "ACT_$safeTerm", "DISC_$safeTerm", "COND_$safeTerm", "REM_$safeTerm")
                 }
-                val hasName = cols == null || "NAME" in cols
-                val hasRem = cols == null || "REMARK" in cols
                 val traitsJson = traitKeys.joinToString(",") { "\"$it\":\"\"" }
                 buildString {
                     append("{\"roll\":\"1\"")
@@ -851,9 +1010,7 @@ object SheetQrCodec {
                 } else {
                     listOf("T1_CONT", "T1_WR", "T1_TOTAL", "T2_CONT", "T2_WR", "T2_TOTAL", "T3_CONT", "T3_WR", "T3_TOTAL")
                 }
-                val hasName = cols == null || "NAME" in cols
-                val hasRem = cols == null || "REMARK" in cols
-                val marksJson = threeTermKeys.joinToString(",") { "\"$it\":\"\"" }
+                val marksJson = (threeTermKeys + customColsInOrder).joinToString(",") { "\"$it\":\"\"" }
                 buildString {
                     append("{\"roll\":\"1\"")
                     if (hasName) append(",\"name\":\"\"")
@@ -864,8 +1021,6 @@ object SheetQrCodec {
             }
 
             ClassSheetKind.SINGLE_TERM_MARKS -> {
-                val hasName = cols == null || "NAME" in cols
-                val hasRem = cols == null || "REMARK" in cols
                 val markKeys = if (cols != null) {
                     cols.filter { it in setOf("TB", "ACT", "LANG", "CT", "WR") }
                 } else {
@@ -875,13 +1030,14 @@ object SheetQrCodec {
                         else -> listOf("TB", "ACT", "LANG", "CT", "WR")
                     }
                 }
+                val allMarkKeys = markKeys + customColsInOrder
                 val includeCont = if (cols != null) "CONT" in cols else effScope != ClassSheetImportScope.WR_ONLY
                 val includeGrand = if (cols != null) "TOTAL" in cols else effScope == ClassSheetImportScope.BOTH
                 buildString {
                     append("{\"roll\":\"1\"")
                     if (hasName) append(",\"name\":\"\"")
-                    if (markKeys.isNotEmpty()) {
-                        append(",\"marks\":{${markKeys.joinToString(",") { "\"$it\":\"\"" }}}")
+                    if (allMarkKeys.isNotEmpty()) {
+                        append(",\"marks\":{${allMarkKeys.joinToString(",") { "\"$it\":\"\"" }}}")
                     }
                     if (includeCont) append(",\"sheetContinuousTotal\":\"\"")
                     if (includeGrand) append(",\"sheetGrandTotal\":\"\"")
@@ -891,17 +1047,22 @@ object SheetQrCodec {
             }
         }
 
-        val workingDaysExample = if (resolvedKind == ClassSheetKind.ATTENDANCE_TRAITS) {
-            val terms = meta?.workingDaysByTerm?.keys?.sorted()?.takeIf { it.isNotEmpty() }
-                ?: if (meta != null && meta.columnIds.any { it.startsWith("T2_") || it.startsWith("T3_") }) listOf(1, 2, 3)
-                else listOf(safeTerm.coerceIn(1, 3))
-            "\"sharedWorkingDays\":{${terms.joinToString(",") { "\"$it\":\"${meta?.workingDaysByTerm?.get(it).orEmpty()}\"" }}},"
-        } else {
-            ""
+        val workingDaysExample = when (resolvedKind) {
+            ClassSheetKind.ATTENDANCE_TRAITS -> {
+                val terms = meta?.workingDaysByTerm?.keys?.sorted()?.takeIf { it.isNotEmpty() }
+                    ?: if (meta != null && meta.columnIds.any { it.startsWith("T2_") || it.startsWith("T3_") }) listOf(1, 2, 3)
+                    else listOf(safeTerm.coerceIn(1, 3))
+                "\"sharedWorkingDays\":{${terms.joinToString(",") { "\"$it\":\"${meta?.workingDaysByTerm?.get(it).orEmpty()}\"" }}},"
+            }
+            ClassSheetKind.MONTHLY_ATTENDANCE -> {
+                val mKeys = cols?.mapNotNull { BlankSheetCatalog.monthFromColId(it) }.orEmpty().ifEmpty { (1..5).toList() }
+                "\"monthlyWorkingDays\":{${mKeys.joinToString(",") { "\"$it\":\"${meta?.monthlyWorkingDays?.get(it).orEmpty()}\"" }}},"
+            }
+            else -> ""
         }
 
-        val subExample = if (resolvedKind == ClassSheetKind.ATTENDANCE_TRAITS) "" else (cleanSub ?: "BAN")
-        return "{\"sheetKind\":\"${resolvedKind.name}\",\"refCode\":\"${meta?.refCode.orEmpty()}\",\"cls\":$safeCls,\"term\":$safeTerm,\"subKey\":\"$subExample\",\"metaFound\":{\"cls\":${effCls != null || meta != null},\"term\":${effTerm != null || (meta?.term in 1..3)},\"sub\":${cleanSub != null}},${workingDaysExample}\"summary\":\"\",\"warnings\":[],\"rows\":[$rowExample]}"
+        val subExample = if (resolvedKind in setOf(ClassSheetKind.ATTENDANCE_TRAITS, ClassSheetKind.MONTHLY_ATTENDANCE, ClassSheetKind.CUSTOM_FORM)) "" else (cleanSub ?: "BAN")
+        return "{\"sheetKind\":\"${resolvedKind.name}\",\"refCode\":\"${meta?.refCode.orEmpty()}\",\"sheetTitle\":\"\",\"cls\":$safeCls,\"term\":$safeTerm,\"subKey\":\"$subExample\",\"metaFound\":{\"cls\":${effCls != null || meta != null},\"term\":${effTerm != null || (meta?.term in 1..3)},\"sub\":${cleanSub != null}},${workingDaysExample}\"summary\":\"\",\"warnings\":[],\"rows\":[$rowExample]}"
     }
 
     /**

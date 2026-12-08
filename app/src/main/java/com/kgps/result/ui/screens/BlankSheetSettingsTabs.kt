@@ -67,6 +67,7 @@ import com.kgps.result.BlankBottomCodeStyle
 import com.kgps.result.BlankColAlign
 import com.kgps.result.BlankColFill
 import com.kgps.result.BlankNumeralStyle
+import com.kgps.result.BlankRollNameMode
 import com.kgps.result.BlankSheetCatalog
 import com.kgps.result.BlankSheetColumn
 import com.kgps.result.BlankSheetConfig
@@ -364,6 +365,7 @@ private fun BlankSheetClassSwipeRow(
 
 private const val BLANK_TRAITS_MODE_KEY = "__TRAITS_MODE__"
 private const val BLANK_THREE_TERM_SENTINEL = -2
+private const val BLANK_NO_TERM_SENTINEL = -3
 
 @Composable
 private fun BlankSheetSubjectTermRow(
@@ -410,7 +412,7 @@ private fun BlankSheetSubjectTermRow(
                         }
                         val cols = BlankSheetCatalog.presetColumns(targetPreset)
                         val nextOri = if (cols.size >= 9) BlankSheetOrientation.LANDSCAPE else BlankSheetOrientation.PORTRAIT
-                        onUpdateConfig(config.copy(columns = cols, orientation = nextOri))
+                        onUpdateConfig(config.copy(columns = cols, orientation = nextOri, hideTermInHeader = false))
                         onResetPageIndex()
                     }
                 } else {
@@ -445,12 +447,13 @@ private fun BlankSheetSubjectTermRow(
             2 to termNameBn(2),
             3 to termNameBn(3),
             0 to "চূড়ান্ত মূল্যায়ন",
-            -1 to "কাস্টম / শিরোনামহীন"
+            -1 to "কাস্টম শিরোনাম",
+            BLANK_NO_TERM_SENTINEL to "প্রান্তিক ছাড়া (লুকান)"
         )
-        val activeTermSelection = if (isThreeTermMarks || isThreeTermTraits) {
-            BLANK_THREE_TERM_SENTINEL
-        } else {
-            config.term
+        val activeTermSelection = when {
+            isThreeTermMarks || isThreeTermTraits -> BLANK_THREE_TERM_SENTINEL
+            config.hideTermInHeader -> BLANK_NO_TERM_SENTINEL
+            else -> config.term
         }
         AdmitCompactPickerBox(
             label = "প্রান্তিক / পরীক্ষা",
@@ -459,43 +462,79 @@ private fun BlankSheetSubjectTermRow(
             selectedValue = activeTermSelection,
             optionLabel = { tVal -> termOptions.find { it.first == tVal }?.second ?: "" },
             onSelect = { tVal ->
-                if (tVal == BLANK_THREE_TERM_SENTINEL) {
-                    if (!isThreeTermMarks && !isThreeTermTraits) {
-                        val cols = if (isClassLevelTraitsOnly) {
-                            BlankSheetCatalog.presetColumns(BlankSheetPreset.THREE_TERM_ATTENDANCE_TRAITS)
-                        } else {
-                            BlankSheetCatalog.threeTermMarksColumns(hasThreeTermTotal)
+                when (tVal) {
+                    BLANK_THREE_TERM_SENTINEL -> {
+                        if (!isThreeTermMarks && !isThreeTermTraits) {
+                            val cols = if (isClassLevelTraitsOnly) {
+                                BlankSheetCatalog.presetColumns(BlankSheetPreset.THREE_TERM_ATTENDANCE_TRAITS)
+                            } else {
+                                BlankSheetCatalog.threeTermMarksColumns(hasThreeTermTotal)
+                            }
+                            val nextOri = if (cols.size >= 9) BlankSheetOrientation.LANDSCAPE else BlankSheetOrientation.PORTRAIT
+                            onUpdateConfig(config.copy(columns = cols, orientation = nextOri, hideTermInHeader = false))
+                            onResetPageIndex()
                         }
-                        val nextOri = if (cols.size >= 9) BlankSheetOrientation.LANDSCAPE else BlankSheetOrientation.PORTRAIT
-                        onUpdateConfig(config.copy(columns = cols, orientation = nextOri))
-                        onResetPageIndex()
                     }
-                } else {
-                    when {
-                        isThreeTermTraits -> {
-                            val cols = BlankSheetCatalog.presetColumns(BlankSheetPreset.SINGLE_TERM_ATTENDANCE_TRAITS)
-                            onUpdateConfig(
-                                config.copy(
-                                    term = tVal,
-                                    columns = cols,
-                                    orientation = BlankSheetOrientation.PORTRAIT
+                    BLANK_NO_TERM_SENTINEL -> {
+                        when {
+                            isThreeTermTraits -> {
+                                val cols = BlankSheetCatalog.presetColumns(BlankSheetPreset.SINGLE_TERM_ATTENDANCE_TRAITS)
+                                onUpdateConfig(
+                                    config.copy(
+                                        term = -1,
+                                        hideTermInHeader = true,
+                                        columns = cols,
+                                        orientation = BlankSheetOrientation.PORTRAIT
+                                    )
                                 )
-                            )
-                            onResetPageIndex()
-                        }
-                        isThreeTermMarks -> {
-                            val cols = BlankSheetCatalog.presetColumns(BlankSheetPreset.FULL_MARKS)
-                            onUpdateConfig(
-                                config.copy(
-                                    term = tVal,
-                                    columns = cols,
-                                    orientation = BlankSheetOrientation.LANDSCAPE
+                                onResetPageIndex()
+                            }
+                            isThreeTermMarks -> {
+                                val cols = BlankSheetCatalog.presetColumns(BlankSheetPreset.FULL_MARKS)
+                                onUpdateConfig(
+                                    config.copy(
+                                        term = -1,
+                                        hideTermInHeader = true,
+                                        columns = cols,
+                                        orientation = BlankSheetOrientation.LANDSCAPE
+                                    )
                                 )
-                            )
-                            onResetPageIndex()
+                                onResetPageIndex()
+                            }
+                            else -> {
+                                onUpdateConfig(config.copy(term = -1, hideTermInHeader = true))
+                            }
                         }
-                        else -> {
-                            onUpdateConfig(config.copy(term = tVal))
+                    }
+                    else -> {
+                        when {
+                            isThreeTermTraits -> {
+                                val cols = BlankSheetCatalog.presetColumns(BlankSheetPreset.SINGLE_TERM_ATTENDANCE_TRAITS)
+                                onUpdateConfig(
+                                    config.copy(
+                                        term = tVal,
+                                        hideTermInHeader = false,
+                                        columns = cols,
+                                        orientation = BlankSheetOrientation.PORTRAIT
+                                    )
+                                )
+                                onResetPageIndex()
+                            }
+                            isThreeTermMarks -> {
+                                val cols = BlankSheetCatalog.presetColumns(BlankSheetPreset.FULL_MARKS)
+                                onUpdateConfig(
+                                    config.copy(
+                                        term = tVal,
+                                        hideTermInHeader = false,
+                                        columns = cols,
+                                        orientation = BlankSheetOrientation.LANDSCAPE
+                                    )
+                                )
+                                onResetPageIndex()
+                            }
+                            else -> {
+                                onUpdateConfig(config.copy(term = tVal, hideTermInHeader = false))
+                            }
                         }
                     }
                 }
@@ -506,23 +545,23 @@ private fun BlankSheetSubjectTermRow(
         )
     }
 
-    if ((!isClassLevelTraitsOnly && config.subjectKey == null) ||
-        (!isThreeTermMarks && !isThreeTermTraits && config.term == -1)
-    ) {
+    val showCustomSubject = !isClassLevelTraitsOnly && config.subjectKey == null
+    val showCustomTerm = !isThreeTermMarks && !isThreeTermTraits && !config.hideTermInHeader && config.term == -1
+    if (showCustomSubject || showCustomTerm) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
-            if (!isClassLevelTraitsOnly && config.subjectKey == null) {
+            if (showCustomSubject) {
                 AdmitCompactTextInput(
                     label = "কাস্টম বিষয়",
                     value = config.customSubjectTitle,
                     onValueChange = { onUpdateConfig(config.copy(customSubjectTitle = it)) },
-                    placeholder = "ফাঁকা = শূন্যস্থান",
+                    placeholder = if (BlankSheetCatalog.isMonthlyAttendanceActive(config.columns)) "যেমন: মাসিক উপস্থিতি" else "ফাঁকা = শূন্যস্থান",
                     modifier = Modifier.weight(1f).testTag("blank_custom_subject_input")
                 )
             }
-            if (!isThreeTermMarks && !isThreeTermTraits && config.term == -1) {
+            if (showCustomTerm) {
                 AdmitCompactTextInput(
                     label = "পরীক্ষার শিরোনাম",
                     value = config.customTermTitle,
@@ -773,22 +812,42 @@ private fun BlankSheetPresetsAndColumnsCompact(
             color = SlateMuted,
             modifier = Modifier.padding(end = 2.dp)
         )
+        val currentRollMode = remember(config.columns) {
+            BlankSheetCatalog.rollNameMode(config.columns)
+        }
         BlankSheetPreset.entries.forEach { preset ->
+            val presetBaseIds = BlankSheetCatalog.withRollNameMode(
+                BlankSheetCatalog.presetColumns(preset),
+                currentRollMode
+            ).map { it.id }
             val isExact = when (preset) {
                 BlankSheetPreset.THREE_TERM_MARKS -> isThreeTermMarks
                 BlankSheetPreset.THREE_TERM_ATTENDANCE_TRAITS ->
                     BlankSheetCatalog.isThreeTermAttendanceTraitsActive(config.columns) && !isThreeTermMarks
-                else -> config.columns.map { it.id } == preset.columnIds
+                BlankSheetPreset.MONTHLY_ATTENDANCE ->
+                    BlankSheetCatalog.isMonthlyAttendanceActive(config.columns)
+                else -> config.columns.map { it.id } == presetBaseIds ||
+                    config.columns.map { it.id } == preset.columnIds
             }
             Surface(
                 onClick = {
-                    val cols = BlankSheetCatalog.presetColumns(preset)
-                    val suggestedOri = if (cols.size >= 9) {
+                    val cols = BlankSheetCatalog.withRollNameMode(
+                        BlankSheetCatalog.presetColumns(preset),
+                        currentRollMode
+                    )
+                    val suggestedOri = if (cols.size >= 8) {
                         BlankSheetOrientation.LANDSCAPE
                     } else {
                         BlankSheetOrientation.PORTRAIT
                     }
-                    onUpdateConfig(config.copy(columns = cols, orientation = suggestedOri))
+                    val nextSubKey = if (preset == BlankSheetPreset.MONTHLY_ATTENDANCE) null else config.subjectKey
+                    onUpdateConfig(
+                        config.copy(
+                            columns = cols,
+                            orientation = suggestedOri,
+                            subjectKey = nextSubKey
+                        )
+                    )
                     focusedColId = null
                     onResetPageIndex()
                 },
@@ -808,6 +867,197 @@ private fun BlankSheetPresetsAndColumnsCompact(
                         color = if (isExact) Color.White else SlateText,
                         maxLines = 1
                     )
+                }
+            }
+        }
+    }
+
+    // Compact 1-row Roll / Name visibility mode selector
+    val rollNameMode = remember(config.columns) { BlankSheetCatalog.rollNameMode(config.columns) }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Text(
+            text = "রোল/নাম:",
+            fontSize = 9.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = SlateMuted,
+            modifier = Modifier.padding(end = 2.dp)
+        )
+        BlankRollNameMode.entries.forEach { mode ->
+            val isSel = rollNameMode == mode
+            Surface(
+                onClick = {
+                    val nextCols = BlankSheetCatalog.withRollNameMode(config.columns, mode)
+                    if (nextCols.isNotEmpty()) {
+                        onUpdateConfig(config.copy(columns = nextCols))
+                        if (focusedColId in setOf("ROLL", "NAME") && nextCols.none { it.id == focusedColId }) {
+                            focusedColId = null
+                        }
+                    }
+                },
+                shape = RoundedCornerShape(6.dp),
+                color = if (isSel) TealPrimary else MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, if (isSel) TealPrimary else SlateOutline),
+                modifier = Modifier.heightIn(min = 26.dp).testTag("blank_roll_name_${mode.name.lowercase()}")
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                ) {
+                    Text(
+                        mode.labelBn,
+                        fontSize = 9.5.sp,
+                        fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
+                        color = if (isSel) Color.White else SlateText,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+    }
+
+    // Compact 2-line Monthly Attendance & Split Working Days bar
+    val isMonthlyAtt = remember(config.columns) {
+        BlankSheetCatalog.isMonthlyAttendanceActive(config.columns)
+    }
+    if (isMonthlyAtt) {
+        val activeMonths = remember(config.columns) {
+            BlankSheetCatalog.activeMonthlyNumbers(config.columns)
+        }
+        val hasMonthlyTotal = remember(config.columns) {
+            config.columns.any { it.id == BlankSheetCatalog.MONTHLY_TOTAL_ID }
+        }
+        val totalWd = remember(config.columns, config.monthlyWorkingDays) {
+            BlankSheetCatalog.sumActiveMonthWorkingDays(config.columns, config.monthlyWorkingDays)
+        }
+        Surface(
+            color = TealSoft.copy(alpha = 0.42f),
+            border = BorderStroke(1.dp, TealContainer),
+            shape = RoundedCornerShape(8.dp),
+            modifier = Modifier.fillMaxWidth().testTag("blank_monthly_att_bar")
+        ) {
+            Column(
+                modifier = Modifier.padding(horizontal = 7.dp, vertical = 5.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    Text(
+                        text = "মাস:",
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = TealDark,
+                        modifier = Modifier.padding(end = 2.dp)
+                    )
+                    (1..12).forEach { m ->
+                        val isOn = m in activeMonths
+                        Surface(
+                            onClick = {
+                                val nextCols = BlankSheetCatalog.toggleMonthlyColumn(config.columns, m)
+                                onUpdateConfig(config.copy(columns = nextCols))
+                            },
+                            shape = RoundedCornerShape(6.dp),
+                            color = if (isOn) TealPrimary else MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, if (isOn) TealPrimary else SlateOutline),
+                            modifier = Modifier.heightIn(min = 25.dp).testTag("blank_month_chip_$m")
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+                            ) {
+                                Text(
+                                    BlankSheetCatalog.MONTH_SHORT_NAMES_BN[m - 1],
+                                    fontSize = 9.5.sp,
+                                    fontWeight = if (isOn) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (isOn) Color.White else SlateText,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                    Surface(
+                        onClick = {
+                            val nextCols = BlankSheetCatalog.toggleMonthlyTotalColumn(config.columns, !hasMonthlyTotal)
+                            onUpdateConfig(config.copy(columns = nextCols))
+                        },
+                        shape = RoundedCornerShape(6.dp),
+                        color = if (hasMonthlyTotal) TealDark else MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, if (hasMonthlyTotal) TealDark else SlateOutline),
+                        modifier = Modifier.heightIn(min = 25.dp).testTag("blank_month_total_toggle")
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                        ) {
+                            Text(
+                                "মোট",
+                                fontSize = 9.5.sp,
+                                fontWeight = if (hasMonthlyTotal) FontWeight.Bold else FontWeight.Medium,
+                                color = if (hasMonthlyTotal) Color.White else SlateText,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+
+                if (activeMonths.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = "কার্যদিবস:",
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = TealDark
+                        )
+                        activeMonths.forEach { m ->
+                            val rawVal = config.monthlyWorkingDays[m].orEmpty()
+                            val dispVal = if (rawVal.isEmpty()) "" else BlankSheetCatalog.formatDigits(rawVal, config.numeralStyle)
+                            AdmitCompactTextInput(
+                                label = BlankSheetCatalog.MONTH_SHORT_NAMES_BN[m - 1],
+                                value = dispVal,
+                                onValueChange = { txt ->
+                                    val clean = fromBn(txt).filter { it.isDigit() }.take(2)
+                                    val nextMap = config.monthlyWorkingDays.toMutableMap()
+                                    if (clean.isEmpty()) nextMap.remove(m) else nextMap[m] = clean
+                                    onUpdateConfig(config.copy(monthlyWorkingDays = nextMap))
+                                },
+                                placeholder = "দিন",
+                                keyboardType = KeyboardType.Number,
+                                modifier = Modifier.width(62.dp),
+                                testTag = "blank_month_wd_$m"
+                            )
+                        }
+                        if (totalWd != null) {
+                            Surface(
+                                color = TealPrimary,
+                                shape = RoundedCornerShape(7.dp),
+                                modifier = Modifier.testTag("blank_month_wd_total_badge")
+                            ) {
+                                Text(
+                                    text = "মোট কা: ${BlankSheetCatalog.formatInt(totalWd, config.numeralStyle)} দিন",
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 5.dp)
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -1620,6 +1870,18 @@ private fun BlankSheetMoreOptionsSection(
         testTag = "blank_max_header_switch"
     )
 
+    val isMonthlyActive = remember(config.columns) {
+        BlankSheetCatalog.isMonthlyAttendanceActive(config.columns)
+    }
+    if (isMonthlyActive) {
+        HorizontalDivider(color = SlateOutline.copy(alpha = 0.35f))
+        AdmitCompactSwitchRow(
+            label = "উপরে মাসিক কার্যদিবস সারসংক্ষেপ বার",
+            checked = config.showSharedWorkingDaysHeader,
+            onCheckedChange = { onUpdateConfig(config.copy(showSharedWorkingDaysHeader = it)) },
+            testTag = "blank_monthly_wd_strip_switch"
+        )
+    }
     if (sharedWorkingDaysTerms.isNotEmpty()) {
         HorizontalDivider(color = SlateOutline.copy(alpha = 0.35f))
         AdmitCompactSwitchRow(

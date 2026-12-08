@@ -1331,12 +1331,17 @@ class SchoolCloudRepository(
             if (existing.exists()) {
                 return Result.success(templateId)
             }
+            val firestoreSheetKind = when (meta.sheetKind) {
+                ClassSheetKind.MONTHLY_ATTENDANCE -> ClassSheetKind.ATTENDANCE_TRAITS.name
+                ClassSheetKind.CUSTOM_FORM -> ClassSheetKind.SINGLE_TERM_MARKS.name
+                else -> meta.sheetKind.name
+            }
             val payload = mapOf(
                 "templateId" to templateId,
                 "cls" to meta.cls.coerceIn(1, 20),
                 "subjectKey" to (meta.subjectKey?.trim()?.take(24).orEmpty()),
                 "term" to meta.term.coerceIn(-1, 3),
-                "sheetKind" to meta.sheetKind.name,
+                "sheetKind" to firestoreSheetKind,
                 "importScope" to meta.importScope.name,
                 "columnIds" to meta.columnIds.take(30),
                 "customColumnTitles" to meta.customColumnTitles.map { it.trim().take(40) }.take(15),
@@ -1429,6 +1434,16 @@ class SchoolCloudRepository(
             .orEmpty()
         if (colIds.isEmpty()) return null
 
+        val rawRef = doc.getString("refCode").orEmpty()
+        val inferredKind = when {
+            colIds.any { it.startsWith("M_ATT_") } || rawRef.contains("-MATT-", ignoreCase = true) ->
+                ClassSheetKind.MONTHLY_ATTENDANCE
+            colIds.none { it in setOf("TB", "ACT", "LANG", "CT", "CONT", "WR", "TOTAL", "ATT", "TRAIT_ACT", "TRAIT_DISC", "TRAIT_COND") || it.startsWith("T1_") || it.startsWith("T2_") || it.startsWith("T3_") } &&
+                colIds.any { it.startsWith("CUS:") } ->
+                ClassSheetKind.CUSTOM_FORM
+            else -> kind
+        }
+
         val customTitles = (doc.get("customColumnTitles") as? List<*>)
             ?.mapNotNull { it?.toString()?.trim() }
             .orEmpty()
@@ -1447,7 +1462,7 @@ class SchoolCloudRepository(
             cls = cls,
             subjectKey = sub,
             term = term,
-            sheetKind = kind,
+            sheetKind = inferredKind,
             importScope = scope,
             columnIds = colIds,
             customColumnTitles = customTitles,
@@ -1456,7 +1471,8 @@ class SchoolCloudRepository(
             workingDaysByTerm = wdMap,
             pageIndex = ((doc.get("pageIndex") as? Number)?.toInt() ?: 1).coerceAtLeast(1),
             totalPages = ((doc.get("totalPages") as? Number)?.toInt() ?: 1).coerceAtLeast(1),
-            refCode = doc.getString("refCode").orEmpty()
+            refCode = rawRef,
+            hideTermInHeader = rawRef.contains("-NT-", ignoreCase = true)
         )
     }
 

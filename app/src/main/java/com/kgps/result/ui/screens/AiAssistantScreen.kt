@@ -87,6 +87,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -122,6 +123,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.kgps.result.AiAssistantState
 import com.kgps.result.BlankSheetCatalog
 import com.kgps.result.RELIGIONS
+import com.kgps.result.Repo
 import com.kgps.result.Student
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.ExpandLess
@@ -234,6 +236,7 @@ fun AiAssistantScreen(
     onUpdateClassSheetScope: (ClassSheetImportScope) -> Unit = {},
     onUpdateClassSheetKind: (ClassSheetKind) -> Unit = {},
     onUpdateClassSheetSharedWorkingDays: (Int, String) -> Unit = { _, _ -> },
+    onUpdateClassSheetMonthWorkingDays: (Int, String) -> Unit = { _, _ -> },
     onToggleScannedRowSelected: (rowId: String) -> Unit,
     onSetAllScannedRowsSelected: (Boolean) -> Unit,
     onUpdateScannedRowField: (rowId: String, rollText: String?, name: String?, markEntry: Pair<String, String>?, verifyField: String?) -> Unit,
@@ -241,7 +244,7 @@ fun AiAssistantScreen(
     onRemoveScannedRow: (rowId: String) -> Unit,
     onMarkAllScannedIssuesVerified: () -> Unit,
     onDismissClassSheetPreview: () -> Unit,
-    onCommitClassSheet: () -> Unit
+    onCommitClassSheet: (alsoSyncToResultCard: Boolean) -> Unit
 ) {
     val context = LocalContext.current
     var chatInput by remember { mutableStateOf("") }
@@ -277,6 +280,11 @@ fun AiAssistantScreen(
     var showOnlyIssues by remember { mutableStateOf(false) }
     var askUnreviewedConfirm by remember { mutableStateOf(false) }
     var unreviewedPendingCount by remember { mutableStateOf(0) }
+    var alsoSyncToResultCard by remember(
+        state.classSheetResult == null,
+        state.classSheetResult?.sheetKind,
+        state.classSheetResult?.isSample
+    ) { mutableStateOf(false) }
 
     var showBatchCameraDialog by remember { mutableStateOf(false) }
     var activeConfigMenu by remember { mutableStateOf<ScannerConfigMenu?>(null) }
@@ -317,8 +325,21 @@ fun AiAssistantScreen(
         scanMode = "class"
         sheetKindHint = sheet.sheetKind
         clsHint = sheet.cls.takeIf { it in 1..20 }
-        termHint = if (sheet.sheetKind == ClassSheetKind.SINGLE_TERM_MARKS) sheet.term.takeIf { it in 1..3 } else null
-        subKeyHint = if (sheet.sheetKind == ClassSheetKind.ATTENDANCE_TRAITS) null else sheet.subKey.takeIf { it.isNotBlank() }
+        termHint = if (sheet.sheetKind == ClassSheetKind.SINGLE_TERM_MARKS ||
+            ((sheet.sheetKind == ClassSheetKind.MONTHLY_ATTENDANCE || sheet.sheetKind == ClassSheetKind.CUSTOM_FORM) && !sheet.hideTermInHeader)
+        ) {
+            sheet.term.takeIf { it in 1..3 }
+        } else {
+            null
+        }
+        subKeyHint = if (sheet.sheetKind == ClassSheetKind.ATTENDANCE_TRAITS ||
+            sheet.sheetKind == ClassSheetKind.MONTHLY_ATTENDANCE ||
+            sheet.sheetKind == ClassSheetKind.CUSTOM_FORM
+        ) {
+            null
+        } else {
+            sheet.subKey.takeIf { it.isNotBlank() }
+        }
         importScope = sheet.scope
         autoFilledFromScan = true
     }
@@ -1122,12 +1143,15 @@ fun AiAssistantScreen(
                             hasImage = state.selectedImageBitmap != null,
                             saving = state.savingClassSheet,
                             showOnlyIssues = showOnlyIssues,
+                            alsoSyncToResultCard = alsoSyncToResultCard,
+                            onToggleAlsoSyncToResultCard = { alsoSyncToResultCard = it },
                             onToggleShowOnlyIssues = { showOnlyIssues = !showOnlyIssues },
                             onOpenZoomImage = { zoomDialogOpen = true },
                             onUpdateMeta = onUpdateClassSheetMeta,
                             onUpdateScope = onUpdateClassSheetScope,
                             onUpdateSheetKind = onUpdateClassSheetKind,
                             onUpdateSharedWorkingDays = onUpdateClassSheetSharedWorkingDays,
+                            onUpdateMonthWorkingDays = onUpdateClassSheetMonthWorkingDays,
                             onToggleRowSelected = onToggleScannedRowSelected,
                             onSetAllSelected = onSetAllScannedRowsSelected,
                             onUpdateRowField = onUpdateScannedRowField,
@@ -1140,7 +1164,7 @@ fun AiAssistantScreen(
                                     unreviewedPendingCount = unreviewed
                                     askUnreviewedConfirm = true
                                 } else {
-                                    onCommitClassSheet()
+                                    onCommitClassSheet(alsoSyncToResultCard)
                                 }
                             }
                         )
@@ -1274,7 +1298,7 @@ fun AiAssistantScreen(
                 Button(
                     onClick = {
                         askUnreviewedConfirm = false
-                        onCommitClassSheet()
+                        onCommitClassSheet(alsoSyncToResultCard)
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = TealPrimary)
                 ) { Text("তবুও সংরক্ষণ করুন") }
@@ -1695,6 +1719,7 @@ private fun AiModelPickerDialog(
 }
 
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ClassSheetPreviewSection(
     sheet: ExtractedClassSheet,
@@ -1703,12 +1728,15 @@ private fun ClassSheetPreviewSection(
     hasImage: Boolean,
     saving: Boolean,
     showOnlyIssues: Boolean,
+    alsoSyncToResultCard: Boolean = false,
+    onToggleAlsoSyncToResultCard: (Boolean) -> Unit = {},
     onToggleShowOnlyIssues: () -> Unit,
     onOpenZoomImage: () -> Unit,
     onUpdateMeta: (cls: Int, term: Int, subKey: String) -> Unit,
     onUpdateScope: (ClassSheetImportScope) -> Unit,
     onUpdateSheetKind: (ClassSheetKind) -> Unit,
     onUpdateSharedWorkingDays: (Int, String) -> Unit,
+    onUpdateMonthWorkingDays: (Int, String) -> Unit = { _, _ -> },
     onToggleRowSelected: (rowId: String) -> Unit,
     onSetAllSelected: (Boolean) -> Unit,
     onUpdateRowField: (rowId: String, rollText: String?, name: String?, markEntry: Pair<String, String>?, verifyField: String?) -> Unit,
@@ -1737,13 +1765,20 @@ private fun ClassSheetPreviewSection(
         sheet.scope,
         sheet.sheetKind,
         sheet.sharedWorkingDaysByTerm,
+        sheet.monthlyWorkingDays,
+        sheet.hasRollColumn,
+        sheet.hasNameColumn,
         rollDuplicates,
         existingStudents
     ) {
         sheet.rows.associate { r ->
             val rInt = fromBn(r.rollText.trim()).toIntOrNull()
-            val hasDbName = rInt != null && existingStudents.any {
-                it.cls == sheet.cls && it.roll == rInt && it.name.isNotBlank()
+            val normName = Repo.normalizeStudentNameForDup(r.name)
+            val hasDbName = existingStudents.any {
+                it.cls == sheet.cls && it.name.isNotBlank() && (
+                    (rInt != null && it.roll == rInt) ||
+                        (rInt == null && normName.isNotEmpty() && Repo.normalizeStudentNameForDup(it.name) == normName)
+                    )
             }
             r.id to validateScannedStudentRow(
                 row = r,
@@ -1753,7 +1788,10 @@ private fun ClassSheetPreviewSection(
                 hasExistingDbName = hasDbName,
                 scope = sheet.scope,
                 sheetKind = sheet.sheetKind,
-                sharedWorkingDaysByTerm = sheet.sharedWorkingDaysByTerm
+                sharedWorkingDaysByTerm = sheet.sharedWorkingDaysByTerm,
+                monthlyWorkingDays = sheet.monthlyWorkingDays,
+                hasRollColumn = sheet.hasRollColumn,
+                hasNameColumn = sheet.hasNameColumn
             )
         }
     }
@@ -1826,7 +1864,7 @@ private fun ClassSheetPreviewSection(
                 }
             }
 
-            // Sheet Format Switcher (১ প্রান্তিক / ৩ প্রান্তিক / উপস্থিতি)
+            // Sheet Format Switcher (১ প্রান্তিক / ৩ প্রান্তিক / উপস্থিতি / মাসিক / কাস্টম)
             Surface(
                 color = SlateSurfaceVariant,
                 border = BorderStroke(1.dp, SlateOutline),
@@ -1834,20 +1872,24 @@ private fun ClassSheetPreviewSection(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
-                    Modifier.fillMaxWidth().padding(2.dp),
+                    Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(2.dp),
                     horizontalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
                     listOf(
-                        ClassSheetKind.SINGLE_TERM_MARKS to "১ প্রান্তিক নম্বর",
-                        ClassSheetKind.THREE_TERM_MARKS to "৩ প্রান্তিক নম্বর",
-                        ClassSheetKind.ATTENDANCE_TRAITS to "উপস্থিতি ও গুণাবলি"
+                        ClassSheetKind.SINGLE_TERM_MARKS to "১ প্রান্তিক",
+                        ClassSheetKind.THREE_TERM_MARKS to "৩ প্রান্তিক",
+                        ClassSheetKind.ATTENDANCE_TRAITS to "উপস্থিতি",
+                        ClassSheetKind.MONTHLY_ATTENDANCE to "মাসিক",
+                        ClassSheetKind.CUSTOM_FORM to "কাস্টম"
                     ).forEach { (kindOpt, label) ->
                         val selectedKind = sheet.sheetKind == kindOpt
                         Surface(
                             color = if (selectedKind) TealPrimary else Color.Transparent,
                             shape = RoundedCornerShape(6.dp),
                             modifier = Modifier
-                                .weight(1f)
                                 .clickable { onUpdateSheetKind(kindOpt) }
                                 .testTag("preview_kind_${kindOpt.name.lowercase()}_btn")
                         ) {
@@ -1859,7 +1901,7 @@ private fun ClassSheetPreviewSection(
                                 textAlign = TextAlign.Center,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 5.dp)
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
                             )
                         }
                     }
@@ -1867,6 +1909,11 @@ private fun ClassSheetPreviewSection(
             }
 
             // Target Class / Term / Subject Override Row
+            val showTermPicker = sheet.sheetKind == ClassSheetKind.SINGLE_TERM_MARKS ||
+                sheet.sheetKind == ClassSheetKind.MONTHLY_ATTENDANCE ||
+                sheet.sheetKind == ClassSheetKind.CUSTOM_FORM
+            val showSubjectPicker = sheet.sheetKind == ClassSheetKind.SINGLE_TERM_MARKS ||
+                sheet.sheetKind == ClassSheetKind.THREE_TERM_MARKS
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Box(Modifier.weight(1f)) {
                     OutlinedButton(
@@ -1896,14 +1943,16 @@ private fun ClassSheetPreviewSection(
                                 onClick = {
                                     val newSubs = subjectsFor(c, RELIGIONS.first())
                                     val nextSub = if (newSubs.any { it.key == sheet.subKey }) sheet.subKey else newSubs.first().key
-                                    onUpdateMeta(c, sheet.term, nextSub)
+                                    val argTerm = if (sheet.hideTermInHeader) -1 else sheet.term
+                                    onUpdateMeta(c, argTerm, nextSub)
                                     clsDrop = false
                                 }
                             )
                         }
                     }
                 }
-                if (sheet.sheetKind == ClassSheetKind.SINGLE_TERM_MARKS) {
+                if (showTermPicker) {
+                    val isNoTerm = sheet.hideTermInHeader || sheet.term !in 1..3
                     Box(Modifier.weight(1f)) {
                         OutlinedButton(
                             onClick = { termDrop = true },
@@ -1911,12 +1960,34 @@ private fun ClassSheetPreviewSection(
                             shape = RoundedCornerShape(8.dp),
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
                         ) {
-                            Text(termNameBn(sheet.term), fontSize = 11.5.sp, maxLines = 1, modifier = Modifier.weight(1f))
+                            Text(
+                                if (isNoTerm) "প্রান্তিক ছাড়া" else termNameBn(sheet.term),
+                                fontSize = 11.5.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
                             Icon(Icons.Rounded.ArrowDropDown, contentDescription = null, modifier = Modifier.size(16.dp))
                         }
                         DropdownMenu(expanded = termDrop, onDismissRequest = { termDrop = false }) {
+                            if (sheet.sheetKind == ClassSheetKind.MONTHLY_ATTENDANCE || sheet.sheetKind == ClassSheetKind.CUSTOM_FORM) {
+                                DropdownMenuItem(
+                                    modifier = Modifier.background(if (isNoTerm) TealContainer else Color.Transparent),
+                                    text = {
+                                        Text(
+                                            "প্রান্তিক ছাড়া",
+                                            fontWeight = if (isNoTerm) FontWeight.Bold else FontWeight.Normal,
+                                            color = if (isNoTerm) TealDark else SlateText
+                                        )
+                                    },
+                                    trailingIcon = if (isNoTerm) {
+                                        { Icon(Icons.Rounded.Check, contentDescription = null, tint = TealDark, modifier = Modifier.size(16.dp)) }
+                                    } else null,
+                                    onClick = { onUpdateMeta(sheet.cls, -1, sheet.subKey); termDrop = false }
+                                )
+                            }
                             (1..3).forEach { t ->
-                                val isTermSel = sheet.term == t
+                                val isTermSel = !sheet.hideTermInHeader && sheet.term == t
                                 DropdownMenuItem(
                                     modifier = Modifier.background(if (isTermSel) TealContainer else Color.Transparent),
                                     text = {
@@ -1935,7 +2006,7 @@ private fun ClassSheetPreviewSection(
                         }
                     }
                 }
-                if (sheet.sheetKind != ClassSheetKind.ATTENDANCE_TRAITS) {
+                if (showSubjectPicker) {
                     Box(Modifier.weight(1.2f)) {
                         OutlinedButton(
                             onClick = { subDrop = true },
@@ -1996,6 +2067,73 @@ private fun ClassSheetPreviewSection(
                                     onVerify = {},
                                     isNumeric = true,
                                     modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (sheet.sheetKind == ClassSheetKind.MONTHLY_ATTENDANCE) {
+                val activeMonths = remember(sheet.templateColumnIds, sheet.monthlyWorkingDays, sheet.rows) {
+                    val fromTpl = sheet.templateColumnIds.mapNotNull { BlankSheetCatalog.monthFromColId(it) }
+                    val fromRows = sheet.rows.flatMap { r -> r.marksText.keys.mapNotNull { BlankSheetCatalog.monthFromColId(it) } }
+                    val fromWd = sheet.monthlyWorkingDays.keys
+                    (fromTpl + fromRows + fromWd).distinct().sorted().ifEmpty { (1..5).toList() }
+                }
+                val totalWorkingDays = remember(activeMonths, sheet.monthlyWorkingDays) {
+                    activeMonths.sumOf { m ->
+                        fromBn(sheet.monthlyWorkingDays[m].orEmpty()).filter { it.isDigit() }.toIntOrNull() ?: 0
+                    }
+                }
+                Surface(
+                    color = SlateSurfaceVariant,
+                    border = BorderStroke(1.dp, SlateOutline),
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                "মাসের কার্যদিবস (ঐচ্ছিক)",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = TealDark
+                            )
+                            if (totalWorkingDays > 0) {
+                                Surface(color = TealContainer, shape = RoundedCornerShape(5.dp)) {
+                                    Text(
+                                        text = "মোট কা: ${bn(totalWorkingDays.toString())} দিন",
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = TealDark,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                        }
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            verticalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            activeMonths.forEach { m ->
+                                val wdVal = sheet.monthlyWorkingDays[m].orEmpty()
+                                EditableCellField(
+                                    value = wdVal,
+                                    onValueChange = { onUpdateMonthWorkingDays(m, it) },
+                                    label = BlankSheetCatalog.MONTH_SHORT_NAMES_BN[m - 1],
+                                    confidence = if (wdVal.isNotBlank()) FieldConfidence.SURE else FieldConfidence.NEUTRAL,
+                                    hardError = null,
+                                    uncertainWarning = null,
+                                    deducedHint = null,
+                                    onVerify = {},
+                                    isNumeric = true,
+                                    modifier = Modifier.width(62.dp)
                                 )
                             }
                         }
@@ -2185,8 +2323,15 @@ private fun ClassSheetPreviewSection(
                 visibleRows.forEach { row ->
                     val report = reportsByRowId[row.id] ?: RowValidationReport(emptyMap(), emptyMap())
                     val rollInt = fromBn(row.rollText.trim()).toIntOrNull()
-                    val matchedExisting = rollInt?.let { r -> existingStudents.find { it.cls == sheet.cls && it.roll == r } }
-                    val isNewUnauthorized = matchedExisting == null && !permissions.canManageStudents
+                    val normName = Repo.normalizeStudentNameForDup(row.name)
+                    val matchedExisting = (rollInt?.let { r -> existingStudents.find { it.cls == sheet.cls && it.roll == r } })
+                        ?: normName.takeIf { it.isNotEmpty() }?.let { nn ->
+                            existingStudents.find { it.cls == sheet.cls && Repo.normalizeStudentNameForDup(it.name) == nn }
+                        }
+                    val isNewUnauthorized = sheet.sheetKind != ClassSheetKind.MONTHLY_ATTENDANCE &&
+                        sheet.sheetKind != ClassSheetKind.CUSTOM_FORM &&
+                        matchedExisting == null &&
+                        !permissions.canManageStudents
 
                     ScannedStudentPreviewCard(
                         row = row,
@@ -2195,6 +2340,10 @@ private fun ClassSheetPreviewSection(
                         hasOtherTermTraitData = hasOtherTermTraitData,
                         scope = sheet.scope,
                         sheetKind = sheet.sheetKind,
+                        monthlyWorkingDays = sheet.monthlyWorkingDays,
+                        customColumnTitles = sheet.customColumnTitles,
+                        hasRollColumn = sheet.hasRollColumn,
+                        hasNameColumn = sheet.hasNameColumn,
                         report = report,
                         isExistingStudent = matchedExisting != null,
                         existingName = matchedExisting?.name,
@@ -2220,6 +2369,53 @@ private fun ClassSheetPreviewSection(
                 )
             }
 
+            if (sheet.sheetKind == ClassSheetKind.MONTHLY_ATTENDANCE) {
+                val canSyncTerm = !sheet.hideTermInHeader && sheet.term in 1..3 && permissions.canEditAttendance
+                Surface(
+                    color = if (alsoSyncToResultCard && canSyncTerm) TealSoft else SlateSurfaceVariant,
+                    border = BorderStroke(1.dp, if (alsoSyncToResultCard && canSyncTerm) TealContainer else SlateOutline),
+                    shape = RoundedCornerShape(9.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "রিজাল্ট কার্ডেও উপস্থিতি আপডেট করো",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = SlateText
+                            )
+                            Text(
+                                text = when {
+                                    sheet.hideTermInHeader || sheet.term !in 1..3 ->
+                                        "আলাদা জমা থাকবে · রিজাল্ট কার্ডে নিতে উপরে প্রান্তিক বাছুন"
+                                    !permissions.canEditAttendance ->
+                                        "আলাদা জমা থাকবে · রিজাল্ট কার্ডের উপস্থিতি পরিবর্তনের অনুমতি নেই"
+                                    alsoSyncToResultCard ->
+                                        "${termNameBn(sheet.term)}-এর মোট উপস্থিতি ও কার্যদিবস রিজাল্ট কার্ডে যাবে"
+                                    else ->
+                                        "আলাদা জমা থাকবে (চাইলে পরেও রিজাল্ট কার্ডে নেওয়া যাবে)"
+                                },
+                                fontSize = 10.sp,
+                                color = if (alsoSyncToResultCard && canSyncTerm) TealDark else SlateMuted
+                            )
+                        }
+                        Switch(
+                            checked = alsoSyncToResultCard && canSyncTerm,
+                            onCheckedChange = onToggleAlsoSyncToResultCard,
+                            enabled = canSyncTerm,
+                            modifier = Modifier.testTag("ai_sync_monthly_to_result_switch")
+                        )
+                    }
+                }
+            }
+
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 OutlinedButton(
                     onClick = onDismissPreview,
@@ -2243,7 +2439,14 @@ private fun ClassSheetPreviewSection(
                         Text(" সংরক্ষণ হচ্ছে...", fontSize = 12.sp)
                     } else {
                         Icon(Icons.Rounded.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Text(" নিশ্চিত করে সংরক্ষণ করুন (${bn(selectedRows.size.toString())} জন)", fontSize = 12.sp)
+                        val saveBtnLabel = if ((sheet.sheetKind == ClassSheetKind.MONTHLY_ATTENDANCE && (!alsoSyncToResultCard || sheet.hideTermInHeader || sheet.term !in 1..3)) ||
+                            sheet.sheetKind == ClassSheetKind.CUSTOM_FORM
+                        ) {
+                            " আলাদা জমা রাখুন (${bn(selectedRows.size.toString())} জন)"
+                        } else {
+                            " নিশ্চিত করে সংরক্ষণ করুন (${bn(selectedRows.size.toString())} জন)"
+                        }
+                        Text(saveBtnLabel, fontSize = 12.sp)
                     }
                 }
             }
@@ -2260,6 +2463,10 @@ private fun ScannedStudentPreviewCard(
     hasOtherTermTraitData: Boolean,
     scope: ClassSheetImportScope,
     sheetKind: ClassSheetKind,
+    monthlyWorkingDays: Map<Int, String> = emptyMap(),
+    customColumnTitles: List<String> = emptyList(),
+    hasRollColumn: Boolean = true,
+    hasNameColumn: Boolean = true,
     report: RowValidationReport,
     isExistingStudent: Boolean,
     existingName: String?,
@@ -2304,6 +2511,7 @@ private fun ScannedStudentPreviewCard(
                 val statusLabel = when {
                     isNewUnauthorized -> "নতুন (অনুমতি নেই)"
                     isExistingStudent -> "আপডেট: ${existingName?.take(18).orEmpty()}"
+                    sheetKind == ClassSheetKind.MONTHLY_ATTENDANCE || sheetKind == ClassSheetKind.CUSTOM_FORM -> "আলাদা জমা"
                     else -> "নতুন যোগ"
                 }
                 val statusColor = when {
@@ -2336,63 +2544,71 @@ private fun ScannedStudentPreviewCard(
                 }
             }
 
-            // Roll + Name editable row
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                EditableCellField(
-                    value = row.rollText,
-                    onValueChange = onUpdateRoll,
-                    label = "রোল",
-                    confidence = report.fieldConfidences["roll"] ?: FieldConfidence.SURE,
-                    hardError = report.hardErrors["roll"],
-                    uncertainWarning = report.uncertainWarnings["roll"],
-                    deducedHint = row.deducedFields["roll"],
-                    onVerify = { onVerifyField("roll") },
-                    isNumeric = true,
-                    modifier = Modifier.width(64.dp)
-                )
-                val hasDbName = isExistingStudent && !existingName.isNullOrBlank()
-                val useDbName = hasDbName && !row.useScannedNameForExisting
-                val displayedName = if (useDbName) existingName!! else row.name
-                val nameHint = when {
-                    useDbName -> "অ্যাপ ডেটাবেসের নাম সুরক্ষিত"
-                    else -> row.deducedFields["name"]
-                }
+            // Roll + Name editable row (respects optional Roll / Name columns)
+            val showRollField = hasRollColumn || row.rollText.isNotBlank() || report.hardErrors["roll"] != null
+            val showNameField = hasNameColumn || row.name.isNotBlank() || isExistingStudent || report.hardErrors["name"] != null
+            if (showRollField || showNameField) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (showRollField) {
+                        EditableCellField(
+                            value = row.rollText,
+                            onValueChange = onUpdateRoll,
+                            label = "রোল",
+                            confidence = report.fieldConfidences["roll"] ?: FieldConfidence.SURE,
+                            hardError = report.hardErrors["roll"],
+                            uncertainWarning = report.uncertainWarnings["roll"],
+                            deducedHint = row.deducedFields["roll"],
+                            onVerify = { onVerifyField("roll") },
+                            isNumeric = true,
+                            modifier = if (showNameField) Modifier.width(64.dp) else Modifier.weight(1f)
+                        )
+                    }
+                    if (showNameField) {
+                        val hasDbName = isExistingStudent && !existingName.isNullOrBlank()
+                        val useDbName = hasDbName && !row.useScannedNameForExisting
+                        val displayedName = if (useDbName) existingName!! else row.name
+                        val nameHint = when {
+                            useDbName -> "অ্যাপ ডেটাবেসের নাম সুরক্ষিত"
+                            else -> row.deducedFields["name"]
+                        }
 
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    EditableCellField(
-                        value = displayedName,
-                        onValueChange = { if (!useDbName) onUpdateName(it) },
-                        label = if (useDbName) "শিক্ষার্থীর নাম (ডেটাবেস)" else "শিক্ষার্থীর নাম",
-                        confidence = if (useDbName) FieldConfidence.SURE else (report.fieldConfidences["name"] ?: FieldConfidence.SURE),
-                        hardError = if (useDbName) null else report.hardErrors["name"],
-                        uncertainWarning = if (useDbName) null else report.uncertainWarnings["name"],
-                        deducedHint = nameHint,
-                        onVerify = { onVerifyField("name") },
-                        isNumeric = false,
-                        centered = false,
-                        readOnly = useDbName,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    if (hasDbName && row.name.isNotBlank() && row.name.trim() != existingName!!.trim()) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Text(
-                                if (useDbName) "স্ক্যান পাঠ: ${row.name}" else "ডেটাবেস: $existingName",
-                                fontSize = 9.5.sp,
-                                color = SlateMuted,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            EditableCellField(
+                                value = displayedName,
+                                onValueChange = { if (!useDbName) onUpdateName(it) },
+                                label = if (useDbName) "শিক্ষার্থীর নাম (ডেটাবেস)" else "শিক্ষার্থীর নাম",
+                                confidence = if (useDbName) FieldConfidence.SURE else (report.fieldConfidences["name"] ?: FieldConfidence.SURE),
+                                hardError = if (useDbName) null else report.hardErrors["name"],
+                                uncertainWarning = if (useDbName) null else report.uncertainWarnings["name"],
+                                deducedHint = nameHint,
+                                onVerify = { onVerifyField("name") },
+                                isNumeric = false,
+                                centered = false,
+                                readOnly = useDbName,
+                                modifier = Modifier.fillMaxWidth()
                             )
-                            Text(
-                                if (useDbName) "স্ক্যান নাম নিন" else "ডেটাবেস নাম রাখুন",
-                                fontSize = 9.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = TealPrimary,
-                                modifier = Modifier.clickable { onVerifyField("toggle_use_scanned_name") }
-                            )
+                            if (hasDbName && row.name.isNotBlank() && row.name.trim() != existingName!!.trim()) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        if (useDbName) "স্ক্যান পাঠ: ${row.name}" else "ডেটাবেস: $existingName",
+                                        fontSize = 9.5.sp,
+                                        color = SlateMuted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Text(
+                                        if (useDbName) "স্ক্যান নাম নিন" else "ডেটাবেস নাম রাখুন",
+                                        fontSize = 9.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = TealPrimary,
+                                        modifier = Modifier.clickable { onVerifyField("toggle_use_scanned_name") }
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -2623,6 +2839,143 @@ private fun ScannedStudentPreviewCard(
                             fontSize = 10.5.sp,
                             color = TealDark,
                             modifier = Modifier.weight(1f, fill = false)
+                        )
+                        if (!showRemarkField && !hasRemarkContent) {
+                            Text(
+                                "+ মন্তব্য",
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = TealPrimary,
+                                modifier = Modifier.clickable { showRemarkField = true }
+                            )
+                        }
+                    }
+                }
+
+                ClassSheetKind.MONTHLY_ATTENDANCE -> {
+                    var showAllMonths by remember(row.id) { mutableStateOf(false) }
+                    val detectedMonths = remember(row.marksText, monthlyWorkingDays) {
+                        val fromRow = row.marksText.keys.mapNotNull { BlankSheetCatalog.monthFromColId(it) }
+                        val fromWd = monthlyWorkingDays.keys
+                        (fromRow + fromWd).distinct().sorted().ifEmpty { (1..5).toList() }
+                    }
+                    val visibleMonths = if (showAllMonths) (1..12).toList() else detectedMonths
+                    val totKey = BlankSheetCatalog.MONTHLY_TOTAL_ID
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        visibleMonths.forEach { m ->
+                            val k = BlankSheetCatalog.monthColId(m)
+                            val wd = monthlyWorkingDays[m]?.let { fromBn(it).filter(Char::isDigit) }?.takeIf { it.isNotEmpty() }
+                            val lbl = if (wd != null) {
+                                "${BlankSheetCatalog.MONTH_SHORT_NAMES_BN[m - 1]} (${bn(wd)})"
+                            } else {
+                                BlankSheetCatalog.MONTH_SHORT_NAMES_BN[m - 1]
+                            }
+                            EditableCellField(
+                                value = row.marksText[k] ?: "",
+                                onValueChange = { onUpdateMark(k, it) },
+                                label = lbl,
+                                confidence = report.fieldConfidences[k] ?: FieldConfidence.NEUTRAL,
+                                hardError = report.hardErrors[k],
+                                uncertainWarning = report.uncertainWarnings[k],
+                                deducedHint = row.deducedFields[k],
+                                onVerify = { onVerifyField(k) },
+                                isNumeric = true,
+                                modifier = Modifier.width(70.dp)
+                            )
+                        }
+                        EditableCellField(
+                            value = row.marksText[totKey] ?: "",
+                            onValueChange = { onUpdateMark(totKey, it) },
+                            label = "মোট",
+                            confidence = report.fieldConfidences[totKey] ?: FieldConfidence.SURE,
+                            hardError = report.hardErrors[totKey],
+                            uncertainWarning = report.uncertainWarnings[totKey],
+                            deducedHint = row.deducedFields[totKey],
+                            onVerify = { onVerifyField(totKey) },
+                            isNumeric = true,
+                            modifier = Modifier.width(74.dp)
+                        )
+                    }
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        val calcTot = report.calculatedGrandTotal?.toInt()?.let { bn(it.toString()) } ?: "—"
+                        Text(
+                            text = if (row.deducedFields[totKey] != null) "স্বয়ংক্রিয় মোট: $calcTot দিন" else "মোট উপস্থিতি: $calcTot দিন",
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = TealDark
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = if (showAllMonths) "নির্ধারিত মাস" else "+ সব মাস",
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = TealPrimary,
+                                modifier = Modifier.clickable { showAllMonths = !showAllMonths }
+                            )
+                            if (!showRemarkField && !hasRemarkContent) {
+                                Text(
+                                    "+ মন্তব্য",
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = TealPrimary,
+                                    modifier = Modifier.clickable { showRemarkField = true }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                ClassSheetKind.CUSTOM_FORM -> {
+                    val customKeys = remember(row.marksText, customColumnTitles) {
+                        val fromRow = row.marksText.keys.filter { it.startsWith("CUS_") }
+                        val fromTitles = customColumnTitles.indices.map { idx -> "CUS_${idx + 1}" }
+                        val combined = (fromTitles + fromRow).distinct().sortedBy {
+                            it.removePrefix("CUS_").toIntOrNull() ?: 999
+                        }
+                        combined.ifEmpty { listOf("CUS_1", "CUS_2") }
+                    }
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        customKeys.forEach { k ->
+                            val idx = k.removePrefix("CUS_").toIntOrNull()
+                            val label = idx?.let { customColumnTitles.getOrNull(it - 1) }?.takeIf { it.isNotBlank() }
+                                ?: idx?.let { "কলাম ${bn(it.toString())}" }
+                                ?: k
+                            EditableCellField(
+                                value = row.marksText[k] ?: "",
+                                onValueChange = { onUpdateMark(k, it) },
+                                label = label,
+                                confidence = report.fieldConfidences[k] ?: FieldConfidence.NEUTRAL,
+                                hardError = report.hardErrors[k],
+                                uncertainWarning = report.uncertainWarnings[k],
+                                deducedHint = row.deducedFields[k],
+                                onVerify = { onVerifyField(k) },
+                                isNumeric = false,
+                                centered = false,
+                                modifier = Modifier.widthIn(min = 96.dp, max = 148.dp)
+                            )
+                        }
+                    }
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            "কাস্টম ফর্মের ডেটা আলাদা সংরক্ষিত থাকবে",
+                            fontSize = 10.5.sp,
+                            color = TealDark
                         )
                         if (!showRemarkField && !hasRemarkContent) {
                             Text(

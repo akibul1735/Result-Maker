@@ -119,6 +119,10 @@ object SheetTemplateJson {
         put("pageIndex", meta.pageIndex.coerceAtLeast(1))
         put("totalPages", meta.totalPages.coerceAtLeast(1))
         put("refCode", meta.refCode)
+        put("hideTermInHeader", meta.hideTermInHeader)
+        put("monthlyWorkingDays", JSONObject().apply {
+            meta.monthlyWorkingDays.forEach { (m, v) -> if (v.isNotBlank()) put(m.toString(), v) }
+        })
     }
 
     fun parse(fallbackTid: String, obj: JSONObject): BlankSheetQrMeta? {
@@ -156,6 +160,18 @@ object SheetTemplateJson {
             }
         }
 
+        val mWdObj = obj.optJSONObject("monthlyWorkingDays")
+        val mWdMap = linkedMapOf<Int, String>()
+        if (mWdObj != null) {
+            val mKeys = mWdObj.keys()
+            while (mKeys.hasNext()) {
+                val mk = mKeys.next()
+                val m = mk.toIntOrNull()
+                val d = mWdObj.optString(mk, "").filter { it.isDigit() }
+                if (m in 1..12 && d.isNotEmpty()) mWdMap[m!!] = d
+            }
+        }
+
         return BlankSheetQrMeta(
             version = 2,
             templateId = tid,
@@ -171,7 +187,9 @@ object SheetTemplateJson {
             workingDaysByTerm = wdMap,
             pageIndex = obj.optInt("pageIndex", 1).coerceAtLeast(1),
             totalPages = obj.optInt("totalPages", 1).coerceAtLeast(1),
-            refCode = obj.optString("refCode", "")
+            refCode = obj.optString("refCode", ""),
+            hideTermInHeader = obj.optBoolean("hideTermInHeader", false),
+            monthlyWorkingDays = mWdMap
         )
     }
 }

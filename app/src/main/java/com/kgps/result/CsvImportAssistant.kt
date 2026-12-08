@@ -613,6 +613,14 @@ object CsvImportAssistant {
                 }
                 "$clsLabel · উপস্থিতি ও আচরণ ($termDesc)"
             }
+            ClassSheetKind.MONTHLY_ATTENDANCE -> {
+                val tName = if (meta.hideTermInHeader || meta.term !in 1..3) "প্রান্তিক ছাড়া" else termNameBn(meta.term)
+                "$clsLabel · মাসিক উপস্থিতি ($tName)"
+            }
+            ClassSheetKind.CUSTOM_FORM -> {
+                val tName = if (meta.hideTermInHeader || meta.term !in 1..3) "প্রান্তিক ছাড়া" else termNameBn(meta.term)
+                "$clsLabel · কাস্টম ফর্ম ($tName)"
+            }
             ClassSheetKind.SINGLE_TERM_MARKS -> {
                 val tName = termNameBn(meta.term.coerceIn(1, 3))
                 val scopeDesc = when (meta.importScope) {
@@ -732,6 +740,38 @@ object CsvImportAssistant {
                     targetCls = safeCls,
                     targetTerm = activeTerms.first(),
                     multiTermSelection = activeTerms,
+                    selectedSubjectKeys = emptySet(),
+                    selectedColumnKeys = cols,
+                    digitMode = digitMode,
+                    includeRosterInPrompt = true,
+                    extraInstruction = notes.joinToString(" | ")
+                )
+            }
+
+            ClassSheetKind.MONTHLY_ATTENDANCE -> {
+                val safeTerm = meta.term.takeIf { it in 1..3 } ?: 1
+                val cols = linkedSetOf("cls", "roll", "name", "DAYS_$safeTerm", "PRES_$safeTerm")
+                currentConfig.copy(
+                    module = CsvImportModule.ATTENDANCE_TRAITS,
+                    targetCls = safeCls,
+                    targetTerm = safeTerm,
+                    multiTermSelection = setOf(safeTerm),
+                    selectedSubjectKeys = emptySet(),
+                    selectedColumnKeys = cols,
+                    digitMode = digitMode,
+                    includeRosterInPrompt = true,
+                    extraInstruction = notes.joinToString(" | ")
+                )
+            }
+
+            ClassSheetKind.CUSTOM_FORM -> {
+                val safeTerm = meta.term.takeIf { it in 1..3 } ?: 1
+                val cols = linkedSetOf("cls", "roll", "name")
+                currentConfig.copy(
+                    module = CsvImportModule.TERM_MARKS,
+                    targetCls = safeCls,
+                    targetTerm = safeTerm,
+                    multiTermSelection = setOf(safeTerm),
                     selectedSubjectKeys = emptySet(),
                     selectedColumnKeys = cols,
                     digitMode = digitMode,

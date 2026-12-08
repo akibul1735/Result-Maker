@@ -2319,6 +2319,7 @@ private fun WorkspaceSecondaryToolSection(
                 onBack = { vm.navigateBackFromTool() }
             )
         } else {
+            val savedCustomForms by vm.savedCustomForms.collectAsStateWithLifecycle()
             val allowedCls = permissions.effectiveClasses().toSet()
             val allowedStudents = students
                 .filter { it.cls in allowedCls }
@@ -2360,6 +2361,9 @@ private fun WorkspaceSecondaryToolSection(
                             }
                         },
                         onCacheTemplates = vm::cacheBlankSheetTemplatesLocally,
+                        savedCustomForms = savedCustomForms,
+                        onSyncCustomFormToResultCard = vm::syncCustomFormToResultCard,
+                        onDeleteCustomForm = vm::deleteCustomFormRecord,
                         onBack = { vm.navigateBackFromTool() },
                         modifier = Modifier.fillMaxSize()
                     )
@@ -2709,6 +2713,7 @@ private fun WorkspaceAssistantSection(
         onUpdateClassSheetScope = vm::updateClassSheetScope,
         onUpdateClassSheetKind = vm::updateClassSheetKind,
         onUpdateClassSheetSharedWorkingDays = vm::updateClassSheetSharedWorkingDays,
+        onUpdateClassSheetMonthWorkingDays = vm::updateClassSheetMonthWorkingDays,
         onToggleScannedRowSelected = vm::toggleScannedRowSelected,
         onSetAllScannedRowsSelected = vm::setAllScannedRowsSelected,
         onUpdateScannedRowField = vm::updateScannedRowField,

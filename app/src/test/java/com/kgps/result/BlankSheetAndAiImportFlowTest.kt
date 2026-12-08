@@ -515,5 +515,132 @@ class BlankSheetAndAiImportFlowTest {
         )
         assertFalse(validation.hardErrors.containsKey("name"))
     }
+
+    @Test
+    fun monthlyAttendanceAutoSumsMissingTotalDetectsMismatchAndValidatesWorkingDays() {
+        val workingDays = mapOf(1 to "20", 2 to "18", 3 to "21", 4 to "19", 5 to "11")
+
+        // 1. Missing M_ATT_TOTAL is automatically summed by ScanConstraintSolver
+        val rowMissingTotal = ScannedStudentRow(
+            rollText = "৩",
+            name = "তানহা",
+            marksText = mapOf(
+                "M_ATT_01" to "১৮",
+                "M_ATT_02" to "১৭",
+                "M_ATT_03" to "২০",
+                "M_ATT_04" to "১৮",
+                "M_ATT_05" to "১০"
+            )
+        )
+        val reconciled = ScanConstraintSolver.reconcileInterdependencies(
+            row = rowMissingTotal,
+            cls = 3,
+            subKey = "BAN",
+            sheetKind = ClassSheetKind.MONTHLY_ATTENDANCE,
+            monthlyWorkingDays = workingDays
+        )
+        assertEquals("83", reconciled.marksText[BlankSheetCatalog.MONTHLY_TOTAL_ID])
+        assertTrue(reconciled.deducedFields.containsKey(BlankSheetCatalog.MONTHLY_TOTAL_ID))
+
+        val reportOk = validateScannedStudentRow(
+            row = reconciled,
+            cls = 3,
+            subKey = "BAN",
+            duplicateRolls = emptySet(),
+            sheetKind = ClassSheetKind.MONTHLY_ATTENDANCE,
+            monthlyWorkingDays = workingDays
+        )
+        assertFalse(reportOk.hasAnyIssue)
+        assertEquals(83.0, reportOk.calculatedGrandTotal!!, 0.01)
+
+        // 2. Present exceeding split month working days (15 > 11) flags hard error on that month
+        val rowExceedsWd = ScannedStudentRow(
+            rollText = "4",
+            name = "আরিফ",
+            marksText = mapOf(
+                "M_ATT_01" to "18",
+                "M_ATT_05" to "15"
+            )
+        )
+        val reportExceeds = validateScannedStudentRow(
+            row = rowExceedsWd,
+            cls = 3,
+            subKey = "BAN",
+            duplicateRolls = emptySet(),
+            sheetKind = ClassSheetKind.MONTHLY_ATTENDANCE,
+            monthlyWorkingDays = workingDays
+        )
+        assertTrue(reportExceeds.hardErrors.containsKey("M_ATT_05"))
+
+        // 3. Valid months with mismatched M_ATT_TOTAL flags arithmetic warning & 1-tap fix
+        val rowMismatch = ScannedStudentRow(
+            rollText = "5",
+            name = "নাফিস",
+            marksText = mapOf(
+                "M_ATT_01" to "18",
+                "M_ATT_02" to "15",
+                "M_ATT_TOTAL" to "40"
+            )
+        )
+        val reportMismatch = validateScannedStudentRow(
+            row = rowMismatch,
+            cls = 3,
+            subKey = "BAN",
+            duplicateRolls = emptySet(),
+            sheetKind = ClassSheetKind.MONTHLY_ATTENDANCE,
+            monthlyWorkingDays = workingDays
+        )
+        assertTrue(reportMismatch.arithmeticWarning != null)
+        assertTrue(reportMismatch.quickFixes.any { it.targetField == BlankSheetCatalog.MONTHLY_TOTAL_ID && it.newValue == "33" })
+    }
+
+    @Test
+    fun customFormWithOptionalRollAllowsBlankRollAndValidatesCustomFields() {
+        val customRow = ScannedStudentRow(
+            rollText = "",
+            name = "রাফি",
+            marksText = mapOf("CUS_1" to "ভালো", "CUS_2" to "৯")
+        )
+        val report = validateScannedStudentRow(
+            row = customRow,
+            cls = 2,
+            subKey = "BAN",
+            duplicateRolls = emptySet(),
+            sheetKind = ClassSheetKind.CUSTOM_FORM,
+            hasRollColumn = false,
+            hasNameColumn = true
+        )
+        assertFalse(report.hardErrors.containsKey("roll"))
+        assertFalse(report.hardErrors.containsKey("name"))
+        assertFalse(report.hasHardError)
+
+        // Parsing JSON for MONTHLY_ATTENDANCE without term (-NT-) & custom columns preserves metadata
+        val monthlyJson = """
+            {
+              "scanMode": "CLASS",
+              "sheetKind": "MONTHLY_ATTENDANCE",
+              "cls": 4,
+              "term": -1,
+              "hideTermInHeader": true,
+              "monthlyWorkingDays": {"1": "20", "2": "18"},
+              "rows": [
+                {"roll": "1", "name": "মীম", "marks": {"Jan": "19", "Feb": "17"}}
+              ]
+            }
+        """.trimIndent()
+        val parsed = parseAutoScanJson(
+            raw = monthlyJson,
+            clsHint = null,
+            termHint = null,
+            subKeyHint = null,
+            qrMeta = null
+        ) as AutoScanResult.ClassSheet
+        assertEquals(ClassSheetKind.MONTHLY_ATTENDANCE, parsed.sheet.sheetKind)
+        assertTrue(parsed.sheet.hideTermInHeader)
+        assertEquals("20", parsed.sheet.monthlyWorkingDays[1])
+        assertEquals("19", parsed.sheet.rows.single().marksText["M_ATT_01"])
+        assertEquals("17", parsed.sheet.rows.single().marksText["M_ATT_02"])
+        assertEquals("36", parsed.sheet.rows.single().marksText[BlankSheetCatalog.MONTHLY_TOTAL_ID])
+    }
 }
 

@@ -352,4 +352,52 @@ class BlankSheetPlannerTest {
         assertEquals("মৌখিক", pages.first().columns[3].groupBn)
         assertTrue(pages.first().qrPayload.isNotBlank())
     }
+
+    @Test
+    fun monthlyAttendancePresetWithSplitWorkingDaysAndNoTermPlansCleanly() {
+        val baseCols = BlankSheetCatalog.presetColumns(BlankSheetPreset.MONTHLY_ATTENDANCE)
+        assertEquals(
+            listOf("ROLL", "NAME", "M_ATT_01", "M_ATT_02", "M_ATT_03", "M_ATT_04", "M_ATT_05", "M_ATT_TOTAL"),
+            baseCols.map { it.id }
+        )
+        assertEquals(BlankRollNameMode.BOTH, BlankSheetCatalog.rollNameMode(baseCols))
+
+        val rollOnlyCols = BlankSheetCatalog.withRollNameMode(baseCols, BlankRollNameMode.ROLL_ONLY)
+        assertEquals(BlankRollNameMode.ROLL_ONLY, BlankSheetCatalog.rollNameMode(rollOnlyCols))
+        assertTrue(rollOnlyCols.any { it.id == "ROLL" } && rollOnlyCols.none { it.id == "NAME" })
+
+        val noneCols = BlankSheetCatalog.withRollNameMode(baseCols, BlankRollNameMode.NONE)
+        assertEquals(BlankRollNameMode.NONE, BlankSheetCatalog.rollNameMode(noneCols))
+        assertTrue(noneCols.none { it.id == "ROLL" || it.id == "NAME" })
+
+        // Split May (11 working days in Term 1, remainder in Term 2)
+        val wdMap = mapOf(1 to "20", 2 to "18", 3 to "21", 4 to "19", 5 to "11")
+        assertEquals(89, BlankSheetCatalog.sumActiveMonthWorkingDays(baseCols, wdMap))
+
+        val noTermPages = BlankSheetPlanner.buildPages(
+            students = sampleStudents().filter { it.cls == 3 },
+            settings = Settings(),
+            config = BlankSheetConfig(
+                selectedClass = 3,
+                subjectKey = null,
+                customSubjectTitle = "জানু-মে হাজিরা",
+                term = 1,
+                hideTermInHeader = true,
+                columns = rollOnlyCols,
+                monthlyWorkingDays = wdMap,
+                rowFitMode = BlankSheetRowFitMode.AUTO_FIT_PAGES,
+                autoFitPageCount = 1
+            ),
+            allowedClassIds = listOf(1, 2, 3, 4, 5)
+        )
+
+        assertEquals(1, noTermPages.size)
+        val page = noTermPages.single()
+        assertTrue(page.hideTermInHeader)
+        assertEquals("", page.termTitleBn)
+        assertEquals("জানু-মে হাজিরা", page.subjectTitleBn)
+        assertEquals("11", page.monthlyWorkingDays[5])
+        assertTrue(page.sheetRefCode.contains("-MATT-"))
+        assertTrue(page.sheetRefCode.contains("-NT-"))
+    }
 }
