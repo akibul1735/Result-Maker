@@ -360,6 +360,14 @@ class BlankSheetPlannerTest {
             listOf("ROLL", "NAME", "M_ATT_01", "M_ATT_02", "M_ATT_03", "M_ATT_04", "M_ATT_05", "M_ATT_TOTAL"),
             baseCols.map { it.id }
         )
+        val janCol = baseCols.first { it.id == "M_ATT_01" }
+        assertEquals("জানুয়ারি", janCol.titleBn)
+        assertEquals(BlankHeaderSplitMode.HORIZONTAL, janCol.headerSplitMode)
+        assertEquals(listOf("জানুয়ারি", "কার্যদিবস"), janCol.resolvedHeaderParts())
+        val totalCol = baseCols.first { it.id == BlankSheetCatalog.MONTHLY_TOTAL_ID }
+        assertEquals("মোট", totalCol.titleBn)
+        assertEquals(BlankHeaderSplitMode.HORIZONTAL, totalCol.headerSplitMode)
+        assertEquals(listOf("মোট", "কার্যদিবস"), totalCol.resolvedHeaderParts())
         assertEquals(BlankRollNameMode.BOTH, BlankSheetCatalog.rollNameMode(baseCols))
 
         val rollOnlyCols = BlankSheetCatalog.withRollNameMode(baseCols, BlankRollNameMode.ROLL_ONLY)

@@ -195,19 +195,22 @@ object BlankSheetCatalog {
 
     private fun monthlyAttColumns(): List<BlankSheetColumn> = (1..12).map { m ->
         val mStr = m.toString().padStart(2, '0')
-        val shortName = MONTH_SHORT_NAMES_BN[m - 1]
         val fullName = MONTH_FULL_NAMES_BN[m - 1]
         BlankSheetColumn(
             id = "M_ATT_$mStr",
-            titleBn = "$shortName\nউপস্থিত",
-            widthWeight = 0.85f,
-            pickerLabelBn = fullName
+            titleBn = fullName,
+            widthWeight = 0.95f,
+            pickerLabelBn = fullName,
+            headerSplitMode = BlankHeaderSplitMode.HORIZONTAL,
+            headerSplitParts = listOf(fullName, "কার্যদিবস")
         )
     } + BlankSheetColumn(
         id = MONTHLY_TOTAL_ID,
         titleBn = "মোট",
-        widthWeight = 0.88f,
-        pickerLabelBn = "মোট উপস্থিত"
+        widthWeight = 0.92f,
+        pickerLabelBn = "মোট উপস্থিত",
+        headerSplitMode = BlankHeaderSplitMode.HORIZONTAL,
+        headerSplitParts = listOf("মোট", "কার্যদিবস")
     )
 
     val ALL_COLUMNS: List<BlankSheetColumn> = listOf(

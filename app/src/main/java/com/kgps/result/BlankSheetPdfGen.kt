@@ -511,17 +511,17 @@ object BlankSheetPdfGen {
         val groupRowH = 17f
         val baseSubRowH = if (hasMaxSubHeader) 27f else 21f
         val subRowH = when {
-            maxGroupedHorizontalParts >= 3 -> max(baseSubRowH, 39f)
-            maxGroupedHorizontalParts == 2 -> max(baseSubRowH, 29f)
+            maxGroupedHorizontalParts >= 3 -> max(baseSubRowH, 40f)
+            maxGroupedHorizontalParts == 2 -> max(baseSubRowH, 32f)
             else -> baseSubRowH
         }
         val tableHeaderH = if (hasGroupedHeader) {
             groupRowH + subRowH
         } else {
-            val baseSingleH = if (hasMaxSubHeader) 32f else 24f
+            val baseSingleH = if (hasMaxSubHeader) 34f else 24f
             when {
-                maxHorizontalParts >= 3 -> max(baseSingleH, 42f)
-                maxHorizontalParts == 2 -> max(baseSingleH, 32f)
+                maxHorizontalParts >= 3 -> max(baseSingleH, 44f)
+                maxHorizontalParts == 2 -> max(baseSingleH, 36f)
                 else -> baseSingleH
             }
         }
@@ -557,12 +557,12 @@ object BlankSheetPdfGen {
                 enFontId = enFontId,
                 color = 0xFF000000.toInt()
             )
-            val maxLineW = max(6f, cellW - 3.5f)
-            val maxBlockH = max(5f, cellH - 2.5f)
+            val maxLineW = max(6f, cellW - 3.0f)
+            val maxBlockH = max(5f, cellH - 2.0f)
             while (
                 (cleanLines.maxOf { PdfGen.measureMixedText(it, hp) } > maxLineW ||
                     (hp.textSize * 1.16f * cleanLines.size) > maxBlockH) &&
-                hp.textSize > 4.2f
+                hp.textSize > 3.5f
             ) {
                 hp.textSize -= 0.25f
             }
@@ -585,15 +585,23 @@ object BlankSheetPdfGen {
             }
         }
 
-        fun columnExtraHintLine(col: BlankSheetColumn): String? {
+        fun monthlyWorkingDaysValueText(col: BlankSheetColumn): String? {
             val monthNum = BlankSheetCatalog.monthFromColId(col.id)
             if (monthNum != null) {
                 val wd = page.monthlyWorkingDays[monthNum]?.let { fromBn(it).filter(Char::isDigit) }.orEmpty()
-                return if (wd.isNotEmpty()) "(কা: ${BlankSheetCatalog.formatDigits(wd, numStyle)})" else null
+                return if (wd.isNotEmpty()) BlankSheetCatalog.formatDigits(wd, numStyle) else null
             }
             if (col.id == BlankSheetCatalog.MONTHLY_TOTAL_ID) {
                 val sumWd = BlankSheetCatalog.sumActiveMonthWorkingDays(cols, page.monthlyWorkingDays)
-                return if (sumWd != null) "(কা: ${BlankSheetCatalog.formatInt(sumWd, numStyle)})" else null
+                return sumWd?.let { BlankSheetCatalog.formatInt(it, numStyle) }
+            }
+            return null
+        }
+
+        fun columnExtraHintLine(col: BlankSheetColumn): String? {
+            val monthNum = BlankSheetCatalog.monthFromColId(col.id)
+            if (monthNum != null || col.id == BlankSheetCatalog.MONTHLY_TOTAL_ID) {
+                return monthlyWorkingDaysValueText(col)?.let { "(কা: $it)" }
             }
             val maxHint = if (page.showSubjectMaxInHeader) {
                 BlankSheetCatalog.resolveMaxHint(page.cls, page.subjectKey, col.compKey)
@@ -626,14 +634,26 @@ object BlankSheetPdfGen {
                     val parts = col.resolvedHeaderParts()
                     val count = parts.size.coerceAtLeast(2)
                     val partH = cellH / count.toFloat()
+                    val isMonthlyCol = BlankSheetCatalog.monthFromColId(col.id) != null ||
+                        col.id == BlankSheetCatalog.MONTHLY_TOTAL_ID
+                    val monthlyWdVal = if (isMonthlyCol) monthlyWorkingDaysValueText(col) else null
                     val hint = columnExtraHintLine(col)
                     for (i in 0 until count) {
                         val partTop = cellY + i * partH
                         if (i > 0) {
                             c.drawLine(cellX, partTop, cellX + cellW, partTop, headerStrokePaint)
                         }
-                        val partLines = parts.getOrNull(i).orEmpty().split("\n").let { lines ->
-                            if (i == count - 1 && hint != null) lines + hint else lines
+                        val rawPart = parts.getOrNull(i).orEmpty()
+                        val partLines = if (
+                            isMonthlyCol &&
+                            i == count - 1 &&
+                            (rawPart.trim().isEmpty() || rawPart.trim() == "কার্যদিবস")
+                        ) {
+                            listOf(if (monthlyWdVal != null) "কার্যদিবস: $monthlyWdVal" else "কার্যদিবস")
+                        } else {
+                            rawPart.split("\n").let { lines ->
+                                if (i == count - 1 && hint != null) lines + hint else lines
+                            }
                         }
                         drawHeaderLines(partLines, cellX, partTop, cellW, partH, baseTextSize)
                     }

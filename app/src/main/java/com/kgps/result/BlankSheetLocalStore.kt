@@ -98,14 +98,21 @@ object BlankSheetLocalStore {
                         }
                         val savedPicker = cObj.optString("pickerLabelBn").takeIf { it.isNotBlank() }
                             ?: catalogCol.pickerLabelBn
+                        val legacyMonthNum = BlankSheetCatalog.monthFromColId(catalogCol.id)
+                        val isLegacyUntouchedMonthly = savedSplitMode == BlankHeaderSplitMode.NONE &&
+                            savedSplitParts.isEmpty() && (
+                            (legacyMonthNum != null &&
+                                savedTitle == "${BlankSheetCatalog.MONTH_SHORT_NAMES_BN[legacyMonthNum - 1]}\nউপস্থিত") ||
+                                (catalogCol.id == BlankSheetCatalog.MONTHLY_TOTAL_ID && savedTitle == "মোট")
+                            )
                         restoredCols.add(
                             catalogCol.copy(
-                                titleBn = savedTitle,
+                                titleBn = if (isLegacyUntouchedMonthly) catalogCol.titleBn else savedTitle,
                                 widthWeight = savedWeight,
                                 groupBn = savedGroup,
                                 pickerLabelBn = savedPicker,
-                                headerSplitMode = savedSplitMode,
-                                headerSplitParts = savedSplitParts
+                                headerSplitMode = if (isLegacyUntouchedMonthly) catalogCol.headerSplitMode else savedSplitMode,
+                                headerSplitParts = if (isLegacyUntouchedMonthly) catalogCol.headerSplitParts else savedSplitParts
                             )
                         )
                     } else {
