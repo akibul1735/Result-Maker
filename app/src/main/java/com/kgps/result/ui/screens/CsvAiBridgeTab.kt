@@ -346,7 +346,7 @@ fun CsvAiBridgeTab(
 
                 if (attachedPhotos.isEmpty()) {
                     Button(
-                        onClick = onScanDocument,
+                        onClick = onScanCamera,
                         colors = ButtonDefaults.buttonColors(containerColor = TealPrimary),
                         shape = RoundedCornerShape(10.dp),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
@@ -355,43 +355,23 @@ fun CsvAiBridgeTab(
                             .heightIn(min = 46.dp)
                             .testTag("csv_bridge_mlkit_scanner_btn")
                     ) {
-                        Icon(Icons.Rounded.DocumentScanner, contentDescription = "ডকুমেন্ট স্ক্যানার চালু করুন", modifier = Modifier.size(18.dp))
+                        Icon(Icons.Rounded.CameraAlt, contentDescription = "ক্যামেরা স্ক্যান চালু করুন", modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(7.dp))
-                        Text("ডকুমেন্ট স্ক্যানার (অটো ক্রপ ও সোজা)", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        Text("ক্যামেরা স্ক্যান (অটো ক্রপ ও সোজা)", fontSize = 13.sp, fontWeight = FontWeight.Bold)
                     }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    OutlinedButton(
+                        onClick = onScanGallery,
+                        shape = RoundedCornerShape(9.dp),
+                        border = BorderStroke(1.dp, SlateOutline),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 40.dp)
+                            .testTag("csv_bridge_gallery_btn")
                     ) {
-                        OutlinedButton(
-                            onClick = onScanCamera,
-                            shape = RoundedCornerShape(9.dp),
-                            border = BorderStroke(1.dp, SlateOutline),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 40.dp)
-                                .testTag("csv_bridge_camera_btn")
-                        ) {
-                            Icon(Icons.Rounded.CameraAlt, contentDescription = "ক্যামেরা ফ্লোব্যাক", tint = SlateText, modifier = Modifier.size(15.dp))
-                            Spacer(Modifier.width(5.dp))
-                            Text("ক্যামেরা", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = SlateText)
-                        }
-
-                        OutlinedButton(
-                            onClick = onScanGallery,
-                            shape = RoundedCornerShape(9.dp),
-                            border = BorderStroke(1.dp, SlateOutline),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 40.dp)
-                                .testTag("csv_bridge_gallery_btn")
-                        ) {
-                            Icon(Icons.Rounded.PhotoLibrary, contentDescription = "গ্যালারি ফ্লোব্যাক", tint = SlateText, modifier = Modifier.size(15.dp))
-                            Spacer(Modifier.width(5.dp))
-                            Text("গ্যালারি (একাধিক)", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = SlateText, maxLines = 1)
-                        }
+                        Icon(Icons.Rounded.PhotoLibrary, contentDescription = "গ্যালারি থেকে ছবি বাছুন", tint = SlateText, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text("গ্যালারি (একাধিক ছবি)", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = SlateText, maxLines = 1)
                     }
                     Text(
                         "ডকুমেন্ট স্ক্যানার দিয়ে ক্যামেরা বা গ্যালারি থেকে পাতা নিয়ে অটো ক্রপ, সোজা ও পরিষ্কার করে একাধিক পাতা একসাথে Gemini/ChatGPT-তে পাঠান।",
@@ -504,38 +484,15 @@ fun CsvAiBridgeTab(
                         }
 
                         if (attachedPhotos.size < ExternalAiBridgeHelper.MAX_ATTACHED_PHOTOS) {
-                            item(key = "add_more_scanner") {
+                            item(key = "add_more_camera") {
                                 Surface(
-                                    onClick = onScanDocument,
+                                    onClick = onScanCamera,
                                     enabled = !isScanningSheet,
                                     color = TealSoft,
                                     shape = RoundedCornerShape(9.dp),
                                     border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.65f)),
                                     modifier = Modifier
                                         .width(64.dp)
-                                        .height(78.dp)
-                                        .testTag("csv_bridge_retake_scanner_btn")
-                                ) {
-                                    Column(
-                                        modifier = Modifier.fillMaxSize().padding(4.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.Center
-                                    ) {
-                                        Icon(Icons.Rounded.DocumentScanner, contentDescription = "ডকুমেন্ট স্ক্যানার দিয়ে আরও পাতা নিন", tint = TealDark, modifier = Modifier.size(20.dp))
-                                        Spacer(Modifier.height(3.dp))
-                                        Text("+ স্ক্যান", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = TealDark, maxLines = 1)
-                                    }
-                                }
-                            }
-                            item(key = "add_more_camera") {
-                                Surface(
-                                    onClick = onScanCamera,
-                                    enabled = !isScanningSheet,
-                                    color = SlateBg,
-                                    shape = RoundedCornerShape(9.dp),
-                                    border = BorderStroke(1.dp, SlateOutline),
-                                    modifier = Modifier
-                                        .width(60.dp)
                                         .height(78.dp)
                                         .testTag("csv_bridge_retake_camera_btn")
                                 ) {
@@ -544,9 +501,9 @@ fun CsvAiBridgeTab(
                                         horizontalAlignment = Alignment.CenterHorizontally,
                                         verticalArrangement = Arrangement.Center
                                     ) {
-                                        Icon(Icons.Rounded.AddAPhoto, contentDescription = "আরও ছবি তুলুন", tint = TealDark, modifier = Modifier.size(19.dp))
+                                        Icon(Icons.Rounded.AddAPhoto, contentDescription = "আরও ছবি তুলুন", tint = TealDark, modifier = Modifier.size(20.dp))
                                         Spacer(Modifier.height(3.dp))
-                                        Text("+ ক্যামেরা", fontSize = 9.5.sp, fontWeight = FontWeight.Bold, color = TealDark, maxLines = 1)
+                                        Text("+ ক্যামেরা", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = TealDark, maxLines = 1)
                                     }
                                 }
                             }

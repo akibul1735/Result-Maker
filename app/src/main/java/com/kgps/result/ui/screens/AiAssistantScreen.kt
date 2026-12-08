@@ -143,7 +143,6 @@ import com.kgps.result.ai.ExtractedMarksheet
 import com.kgps.result.ai.FieldConfidence
 import com.kgps.result.ai.GeminiApiConfig
 import com.kgps.result.ai.GeminiQuotaTracker
-import com.kgps.result.ai.MlKitDocumentScannerHelper
 import com.kgps.result.ai.ModelRateUsageSnapshot
 import com.kgps.result.ai.MultiPageScanQueue
 import com.kgps.result.ai.NormalizedCropQuad
@@ -360,10 +359,6 @@ fun AiAssistantScreen(
         autoFilledFromScan = true
     }
 
-    LaunchedEffect(Unit) {
-        MlKitDocumentScannerHelper.prewarmScanner(context)
-    }
-
     val photoPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickMultipleVisualMedia(MultiPageScanQueue.MAX_QUEUED_PAGES)
     ) { uris ->
@@ -376,18 +371,7 @@ fun AiAssistantScreen(
         if (uris.isNotEmpty()) onPickMarksheetUris(uris)
     }
 
-    val mlKitScannerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartIntentSenderForResult()
-    ) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            val scannedUris = MlKitDocumentScannerHelper.extractScannedPageUris(result.data)
-            if (scannedUris.isNotEmpty()) {
-                onPickScannedMarksheetUris(scannedUris)
-            }
-        }
-    }
-
-    val launchMlKitScanner: () -> Unit = {
+    val launchManualScannerCamera: () -> Unit = {
         val remainingSlots = (MultiPageScanQueue.MAX_QUEUED_PAGES - state.queuedPages.size).coerceAtLeast(0)
         if (remainingSlots <= 0) {
             Toast.makeText(
@@ -396,20 +380,7 @@ fun AiAssistantScreen(
                 Toast.LENGTH_SHORT
             ).show()
         } else {
-            MlKitDocumentScannerHelper.launchDocumentScanner(
-                context = context,
-                launcher = mlKitScannerLauncher,
-                pageLimit = remainingSlots,
-                galleryImportAllowed = true,
-                onUnsupportedOrError = {
-                    Toast.makeText(
-                        context,
-                        "ML Kit স্ক্যানার চালু হয়নি — ক্যামেরা/গ্যালারি চালু হচ্ছে",
-                        Toast.LENGTH_SHORT
-                    ).show()
-                    showBatchCameraDialog = true
-                }
-            )
+            showBatchCameraDialog = true
         }
     }
 
@@ -1044,11 +1015,11 @@ fun AiAssistantScreen(
                         multiScanProgress = state.multiScanProgress,
                         onLaunchDocumentScanner = {
                             activeConfigMenu = null
-                            launchMlKitScanner()
+                            launchManualScannerCamera()
                         },
                         onLaunchCamera = {
                             activeConfigMenu = null
-                            showBatchCameraDialog = true
+                            launchManualScannerCamera()
                         },
                         onLaunchGallery = {
                             activeConfigMenu = null

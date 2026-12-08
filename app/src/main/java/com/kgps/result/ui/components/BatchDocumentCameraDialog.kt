@@ -7,16 +7,20 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.net.Uri
 import android.provider.Settings
+import android.view.MotionEvent
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.FocusMeteringAction
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.Preview
+import androidx.camera.core.SurfaceOrientedMeteringPointFactory
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
+import java.util.concurrent.TimeUnit
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -144,6 +148,14 @@ fun BatchDocumentCameraDialog(
     var imageCapture by remember { mutableStateOf<ImageCapture?>(null) }
     var boundCamera by remember { mutableStateOf<Camera?>(null) }
     var cameraProviderRef by remember { mutableStateOf<ProcessCameraProvider?>(null) }
+    var focusTapPoint by remember { mutableStateOf<Offset?>(null) }
+
+    LaunchedEffect(focusTapPoint) {
+        if (focusTapPoint != null) {
+            kotlinx.coroutines.delay(1100L)
+            focusTapPoint = null
+        }
+    }
 
     val cleanupUnsavedAndDismiss: () -> Unit = {
         if (!submitted) {
@@ -485,6 +497,30 @@ fun BatchDocumentCameraDialog(
                                     scaleType = PreviewView.ScaleType.FIT_CENTER
                                     implementationMode = PreviewView.ImplementationMode.COMPATIBLE
                                 }
+                                previewView.setOnTouchListener { v, event ->
+                                    if (event.action == MotionEvent.ACTION_UP) {
+                                        val cam = boundCamera
+                                        if (cam != null && v.width > 0 && v.height > 0) {
+                                            focusTapPoint = Offset(event.x, event.y)
+                                            val factory = SurfaceOrientedMeteringPointFactory(
+                                                v.width.toFloat(),
+                                                v.height.toFloat()
+                                            )
+                                            val point = factory.createPoint(event.x, event.y)
+                                            val action = FocusMeteringAction.Builder(
+                                                point,
+                                                FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE
+                                            )
+                                                .setAutoCancelDuration(3, TimeUnit.SECONDS)
+                                                .build()
+                                            runCatching { cam.cameraControl.startFocusAndMetering(action) }
+                                        }
+                                        v.performClick()
+                                        true
+                                    } else {
+                                        event.action == MotionEvent.ACTION_DOWN
+                                    }
+                                }
                                 val providerFuture = ProcessCameraProvider.getInstance(ctx)
                                 providerFuture.addListener(
                                     {
@@ -521,6 +557,17 @@ fun BatchDocumentCameraDialog(
                             },
                             modifier = Modifier.fillMaxSize()
                         )
+
+                        focusTapPoint?.let { tap ->
+                            Canvas(modifier = Modifier.fillMaxSize()) {
+                                drawCircle(
+                                    color = Color(0xFF4DB6AC),
+                                    radius = 28.dp.toPx(),
+                                    center = tap,
+                                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.dp.toPx())
+                                )
+                            }
+                        }
 
                         if (showGrid) {
                             Canvas(modifier = Modifier.fillMaxSize()) {
@@ -661,10 +708,10 @@ fun BatchDocumentCameraDialog(
                             text = if (capturedShots.isNotEmpty()) {
                                 "${bn(capturedShots.size.toString())}টি তোলা হয়েছে"
                             } else {
-                                "অটো ক্রপ + সোজা চালু"
+                                "অটো ক্যাপচার বন্ধ · ফোকাস করতে ট্যাপ করুন"
                             },
                             color = Color(0xFF80CBC4),
-                            fontSize = 10.5.sp
+                            fontSize = 10.sp
                         )
                     }
 

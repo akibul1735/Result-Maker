@@ -119,11 +119,11 @@ data class PreparedVisionImage(
 
 object VisionImageOptimizer {
 
-    private const val TARGET_MAX_LONGEST_PX = 2048
-    private const val FALLBACK_MAX_LONGEST_PX = 1600
-    private const val SOFT_MAX_BYTES = 560_000
-    private const val HARD_MAX_BYTES = 780_000
-    private const val RESCALE_TRIGGER_BYTES = 920_000
+    private const val TARGET_MAX_LONGEST_PX = 2400
+    private const val FALLBACK_MAX_LONGEST_PX = 1850
+    private const val SOFT_MAX_BYTES = 680_000
+    private const val HARD_MAX_BYTES = 920_000
+    private const val RESCALE_TRIGGER_BYTES = 1_100_000
 
     /**
      * গ্যালারি, ফটো-পিকার বা ক্যামেরা URI থেকে নিরাপদে Bitmap ডিকোড করে:
@@ -1487,10 +1487,10 @@ object VisionImageOptimizer {
             pixels = pixels,
             w = w,
             h = h,
-            blackFloor = 0.41f,
-            paperCeiling = 0.90f,
-            gamma = 2.35,
-            shoulderPullPct = 38
+            blackFloor = 0.43f,
+            paperCeiling = 0.86f,
+            gamma = 2.45,
+            shoulderPullPct = 42
         )
     }
 
@@ -1499,10 +1499,10 @@ object VisionImageOptimizer {
             pixels = pixels,
             w = w,
             h = h,
-            blackFloor = 0.47f,
-            paperCeiling = 0.89f,
-            gamma = 2.75,
-            shoulderPullPct = 46
+            blackFloor = 0.49f,
+            paperCeiling = 0.85f,
+            gamma = 2.85,
+            shoulderPullPct = 48
         )
     }
 
@@ -1644,7 +1644,7 @@ object VisionImageOptimizer {
                         (cur + (((cur - avg4) * 42) / 100)).coerceIn(0, 255)
                     }
                     cur >= shoulderCeiling && cur > avg4 + 10 -> {
-                        (cur + (((cur - avg4) * 25) / 100)).coerceIn(0, 255)
+                        (cur + (((cur - avg4) * 32) / 100)).coerceIn(0, 255)
                     }
                     else -> cur
                 }

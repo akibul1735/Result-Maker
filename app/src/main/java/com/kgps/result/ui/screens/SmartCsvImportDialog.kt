@@ -77,7 +77,6 @@ import com.kgps.result.CsvRowStatus
 import com.kgps.result.Repo
 import com.kgps.result.Settings
 import com.kgps.result.Student
-import com.kgps.result.ai.MlKitDocumentScannerHelper
 import com.kgps.result.ai.NormalizedCropQuad
 import com.kgps.result.ai.SheetQrScanner
 import com.kgps.result.ai.SheetScanDetection
@@ -213,7 +212,6 @@ fun SmartCsvImportDialog(
 
     LaunchedEffect(Unit) {
         refreshClipboardDetection()
-        MlKitDocumentScannerHelper.prewarmScanner(ctx)
     }
 
     fun removePhoto(photoId: String) {
@@ -684,41 +682,8 @@ fun SmartCsvImportDialog(
         }
     }
 
-    val mlKitScannerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartIntentSenderForResult()
-    ) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            val scannedUris = MlKitDocumentScannerHelper.extractScannedPageUris(result.data)
-            if (scannedUris.isNotEmpty()) {
-                addAndScanSheetUris(scannedUris, fromDocumentScanner = true)
-            }
-        }
-    }
-
     val launchSheetDocumentScanner: () -> Unit = {
-        val remaining = (ExternalAiBridgeHelper.MAX_ATTACHED_PHOTOS - attachedPhotos.size).coerceAtLeast(0)
-        if (remaining <= 0) {
-            Toast.makeText(
-                ctx,
-                "সর্বোচ্চ ${bn(ExternalAiBridgeHelper.MAX_ATTACHED_PHOTOS.toString())}টি ছবি যুক্ত করা যাবে",
-                Toast.LENGTH_SHORT
-            ).show()
-        } else {
-            MlKitDocumentScannerHelper.launchDocumentScanner(
-                context = ctx,
-                launcher = mlKitScannerLauncher,
-                pageLimit = remaining,
-                galleryImportAllowed = true,
-                onUnsupportedOrError = {
-                    Toast.makeText(
-                        ctx,
-                        "ML Kit স্ক্যানার পাওয়া যায়নি — ক্যামেরা চালু হচ্ছে",
-                        Toast.LENGTH_SHORT
-                    ).show()
-                    launchSheetCamera()
-                }
-            )
-        }
+        launchSheetCamera()
     }
 
     fun pasteAndPreview(overrideText: String?) {

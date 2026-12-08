@@ -631,14 +631,14 @@ internal fun ScannerPhotoAndActionCard(
             modifier = Modifier.padding(8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            // Primary ML Kit Document Scanner (Camera + Gallery + Multi-page + Auto Perspective Clean) + compact fallbacks
+            // Primary Manual Camera Scanner (Auto Capture OFF + Tap-to-Focus + 15-page Batch + Local Crisp Filter) + Gallery
             Row(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Button(
-                    onClick = onLaunchDocumentScanner,
+                    onClick = onLaunchCamera,
                     enabled = !queueBusy && !queueFull,
                     colors = ButtonDefaults.buttonColors(containerColor = TealPrimary),
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
@@ -648,13 +648,13 @@ internal fun ScannerPhotoAndActionCard(
                         .testTag("ai_mlkit_scanner_btn"),
                     shape = RoundedCornerShape(8.dp)
                 ) {
-                    Icon(Icons.Rounded.DocumentScanner, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Rounded.CameraAlt, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
                     Text(
                         text = if (queuedPages.isEmpty()) {
-                            "ডকুমেন্ট স্ক্যানার (১৫ পাতা)"
+                            "ক্যামেরা স্ক্যান (১৫ পাতা)"
                         } else {
-                            "আরও স্ক্যান (${bn(queuedPages.size.toString())}/${bn(MultiPageScanQueue.MAX_QUEUED_PAGES.toString())})"
+                            "আরও ছবি (${bn(queuedPages.size.toString())}/${bn(MultiPageScanQueue.MAX_QUEUED_PAGES.toString())})"
                         },
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.Bold,
@@ -663,26 +663,17 @@ internal fun ScannerPhotoAndActionCard(
                     )
                 }
                 OutlinedButton(
-                    onClick = onLaunchCamera,
-                    enabled = !queueBusy && !queueFull,
-                    contentPadding = PaddingValues(0.dp),
-                    shape = RoundedCornerShape(8.dp),
-                    modifier = Modifier
-                        .size(40.dp)
-                        .testTag("ai_camera_photo_btn")
-                ) {
-                    Icon(Icons.Rounded.CameraAlt, contentDescription = "ক্যামেরা ফ্লোব্যাক", modifier = Modifier.size(16.dp))
-                }
-                OutlinedButton(
                     onClick = onLaunchGallery,
                     enabled = !queueBusy && !queueFull,
-                    contentPadding = PaddingValues(0.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
                     shape = RoundedCornerShape(8.dp),
                     modifier = Modifier
-                        .size(40.dp)
+                        .height(40.dp)
                         .testTag("ai_pick_photo_btn")
                 ) {
-                    Icon(Icons.Rounded.PhotoLibrary, contentDescription = "গ্যালারি ফ্লোব্যাক", modifier = Modifier.size(16.dp))
+                    Icon(Icons.Rounded.PhotoLibrary, contentDescription = "গ্যালারি", modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(5.dp))
+                    Text("গ্যালারি", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                 }
                 if (hasImage && !queueBusy) {
                     OutlinedButton(
@@ -824,7 +815,7 @@ internal fun ScannerPhotoAndActionCard(
                             color = TealSoft,
                             modifier = Modifier
                                 .size(width = 56.dp, height = 78.dp)
-                                .clickable { onLaunchDocumentScanner() }
+                                .clickable { onLaunchCamera() }
                                 .testTag("ai_add_more_page_tile")
                         ) {
                             Column(
