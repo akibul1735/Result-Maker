@@ -44,6 +44,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Crop
+import androidx.compose.material.icons.rounded.DocumentScanner
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
@@ -152,6 +153,7 @@ fun CsvAiBridgeTab(
     detectedClipboardRowCount: Int,
     onScanCamera: () -> Unit,
     onScanGallery: () -> Unit,
+    onScanDocument: () -> Unit = onScanCamera,
     onSelectPhoto: (String) -> Unit = {},
     onToggleDocumentClean: (Boolean) -> Unit = {},
     onSelectFilterMode: (VisionFilterMode) -> Unit = { m -> onToggleDocumentClean(m.isEnhanced) },
@@ -343,42 +345,56 @@ fun CsvAiBridgeTab(
                 }
 
                 if (attachedPhotos.isEmpty()) {
+                    Button(
+                        onClick = onScanDocument,
+                        colors = ButtonDefaults.buttonColors(containerColor = TealPrimary),
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 46.dp)
+                            .testTag("csv_bridge_mlkit_scanner_btn")
+                    ) {
+                        Icon(Icons.Rounded.DocumentScanner, contentDescription = "ডকুমেন্ট স্ক্যানার চালু করুন", modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(7.dp))
+                        Text("ডকুমেন্ট স্ক্যানার (অটো ক্রপ ও সোজা)", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Button(
+                        OutlinedButton(
                             onClick = onScanCamera,
-                            colors = ButtonDefaults.buttonColors(containerColor = TealPrimary),
-                            shape = RoundedCornerShape(10.dp),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                            shape = RoundedCornerShape(9.dp),
+                            border = BorderStroke(1.dp, SlateOutline),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                             modifier = Modifier
                                 .weight(1f)
-                                .heightIn(min = 44.dp)
+                                .heightIn(min = 40.dp)
                                 .testTag("csv_bridge_camera_btn")
                         ) {
-                            Icon(Icons.Rounded.CameraAlt, contentDescription = "ক্যামেরা দিয়ে ছবি তুলুন", modifier = Modifier.size(17.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("ক্যামেরা", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            Icon(Icons.Rounded.CameraAlt, contentDescription = "ক্যামেরা ফ্লোব্যাক", tint = SlateText, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text("ক্যামেরা", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = SlateText)
                         }
 
                         OutlinedButton(
                             onClick = onScanGallery,
-                            shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(1.2.dp, TealPrimary),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                            shape = RoundedCornerShape(9.dp),
+                            border = BorderStroke(1.dp, SlateOutline),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                             modifier = Modifier
                                 .weight(1f)
-                                .heightIn(min = 44.dp)
+                                .heightIn(min = 40.dp)
                                 .testTag("csv_bridge_gallery_btn")
                         ) {
-                            Icon(Icons.Rounded.PhotoLibrary, contentDescription = "গ্যালারি থেকে ছবি নিন", tint = TealDark, modifier = Modifier.size(17.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("গ্যালারি (একাধিক)", fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = TealDark, maxLines = 1)
+                            Icon(Icons.Rounded.PhotoLibrary, contentDescription = "গ্যালারি ফ্লোব্যাক", tint = SlateText, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text("গ্যালারি (একাধিক)", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = SlateText, maxLines = 1)
                         }
                     }
                     Text(
-                        "একই শ্রেণি/বিষয়ের একাধিক পাতার ছবি যোগ করলে সব পাতা একসাথে Gemini/ChatGPT-তে পাঠানো যাবে।",
+                        "ডকুমেন্ট স্ক্যানার দিয়ে ক্যামেরা বা গ্যালারি থেকে পাতা নিয়ে অটো ক্রপ, সোজা ও পরিষ্কার করে একাধিক পাতা একসাথে Gemini/ChatGPT-তে পাঠান।",
                         fontSize = 11.sp,
                         lineHeight = 15.sp,
                         color = SlateMuted
@@ -488,13 +504,36 @@ fun CsvAiBridgeTab(
                         }
 
                         if (attachedPhotos.size < ExternalAiBridgeHelper.MAX_ATTACHED_PHOTOS) {
+                            item(key = "add_more_scanner") {
+                                Surface(
+                                    onClick = onScanDocument,
+                                    enabled = !isScanningSheet,
+                                    color = TealSoft,
+                                    shape = RoundedCornerShape(9.dp),
+                                    border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.65f)),
+                                    modifier = Modifier
+                                        .width(64.dp)
+                                        .height(78.dp)
+                                        .testTag("csv_bridge_retake_scanner_btn")
+                                ) {
+                                    Column(
+                                        modifier = Modifier.fillMaxSize().padding(4.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.Center
+                                    ) {
+                                        Icon(Icons.Rounded.DocumentScanner, contentDescription = "ডকুমেন্ট স্ক্যানার দিয়ে আরও পাতা নিন", tint = TealDark, modifier = Modifier.size(20.dp))
+                                        Spacer(Modifier.height(3.dp))
+                                        Text("+ স্ক্যান", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = TealDark, maxLines = 1)
+                                    }
+                                }
+                            }
                             item(key = "add_more_camera") {
                                 Surface(
                                     onClick = onScanCamera,
                                     enabled = !isScanningSheet,
-                                    color = TealSoft,
+                                    color = SlateBg,
                                     shape = RoundedCornerShape(9.dp),
-                                    border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.5f)),
+                                    border = BorderStroke(1.dp, SlateOutline),
                                     modifier = Modifier
                                         .width(60.dp)
                                         .height(78.dp)

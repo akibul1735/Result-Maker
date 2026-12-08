@@ -1,7 +1,9 @@
 package com.kgps.result.ui.screens
 
+import android.app.Activity
 import android.graphics.Bitmap
 import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -139,6 +141,7 @@ import com.kgps.result.ai.ExtractedMarksheet
 import com.kgps.result.ai.FieldConfidence
 import com.kgps.result.ai.GeminiApiConfig
 import com.kgps.result.ai.GeminiQuotaTracker
+import com.kgps.result.ai.MlKitDocumentScannerHelper
 import com.kgps.result.ai.ModelRateUsageSnapshot
 import com.kgps.result.ai.MultiPageScanQueue
 import com.kgps.result.ai.RowValidationReport
@@ -206,6 +209,7 @@ fun AiAssistantScreen(
     onOpenCsvImport: () -> Unit,
     onPickMarksheetUri: (Uri) -> Unit,
     onPickMarksheetUris: (List<Uri>) -> Unit = { uris -> uris.firstOrNull()?.let(onPickMarksheetUri) },
+    onPickScannedMarksheetUris: (List<Uri>) -> Unit = onPickMarksheetUris,
     onFocusQueuedPage: (String) -> Unit = {},
     onRemoveQueuedPage: (String) -> Unit = {},
     onCancelScanQueue: () -> Unit = {},
@@ -343,6 +347,43 @@ fun AiAssistantScreen(
         contract = ActivityResultContracts.OpenMultipleDocuments()
     ) { uris ->
         if (uris.isNotEmpty()) onPickMarksheetUris(uris)
+    }
+
+    val mlKitScannerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val scannedUris = MlKitDocumentScannerHelper.extractScannedPageUris(result.data)
+            if (scannedUris.isNotEmpty()) {
+                onPickScannedMarksheetUris(scannedUris)
+            }
+        }
+    }
+
+    val launchMlKitScanner: () -> Unit = {
+        val remainingSlots = (MultiPageScanQueue.MAX_QUEUED_PAGES - state.queuedPages.size).coerceAtLeast(0)
+        if (remainingSlots <= 0) {
+            Toast.makeText(
+                context,
+                "সর্বোচ্চ ${bn(MultiPageScanQueue.MAX_QUEUED_PAGES.toString())}টি পাতা কিউ করা যাবে",
+                Toast.LENGTH_SHORT
+            ).show()
+        } else {
+            MlKitDocumentScannerHelper.launchDocumentScanner(
+                context = context,
+                launcher = mlKitScannerLauncher,
+                pageLimit = remainingSlots,
+                galleryImportAllowed = true,
+                onUnsupportedOrError = {
+                    Toast.makeText(
+                        context,
+                        "ML Kit স্ক্যানার চালু হয়নি — ক্যামেরা/গ্যালারি চালু হচ্ছে",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    showBatchCameraDialog = true
+                }
+            )
+        }
     }
 
     val sortedStudents = remember(students) {
@@ -974,6 +1015,10 @@ fun AiAssistantScreen(
                         queuedPages = state.queuedPages,
                         activePageId = state.activePageId,
                         multiScanProgress = state.multiScanProgress,
+                        onLaunchDocumentScanner = {
+                            activeConfigMenu = null
+                            launchMlKitScanner()
+                        },
                         onLaunchCamera = {
                             activeConfigMenu = null
                             showBatchCameraDialog = true

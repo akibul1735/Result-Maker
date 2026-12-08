@@ -2683,6 +2683,7 @@ private fun WorkspaceAssistantSection(
         onOpenCsvImport = { vm.openCsvImport("") },
         onPickMarksheetUri = vm::loadMarksheetImage,
         onPickMarksheetUris = vm::loadMarksheetImages,
+        onPickScannedMarksheetUris = { uris -> vm.loadMarksheetImages(uris, fromDocumentScanner = true) },
         onFocusQueuedPage = vm::focusQueuedPage,
         onRemoveQueuedPage = vm::removeQueuedPage,
         onCancelScanQueue = vm::cancelMultiScanQueue,

@@ -1,5 +1,6 @@
 package com.kgps.result.ui.screens
 
+import android.app.Activity
 import android.graphics.Bitmap
 import android.net.Uri
 import android.widget.Toast
@@ -76,6 +77,7 @@ import com.kgps.result.CsvRowStatus
 import com.kgps.result.Repo
 import com.kgps.result.Settings
 import com.kgps.result.Student
+import com.kgps.result.ai.MlKitDocumentScannerHelper
 import com.kgps.result.ai.SheetQrScanner
 import com.kgps.result.ai.SheetScanDetection
 import com.kgps.result.ai.VisionFilterMode
@@ -509,7 +511,10 @@ fun SmartCsvImportDialog(
         }
     }
 
-    fun addAndScanSheetUris(uris: List<Uri>) {
+    fun addAndScanSheetUris(
+        uris: List<Uri>,
+        fromDocumentScanner: Boolean = false
+    ) {
         if (uris.isEmpty() || isScanningSheet) return
         val remainingSlots = (ExternalAiBridgeHelper.MAX_ATTACHED_PHOTOS - attachedPhotos.size).coerceAtLeast(0)
         if (remainingSlots == 0) {
@@ -532,9 +537,10 @@ fun SmartCsvImportDialog(
                         val prepared = ExternalAiBridgeHelper.prepareShareableSheetImage(
                             context = ctx,
                             sourceUri = sourceUri,
-                            maxDim = 2400,
+                            maxDim = if (fromDocumentScanner) 2200 else 2400,
                             documentClean = filterMode.isEnhanced,
-                            filterMode = filterMode
+                            filterMode = filterMode,
+                            skipAutoPreprocess = fromDocumentScanner
                         ) ?: return@mapNotNull null
                         try {
                             val det = SheetQrScanner.decodeAllFromBitmap(prepared.fullBitmapForQr)
@@ -549,6 +555,7 @@ fun SmartCsvImportDialog(
                                 masterCachePath = prepared.masterCachePath,
                                 originalCachePath = prepared.originalCachePath,
                                 autoCleanApplied = prepared.autoCleanApplied,
+                                hasBackupForUndo = prepared.hasBackupForUndo,
                                 detection = det,
                                 cachedMeta = cached
                             )
@@ -601,7 +608,7 @@ fun SmartCsvImportDialog(
                         thumbnail = item.thumbnail,
                         masterCachePath = item.masterCachePath,
                         originalCachePath = item.originalCachePath,
-                        hasEditBackup = item.autoCleanApplied,
+                        hasEditBackup = item.hasBackupForUndo,
                         autoCleaned = item.autoCleanApplied,
                         hasQrMatch = hasQr,
                         qrSourceLabel = srcLabel
@@ -678,6 +685,43 @@ fun SmartCsvImportDialog(
         }.onFailure {
             runCatching { sheetMultiGalleryFallback.launch(arrayOf("image/*")) }
                 .onFailure { err -> onError("গ্যালারি খোলা যায়নি: ${err.message ?: "ত্রুটি"}") }
+        }
+    }
+
+    val mlKitScannerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val scannedUris = MlKitDocumentScannerHelper.extractScannedPageUris(result.data)
+            if (scannedUris.isNotEmpty()) {
+                addAndScanSheetUris(scannedUris, fromDocumentScanner = true)
+            }
+        }
+    }
+
+    val launchSheetDocumentScanner: () -> Unit = {
+        val remaining = (ExternalAiBridgeHelper.MAX_ATTACHED_PHOTOS - attachedPhotos.size).coerceAtLeast(0)
+        if (remaining <= 0) {
+            Toast.makeText(
+                ctx,
+                "সর্বোচ্চ ${bn(ExternalAiBridgeHelper.MAX_ATTACHED_PHOTOS.toString())}টি ছবি যুক্ত করা যাবে",
+                Toast.LENGTH_SHORT
+            ).show()
+        } else {
+            MlKitDocumentScannerHelper.launchDocumentScanner(
+                context = ctx,
+                launcher = mlKitScannerLauncher,
+                pageLimit = remaining,
+                galleryImportAllowed = true,
+                onUnsupportedOrError = {
+                    Toast.makeText(
+                        ctx,
+                        "ML Kit স্ক্যানার পাওয়া যায়নি — ক্যামেরা চালু হচ্ছে",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    launchSheetCamera()
+                }
+            )
         }
     }
 
@@ -1072,6 +1116,7 @@ fun SmartCsvImportDialog(
                                     awaitingAiReturnFrom = awaitingAiReturnFrom,
                                     detectedClipboardCsv = detectedClipboardCsv,
                                     detectedClipboardRowCount = detectedClipboardRowCount,
+                                    onScanDocument = launchSheetDocumentScanner,
                                     onScanCamera = launchSheetCamera,
                                     onScanGallery = launchSheetGallery,
                                     onSelectPhoto = { selectedPhotoId = it },
@@ -1333,6 +1378,7 @@ private data class ProcessedPhotoScan(
     val masterCachePath: String,
     val originalCachePath: String,
     val autoCleanApplied: Boolean = false,
+    val hasBackupForUndo: Boolean = false,
     val detection: SheetScanDetection,
     val cachedMeta: BlankSheetQrMeta?
 )

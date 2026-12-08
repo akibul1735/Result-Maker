@@ -45,7 +45,8 @@ data class PreparedSheetImage(
     val shareUri: Uri,
     val masterCachePath: String = "",
     val originalCachePath: String = "",
-    val autoCleanApplied: Boolean = false
+    val autoCleanApplied: Boolean = false,
+    val hasBackupForUndo: Boolean = autoCleanApplied
 )
 
 data class RebuiltShareImage(
@@ -165,7 +166,8 @@ object ExternalAiBridgeHelper {
         maxDim: Int = 2400,
         thumbMaxDim: Int = 360,
         documentClean: Boolean = true,
-        filterMode: VisionFilterMode = VisionFilterMode.fromBoolean(documentClean)
+        filterMode: VisionFilterMode = VisionFilterMode.fromBoolean(documentClean),
+        skipAutoPreprocess: Boolean = false
     ): PreparedSheetImage? {
         val rawDecoded = VisionImageOptimizer.decodeUriBitmap(context, sourceUri, maxDim) ?: return null
         val origFile = saveBitmapJpegToCache(context, rawDecoded, "${MASTER_FILE_PREFIX}orig_", 92)
@@ -174,11 +176,21 @@ object ExternalAiBridgeHelper {
             return null
         }
 
-        val autoPrepared = VisionImageOptimizer.autoStraightenAndCrop(rawDecoded)
-        val workingMaster = autoPrepared.bitmap
-        val autoApplied = autoPrepared.anyAutoTransformApplied && workingMaster !== rawDecoded
+        val workingMaster: Bitmap
+        val autoApplied: Boolean
+        val hasBackup: Boolean
+        if (skipAutoPreprocess) {
+            workingMaster = rawDecoded
+            autoApplied = true
+            hasBackup = false
+        } else {
+            val autoPrepared = VisionImageOptimizer.autoStraightenAndCrop(rawDecoded)
+            workingMaster = autoPrepared.bitmap
+            autoApplied = autoPrepared.anyAutoTransformApplied && workingMaster !== rawDecoded
+            hasBackup = autoApplied
+        }
 
-        val masterFile = if (autoApplied) {
+        val masterFile = if (!skipAutoPreprocess && autoApplied) {
             val savedAuto = saveBitmapJpegToCache(context, workingMaster, MASTER_FILE_PREFIX, 92)
             if (!rawDecoded.isRecycled) rawDecoded.recycle()
             savedAuto ?: origFile
@@ -197,7 +209,8 @@ object ExternalAiBridgeHelper {
             shareUri = exported.shareUri,
             masterCachePath = masterFile.absolutePath,
             originalCachePath = origFile.absolutePath,
-            autoCleanApplied = autoApplied
+            autoCleanApplied = autoApplied,
+            hasBackupForUndo = hasBackup
         )
     }
 

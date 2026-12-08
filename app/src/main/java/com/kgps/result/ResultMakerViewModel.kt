@@ -3317,7 +3317,10 @@ class ResultMakerViewModel(
         loadMarksheetImages(listOf(uri))
     }
 
-    fun loadMarksheetImages(uris: List<Uri>) {
+    fun loadMarksheetImages(
+        uris: List<Uri>,
+        fromDocumentScanner: Boolean = false
+    ) {
         if (uris.isEmpty()) return
         loadImageJob?.cancel()
         val existingCount = _aiState.value.queuedPages.size
@@ -3348,7 +3351,11 @@ class ResultMakerViewModel(
 
                 for (uri in toAddUris) {
                     val rawBmp = withContext(Dispatchers.IO) {
-                        VisionImageOptimizer.decodeUriBitmap(appContext, uri, 2600)
+                        VisionImageOptimizer.decodeUriBitmap(
+                            appContext,
+                            uri,
+                            if (fromDocumentScanner) 2200 else 2600
+                        )
                     } ?: continue
 
                     val origPath = withContext(Dispatchers.IO) {
@@ -3359,11 +3366,24 @@ class ResultMakerViewModel(
                         continue
                     }
 
-                    val autoPrepared = withContext(Dispatchers.Default) {
-                        VisionImageOptimizer.autoStraightenAndCrop(rawBmp)
+                    val masterBmp: Bitmap
+                    val didAutoTransform: Boolean
+                    val appliedSkewDeg: Float
+                    val markAutoCleaned: Boolean
+                    if (fromDocumentScanner) {
+                        masterBmp = rawBmp
+                        didAutoTransform = false
+                        appliedSkewDeg = 0f
+                        markAutoCleaned = true
+                    } else {
+                        val autoPrepared = withContext(Dispatchers.Default) {
+                            VisionImageOptimizer.autoStraightenAndCrop(rawBmp)
+                        }
+                        masterBmp = autoPrepared.bitmap
+                        didAutoTransform = autoPrepared.anyAutoTransformApplied && masterBmp !== rawBmp
+                        appliedSkewDeg = autoPrepared.straightenDegreesApplied
+                        markAutoCleaned = didAutoTransform
                     }
-                    val masterBmp = autoPrepared.bitmap
-                    val didAutoTransform = autoPrepared.anyAutoTransformApplied && masterBmp !== rawBmp
 
                     val masterPath = if (didAutoTransform) {
                         withContext(Dispatchers.IO) {
@@ -3399,8 +3419,8 @@ class ResultMakerViewModel(
                         sourceCachePath = masterPath,
                         originalCachePath = origPath,
                         hasEditBackup = didAutoTransform,
-                        autoCleaned = didAutoTransform,
-                        appliedSkewDeg = autoPrepared.straightenDegreesApplied,
+                        autoCleaned = markAutoCleaned,
+                        appliedSkewDeg = appliedSkewDeg,
                         thumbnail = thumb,
                         detection = detection,
                         resolvedQrMeta = initialMeta,
