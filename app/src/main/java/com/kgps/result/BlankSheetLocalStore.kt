@@ -23,6 +23,8 @@ object BlankSheetLocalStore {
                         put("isCustom", col.isCustom)
                         put("groupBn", col.groupBn ?: "")
                         put("pickerLabelBn", col.pickerLabelBn)
+                        put("headerSplitMode", col.headerSplitMode.name)
+                        put("headerSplitParts", JSONArray(col.headerSplitParts))
                     }
                 )
             }
@@ -112,6 +114,17 @@ object BlankSheetLocalStore {
                     val id = cObj.optString("id")
                     if (id.isBlank()) continue
                     val catalogCol = BlankSheetCatalog.byId(id)
+                    val savedSplitMode = runCatching {
+                        BlankHeaderSplitMode.valueOf(cObj.optString("headerSplitMode"))
+                    }.getOrDefault(BlankHeaderSplitMode.NONE)
+                    val savedSplitParts = buildList {
+                        val arr = cObj.optJSONArray("headerSplitParts")
+                        if (arr != null) {
+                            for (j in 0 until arr.length()) {
+                                add(arr.optString(j))
+                            }
+                        }
+                    }
                     if (catalogCol != null && !cObj.optBoolean("isCustom", false)) {
                         val savedWeight = cObj.optDouble("widthWeight", catalogCol.widthWeight.toDouble())
                             .toFloat()
@@ -129,7 +142,9 @@ object BlankSheetLocalStore {
                                 titleBn = savedTitle,
                                 widthWeight = savedWeight,
                                 groupBn = savedGroup,
-                                pickerLabelBn = savedPicker
+                                pickerLabelBn = savedPicker,
+                                headerSplitMode = savedSplitMode,
+                                headerSplitParts = savedSplitParts
                             )
                         )
                     } else {
@@ -147,7 +162,9 @@ object BlankSheetLocalStore {
                                     compKey = cObj.optString("compKey").takeIf { it.isNotBlank() },
                                     isCustom = cObj.optBoolean("isCustom", true),
                                     groupBn = cObj.optString("groupBn").takeIf { it.isNotBlank() },
-                                    pickerLabelBn = cObj.optString("pickerLabelBn", title).ifBlank { title }
+                                    pickerLabelBn = cObj.optString("pickerLabelBn", title).ifBlank { title },
+                                    headerSplitMode = savedSplitMode,
+                                    headerSplitParts = savedSplitParts
                                 )
                             )
                         }

@@ -38,6 +38,12 @@ enum class BlankSheetRowFitMode(val labelBn: String) {
     AUTO_FIT_PAGES("অটোফিট পেজ")
 }
 
+enum class BlankHeaderSplitMode(val labelBn: String) {
+    NONE("সাধারণ"),
+    HORIZONTAL("উপর-নিচ"),
+    VERTICAL("পাশাপাশি")
+}
+
 data class BlankSheetColumn(
     val id: String,
     val titleBn: String,
@@ -47,8 +53,30 @@ data class BlankSheetColumn(
     val compKey: String? = null,
     val isCustom: Boolean = false,
     val groupBn: String? = null,
-    val pickerLabelBn: String = titleBn
-)
+    val pickerLabelBn: String = titleBn,
+    val headerSplitMode: BlankHeaderSplitMode = BlankHeaderSplitMode.NONE,
+    val headerSplitParts: List<String> = emptyList()
+) {
+    fun resolvedHeaderParts(): List<String> {
+        if (headerSplitMode == BlankHeaderSplitMode.NONE) return emptyList()
+        val explicit = headerSplitParts.map { it.trim() }
+        if (explicit.size >= 2 && explicit.any { it.isNotEmpty() }) {
+            return explicit.take(4)
+        }
+        val fromTitle = titleBn.split('\n', '|', '/')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+        if (fromTitle.size >= 2) return fromTitle.take(4)
+        val first = explicit.firstOrNull { it.isNotEmpty() } ?: titleBn.trim()
+        return listOf(first, "")
+    }
+
+    fun resolvedHeaderLabel(): String {
+        if (headerSplitMode == BlankHeaderSplitMode.NONE) return titleBn
+        val nonEmpty = resolvedHeaderParts().filter { it.isNotBlank() }
+        return if (nonEmpty.isNotEmpty()) nonEmpty.joinToString(" / ") else titleBn
+    }
+}
 
 enum class BlankSheetPreset(val labelBn: String, val columnIds: List<String>) {
     THREE_TERM_MARKS(
@@ -607,7 +635,8 @@ object BlankSheetCatalog {
                 col.id == "T3_DISC" -> headers.add("৩য় প্রান্তিক - শৃঙ্খলাবোধ")
                 col.id == "T3_COND" -> headers.add("৩য় প্রান্তিক - আচরণ")
                 col.isCustom -> {
-                    val lbl = if (!col.groupBn.isNullOrBlank()) "${col.groupBn} - ${col.titleBn}" else col.titleBn
+                    val colTitle = col.resolvedHeaderLabel()
+                    val lbl = if (!col.groupBn.isNullOrBlank()) "${col.groupBn} - $colTitle" else colTitle
                     headers.add(lbl)
                 }
             }

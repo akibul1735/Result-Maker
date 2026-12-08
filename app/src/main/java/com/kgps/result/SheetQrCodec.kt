@@ -213,10 +213,11 @@ object SheetQrCodec {
         val encodedColIds = page.columns.map { col ->
             if (col.isCustom || col.id.startsWith("CUSTOM_")) {
                 val idx = customTitles.size
+                val colTitle = col.resolvedHeaderLabel().trim()
                 val fullTitle = if (!col.groupBn.isNullOrBlank()) {
-                    "${col.groupBn.trim()}-${col.titleBn.trim()}"
+                    "${col.groupBn.trim()}-$colTitle"
                 } else {
-                    col.titleBn.trim()
+                    colTitle
                 }
                 customTitles.add(fullTitle.take(28))
                 "CUS:$idx"

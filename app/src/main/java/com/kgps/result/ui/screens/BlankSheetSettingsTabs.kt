@@ -66,6 +66,7 @@ import androidx.compose.ui.unit.sp
 import com.kgps.result.BlankBottomCodeStyle
 import com.kgps.result.BlankColAlign
 import com.kgps.result.BlankColFill
+import com.kgps.result.BlankHeaderSplitMode
 import com.kgps.result.BlankNumeralStyle
 import com.kgps.result.BlankRollNameMode
 import com.kgps.result.BlankSheetCatalog
@@ -791,6 +792,8 @@ private fun BlankSheetPresetsAndColumnsCompact(
     var editColTargetId by remember { mutableStateOf<String?>(null) }
     var editTitleInput by remember { mutableStateOf("") }
     var editGroupInput by remember { mutableStateOf("") }
+    var editSplitMode by remember { mutableStateOf(BlankHeaderSplitMode.NONE) }
+    var editSplitParts by remember { mutableStateOf(listOf("", "")) }
 
     val focusedIndex = remember(config.columns, focusedColId) {
         config.columns.indexOfFirst { it.id == focusedColId }
@@ -1221,6 +1224,11 @@ private fun BlankSheetPresetsAndColumnsCompact(
         )
         config.columns.forEachIndexed { idx, col ->
             val isFocused = focusedColId == col.id
+            val splitTag = when (col.headerSplitMode) {
+                BlankHeaderSplitMode.HORIZONTAL -> " ⇅"
+                BlankHeaderSplitMode.VERTICAL -> " ⇄"
+                BlankHeaderSplitMode.NONE -> ""
+            }
             Surface(
                 onClick = { focusedColId = if (isFocused) null else col.id },
                 shape = RoundedCornerShape(6.dp),
@@ -1229,7 +1237,7 @@ private fun BlankSheetPresetsAndColumnsCompact(
                 modifier = Modifier.heightIn(min = 26.dp).testTag("blank_col_order_chip_$idx")
             ) {
                 Text(
-                    "${bn((idx + 1).toString())}.${col.pickerLabelBn}",
+                    "${bn((idx + 1).toString())}.${col.pickerLabelBn}$splitTag",
                     fontSize = 9.5.sp,
                     fontWeight = if (isFocused) FontWeight.Bold else FontWeight.Medium,
                     color = if (isFocused) Color.White else SlateText,
@@ -1264,11 +1272,12 @@ private fun BlankSheetPresetsAndColumnsCompact(
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
+                        val headerSummary = focusedCol.resolvedHeaderLabel()
                         Text(
                             text = if (activeGroup.isNotEmpty()) {
-                                "$activeGroup › ${focusedCol.titleBn}"
+                                "$activeGroup › $headerSummary"
                             } else {
-                                focusedCol.titleBn
+                                headerSummary
                             },
                             fontSize = 10.5.sp,
                             fontWeight = FontWeight.Bold,
@@ -1333,6 +1342,8 @@ private fun BlankSheetPresetsAndColumnsCompact(
                             editColTargetId = focusedCol.id
                             editTitleInput = focusedCol.titleBn
                             editGroupInput = focusedCol.groupBn.orEmpty()
+                            editSplitMode = focusedCol.headerSplitMode
+                            editSplitParts = defaultSplitPartsForColumn(focusedCol)
                         },
                         shape = RoundedCornerShape(6.dp),
                         color = MaterialTheme.colorScheme.surface,
@@ -1483,6 +1494,17 @@ private fun BlankSheetPresetsAndColumnsCompact(
                         }
                     }
                 }
+
+                // Compact Header-Only Divide (Horizontal / Vertical) controls
+                BlankHeaderSplitCompactBar(
+                    column = focusedCol,
+                    onUpdateColumn = { updatedCol ->
+                        val updated = config.columns.map { c ->
+                            if (c.id == focusedCol.id) updatedCol else c
+                        }
+                        onUpdateConfig(config.copy(columns = updated))
+                    }
+                )
 
                 AdmitCompactSliderControl(
                     label = "কলামের প্রস্থ (অটো-ফিট)",
@@ -1696,6 +1718,18 @@ private fun BlankSheetPresetsAndColumnsCompact(
                             )
                         }
                     }
+                    BlankHeaderSplitSection(
+                        splitMode = editSplitMode,
+                        splitParts = editSplitParts,
+                        onModeChange = { nextMode ->
+                            editSplitMode = nextMode
+                            if (nextMode != BlankHeaderSplitMode.NONE && editSplitParts.size < 2) {
+                                editSplitParts = defaultSplitPartsForColumn(editTarget.copy(titleBn = editTitleInput.ifBlank { editTarget.titleBn }))
+                            }
+                        },
+                        onPartsChange = { nextParts -> editSplitParts = nextParts },
+                        tagPrefix = "blank_edit_header_split"
+                    )
                     if (config.columns.size > 1) {
                         OutlinedButton(
                             onClick = {
@@ -1730,6 +1764,11 @@ private fun BlankSheetPresetsAndColumnsCompact(
                     onClick = {
                         val cleanTitle = editTitleInput.trim()
                         val cleanGroup = editGroupInput.trim().takeIf { it.isNotEmpty() }
+                        val cleanedParts = if (editSplitMode == BlankHeaderSplitMode.NONE) {
+                            emptyList()
+                        } else {
+                            editSplitParts.map { it.trim() }.take(4)
+                        }
                         if (cleanTitle.isNotEmpty()) {
                             val updatedCols = config.columns.map { c ->
                                 if (c.id == editTarget.id) {
@@ -1737,7 +1776,9 @@ private fun BlankSheetPresetsAndColumnsCompact(
                                     c.copy(
                                         titleBn = cleanTitle,
                                         groupBn = cleanGroup,
-                                        pickerLabelBn = newPicker
+                                        pickerLabelBn = newPicker,
+                                        headerSplitMode = editSplitMode,
+                                        headerSplitParts = cleanedParts
                                     )
                                 } else c
                             }
@@ -1761,6 +1802,179 @@ private fun BlankSheetPresetsAndColumnsCompact(
                 }
             }
         )
+    }
+}
+
+private fun defaultSplitPartsForColumn(col: BlankSheetColumn): List<String> {
+    val existing = col.headerSplitParts.map { it.trim() }
+    if (existing.size >= 2 && existing.any { it.isNotEmpty() }) {
+        return existing.take(4)
+    }
+    val fromTitle = col.titleBn.split('\n', '|', '/')
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+    if (fromTitle.size >= 2) return fromTitle.take(4)
+    return listOf(col.titleBn.trim(), "")
+}
+
+@Composable
+private fun BlankHeaderSplitCompactBar(
+    column: BlankSheetColumn,
+    onUpdateColumn: (BlankSheetColumn) -> Unit
+) {
+    val activeParts = remember(column.id, column.headerSplitMode, column.headerSplitParts, column.titleBn) {
+        defaultSplitPartsForColumn(column)
+    }
+    BlankHeaderSplitSection(
+        splitMode = column.headerSplitMode,
+        splitParts = activeParts,
+        onModeChange = { nextMode ->
+            val nextParts = if (nextMode == BlankHeaderSplitMode.NONE) {
+                column.headerSplitParts
+            } else {
+                defaultSplitPartsForColumn(column)
+            }
+            onUpdateColumn(
+                column.copy(
+                    headerSplitMode = nextMode,
+                    headerSplitParts = nextParts
+                )
+            )
+        },
+        onPartsChange = { nextParts ->
+            onUpdateColumn(column.copy(headerSplitParts = nextParts))
+        },
+        tagPrefix = "blank_col_split"
+    )
+}
+
+@Composable
+private fun BlankHeaderSplitSection(
+    splitMode: BlankHeaderSplitMode,
+    splitParts: List<String>,
+    onModeChange: (BlankHeaderSplitMode) -> Unit,
+    onPartsChange: (List<String>) -> Unit,
+    tagPrefix: String
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                text = "শুধু হেডার ভাগ:",
+                fontSize = 9.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = TealDark
+            )
+            BlankHeaderSplitMode.entries.forEach { mode ->
+                val isSel = splitMode == mode
+                Surface(
+                    onClick = { onModeChange(mode) },
+                    shape = RoundedCornerShape(6.dp),
+                    color = if (isSel) TealPrimary else MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, if (isSel) TealPrimary else SlateOutline),
+                    modifier = Modifier.heightIn(min = 27.dp).testTag("${tagPrefix}_${mode.name.lowercase()}")
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                    ) {
+                        Text(
+                            text = mode.labelBn,
+                            fontSize = 9.5.sp,
+                            fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
+                            color = if (isSel) Color.White else SlateText,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
+
+        if (splitMode != BlankHeaderSplitMode.NONE) {
+            val safeParts = if (splitParts.size >= 2) splitParts else listOf(splitParts.firstOrNull().orEmpty(), "")
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                safeParts.forEachIndexed { idx, partVal ->
+                    val hintLabel = when (splitMode) {
+                        BlankHeaderSplitMode.HORIZONTAL -> when (idx) {
+                            0 -> "উপর"
+                            safeParts.lastIndex -> "নিচ"
+                            else -> "মাঝ-${bn((idx + 1).toString())}"
+                        }
+                        BlankHeaderSplitMode.VERTICAL -> when (idx) {
+                            0 -> "বাম"
+                            safeParts.lastIndex -> "ডান"
+                            else -> "অংশ-${bn((idx + 1).toString())}"
+                        }
+                        BlankHeaderSplitMode.NONE -> "অংশ"
+                    }
+                    AdmitCompactTextInput(
+                        label = hintLabel,
+                        value = partVal,
+                        onValueChange = { txt ->
+                            val next = safeParts.toMutableList()
+                            next[idx] = txt
+                            onPartsChange(next)
+                        },
+                        placeholder = hintLabel,
+                        modifier = Modifier.weight(1f),
+                        testTag = "${tagPrefix}_part_$idx"
+                    )
+                }
+                if (safeParts.size < 4) {
+                    Surface(
+                        onClick = { onPartsChange(safeParts + "") },
+                        shape = RoundedCornerShape(6.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, TealPrimary),
+                        modifier = Modifier.size(30.dp).testTag("${tagPrefix}_add_part_btn")
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                Icons.Rounded.Add,
+                                contentDescription = "আরও ভাগ যোগ",
+                                tint = TealPrimary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                }
+                if (safeParts.size > 2) {
+                    Surface(
+                        onClick = { onPartsChange(safeParts.dropLast(1)) },
+                        shape = RoundedCornerShape(6.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f)),
+                        modifier = Modifier.size(30.dp).testTag("${tagPrefix}_remove_part_btn")
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                Icons.Rounded.Remove,
+                                contentDescription = "শেষ ভাগ বাদ",
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                }
+            }
+            Text(
+                text = "শুধু কলাম হেডার ${if (splitMode == BlankHeaderSplitMode.HORIZONTAL) "উপর-নিচ" else "পাশাপাশি"} ভাগ হবে — নিচের সারি এক ঘর থাকবে",
+                fontSize = 8.5.sp,
+                color = SlateMuted
+            )
+        }
     }
 }
 

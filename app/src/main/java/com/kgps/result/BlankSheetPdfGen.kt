@@ -492,14 +492,36 @@ object BlankSheetPdfGen {
         val hasMaxSubHeader = (page.showSubjectMaxInHeader && cols.any { col ->
             BlankSheetCatalog.resolveMaxHint(page.cls, page.subjectKey, col.compKey) != null
         }) || hasMonthlyWdHeader
+        val maxHorizontalParts = cols.maxOfOrNull { col ->
+            if (col.headerSplitMode == BlankHeaderSplitMode.HORIZONTAL) {
+                col.resolvedHeaderParts().size
+            } else {
+                1
+            }
+        } ?: 1
+        val maxGroupedHorizontalParts = cols.maxOfOrNull { col ->
+            if (!col.groupBn.isNullOrBlank() && col.headerSplitMode == BlankHeaderSplitMode.HORIZONTAL) {
+                col.resolvedHeaderParts().size
+            } else {
+                1
+            }
+        } ?: 1
         val groupRowH = 17f
-        val subRowH = if (hasMaxSubHeader) 27f else 21f
+        val baseSubRowH = if (hasMaxSubHeader) 27f else 21f
+        val subRowH = when {
+            maxGroupedHorizontalParts >= 3 -> max(baseSubRowH, 39f)
+            maxGroupedHorizontalParts == 2 -> max(baseSubRowH, 29f)
+            else -> baseSubRowH
+        }
         val tableHeaderH = if (hasGroupedHeader) {
             groupRowH + subRowH
-        } else if (hasMaxSubHeader) {
-            32f
         } else {
-            24f
+            val baseSingleH = if (hasMaxSubHeader) 32f else 24f
+            when {
+                maxHorizontalParts >= 3 -> max(baseSingleH, 42f)
+                maxHorizontalParts == 2 -> max(baseSingleH, 32f)
+                else -> baseSingleH
+            }
         }
         val bodyAvailH = max(80f, tableBottomLimit - tableTop - tableHeaderH)
 
@@ -523,6 +545,8 @@ object BlankSheetPdfGen {
             cellH: Float,
             baseTextSize: Float
         ) {
+            val cleanLines = lines.map { it.trim() }.filter { it.isNotEmpty() }
+            if (cleanLines.isEmpty()) return
             val hp = dualTextPaint(
                 ctx = ctx,
                 size = baseTextSize,
@@ -532,12 +556,17 @@ object BlankSheetPdfGen {
                 color = 0xFF000000.toInt()
             )
             val maxLineW = max(6f, cellW - 3.5f)
-            while (lines.maxOf { PdfGen.measureMixedText(it, hp) } > maxLineW && hp.textSize > 4.6f) {
+            val maxBlockH = max(5f, cellH - 2.5f)
+            while (
+                (cleanLines.maxOf { PdfGen.measureMixedText(it, hp) } > maxLineW ||
+                    (hp.textSize * 1.16f * cleanLines.size) > maxBlockH) &&
+                hp.textSize > 4.2f
+            ) {
                 hp.textSize -= 0.25f
             }
             val lineH = hp.textSize * 1.16f
-            var ty = cellY + (cellH - lineH * lines.size) / 2f + hp.textSize * 0.88f
-            lines.forEach { line ->
+            var ty = cellY + (cellH - lineH * cleanLines.size) / 2f + hp.textSize * 0.88f
+            cleanLines.forEach { line ->
                 PdfGen.drawMixedText(c, line, cellX + cellW / 2f, ty, hp, Paint.Align.CENTER)
                 ty += lineH
             }
@@ -554,34 +583,72 @@ object BlankSheetPdfGen {
             }
         }
 
-        fun columnHeaderLines(col: BlankSheetColumn): List<String> {
-            val baseLines = col.titleBn.split("\n")
+        fun columnExtraHintLine(col: BlankSheetColumn): String? {
             val monthNum = BlankSheetCatalog.monthFromColId(col.id)
             if (monthNum != null) {
                 val wd = page.monthlyWorkingDays[monthNum]?.let { fromBn(it).filter(Char::isDigit) }.orEmpty()
-                return if (wd.isNotEmpty()) {
-                    baseLines + "(কা: ${BlankSheetCatalog.formatDigits(wd, numStyle)})"
-                } else {
-                    baseLines
-                }
+                return if (wd.isNotEmpty()) "(কা: ${BlankSheetCatalog.formatDigits(wd, numStyle)})" else null
             }
             if (col.id == BlankSheetCatalog.MONTHLY_TOTAL_ID) {
                 val sumWd = BlankSheetCatalog.sumActiveMonthWorkingDays(cols, page.monthlyWorkingDays)
-                return if (sumWd != null) {
-                    baseLines + "(কা: ${BlankSheetCatalog.formatInt(sumWd, numStyle)})"
-                } else {
-                    baseLines
-                }
+                return if (sumWd != null) "(কা: ${BlankSheetCatalog.formatInt(sumWd, numStyle)})" else null
             }
             val maxHint = if (page.showSubjectMaxInHeader) {
                 BlankSheetCatalog.resolveMaxHint(page.cls, page.subjectKey, col.compKey)
             } else {
                 null
             }
-            return if (maxHint != null) {
-                baseLines + "(${BlankSheetCatalog.formatInt(maxHint, numStyle)})"
-            } else {
-                baseLines
+            return maxHint?.let { "(${BlankSheetCatalog.formatInt(it, numStyle)})" }
+        }
+
+        fun columnHeaderLines(col: BlankSheetColumn): List<String> {
+            val baseLines = col.titleBn.split("\n")
+            val hint = columnExtraHintLine(col)
+            return if (hint != null) baseLines + hint else baseLines
+        }
+
+        fun drawColumnHeaderCell(
+            col: BlankSheetColumn,
+            cellX: Float,
+            cellY: Float,
+            cellW: Float,
+            cellH: Float,
+            baseTextSize: Float
+        ) {
+            c.drawRect(cellX, cellY, cellX + cellW, cellY + cellH, headerStrokePaint)
+            when (col.headerSplitMode) {
+                BlankHeaderSplitMode.NONE -> {
+                    drawHeaderLines(columnHeaderLines(col), cellX, cellY, cellW, cellH, baseTextSize)
+                }
+                BlankHeaderSplitMode.HORIZONTAL -> {
+                    val parts = col.resolvedHeaderParts()
+                    val count = parts.size.coerceAtLeast(2)
+                    val partH = cellH / count.toFloat()
+                    val hint = columnExtraHintLine(col)
+                    for (i in 0 until count) {
+                        val partTop = cellY + i * partH
+                        if (i > 0) {
+                            c.drawLine(cellX, partTop, cellX + cellW, partTop, headerStrokePaint)
+                        }
+                        val partLines = parts.getOrNull(i).orEmpty().split("\n").let { lines ->
+                            if (i == count - 1 && hint != null) lines + hint else lines
+                        }
+                        drawHeaderLines(partLines, cellX, partTop, cellW, partH, baseTextSize)
+                    }
+                }
+                BlankHeaderSplitMode.VERTICAL -> {
+                    val parts = col.resolvedHeaderParts()
+                    val count = parts.size.coerceAtLeast(2)
+                    val partW = cellW / count.toFloat()
+                    for (i in 0 until count) {
+                        val partLeft = cellX + i * partW
+                        if (i > 0) {
+                            c.drawLine(partLeft, cellY, partLeft, cellY + cellH, headerStrokePaint)
+                        }
+                        val partLines = parts.getOrNull(i).orEmpty().split("\n")
+                        drawHeaderLines(partLines, partLeft, cellY, partW, cellH, baseTextSize)
+                    }
+                }
             }
         }
 
@@ -589,11 +656,8 @@ object BlankSheetPdfGen {
             cols.forEachIndexed { idx, col ->
                 val cx = colXPositions[idx]
                 val w = colWidths[idx]
-                c.drawRect(cx, tableTop, cx + w, tableTop + tableHeaderH, headerStrokePaint)
-
-                val lines = columnHeaderLines(col)
                 val baseSize = if (cols.size >= 9) 8.2f else 9.0f
-                drawHeaderLines(lines, cx, tableTop, w, tableHeaderH, baseSize)
+                drawColumnHeaderCell(col, cx, tableTop, w, tableHeaderH, baseSize)
             }
         } else {
             val baseSubSize = when {
@@ -608,8 +672,7 @@ object BlankSheetPdfGen {
                 if (grp.isEmpty()) {
                     val cx = colXPositions[idx]
                     val w = colWidths[idx]
-                    c.drawRect(cx, tableTop, cx + w, tableTop + tableHeaderH, headerStrokePaint)
-                    drawHeaderLines(columnHeaderLines(col), cx, tableTop, w, tableHeaderH, 9.0f)
+                    drawColumnHeaderCell(col, cx, tableTop, w, tableHeaderH, 9.0f)
                     idx++
                 } else {
                     var endIdx = idx
@@ -626,18 +689,7 @@ object BlankSheetPdfGen {
                         val subCol = cols[k]
                         val subX = colXPositions[k]
                         val subW = colWidths[k]
-                        c.drawRect(subX, tableTop + groupRowH, subX + subW, tableTop + tableHeaderH, headerStrokePaint)
-                        val maxHint = if (page.showSubjectMaxInHeader) {
-                            BlankSheetCatalog.resolveMaxHint(page.cls, page.subjectKey, subCol.compKey)
-                        } else {
-                            null
-                        }
-                        val lines = if (maxHint != null) {
-                            subCol.titleBn.split("\n") + "(${BlankSheetCatalog.formatInt(maxHint, numStyle)})"
-                        } else {
-                            subCol.titleBn.split("\n")
-                        }
-                        drawHeaderLines(lines, subX, tableTop + groupRowH, subW, subRowH, baseSubSize)
+                        drawColumnHeaderCell(subCol, subX, tableTop + groupRowH, subW, subRowH, baseSubSize)
                     }
                     idx = endIdx + 1
                 }

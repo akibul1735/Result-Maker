@@ -400,4 +400,55 @@ class BlankSheetPlannerTest {
         assertTrue(page.sheetRefCode.contains("-MATT-"))
         assertTrue(page.sheetRefCode.contains("-NT-"))
     }
+
+    @Test
+    fun headerSplitModesResolveCleanlyWithoutDividingBodyColumns() {
+        val hCol = BlankSheetColumn(
+            id = "CUSTOM_H",
+            titleBn = "উপস্থিতি",
+            isCustom = true,
+            headerSplitMode = BlankHeaderSplitMode.HORIZONTAL,
+            headerSplitParts = listOf("জানুয়ারি", "উপস্থিত")
+        )
+        val vCol = BlankSheetColumn(
+            id = "CUSTOM_V",
+            titleBn = "মূল্যায়ন",
+            isCustom = true,
+            headerSplitMode = BlankHeaderSplitMode.VERTICAL,
+            headerSplitParts = listOf("বাম", "ডান")
+        )
+        val fallbackAutoCol = BlankSheetColumn(
+            id = "M_ATT_01",
+            titleBn = "জানু\nউপস্থিত",
+            headerSplitMode = BlankHeaderSplitMode.HORIZONTAL
+        )
+
+        assertEquals(listOf("জানুয়ারি", "উপস্থিত"), hCol.resolvedHeaderParts())
+        assertEquals("জানুয়ারি / উপস্থিত", hCol.resolvedHeaderLabel())
+        assertEquals(listOf("বাম", "ডান"), vCol.resolvedHeaderParts())
+        assertEquals("বাম / ডান", vCol.resolvedHeaderLabel())
+        assertEquals(listOf("জানু", "উপস্থিত"), fallbackAutoCol.resolvedHeaderParts())
+
+        val pages = BlankSheetPlanner.buildPages(
+            students = sampleStudents().filter { it.cls == 3 },
+            settings = Settings(),
+            config = BlankSheetConfig(
+                selectedClass = 3,
+                subjectKey = null,
+                customSubjectTitle = "হেডার টেস্ট",
+                hideTermInHeader = true,
+                columns = listOf(BlankSheetCatalog.byId("ROLL")!!, hCol, vCol),
+                rowsPerPage = 30
+            ),
+            allowedClassIds = listOf(3)
+        )
+
+        assertEquals(1, pages.size)
+        val page = pages.single()
+        // Only the header is divided visually; table columns remain 3 columns in body rows
+        assertEquals(3, page.columns.size)
+        assertEquals(BlankHeaderSplitMode.HORIZONTAL, page.columns[1].headerSplitMode)
+        assertEquals(BlankHeaderSplitMode.VERTICAL, page.columns[2].headerSplitMode)
+        assertTrue(page.qrPayload.isNotBlank())
+    }
 }
