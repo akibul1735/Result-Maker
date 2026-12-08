@@ -168,8 +168,10 @@ object ExternalAiBridgeHelper {
         thumbMaxDim: Int = 360,
         documentClean: Boolean = true,
         filterMode: VisionFilterMode = VisionFilterMode.fromBoolean(documentClean),
-        skipAutoPreprocess: Boolean = false
+        skipAutoPreprocess: Boolean = false,
+        onStepProgress: ((String) -> Unit)? = null
     ): PreparedSheetImage? {
+        onStepProgress?.invoke("ধাপ ১/৪: ছবি লোড ও মূল ব্যাকআপ রাখা হচ্ছে...")
         val rawDecoded = VisionImageOptimizer.decodeUriBitmap(context, sourceUri, maxDim) ?: return null
         val origFile = saveBitmapJpegToCache(context, rawDecoded, "${MASTER_FILE_PREFIX}orig_", 92)
         if (origFile == null) {
@@ -178,20 +180,25 @@ object ExternalAiBridgeHelper {
         }
 
         val workingMaster: Bitmap
+        val didAutoTransform: Boolean
         val autoApplied: Boolean
         val hasBackup: Boolean
         if (skipAutoPreprocess) {
+            onStepProgress?.invoke("ধাপ ২/৪: ML Kit অটো-ক্রপ যাচাই হচ্ছে...")
             workingMaster = rawDecoded
+            didAutoTransform = false
             autoApplied = true
             hasBackup = false
         } else {
+            onStepProgress?.invoke("ধাপ ২/৪: অটো-ক্রপ ও সোজা (Deskew) করা হচ্ছে...")
             val autoPrepared = VisionImageOptimizer.autoStraightenAndCrop(rawDecoded)
             workingMaster = autoPrepared.bitmap
-            autoApplied = autoPrepared.anyAutoTransformApplied && workingMaster !== rawDecoded
-            hasBackup = autoApplied
+            didAutoTransform = autoPrepared.anyAutoTransformApplied && workingMaster !== rawDecoded
+            autoApplied = didAutoTransform || filterMode.isEnhanced
+            hasBackup = didAutoTransform
         }
 
-        val masterFile = if (!skipAutoPreprocess && autoApplied) {
+        val masterFile = if (!skipAutoPreprocess && didAutoTransform) {
             val savedAuto = saveBitmapJpegToCache(context, workingMaster, MASTER_FILE_PREFIX, 92)
             if (!rawDecoded.isRecycled) rawDecoded.recycle()
             savedAuto ?: origFile
@@ -199,6 +206,7 @@ object ExternalAiBridgeHelper {
             origFile
         }
 
+        onStepProgress?.invoke("ধাপ ৩/৪: ছায়া ও লেখা পরিষ্কার হচ্ছে...")
         val exported = exportShareUriAndThumb(context, workingMaster, filterMode, thumbMaxDim)
         if (exported == null) {
             if (!workingMaster.isRecycled) workingMaster.recycle()

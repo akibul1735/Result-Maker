@@ -373,6 +373,8 @@ fun AiAssistantScreen(
         autoFilledFromScan = true
     }
 
+    var scannerPreparingStepBn by remember { mutableStateOf<String?>(null) }
+
     val photoPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickMultipleVisualMedia(MultiPageScanQueue.MAX_QUEUED_PAGES)
     ) { uris ->
@@ -423,7 +425,11 @@ fun AiAssistantScreen(
                 launcher = documentScannerLauncher,
                 pageLimit = remainingSlots,
                 galleryImportAllowed = true,
-                onUnsupportedOrError = { launchManualScannerCamera() }
+                onPreparingStatus = { scannerPreparingStepBn = it },
+                onUnsupportedOrError = {
+                    scannerPreparingStepBn = null
+                    launchManualScannerCamera()
+                }
             )
         }
     }
@@ -1056,18 +1062,15 @@ fun AiAssistantScreen(
                         scanDelaySec = scanDelaySec,
                         preparedStatsLabel = preparedStatsInfo?.first,
                         preparedStatsGood = preparedStatsInfo?.second == true,
-                        loadingImage = state.loadingImage,
+                        loadingImage = state.loadingImage || scannerPreparingStepBn != null,
+                        loadingStepBn = scannerPreparingStepBn ?: state.loadingStepBn,
                         analyzingImage = state.analyzingImage,
                         queuedPages = state.queuedPages,
                         activePageId = state.activePageId,
                         multiScanProgress = state.multiScanProgress,
-                        onLaunchDocumentScanner = {
-                            activeConfigMenu = null
-                            launchSmartDocumentScanner()
-                        },
                         onLaunchCamera = {
                             activeConfigMenu = null
-                            launchManualScannerCamera()
+                            launchSmartDocumentScanner()
                         },
                         onLaunchGallery = {
                             activeConfigMenu = null

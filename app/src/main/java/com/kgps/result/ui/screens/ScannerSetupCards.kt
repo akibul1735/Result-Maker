@@ -596,11 +596,11 @@ internal fun ScannerPhotoAndActionCard(
     preparedStatsLabel: String?,
     preparedStatsGood: Boolean,
     loadingImage: Boolean = false,
+    loadingStepBn: String? = null,
     analyzingImage: Boolean,
     queuedPages: List<QueuedScanPage> = emptyList(),
     activePageId: String? = null,
     multiScanProgress: MultiScanProgressState = MultiScanProgressState(),
-    onLaunchDocumentScanner: () -> Unit = {},
     onLaunchCamera: () -> Unit,
     onLaunchGallery: () -> Unit,
     onFocusPage: (String) -> Unit = {},
@@ -631,75 +631,72 @@ internal fun ScannerPhotoAndActionCard(
             modifier = Modifier.padding(8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            // Primary Smart Document Scanner (CamScanner full mode: camera + gallery + auto edge/shadow clean) + Batch Camera + Gallery
+            // Exactly two capture entry points: Camera (ML Kit auto-crop + fallback) & Gallery (multi-select auto-crop)
             Row(
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Button(
-                    onClick = onLaunchDocumentScanner,
+                    onClick = onLaunchCamera,
                     enabled = !queueBusy && !queueFull,
                     colors = ButtonDefaults.buttonColors(containerColor = TealPrimary),
-                    contentPadding = PaddingValues(horizontal = 9.dp, vertical = 6.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                     modifier = Modifier
-                        .weight(1.15f)
-                        .height(40.dp)
-                        .testTag("ai_mlkit_scanner_btn"),
-                    shape = RoundedCornerShape(8.dp)
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .testTag("ai_batch_camera_btn"),
+                    shape = RoundedCornerShape(9.dp)
                 ) {
-                    Icon(Icons.Rounded.DocumentScanner, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(5.dp))
+                    Icon(Icons.Rounded.CameraAlt, contentDescription = "ক্যামেরা", modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
                     Text(
                         text = if (queuedPages.isEmpty()) {
-                            "ডক স্ক্যানার"
+                            "ক্যামেরা"
                         } else {
-                            "স্ক্যান (${bn(queuedPages.size.toString())}/${bn(MultiPageScanQueue.MAX_QUEUED_PAGES.toString())})"
+                            "ক্যামেরা (${bn(queuedPages.size.toString())}/${bn(MultiPageScanQueue.MAX_QUEUED_PAGES.toString())})"
                         },
-                        fontSize = 11.5.sp,
+                        fontSize = 12.5.sp,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
                 OutlinedButton(
-                    onClick = onLaunchCamera,
-                    enabled = !queueBusy && !queueFull,
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                    shape = RoundedCornerShape(8.dp),
-                    modifier = Modifier
-                        .height(40.dp)
-                        .testTag("ai_batch_camera_btn")
-                ) {
-                    Icon(Icons.Rounded.CameraAlt, contentDescription = "ক্যামেরা", modifier = Modifier.size(15.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("ক্যামেরা", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                }
-                OutlinedButton(
                     onClick = onLaunchGallery,
                     enabled = !queueBusy && !queueFull,
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                    shape = RoundedCornerShape(8.dp),
+                    border = BorderStroke(1.dp, SlateOutline),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    shape = RoundedCornerShape(9.dp),
                     modifier = Modifier
-                        .height(40.dp)
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
                         .testTag("ai_pick_photo_btn")
                 ) {
-                    Icon(Icons.Rounded.PhotoLibrary, contentDescription = "গ্যালারি", modifier = Modifier.size(15.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("গ্যালারি", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    Icon(Icons.Rounded.PhotoLibrary, contentDescription = "গ্যালারি", tint = TealDark, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("গ্যালারি", fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = SlateText, maxLines = 1)
                 }
                 if (hasImage && !queueBusy) {
                     OutlinedButton(
                         onClick = onAskClearImage,
                         contentPadding = PaddingValues(0.dp),
-                        shape = RoundedCornerShape(8.dp),
+                        shape = RoundedCornerShape(9.dp),
                         modifier = Modifier
-                            .size(40.dp)
+                            .size(48.dp)
                             .testTag("ai_clear_photo_btn")
                     ) {
-                        Icon(Icons.Rounded.Close, contentDescription = "সব ছবি সরান", modifier = Modifier.size(16.dp))
+                        Icon(Icons.Rounded.Close, contentDescription = "সব ছবি সরান", modifier = Modifier.size(18.dp))
                     }
                 }
+            }
+            if (queuedPages.isEmpty() && !loadingImage) {
+                Text(
+                    text = "ক্যামেরা (ML Kit) বা গ্যালারি থেকে ছবি নিলেই ধাপে ধাপে অটো-ক্রপ, সোজা, ছায়া পরিষ্কার ও QR স্ক্যান হবে।",
+                    fontSize = 10.5.sp,
+                    lineHeight = 14.sp,
+                    color = SlateMuted
+                )
             }
 
             // Horizontal multi-page queue strip
@@ -859,27 +856,75 @@ internal fun ScannerPhotoAndActionCard(
             }
 
             if (loadingImage) {
+                val activeStepIdx = when {
+                    loadingStepBn?.contains("১/৪") == true -> 1
+                    loadingStepBn?.contains("২/৪") == true -> 2
+                    loadingStepBn?.contains("৩/৪") == true -> 3
+                    loadingStepBn?.contains("৪/৪") == true -> 4
+                    else -> 1
+                }
                 Surface(
-                    color = SlateSurfaceVariant,
-                    border = BorderStroke(1.dp, SlateOutline),
-                    shape = RoundedCornerShape(8.dp),
-                    modifier = Modifier.fillMaxWidth()
+                    color = TealSoft,
+                    border = BorderStroke(1.dp, TealContainer),
+                    shape = RoundedCornerShape(9.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("ai_step_progress_card")
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    Column(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(16.dp),
-                            strokeWidth = 2.dp,
-                            color = TealPrimary
-                        )
-                        Text(
-                            "গ্যালারি/ক্যামেরা থেকে ছবি প্রস্তুত হচ্ছে...",
-                            fontSize = 11.5.sp,
-                            color = SlateText
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp,
+                                color = TealPrimary
+                            )
+                            Text(
+                                text = loadingStepBn ?: "ছবি লোড, অটো-ক্রপ ও QR স্ক্যান হচ্ছে...",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = TealDark
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            listOf("১. লোড", "২. অটো-ক্রপ", "৩. পরিষ্কার", "৪. QR").forEachIndexed { idx, label ->
+                                val stepNum = idx + 1
+                                val done = stepNum < activeStepIdx
+                                val current = stepNum == activeStepIdx
+                                Surface(
+                                    color = when {
+                                        current -> TealPrimary
+                                        done -> TealContainer
+                                        else -> Color.White.copy(alpha = 0.75f)
+                                    },
+                                    shape = RoundedCornerShape(5.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text(
+                                        text = if (done) "✓ ${label.substringAfter(". ")}" else label,
+                                        fontSize = 9.5.sp,
+                                        fontWeight = if (current || done) FontWeight.Bold else FontWeight.Medium,
+                                        color = when {
+                                            current -> Color.White
+                                            done -> TealDark
+                                            else -> SlateMuted
+                                        },
+                                        textAlign = TextAlign.Center,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 3.dp)
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -907,6 +952,23 @@ internal fun ScannerPhotoAndActionCard(
                                 .heightIn(max = 124.dp)
                                 .background(SlateSurfaceVariant)
                         )
+                        if (autoCleanedActive) {
+                            Surface(
+                                color = TealPrimary.copy(alpha = 0.88f),
+                                shape = RoundedCornerShape(6.dp),
+                                modifier = Modifier
+                                    .align(Alignment.TopStart)
+                                    .padding(6.dp)
+                            ) {
+                                Text(
+                                    text = "✓ অটো-ক্রপ ও পরিষ্কার",
+                                    color = Color.White,
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
                         Surface(
                             color = Color.Black.copy(alpha = 0.62f),
                             shape = RoundedCornerShape(6.dp),

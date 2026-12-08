@@ -158,6 +158,7 @@ fun SmartCsvImportDialog(
 
     // Multi-Photo Camera / Gallery -> QR Scan + Shareable FileProvider JPEG URIs
     var isScanningSheet by remember { mutableStateOf(false) }
+    var scanProgressStepBn by remember { mutableStateOf<String?>(null) }
     var scannedBanner by remember { mutableStateOf<CsvScannedSheetBannerInfo?>(null) }
     var scannedWorkingDaysByTerm by remember { mutableStateOf<Map<Int, String>>(emptyMap()) }
     var showBatchCameraDialog by remember { mutableStateOf(false) }
@@ -535,19 +536,32 @@ fun SmartCsvImportDialog(
 
         scope.launch {
             isScanningSheet = true
+            scanProgressStepBn = "ধাপ ১/৪: ছবি লোড ও ব্যাকআপ রাখা হচ্ছে..."
             try {
+                val totalToAdd = targetUris.size
                 val results = withContext(Dispatchers.IO) {
                     val templateCache = SheetTemplateCache(ctx)
-                    targetUris.mapNotNull { sourceUri ->
+                    targetUris.mapIndexedNotNull { idx, sourceUri ->
+                        val pagePrefix = if (totalToAdd > 1) {
+                            "পাতা ${bn((idx + 1).toString())}/${bn(totalToAdd.toString())} · "
+                        } else ""
                         val prepared = ExternalAiBridgeHelper.prepareShareableSheetImage(
                             context = ctx,
                             sourceUri = sourceUri,
                             maxDim = if (fromDocumentScanner) 2200 else 2400,
                             documentClean = filterMode.isEnhanced,
                             filterMode = filterMode,
-                            skipAutoPreprocess = fromDocumentScanner
-                        ) ?: return@mapNotNull null
+                            skipAutoPreprocess = fromDocumentScanner,
+                            onStepProgress = { msg ->
+                                scope.launch(Dispatchers.Main) {
+                                    scanProgressStepBn = "$pagePrefix$msg"
+                                }
+                            }
+                        ) ?: return@mapIndexedNotNull null
                         try {
+                            scope.launch(Dispatchers.Main) {
+                                scanProgressStepBn = "${pagePrefix}ধাপ ৪/৪: অফলাইন/স্মার্ট QR কোড স্ক্যান হচ্ছে..."
+                            }
                             val det = SheetQrScanner.decodeAllFromBitmap(prepared.fullBitmapForQr)
                             val offline = det.offlineQrMeta
                             val tid = det.templateId?.trim()?.uppercase()?.takeIf { it.length >= 6 }
@@ -655,8 +669,13 @@ fun SmartCsvImportDialog(
                 Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show()
             } finally {
                 isScanningSheet = false
+                scanProgressStepBn = null
             }
         }
+    }
+
+    LaunchedEffect(Unit) {
+        MlKitDocumentScannerHelper.prewarmScanner(ctx)
     }
 
     // Multi-select zero-permission Photo Picker primary, with OpenMultipleDocuments fallback
@@ -672,7 +691,7 @@ fun SmartCsvImportDialog(
         if (uris.isNotEmpty()) addAndScanSheetUris(uris)
     }
 
-    val launchSheetCamera: () -> Unit = {
+    val launchManualSheetCamera: () -> Unit = {
         val remaining = (ExternalAiBridgeHelper.MAX_ATTACHED_PHOTOS - attachedPhotos.size).coerceAtLeast(0)
         if (remaining <= 0) {
             Toast.makeText(
@@ -702,7 +721,7 @@ fun SmartCsvImportDialog(
         }
     }
 
-    val launchSheetDocumentScanner: () -> Unit = {
+    val launchSheetCamera: () -> Unit = {
         val remaining = (ExternalAiBridgeHelper.MAX_ATTACHED_PHOTOS - attachedPhotos.size).coerceAtLeast(0)
         if (remaining <= 0) {
             Toast.makeText(
@@ -716,7 +735,11 @@ fun SmartCsvImportDialog(
                 launcher = sheetDocScannerLauncher,
                 pageLimit = remaining,
                 galleryImportAllowed = true,
-                onUnsupportedOrError = { launchSheetCamera() }
+                onPreparingStatus = { scanProgressStepBn = it },
+                onUnsupportedOrError = {
+                    scanProgressStepBn = null
+                    launchManualSheetCamera()
+                }
             )
         }
     }
@@ -1155,7 +1178,8 @@ fun SmartCsvImportDialog(
                                     config = promptConfig,
                                     students = students,
                                     settings = settings,
-                                    isScanningSheet = isScanningSheet,
+                                    isScanningSheet = isScanningSheet || scanProgressStepBn != null,
+                                    scanProgressStepBn = scanProgressStepBn,
                                     scannedBanner = scannedBanner,
                                     attachedPhotos = attachedPhotos,
                                     selectedPhotoId = selectedPhotoId,
@@ -1168,7 +1192,6 @@ fun SmartCsvImportDialog(
                                     awaitingAiReturnFrom = awaitingAiReturnFrom,
                                     detectedClipboardCsv = detectedClipboardCsv,
                                     detectedClipboardRowCount = detectedClipboardRowCount,
-                                    onScanDocument = launchSheetDocumentScanner,
                                     onScanCamera = launchSheetCamera,
                                     onScanGallery = launchSheetGallery,
                                     onSelectPhoto = { selectedPhotoId = it },

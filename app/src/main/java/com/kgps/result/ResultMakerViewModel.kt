@@ -160,6 +160,7 @@ data class AiAssistantState(
     val resolvedTemplateSource: String? = null,
     val resolvingSheetTemplate: Boolean = false,
     val loadingImage: Boolean = false,
+    val loadingStepBn: String? = null,
     val analyzingImage: Boolean = false,
     val analysisError: String? = null,
     val analysisResult: ExtractedMarksheet? = null,
@@ -3414,6 +3415,7 @@ class ResultMakerViewModel(
             it.copy(
                 activeTab = 1,
                 loadingImage = true,
+                loadingStepBn = "ধাপ ১/৪: ছবি লোড ও ব্যাকআপ রাখা হচ্ছে...",
                 analysisError = null
             )
         }
@@ -3424,8 +3426,15 @@ class ResultMakerViewModel(
                 val addedPages = mutableListOf<QueuedScanPage>()
                 var firstMasterForFocus: Bitmap? = null
                 var firstOriginalForFocus: Bitmap? = null
+                val totalToAdd = toAddUris.size
 
-                for (uri in toAddUris) {
+                for ((idx, uri) in toAddUris.withIndex()) {
+                    val pagePrefix = if (totalToAdd > 1) {
+                        "পাতা ${bn((idx + 1).toString())}/${bn(totalToAdd.toString())} · "
+                    } else ""
+                    _aiState.update {
+                        it.copy(loadingStepBn = "${pagePrefix}ধাপ ১/৪: ছবি লোড ও মূল ব্যাকআপ রাখা হচ্ছে...")
+                    }
                     val rawBmp = withContext(Dispatchers.IO) {
                         VisionImageOptimizer.decodeUriBitmap(
                             appContext,
@@ -3447,20 +3456,29 @@ class ResultMakerViewModel(
                     val appliedSkewDeg: Float
                     val markAutoCleaned: Boolean
                     if (fromDocumentScanner) {
+                        _aiState.update {
+                            it.copy(loadingStepBn = "${pagePrefix}ধাপ ২/৪: ML Kit অটো-ক্রপ যাচাই হচ্ছে...")
+                        }
                         masterBmp = rawBmp
                         didAutoTransform = false
                         appliedSkewDeg = 0f
                         markAutoCleaned = true
                     } else {
+                        _aiState.update {
+                            it.copy(loadingStepBn = "${pagePrefix}ধাপ ২/৪: অটো-ক্রপ ও সোজা (Deskew) করা হচ্ছে...")
+                        }
                         val autoPrepared = withContext(Dispatchers.Default) {
                             VisionImageOptimizer.autoStraightenAndCrop(rawBmp)
                         }
                         masterBmp = autoPrepared.bitmap
                         didAutoTransform = autoPrepared.anyAutoTransformApplied && masterBmp !== rawBmp
                         appliedSkewDeg = autoPrepared.straightenDegreesApplied
-                        markAutoCleaned = didAutoTransform
+                        markAutoCleaned = didAutoTransform || filterMode.isEnhanced
                     }
 
+                    _aiState.update {
+                        it.copy(loadingStepBn = "${pagePrefix}ধাপ ৩/৪: ছায়া ও লেখা পরিষ্কার হচ্ছে...")
+                    }
                     val masterPath = if (didAutoTransform) {
                         withContext(Dispatchers.IO) {
                             MultiPageScanQueue.saveMasterBitmapToCache(appContext, masterBmp, "auto")
@@ -3469,11 +3487,16 @@ class ResultMakerViewModel(
                         origPath
                     }
 
-                    val (thumb, detection) = withContext(Dispatchers.Default) {
-                        val t = MultiPageScanQueue.buildThumbnail(masterBmp, filterMode)
-                        val det = runCatching { SheetQrScanner.decodeAllFromBitmap(masterBmp) }
+                    val thumb = withContext(Dispatchers.Default) {
+                        MultiPageScanQueue.buildThumbnail(masterBmp, filterMode)
+                    }
+
+                    _aiState.update {
+                        it.copy(loadingStepBn = "${pagePrefix}ধাপ ৪/৪: অফলাইন/স্মার্ট QR কোড স্ক্যান হচ্ছে...")
+                    }
+                    val detection = withContext(Dispatchers.Default) {
+                        runCatching { SheetQrScanner.decodeAllFromBitmap(masterBmp) }
                             .getOrElse { SheetScanDetection() }
-                        t to det
                     }
 
                     val offlineMeta = detection.offlineQrMeta
@@ -3552,6 +3575,7 @@ class ResultMakerViewModel(
                     _aiState.update {
                         it.copy(
                             loadingImage = false,
+                            loadingStepBn = null,
                             analysisError = "গ্যালারি/ক্যামেরা থেকে ছবিটি পড়া যায়নি — অনুগ্রহ করে অন্য ছবি দিন অথবা স্ক্রিনশট/ক্রপ করে চেষ্টা করুন।"
                         )
                     }
@@ -3574,6 +3598,7 @@ class ResultMakerViewModel(
                     cur.copy(
                         activeTab = 1,
                         loadingImage = false,
+                        loadingStepBn = null,
                         queuedPages = newQueue,
                         activePageId = targetFocusPage.id,
                         selectedImageBitmap = displayBmp,
@@ -3596,6 +3621,7 @@ class ResultMakerViewModel(
                 _aiState.update {
                     it.copy(
                         loadingImage = false,
+                        loadingStepBn = null,
                         analysisError = "গ্যালারি/ক্যামেরা থেকে ছবি লোড করতে সমস্যা হয়েছে — আবার চেষ্টা করুন।"
                     )
                 }
@@ -3949,6 +3975,7 @@ class ResultMakerViewModel(
         _aiState.update {
             it.copy(
                 loadingImage = false,
+                loadingStepBn = null,
                 analyzingImage = false,
                 selectedImageBitmap = null,
                 cropSourceBitmap = null,

@@ -16,16 +16,19 @@ import com.google.mlkit.vision.documentscanner.GmsDocumentScanner
 import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanning
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Wrapper around Google ML Kit Document Scanner (`SCANNER_MODE_FULL`, JPEG output, gallery import +
- * multi-page support) with background `ModuleInstall` pre-warming, on-demand module install, and
- * clean Activity fallback handling on devices where Play Services scanner is unsupported.
+ * multi-page support) with background `ModuleInstall` pre-warming, single-flight module install,
+ * and clean Activity fallback handling on devices where Play Services scanner is unsupported.
  */
 object MlKitDocumentScannerHelper {
 
     @Volatile
     private var prewarmStarted = false
+
+    private val launchInProgress = AtomicBoolean(false)
 
     fun findActivity(context: Context): Activity? {
         var current: Context? = context
@@ -69,11 +72,18 @@ object MlKitDocumentScannerHelper {
         activity: Activity,
         scanner: GmsDocumentScanner,
         launcher: ActivityResultLauncher<IntentSenderRequest>,
+        onReadyOrCleared: () -> Unit,
         onUnsupportedOrError: (Throwable) -> Unit
     ) {
-        if (activity.isFinishing || activity.isDestroyed) return
+        if (activity.isFinishing || activity.isDestroyed) {
+            launchInProgress.set(false)
+            onReadyOrCleared()
+            return
+        }
         scanner.getStartScanIntent(activity)
             .addOnSuccessListener { intentSender ->
+                launchInProgress.set(false)
+                onReadyOrCleared()
                 runCatching {
                     launcher.launch(IntentSenderRequest.Builder(intentSender).build())
                 }.onFailure { err ->
@@ -81,6 +91,8 @@ object MlKitDocumentScannerHelper {
                 }
             }
             .addOnFailureListener { err ->
+                launchInProgress.set(false)
+                onReadyOrCleared()
                 onUnsupportedOrError(err)
             }
     }
@@ -90,43 +102,70 @@ object MlKitDocumentScannerHelper {
         launcher: ActivityResultLauncher<IntentSenderRequest>,
         pageLimit: Int,
         galleryImportAllowed: Boolean = true,
+        onPreparingStatus: ((String?) -> Unit)? = null,
         onUnsupportedOrError: (Throwable) -> Unit
     ) {
         val activity = findActivity(context)
         if (activity == null) {
+            onPreparingStatus?.invoke(null)
             onUnsupportedOrError(IllegalStateException("Activity context required for document scanner"))
             return
         }
+        if (!launchInProgress.compareAndSet(false, true)) {
+            return
+        }
+        val clearStatus = { onPreparingStatus?.invoke(null) }
+        onPreparingStatus?.invoke("ধাপ ১/৪: Google ML Kit ডকুমেন্ট স্ক্যানার চালু হচ্ছে...")
         try {
             val scanner = buildScanner(pageLimit, galleryImportAllowed)
             val installClient = ModuleInstall.getClient(activity)
             installClient.areModulesAvailable(scanner)
                 .addOnSuccessListener { avail ->
                     if (avail.areModulesAvailable()) {
-                        startScanIntent(activity, scanner, launcher, onUnsupportedOrError)
+                        startScanIntent(
+                            activity = activity,
+                            scanner = scanner,
+                            launcher = launcher,
+                            onReadyOrCleared = { clearStatus() },
+                            onUnsupportedOrError = onUnsupportedOrError
+                        )
                     } else {
+                        onPreparingStatus?.invoke("প্রথমবার Google ML Kit ডকুমেন্ট স্ক্যানার ডাউনলোড হচ্ছে...")
                         Toast.makeText(
                             activity,
                             "প্রথমবার স্মার্ট ডকুমেন্ট স্ক্যানার প্রস্তুত হচ্ছে...",
                             Toast.LENGTH_SHORT
                         ).show()
-                        var listener: InstallStatusListener? = null
+                        val settled = AtomicBoolean(false)
+                        var listenerRef: InstallStatusListener? = null
                         val statusListener = InstallStatusListener { update ->
                             when (update.installState) {
                                 ModuleInstallStatusUpdate.InstallState.STATE_COMPLETED -> {
-                                    listener?.let { installClient.unregisterListener(it) }
-                                    startScanIntent(activity, scanner, launcher, onUnsupportedOrError)
+                                    listenerRef?.let { l -> runCatching { installClient.unregisterListener(l) } }
+                                    if (settled.compareAndSet(false, true)) {
+                                        startScanIntent(
+                                            activity = activity,
+                                            scanner = scanner,
+                                            launcher = launcher,
+                                            onReadyOrCleared = { clearStatus() },
+                                            onUnsupportedOrError = onUnsupportedOrError
+                                        )
+                                    }
                                 }
                                 ModuleInstallStatusUpdate.InstallState.STATE_FAILED,
                                 ModuleInstallStatusUpdate.InstallState.STATE_CANCELED -> {
-                                    listener?.let { installClient.unregisterListener(it) }
-                                    onUnsupportedOrError(
-                                        IllegalStateException("ML Kit document scanner install state ${update.installState}")
-                                    )
+                                    listenerRef?.let { l -> runCatching { installClient.unregisterListener(l) } }
+                                    if (settled.compareAndSet(false, true)) {
+                                        launchInProgress.set(false)
+                                        clearStatus()
+                                        onUnsupportedOrError(
+                                            IllegalStateException("ML Kit document scanner install state ${update.installState}")
+                                        )
+                                    }
                                 }
                             }
                         }
-                        listener = statusListener
+                        listenerRef = statusListener
                         val req = ModuleInstallRequest.newBuilder()
                             .addApi(scanner)
                             .setListener(statusListener)
@@ -134,21 +173,45 @@ object MlKitDocumentScannerHelper {
                         installClient.installModules(req)
                             .addOnSuccessListener { resp ->
                                 if (resp.areModulesAlreadyInstalled()) {
-                                    installClient.unregisterListener(statusListener)
-                                    startScanIntent(activity, scanner, launcher, onUnsupportedOrError)
+                                    runCatching { installClient.unregisterListener(statusListener) }
+                                    if (settled.compareAndSet(false, true)) {
+                                        startScanIntent(
+                                            activity = activity,
+                                            scanner = scanner,
+                                            launcher = launcher,
+                                            onReadyOrCleared = { clearStatus() },
+                                            onUnsupportedOrError = onUnsupportedOrError
+                                        )
+                                    }
                                 }
                             }
-                            .addOnFailureListener { err ->
-                                installClient.unregisterListener(statusListener)
-                                // Try direct intent once before falling back
-                                startScanIntent(activity, scanner, launcher, onUnsupportedOrError)
+                            .addOnFailureListener {
+                                runCatching { installClient.unregisterListener(statusListener) }
+                                if (settled.compareAndSet(false, true)) {
+                                    // Try direct intent once before falling back
+                                    startScanIntent(
+                                        activity = activity,
+                                        scanner = scanner,
+                                        launcher = launcher,
+                                        onReadyOrCleared = { clearStatus() },
+                                        onUnsupportedOrError = onUnsupportedOrError
+                                    )
+                                }
                             }
                     }
                 }
                 .addOnFailureListener {
-                    startScanIntent(activity, scanner, launcher, onUnsupportedOrError)
+                    startScanIntent(
+                        activity = activity,
+                        scanner = scanner,
+                        launcher = launcher,
+                        onReadyOrCleared = { clearStatus() },
+                        onUnsupportedOrError = onUnsupportedOrError
+                    )
                 }
         } catch (t: Throwable) {
+            launchInProgress.set(false)
+            clearStatus()
             onUnsupportedOrError(t)
         }
     }

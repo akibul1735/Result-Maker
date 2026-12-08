@@ -44,7 +44,6 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Crop
-import androidx.compose.material.icons.rounded.DocumentScanner
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
@@ -87,6 +86,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -145,6 +145,7 @@ fun CsvAiBridgeTab(
     students: List<Student>,
     settings: Settings,
     isScanningSheet: Boolean,
+    scanProgressStepBn: String? = null,
     scannedBanner: CsvScannedSheetBannerInfo?,
     attachedPhotos: List<AttachedSheetPhoto>,
     selectedPhotoId: String? = null,
@@ -159,7 +160,6 @@ fun CsvAiBridgeTab(
     detectedClipboardRowCount: Int,
     onScanCamera: () -> Unit,
     onScanGallery: () -> Unit,
-    onScanDocument: () -> Unit = onScanCamera,
     onSelectPhoto: (String) -> Unit = {},
     onToggleDocumentClean: (Boolean) -> Unit = {},
     onSelectFilterMode: (VisionFilterMode) -> Unit = { m -> onToggleDocumentClean(m.isEnhanced) },
@@ -334,74 +334,113 @@ fun CsvAiBridgeTab(
                 }
 
                 if (isScanningSheet) {
-                    Row(
+                    val activeStepIdx = when {
+                        scanProgressStepBn?.contains("১/৪") == true -> 1
+                        scanProgressStepBn?.contains("২/৪") == true -> 2
+                        scanProgressStepBn?.contains("৩/৪") == true -> 3
+                        scanProgressStepBn?.contains("৪/৪") == true -> 4
+                        else -> 1
+                    }
+                    Surface(
+                        color = TealSoft,
+                        border = BorderStroke(1.dp, TealContainer),
+                        shape = RoundedCornerShape(9.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(TealSoft, RoundedCornerShape(9.dp))
-                            .padding(horizontal = 10.dp, vertical = 9.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(9.dp)
+                            .testTag("csv_bridge_step_progress_card")
                     ) {
-                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = TealPrimary)
-                        Text(
-                            "ছবি প্রস্তুত ও QR কোড স্ক্যান হচ্ছে...",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = TealDark
-                        )
+                        Column(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = TealPrimary)
+                                Text(
+                                    text = scanProgressStepBn ?: "ছবি লোড, অটো-ক্রপ ও QR কোড স্ক্যান হচ্ছে...",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = TealDark
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                listOf("১. লোড", "২. অটো-ক্রপ", "৩. পরিষ্কার", "৪. QR").forEachIndexed { idx, label ->
+                                    val stepNum = idx + 1
+                                    val done = stepNum < activeStepIdx
+                                    val current = stepNum == activeStepIdx
+                                    Surface(
+                                        color = when {
+                                            current -> TealPrimary
+                                            done -> TealContainer
+                                            else -> Color.White.copy(alpha = 0.75f)
+                                        },
+                                        shape = RoundedCornerShape(5.dp),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Text(
+                                            text = if (done) "✓ ${label.substringAfter(". ")}" else label,
+                                            fontSize = 9.5.sp,
+                                            fontWeight = if (current || done) FontWeight.Bold else FontWeight.Medium,
+                                            color = when {
+                                                current -> Color.White
+                                                done -> TealDark
+                                                else -> SlateMuted
+                                            },
+                                            textAlign = TextAlign.Center,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 3.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
 
                 if (attachedPhotos.isEmpty()) {
-                    Button(
-                        onClick = onScanDocument,
-                        colors = ButtonDefaults.buttonColors(containerColor = TealPrimary),
-                        shape = RoundedCornerShape(10.dp),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 46.dp)
-                            .testTag("csv_bridge_mlkit_scanner_btn")
-                    ) {
-                        Icon(Icons.Rounded.DocumentScanner, contentDescription = "ডকুমেন্ট স্ক্যানার চালু করুন", modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(7.dp))
-                        Text("স্মার্ট ডক স্ক্যানার (ক্যামেরা ও গ্যালারি)", fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
-                    }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        OutlinedButton(
+                        Button(
                             onClick = onScanCamera,
-                            shape = RoundedCornerShape(9.dp),
-                            border = BorderStroke(1.dp, SlateOutline),
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                            enabled = !isScanningSheet,
+                            colors = ButtonDefaults.buttonColors(containerColor = TealPrimary),
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                             modifier = Modifier
                                 .weight(1f)
-                                .heightIn(min = 40.dp)
+                                .heightIn(min = 48.dp)
                                 .testTag("csv_bridge_camera_btn")
                         ) {
-                            Icon(Icons.Rounded.CameraAlt, contentDescription = "ক্যামেরা", tint = SlateText, modifier = Modifier.size(15.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("ক্যামেরা", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = SlateText, maxLines = 1)
+                            Icon(Icons.Rounded.CameraAlt, contentDescription = "ক্যামেরা", modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("ক্যামেরা", fontSize = 12.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                         }
                         OutlinedButton(
                             onClick = onScanGallery,
-                            shape = RoundedCornerShape(9.dp),
+                            enabled = !isScanningSheet,
+                            shape = RoundedCornerShape(10.dp),
                             border = BorderStroke(1.dp, SlateOutline),
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                             modifier = Modifier
                                 .weight(1f)
-                                .heightIn(min = 40.dp)
+                                .heightIn(min = 48.dp)
                                 .testTag("csv_bridge_gallery_btn")
                         ) {
-                            Icon(Icons.Rounded.PhotoLibrary, contentDescription = "গ্যালারি থেকে ছবি বাছুন", tint = SlateText, modifier = Modifier.size(15.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("গ্যালারি (একাধিক)", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = SlateText, maxLines = 1)
+                            Icon(Icons.Rounded.PhotoLibrary, contentDescription = "গ্যালারি থেকে ছবি বাছুন", tint = TealDark, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("গ্যালারি", fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = SlateText, maxLines = 1)
                         }
                     }
                     Text(
-                        "ডকুমেন্ট স্ক্যানার দিয়ে ক্যামেরা বা গ্যালারি থেকে পাতা নিয়ে অটো ক্রপ, সোজা, ছায়া পরিষ্কার ও QR স্ক্যান করে একাধিক পাতা Gemini/ChatGPT-তে পাঠান।",
+                        "ক্যামেরা (ML Kit) বা গ্যালারি থেকে পাতা নিলেই ধাপে ধাপে অটো-ক্রপ, সোজা, ছায়া পরিষ্কার ও QR স্ক্যান করে একাধিক পাতা Gemini/ChatGPT-তে পাঠাতে পারবেন।",
                         fontSize = 11.sp,
                         lineHeight = 15.sp,
                         color = SlateMuted
@@ -612,6 +651,7 @@ fun CsvAiBridgeTab(
                                 Text(
                                     text = buildString {
                                         append("পাতা ${bn((activePhotoIdx + 1).toString())}/${bn(attachedPhotos.size.toString())}")
+                                        if (activePhoto.autoCleaned) append(" · অটো-ক্রপ ও পরিষ্কার ✓")
                                         if (activePhoto.hasQrMatch) append(" · QR ✓")
                                     },
                                     color = Color.White,
