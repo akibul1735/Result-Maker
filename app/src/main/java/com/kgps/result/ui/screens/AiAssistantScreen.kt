@@ -146,6 +146,7 @@ import com.kgps.result.ai.GeminiQuotaTracker
 import com.kgps.result.ai.MlKitDocumentScannerHelper
 import com.kgps.result.ai.ModelRateUsageSnapshot
 import com.kgps.result.ai.MultiPageScanQueue
+import com.kgps.result.ai.NormalizedCropQuad
 import com.kgps.result.ai.RowValidationReport
 import com.kgps.result.ai.ScannedStudentRow
 import com.kgps.result.ai.VisionFilterMode
@@ -224,6 +225,7 @@ fun AiAssistantScreen(
         onToggleDocumentEnhance(m.isEnhanced)
         onCropImage(l, t, r, b)
     },
+    onApplyQuadImageEdit: ((Int, Float, NormalizedCropQuad, VisionFilterMode) -> Unit)? = null,
     onRestoreOriginalImage: () -> Unit = {},
     onAnalyzeImage: (String) -> Unit,
     onApplyExtracted: (ExtractedMarksheet) -> Unit,
@@ -1279,6 +1281,12 @@ fun AiAssistantScreen(
             onApplyFullEdit = { rot90, deg, l, t, r, b, nextMode ->
                 cropDialogOpen = false
                 onApplyFullImageEdit(rot90, deg, l, t, r, b, nextMode)
+            },
+            onApplyQuadEdit = onApplyQuadImageEdit?.let { quadCallback ->
+                { rot90, deg, quad, nextMode ->
+                    cropDialogOpen = false
+                    quadCallback(rot90, deg, quad, nextMode)
+                }
             },
             onDismiss = { cropDialogOpen = false }
         )

@@ -57,6 +57,37 @@ data class NormalizedCropBounds(
         get() = leftFrac <= 0.005f && topFrac <= 0.005f && rightFrac >= 0.995f && bottomFrac >= 0.995f
 }
 
+data class NormalizedCropQuad(
+    val tlX: Float = 0f,
+    val tlY: Float = 0f,
+    val trX: Float = 1f,
+    val trY: Float = 0f,
+    val brX: Float = 1f,
+    val brY: Float = 1f,
+    val blX: Float = 0f,
+    val blY: Float = 1f
+) {
+    val isFullFrame: Boolean
+        get() = tlX <= 0.005f && tlY <= 0.005f &&
+            trX >= 0.995f && trY <= 0.005f &&
+            brX >= 0.995f && brY >= 0.995f &&
+            blX <= 0.005f && blY >= 0.995f
+
+    val isAxisAligned: Boolean
+        get() = abs(tlX - blX) <= 0.004f &&
+            abs(trX - brX) <= 0.004f &&
+            abs(tlY - trY) <= 0.004f &&
+            abs(blY - brY) <= 0.004f
+
+    fun boundingBounds(): NormalizedCropBounds {
+        val l = minOf(tlX, blX).coerceIn(0f, 0.9f)
+        val t = minOf(tlY, trY).coerceIn(0f, 0.9f)
+        val r = maxOf(trX, brX).coerceIn(l + 0.08f, 1f)
+        val b = maxOf(blY, brY).coerceIn(t + 0.08f, 1f)
+        return NormalizedCropBounds(l, t, r, b)
+    }
+}
+
 data class AutoPreparedMasterResult(
     val bitmap: Bitmap,
     val straightenDegreesApplied: Float,
@@ -354,11 +385,85 @@ object VisionImageOptimizer {
         return Bitmap.createBitmap(src, x, y, w, h)
     }
 
+    fun rotateFineAngleExpanded(src: Bitmap, angleDegrees: Float): Bitmap {
+        val clamped = angleDegrees.coerceIn(-25f, 25f)
+        if (abs(clamped) < 0.25f) return src
+        return rotateFineAngleTransparentExpand(src, clamped)
+    }
+
+    fun warpPerspectiveQuad(src: Bitmap, quad: NormalizedCropQuad): Bitmap {
+        if (quad.isFullFrame) return src
+        if (quad.isAxisAligned) {
+            val b = quad.boundingBounds()
+            return cropNormalized(src, b.leftFrac, b.topFrac, b.rightFrac, b.bottomFrac)
+        }
+        val w = src.width.toFloat().coerceAtLeast(32f)
+        val h = src.height.toFloat().coerceAtLeast(32f)
+        val tlx = quad.tlX.coerceIn(0f, 1f) * w
+        val tly = quad.tlY.coerceIn(0f, 1f) * h
+        val trx = quad.trX.coerceIn(0f, 1f) * w
+        val tryY = quad.trY.coerceIn(0f, 1f) * h
+        val brx = quad.brX.coerceIn(0f, 1f) * w
+        val bry = quad.brY.coerceIn(0f, 1f) * h
+        val blx = quad.blX.coerceIn(0f, 1f) * w
+        val bly = quad.blY.coerceIn(0f, 1f) * h
+
+        val topW = hypot((trx - tlx).toDouble(), (tryY - tly).toDouble()).toFloat()
+        val botW = hypot((brx - blx).toDouble(), (bry - bly).toDouble()).toFloat()
+        val leftH = hypot((blx - tlx).toDouble(), (bly - tly).toDouble()).toFloat()
+        val rightH = hypot((brx - trx).toDouble(), (bry - tryY).toDouble()).toFloat()
+        val maxSideCap = maxOf(src.width, src.height).coerceAtLeast(2400)
+        var outW = maxOf(topW, botW).roundToInt().coerceAtLeast(32)
+        var outH = maxOf(leftH, rightH).roundToInt().coerceAtLeast(32)
+        if (maxOf(outW, outH) > maxSideCap) {
+            val s = maxSideCap.toFloat() / maxOf(outW, outH).toFloat()
+            outW = (outW * s).roundToInt().coerceAtLeast(32)
+            outH = (outH * s).roundToInt().coerceAtLeast(32)
+        }
+
+        val matrix = Matrix()
+        val srcPts = floatArrayOf(tlx, tly, trx, tryY, brx, bry, blx, bly)
+        val dstPts = floatArrayOf(0f, 0f, outW.toFloat(), 0f, outW.toFloat(), outH.toFloat(), 0f, outH.toFloat())
+        if (!matrix.setPolyToPoly(srcPts, 0, dstPts, 0, 4)) {
+            val b = quad.boundingBounds()
+            return cropNormalized(src, b.leftFrac, b.topFrac, b.rightFrac, b.bottomFrac)
+        }
+
+        val bgColor = estimateBrightCornerPaperColor(src)
+        val out = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(out)
+        canvas.drawColor(bgColor)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        canvas.drawBitmap(src, matrix, paint)
+        return out
+    }
+
     fun transformBitmap(
         src: Bitmap,
         rotate90Steps: Int = 0,
         straightenDegrees: Float = 0f,
         cropBounds: NormalizedCropBounds = NormalizedCropBounds()
+    ): Bitmap = transformQuadBitmap(
+        src = src,
+        rotate90Steps = rotate90Steps,
+        straightenDegrees = straightenDegrees,
+        cropQuad = NormalizedCropQuad(
+            tlX = cropBounds.leftFrac,
+            tlY = cropBounds.topFrac,
+            trX = cropBounds.rightFrac,
+            trY = cropBounds.topFrac,
+            brX = cropBounds.rightFrac,
+            brY = cropBounds.bottomFrac,
+            blX = cropBounds.leftFrac,
+            blY = cropBounds.bottomFrac
+        )
+    )
+
+    fun transformQuadBitmap(
+        src: Bitmap,
+        rotate90Steps: Int = 0,
+        straightenDegrees: Float = 0f,
+        cropQuad: NormalizedCropQuad = NormalizedCropQuad()
     ): Bitmap {
         var current = src
         val normSteps = ((rotate90Steps % 4) + 4) % 4
@@ -366,70 +471,221 @@ object VisionImageOptimizer {
             val matrix = Matrix().apply { postRotate(normSteps * 90f) }
             current = Bitmap.createBitmap(current, 0, 0, current.width, current.height, matrix, true)
         }
-        if (abs(straightenDegrees) >= 0.25f) {
-            val straightened = rotateFineAngle(current, straightenDegrees)
+        val didStraighten = abs(straightenDegrees) >= 0.25f
+        if (didStraighten) {
+            val straightened = rotateFineAngleTransparentExpand(current, straightenDegrees)
             if (current !== src && current !== straightened && !current.isRecycled) {
                 current.recycle()
             }
             current = straightened
         }
-        if (!cropBounds.isFullFrame) {
-            val cropped = cropNormalized(
-                current,
-                cropBounds.leftFrac,
-                cropBounds.topFrac,
-                cropBounds.rightFrac,
-                cropBounds.bottomFrac
-            )
-            if (current !== src && current !== cropped && !current.isRecycled) {
+        if (!cropQuad.isFullFrame) {
+            val warped = warpPerspectiveQuad(current, cropQuad)
+            if (current !== src && current !== warped && !current.isRecycled) {
                 current.recycle()
             }
-            current = cropped
+            current = warped
+        } else if (didStraighten) {
+            val inscribed = trimRotatedTransparentCorners(current)
+            if (current !== src && current !== inscribed && !current.isRecycled) {
+                current.recycle()
+            }
+            current = inscribed
+        }
+        if (didStraighten) {
+            val flattened = flattenTransparentPixelsIfNeeded(current)
+            if (flattened !== current) {
+                if (current !== src && !current.isRecycled) current.recycle()
+                current = flattened
+            }
         }
         return current
     }
 
+    private fun trimRotatedTransparentCorners(src: Bitmap): Bitmap {
+        val w = src.width
+        val h = src.height
+        if (w < 32 || h < 32 || !src.hasAlpha()) return src
+        val pixels = IntArray(w * h)
+        src.getPixels(pixels, 0, w, 0, 0, w, h)
+        val bounds = findInscribedOpaqueBounds(pixels, w, h) ?: return src
+        return cropNormalized(src, bounds.leftFrac, bounds.topFrac, bounds.rightFrac, bounds.bottomFrac)
+    }
+
+    internal fun findInscribedOpaqueBounds(
+        pixels: IntArray,
+        w: Int,
+        h: Int
+    ): NormalizedCropBounds? {
+        if (w < 24 || h < 24 || pixels.size < w * h) return null
+        fun isOpaque(x: Int, y: Int): Boolean = ((pixels[y * w + x] ushr 24) and 0xFF) >= 245
+
+        if (isOpaque(0, 0) && isOpaque(w - 1, 0) && isOpaque(0, h - 1) && isOpaque(w - 1, h - 1)) {
+            return null
+        }
+
+        var l = 0
+        var t = 0
+        var r = w - 1
+        var b = h - 1
+
+        fun edgeOpaqueRatio(isRow: Boolean, fixedIdx: Int, start: Int, end: Int): Float {
+            val span = (end - start + 1).coerceAtLeast(1)
+            var ok = 0
+            if (isRow) {
+                val off = fixedIdx * w
+                for (x in start..end) if (((pixels[off + x] ushr 24) and 0xFF) >= 245) ok++
+            } else {
+                for (y in start..end) if (((pixels[y * w + fixedIdx] ushr 24) and 0xFF) >= 245) ok++
+            }
+            return ok.toFloat() / span.toFloat()
+        }
+
+        var guard = 0
+        val maxGuard = w + h
+        while (guard < maxGuard && r - l > 24 && b - t > 24) {
+            val tlOk = isOpaque(l, t)
+            val trOk = isOpaque(r, t)
+            val blOk = isOpaque(l, b)
+            val brOk = isOpaque(r, b)
+            if (tlOk && trOk && blOk && brOk) break
+
+            val topScore = if (!tlOk || !trOk) edgeOpaqueRatio(true, t, l, r) else 1f
+            val botScore = if (!blOk || !brOk) edgeOpaqueRatio(true, b, l, r) else 1f
+            val leftScore = if (!tlOk || !blOk) edgeOpaqueRatio(false, l, t, b) else 1f
+            val rightScore = if (!trOk || !brOk) edgeOpaqueRatio(false, r, t, b) else 1f
+
+            val minScore = minOf(topScore, botScore, leftScore, rightScore)
+            if (minScore >= 0.999f) break
+
+            when {
+                leftScore == minScore -> l++
+                rightScore == minScore -> r--
+                topScore == minScore -> t++
+                else -> b--
+            }
+            guard++
+        }
+
+        // Extra 1px safety inset so semi-transparent anti-aliased edge pixels are excluded
+        if (r - l > 28) {
+            l = (l + 1).coerceAtMost(r - 24)
+            r = (r - 1).coerceAtLeast(l + 24)
+        }
+        if (b - t > 28) {
+            t = (t + 1).coerceAtMost(b - 24)
+            b = (b - 1).coerceAtLeast(t + 24)
+        }
+
+        val leftF = l.toFloat() / w.toFloat()
+        val topF = t.toFloat() / h.toFloat()
+        val rightF = (r + 1).toFloat() / w.toFloat()
+        val bottomF = (b + 1).toFloat() / h.toFloat()
+        if (rightF - leftF < 0.30f || bottomF - topF < 0.30f) return null
+        return NormalizedCropBounds(leftF, topF, rightF, bottomF)
+    }
+
+    fun findInscribedOpaqueBoundsForBitmap(src: Bitmap): NormalizedCropBounds? {
+        if (src.width < 24 || src.height < 24 || !src.hasAlpha()) return null
+        val proxy = scaleDownIfNeeded(src, 360)
+        val pw = proxy.width
+        val ph = proxy.height
+        val px = IntArray(pw * ph)
+        proxy.getPixels(px, 0, pw, 0, 0, pw, ph)
+        if (proxy !== src && !proxy.isRecycled) proxy.recycle()
+        return findInscribedOpaqueBounds(px, pw, ph)
+    }
+
+    fun detectAutoQuad(src: Bitmap): NormalizedCropQuad? {
+        if (src.width < 48 || src.height < 48) return null
+        val proxy = scaleDownIfNeeded(src, 360)
+        val (px, lum, pw, ph) = extractArgbAndLumProxy(proxy)
+        if (proxy !== src && !proxy.isRecycled) proxy.recycle()
+
+        val quad = detectDocumentQuadFromArgb(px, lum, pw, ph)
+        if (quad != null && !quad.isFullFrame) return quad
+
+        val bounds = detectDocumentCropBoundsFromArgb(px, lum, pw, ph, padFrac = 0.015f)
+        if (bounds != null && !bounds.isFullFrame) {
+            return NormalizedCropQuad(
+                tlX = bounds.leftFrac,
+                tlY = bounds.topFrac,
+                trX = bounds.rightFrac,
+                trY = bounds.topFrac,
+                brX = bounds.rightFrac,
+                brY = bounds.bottomFrac,
+                blX = bounds.leftFrac,
+                blY = bounds.bottomFrac
+            )
+        }
+
+        if (src.hasAlpha()) {
+            val opaque = findInscribedOpaqueBounds(px, pw, ph)
+            if (opaque != null && !opaque.isFullFrame) {
+                return NormalizedCropQuad(
+                    tlX = opaque.leftFrac,
+                    tlY = opaque.topFrac,
+                    trX = opaque.rightFrac,
+                    trY = opaque.topFrac,
+                    brX = opaque.rightFrac,
+                    brY = opaque.bottomFrac,
+                    blX = opaque.leftFrac,
+                    blY = opaque.bottomFrac
+                )
+            }
+        }
+        return null
+    }
+
     /**
-     * ক্যামেরা বা গ্যালারি থেকে পাওয়া মূল ছবির উপর আগে নিরাপদ মার্জিন অটো-ক্রপ, তারপর স্বয়ংক্রিয় সোজা (deskew),
-     * এবং শেষে ঘোরানোর ফলে তৈরি ফাঁকা কোণ ও অবশিষ্ট টেবিল/মার্জিন পরিষ্কার ক্রপ প্রয়োগ করে।
-     * - ফিল্টার চালানোর আগেই ডকুমেন্টকে পরিপাটি আয়তাকারে আনা হয়।
-     * - মূল ব্যাকআপ অক্ষত রেখে কেবল প্রসেস করা মাস্টার কপি তৈরি করতে ব্যবহৃত হয়।
+     * ক্যামেরা বা গ্যালারি থেকে পাওয়া মূল ছবির উপর আগে ৪-কোণার পারস্পেক্টিভ ডিওয়ার্প বা নিরাপদ মার্জিন অটো-ক্রপ,
+     * তারপর ডুয়াল-অ্যাক্সিস স্বয়ংক্রিয় সোজা (deskew), এবং শেষে ঘোরানোর ফলে তৈরি ফাঁকা কোণ ও অবশিষ্ট মার্জিন পরিষ্কার ক্রপ প্রয়োগ করে।
      */
     fun autoStraightenAndCrop(src: Bitmap): AutoPreparedMasterResult {
         if (src.width < 64 || src.height < 64) {
             return AutoPreparedMasterResult(src, 0f, false)
         }
 
-        // Pass 1: Coarse outer-border trim on ARGB proxy (generous 3.2% padding for tilted corners)
+        // Pass 1: Perspective quad detection + warp (handles angled trapezoid photos) or coarse margin trim
         val proxy1 = scaleDownIfNeeded(src, 360)
         val (px1, lum1, pw1, ph1) = extractArgbAndLumProxy(proxy1)
         if (proxy1 !== src && !proxy1.isRecycled) proxy1.recycle()
 
-        val coarseBounds = detectDocumentCropBoundsFromArgb(px1, lum1, pw1, ph1, padFrac = 0.032f)
         var working = src
         var didCrop = false
-        if (coarseBounds != null && !coarseBounds.isFullFrame) {
-            val coarseCropped = cropNormalized(
-                src,
-                coarseBounds.leftFrac,
-                coarseBounds.topFrac,
-                coarseBounds.rightFrac,
-                coarseBounds.bottomFrac
-            )
-            if (coarseCropped !== src) {
-                working = coarseCropped
+
+        val detectedQuad = detectDocumentQuadFromArgb(px1, lum1, pw1, ph1)
+        if (detectedQuad != null && !detectedQuad.isFullFrame) {
+            val warped = warpPerspectiveQuad(src, detectedQuad)
+            if (warped !== src) {
+                working = warped
                 didCrop = true
+            }
+        } else {
+            val coarseBounds = detectDocumentCropBoundsFromArgb(px1, lum1, pw1, ph1, padFrac = 0.032f)
+            if (coarseBounds != null && !coarseBounds.isFullFrame) {
+                val coarseCropped = cropNormalized(
+                    src,
+                    coarseBounds.leftFrac,
+                    coarseBounds.topFrac,
+                    coarseBounds.rightFrac,
+                    coarseBounds.bottomFrac
+                )
+                if (coarseCropped !== src) {
+                    working = coarseCropped
+                    didCrop = true
+                }
             }
         }
 
-        // Pass 2: Deskew strictly on the isolated paper region using 360px proxy at 1px step
+        // Pass 2: Dual-axis deskew on the isolated paper region using 360px proxy
         val proxySkew = scaleDownIfNeeded(working, 360)
         val (_, lumSkew, pwS, phS) = extractArgbAndLumProxy(proxySkew)
         if (proxySkew !== working && !proxySkew.isRecycled) proxySkew.recycle()
 
         val detectedSkew = estimateDocumentSkewDegrees(lumSkew, pwS, phS)
         var appliedSkew = 0f
-        if (abs(detectedSkew) >= 0.6f) {
+        if (abs(detectedSkew) >= 0.45f) {
             val rotatedExpanded = rotateFineAngleTransparentExpand(working, detectedSkew)
             if (rotatedExpanded !== working) {
                 if (working !== src && !working.isRecycled) working.recycle()
@@ -438,19 +694,18 @@ object VisionImageOptimizer {
             }
         }
 
-        // Pass 3: Tight final border cleanup (removes rotation wedges + diagonal/stacked background slivers)
+        // Pass 3: Tight final desk sliver trim + exact convex opaque corner trim (zero corner wedges)
         val proxy2 = scaleDownIfNeeded(working, 360)
         val (px2, lum2, pw2, ph2) = extractArgbAndLumProxy(proxy2)
         if (proxy2 !== working && !proxy2.isRecycled) proxy2.recycle()
 
-        val tightPad = 0.004f
         val tightBounds = detectDocumentCropBoundsFromArgb(
             pixels = px2,
             lum = lum2,
             w = pw2,
             h = ph2,
-            padFrac = tightPad,
-            minPresence = 0.60f
+            padFrac = 0.002f,
+            minPresence = 0.65f
         )
         if (tightBounds != null && !tightBounds.isFullFrame) {
             val tightCropped = cropNormalized(
@@ -467,7 +722,13 @@ object VisionImageOptimizer {
             }
         }
 
-        if (abs(appliedSkew) >= 0.6f) {
+        if (abs(appliedSkew) >= 0.45f) {
+            val wedgeTrimmed = trimRotatedTransparentCorners(working)
+            if (wedgeTrimmed !== working) {
+                if (working !== src && !working.isRecycled) working.recycle()
+                working = wedgeTrimmed
+                didCrop = true
+            }
             val flattened = flattenTransparentPixelsIfNeeded(working)
             if (flattened !== working) {
                 if (working !== src && !working.isRecycled) working.recycle()
@@ -514,9 +775,9 @@ object VisionImageOptimizer {
     }
 
     /**
-     * Pure-Kotlin projection-variance deskew detector.
-     * Estimates fine rotation correction [-15°..+15°] using horizontal-dominant weighted edges
-     * and linear sub-bin splatting so printed marksheet rules and text baselines align cleanly.
+     * Pure-Kotlin dual-axis projection-variance deskew detector.
+     * Estimates fine rotation correction [-15°..+15°] using both horizontal-dominant AND
+     * vertical-dominant edges with linear sub-bin splatting so tilted rows & column borders align cleanly.
      */
     internal fun estimateDocumentSkewDegrees(
         lum: IntArray,
@@ -525,16 +786,20 @@ object VisionImageOptimizer {
     ): Float {
         if (w < 48 || h < 48 || lum.size < w * h) return 0f
 
-        val xStart = (w * 0.08f).toInt().coerceAtLeast(2)
-        val xEnd = (w * 0.92f).toInt().coerceAtMost(w - 2)
-        val yStart = (h * 0.08f).toInt().coerceAtLeast(2)
-        val yEnd = (h * 0.92f).toInt().coerceAtMost(h - 2)
+        val xStart = (w * 0.06f).toInt().coerceAtLeast(2)
+        val xEnd = (w * 0.94f).toInt().coerceAtMost(w - 2)
+        val yStart = (h * 0.06f).toInt().coerceAtLeast(2)
+        val yEnd = (h * 0.94f).toInt().coerceAtMost(h - 2)
         if (xEnd - xStart < 24 || yEnd - yStart < 24) return 0f
 
-        // Collect predominantly horizontal edges using 1px adjacent diffs (never cancels 1px lines)
-        val edgeXs = ArrayList<Float>(6144)
-        val edgeYs = ArrayList<Float>(6144)
-        val edgeWs = ArrayList<Float>(6144)
+        val hEdgeXs = ArrayList<Float>(6144)
+        val hEdgeYs = ArrayList<Float>(6144)
+        val hEdgeWs = ArrayList<Float>(6144)
+
+        val vEdgeXs = ArrayList<Float>(6144)
+        val vEdgeYs = ArrayList<Float>(6144)
+        val vEdgeWs = ArrayList<Float>(6144)
+
         val cx = w * 0.5f
         val cy = h * 0.5f
 
@@ -548,38 +813,51 @@ object VisionImageOptimizer {
                     abs(midLum - lum[rowAbove + x]),
                     abs(lum[rowBelow + x] - midLum)
                 )
-                if (dy >= 10) {
-                    val dx = maxOf(
-                        abs(midLum - lum[rowMid + x - 1]),
-                        abs(lum[rowMid + x + 1] - midLum)
-                    )
-                    if (dy > dx * 1.15f) {
-                        edgeXs.add(x - cx)
-                        edgeYs.add(y - cy)
-                        edgeWs.add(dy.coerceAtMost(96).toFloat())
-                    }
+                val dx = maxOf(
+                    abs(midLum - lum[rowMid + x - 1]),
+                    abs(lum[rowMid + x + 1] - midLum)
+                )
+                if (dy >= 10 && dy > dx * 0.90f) {
+                    hEdgeXs.add(x - cx)
+                    hEdgeYs.add(y - cy)
+                    hEdgeWs.add(dy.coerceAtMost(96).toFloat())
+                }
+                if (dx >= 10 && dx > dy * 0.90f) {
+                    vEdgeXs.add(x - cx)
+                    vEdgeYs.add(y - cy)
+                    vEdgeWs.add(dx.coerceAtMost(96).toFloat())
                 }
             }
         }
 
-        if (edgeXs.size < 40) return 0f
+        val useH = hEdgeXs.size >= 40
+        val useV = vEdgeXs.size >= 40
+        if (!useH && !useV) return 0f
 
         val diag = ceil(hypot(w.toDouble(), h.toDouble())).toInt()
         val projLen = (diag + 16).coerceAtLeast(32)
         val halfProj = projLen / 2f
         val hist = FloatArray(projLen)
 
-        fun scoreAngle(deg: Float): Double {
+        fun axisScore(
+            xs: ArrayList<Float>,
+            ys: ArrayList<Float>,
+            ws: ArrayList<Float>,
+            sinA: Float,
+            cosA: Float,
+            horizontalAxis: Boolean
+        ): Double {
             hist.fill(0f)
-            val rad = deg * (PI / 180.0)
-            val sinA = sin(rad).toFloat()
-            val cosA = cos(rad).toFloat()
-            for (i in edgeXs.indices) {
-                val rawPy = edgeXs[i] * sinA + edgeYs[i] * cosA + halfProj
-                val bin0 = floor(rawPy.toDouble()).toInt()
-                val frac = rawPy - bin0
+            for (i in xs.indices) {
+                val rawProj = if (horizontalAxis) {
+                    xs[i] * sinA + ys[i] * cosA + halfProj
+                } else {
+                    xs[i] * cosA - ys[i] * sinA + halfProj
+                }
+                val bin0 = floor(rawProj.toDouble()).toInt()
+                val frac = rawProj - bin0
                 if (bin0 >= 0 && bin0 + 1 < projLen) {
-                    val weight = edgeWs[i]
+                    val weight = ws[i]
                     hist[bin0] += weight * (1f - frac)
                     hist[bin0 + 1] += weight * frac
                 }
@@ -594,13 +872,33 @@ object VisionImageOptimizer {
             return sumSq
         }
 
-        val zeroScore = scoreAngle(0f).coerceAtLeast(1.0)
+        val hZero = if (useH) axisScore(hEdgeXs, hEdgeYs, hEdgeWs, 0f, 1f, true).coerceAtLeast(1.0) else 1.0
+        val vZero = if (useV) axisScore(vEdgeXs, vEdgeYs, vEdgeWs, 0f, 1f, false).coerceAtLeast(1.0) else 1.0
+
+        fun scoreAngle(deg: Float): Double {
+            val rad = deg * (PI / 180.0)
+            val sinA = sin(rad).toFloat()
+            val cosA = cos(rad).toFloat()
+            var total = 0.0
+            var weightSum = 0.0
+            if (useH) {
+                total += (axisScore(hEdgeXs, hEdgeYs, hEdgeWs, sinA, cosA, true) / hZero) * 1.25
+                weightSum += 1.25
+            }
+            if (useV) {
+                total += (axisScore(vEdgeXs, vEdgeYs, vEdgeWs, sinA, cosA, false) / vZero) * 0.90
+                weightSum += 0.90
+            }
+            return total / weightSum.coerceAtLeast(1.0)
+        }
+
+        val zeroScore = 1.0
         var bestAngle = 0f
         var bestScore = zeroScore
 
         var deg = -15.0f
         while (deg <= 15.01f) {
-            if (abs(deg) >= 0.4f) {
+            if (abs(deg) >= 0.35f) {
                 val s = scoreAngle(deg)
                 if (s > bestScore) {
                     bestScore = s
@@ -610,9 +908,8 @@ object VisionImageOptimizer {
             deg += 0.5f
         }
 
-        // Fine 0.1-degree refinement around coarse peak
         val fineCenter = bestAngle
-        for (delta in listOf(-0.35f, -0.2f, -0.1f, 0.1f, 0.2f, 0.35f)) {
+        for (delta in listOf(-0.4f, -0.3f, -0.2f, -0.1f, 0.1f, 0.2f, 0.3f, 0.4f)) {
             val cand = (fineCenter + delta).coerceIn(-15.0f, 15.0f)
             val s = scoreAngle(cand)
             if (s > bestScore) {
@@ -621,8 +918,8 @@ object VisionImageOptimizer {
             }
         }
 
-        if (abs(bestAngle) < 0.6f) return 0f
-        if (bestScore < zeroScore * 1.015) return 0f
+        if (abs(bestAngle) < 0.45f) return 0f
+        if (bestScore < 1.012) return 0f
         return bestAngle
     }
 
@@ -641,24 +938,15 @@ object VisionImageOptimizer {
         padFrac = 0.025f
     )
 
-    /**
-     * Multi-cue (luminance + RGB chroma distance + alpha mask) document boundary detector.
-     * Samples neutral paper prototype from the interior center box so even narrow (4%+) desk edges,
-     * warm wooden tables, colored cloths, or transparent rotated wedges are cleanly cropped out
-     * without chopping shadowed edges of actual paper.
-     */
-    internal fun detectDocumentCropBoundsFromArgb(
+    private fun buildPaperMask(
         pixels: IntArray?,
         lum: IntArray,
         w: Int,
-        h: Int,
-        padFrac: Float = 0.025f,
-        minPresence: Float = 0.44f
-    ): NormalizedCropBounds? {
+        h: Int
+    ): BooleanArray? {
         if (w < 32 || h < 32 || lum.size < w * h) return null
         val useArgb = pixels != null && pixels.size >= w * h
 
-        // 1. Estimate paper brightness & neutral color tint from center interior box (0.28..0.72)
         val cx0 = (w * 0.28f).toInt().coerceIn(0, w - 1)
         val cx1 = (w * 0.72f).toInt().coerceIn(cx0 + 1, w)
         val cy0 = (h * 0.28f).toInt().coerceIn(0, h - 1)
@@ -746,12 +1034,13 @@ object VisionImageOptimizer {
             }
         }
 
-        // 2. Classify each pixel as consistent with paper vs foreign background/desk/transparent wedge
+        val paperRG = paperR - paperG
+        val paperGB = paperG - paperB
         val lumThreshold = (paperLum * 0.62f).toInt().coerceIn(72, 150)
         val isPaper = BooleanArray(w * h)
         if (useArgb) {
             val pxArr = pixels!!
-            val chromaCutoff = paperChroma + 22
+            val chromaCutoff = paperChroma + 18
             for (i in 0 until w * h) {
                 val c = pxArr[i]
                 if (((c ushr 24) and 0xFF) < 200) continue
@@ -760,9 +1049,11 @@ object VisionImageOptimizer {
                 val g = (c ushr 8) and 0xFF
                 val b = c and 0xFF
                 val chroma = maxOf(r, g, b) - minOf(r, g, b)
+                val tintDiff = abs((r - g) - paperRG) + abs((g - b) - paperGB)
+                if (tintDiff >= 18) continue
                 if (chroma >= chromaCutoff) {
                     val colorDist = (abs(r - paperR) + abs(g - paperG) + abs(b - paperB)) / 3
-                    if (colorDist >= 32) continue
+                    if (colorDist >= 24) continue
                 }
                 isPaper[i] = true
             }
@@ -771,8 +1062,251 @@ object VisionImageOptimizer {
                 if (lum[i] >= lumThreshold) isPaper[i] = true
             }
         }
+        return isPaper
+    }
 
-        // 3. Decoupled iterative axis scanning with 3-tap smoothing & sustained paper-run detection
+    /**
+     * Multi-cue (luminance + RGB tint/chroma distance + alpha mask) 4-corner perspective quad detector.
+     * Fits RANSAC/inlier lines along all 4 outer paper edges so angled/trapezoidal sheet photos dewarp
+     * cleanly into upright rectangles without cropping tilted corners.
+     */
+    internal fun detectDocumentQuadFromArgb(
+        pixels: IntArray?,
+        lum: IntArray,
+        w: Int,
+        h: Int
+    ): NormalizedCropQuad? {
+        val isPaper = buildPaperMask(pixels, lum, w, h) ?: return null
+
+        // If all 4 outer borders are overwhelmingly paper, sheet fills frame cleanly already
+        fun borderPaperFrac(side: Int): Float {
+            var cnt = 0
+            var tot = 0
+            when (side) {
+                0 -> for (y in 0 until 3.coerceAtMost(h)) for (x in 0 until w) { tot++; if (isPaper[y * w + x]) cnt++ }
+                1 -> for (y in (h - 3).coerceAtLeast(0) until h) for (x in 0 until w) { tot++; if (isPaper[y * w + x]) cnt++ }
+                2 -> for (y in 0 until h) for (x in 0 until 3.coerceAtMost(w)) { tot++; if (isPaper[y * w + x]) cnt++ }
+                else -> for (y in 0 until h) for (x in (w - 3).coerceAtLeast(0) until w) { tot++; if (isPaper[y * w + x]) cnt++ }
+            }
+            return if (tot > 0) cnt.toFloat() / tot.toFloat() else 1f
+        }
+        if (borderPaperFrac(0) >= 0.94f &&
+            borderPaperFrac(1) >= 0.94f &&
+            borderPaperFrac(2) >= 0.94f &&
+            borderPaperFrac(3) >= 0.94f
+        ) {
+            return null
+        }
+
+        val midY0 = (h * 0.24f).toInt().coerceIn(0, h - 1)
+        val midY1 = (h * 0.76f).toInt().coerceIn(midY0 + 1, h)
+        val (coarseL, coarseR) = scanPaperAxisBounds(false, midY0, midY1, w, isPaper, w, 0.44f)
+        val insetX0 = ((coarseR - coarseL) * 0.08f).toInt()
+        val spanX0 = (coarseL + insetX0).coerceIn(0, w - 1)
+        val spanX1 = (coarseR + 1 - insetX0).coerceIn((spanX0 + 8).coerceAtMost(w), w)
+        val (coarseT, coarseB) = scanPaperAxisBounds(true, spanX0, spanX1, h, isPaper, w, 0.44f)
+
+        val spanW = (coarseR - coarseL).coerceAtLeast(1)
+        val spanH = (coarseB - coarseT).coerceAtLeast(1)
+        if (spanW < w * 0.30f || spanH < h * 0.30f) return null
+
+        val ySample0 = (coarseT + spanH * 0.10f).toInt().coerceIn(2, h - 4)
+        val ySample1 = (coarseB - spanH * 0.10f).toInt().coerceIn(ySample0 + 4, h - 2)
+        val xSample0 = (coarseL + spanW * 0.10f).toInt().coerceIn(2, w - 4)
+        val xSample1 = (coarseR - spanW * 0.10f).toInt().coerceIn(xSample0 + 4, w - 2)
+
+        val leftPts = ArrayList<Pair<Float, Float>>(28)
+        val rightPts = ArrayList<Pair<Float, Float>>(28)
+        val runLen = 5
+        for (i in 0 until 28) {
+            val y = ySample0 + ((ySample1 - ySample0) * i) / 27
+            val rowOff = y * w
+            var foundL = -1
+            for (x in 0..(w - runLen).coerceAtLeast(0)) {
+                var pCnt = 0
+                for (k in 0 until runLen) if (isPaper[rowOff + x + k]) pCnt++
+                if (pCnt >= runLen - 1) {
+                    foundL = x
+                    break
+                }
+            }
+            if (foundL in 0..(w * 0.48f).toInt()) {
+                leftPts.add(foundL.toFloat() to y.toFloat())
+            }
+            var foundR = -1
+            for (x in (w - 1) downTo (runLen - 1).coerceAtMost(w - 1)) {
+                var pCnt = 0
+                for (k in 0 until runLen) if (isPaper[rowOff + x - k]) pCnt++
+                if (pCnt >= runLen - 1) {
+                    foundR = x + 1
+                    break
+                }
+            }
+            if (foundR >= (w * 0.52f).toInt()) {
+                rightPts.add(foundR.toFloat() to y.toFloat())
+            }
+        }
+
+        val topPts = ArrayList<Pair<Float, Float>>(28)
+        val botPts = ArrayList<Pair<Float, Float>>(28)
+        for (i in 0 until 28) {
+            val x = xSample0 + ((xSample1 - xSample0) * i) / 27
+            var foundT = -1
+            for (y in 0..(h - runLen).coerceAtLeast(0)) {
+                var pCnt = 0
+                for (k in 0 until runLen) if (isPaper[(y + k) * w + x]) pCnt++
+                if (pCnt >= runLen - 1) {
+                    foundT = y
+                    break
+                }
+            }
+            if (foundT in 0..(h * 0.48f).toInt()) {
+                topPts.add(x.toFloat() to foundT.toFloat())
+            }
+            var foundB = -1
+            for (y in (h - 1) downTo (runLen - 1).coerceAtMost(h - 1)) {
+                var pCnt = 0
+                for (k in 0 until runLen) if (isPaper[(y - k) * w + x]) pCnt++
+                if (pCnt >= runLen - 1) {
+                    foundB = y + 1
+                    break
+                }
+            }
+            if (foundB >= (h * 0.52f).toInt()) {
+                botPts.add(x.toFloat() to foundB.toFloat())
+            }
+        }
+
+        data class LineFit(val slope: Float, val intercept: Float)
+
+        // Fits dep = slope * indep + intercept robustly using RANSAC pair selection + inlier OLS
+        fun fitRobustEdge(pts: List<Pair<Float, Float>>, indepIsX: Boolean): LineFit? {
+            if (pts.size < 10) return null
+            var bestInliers = emptyList<Pair<Float, Float>>()
+            val step = if (pts.size > 18) 2 else 1
+            for (i in pts.indices step step) {
+                val p1 = pts[i]
+                val u1 = if (indepIsX) p1.first else p1.second
+                val v1 = if (indepIsX) p1.second else p1.first
+                for (j in (i + 2) until pts.size step step) {
+                    val p2 = pts[j]
+                    val u2 = if (indepIsX) p2.first else p2.second
+                    val v2 = if (indepIsX) p2.second else p2.first
+                    val du = u2 - u1
+                    if (abs(du) < 8f) continue
+                    val m = (v2 - v1) / du
+                    if (abs(m) > 0.42f) continue
+                    val c = v1 - m * u1
+                    val inliers = ArrayList<Pair<Float, Float>>(pts.size)
+                    for (p in pts) {
+                        val pu = if (indepIsX) p.first else p.second
+                        val pv = if (indepIsX) p.second else p.first
+                        if (abs(pv - (m * pu + c)) <= 2.6f) inliers.add(p)
+                    }
+                    if (inliers.size > bestInliers.size) bestInliers = inliers
+                }
+            }
+            if (bestInliers.size < (pts.size * 0.55f).toInt().coerceAtLeast(8)) return null
+            var sumU = 0.0
+            var sumV = 0.0
+            for (p in bestInliers) {
+                sumU += if (indepIsX) p.first else p.second
+                sumV += if (indepIsX) p.second else p.first
+            }
+            val meanU = sumU / bestInliers.size
+            val meanV = sumV / bestInliers.size
+            var num = 0.0
+            var den = 0.0
+            for (p in bestInliers) {
+                val du = (if (indepIsX) p.first else p.second) - meanU
+                val dv = (if (indepIsX) p.second else p.first) - meanV
+                num += du * dv
+                den += du * du
+            }
+            val m = if (den > 1e-3) (num / den).toFloat() else 0f
+            if (abs(m) > 0.42f) return null
+            val c = (meanV - m * meanU).toFloat()
+            return LineFit(m, c)
+        }
+
+        val leftInterior = leftPts.count { it.first >= 3f } >= (leftPts.size * 0.40f).toInt()
+        val rightInterior = rightPts.count { it.first <= w - 3f } >= (rightPts.size * 0.40f).toInt()
+        val topInterior = topPts.count { it.second >= 3f } >= (topPts.size * 0.40f).toInt()
+        val botInterior = botPts.count { it.second <= h - 3f } >= (botPts.size * 0.40f).toInt()
+
+        if (!leftInterior && !rightInterior && !topInterior && !botInterior) return null
+
+        val leftLine = if (leftInterior) (fitRobustEdge(leftPts, indepIsX = false) ?: return null) else LineFit(0f, 0f)
+        val rightLine = if (rightInterior) (fitRobustEdge(rightPts, indepIsX = false) ?: return null) else LineFit(0f, w.toFloat())
+        val topLine = if (topInterior) (fitRobustEdge(topPts, indepIsX = true) ?: return null) else LineFit(0f, 0f)
+        val botLine = if (botInterior) (fitRobustEdge(botPts, indepIsX = true) ?: return null) else LineFit(0f, h.toFloat())
+
+        // Intersect x = mx*y + cx and y = my*x + cy => x = (mx*cy + cx) / (1 - mx*my)
+        fun intersect(vert: LineFit, horiz: LineFit): Pair<Float, Float>? {
+            val denom = 1f - vert.slope * horiz.slope
+            if (abs(denom) < 0.25f) return null
+            val x = (vert.slope * horiz.intercept + vert.intercept) / denom
+            val y = horiz.slope * x + horiz.intercept
+            return x to y
+        }
+
+        val tl = intersect(leftLine, topLine) ?: return null
+        val tr = intersect(rightLine, topLine) ?: return null
+        val br = intersect(rightLine, botLine) ?: return null
+        val bl = intersect(leftLine, botLine) ?: return null
+
+        val marginTolX = w * 0.06f
+        val marginTolY = h * 0.06f
+        for ((px, py) in listOf(tl, tr, br, bl)) {
+            if (px < -marginTolX || px > w + marginTolX || py < -marginTolY || py > h + marginTolY) {
+                return null
+            }
+        }
+
+        val quad = NormalizedCropQuad(
+            tlX = (tl.first / w).coerceIn(0f, 1f),
+            tlY = (tl.second / h).coerceIn(0f, 1f),
+            trX = (tr.first / w).coerceIn(0f, 1f),
+            trY = (tr.second / h).coerceIn(0f, 1f),
+            brX = (br.first / w).coerceIn(0f, 1f),
+            brY = (br.second / h).coerceIn(0f, 1f),
+            blX = (bl.first / w).coerceIn(0f, 1f),
+            blY = (bl.second / h).coerceIn(0f, 1f)
+        )
+
+        if (quad.isFullFrame) return null
+        val topW = hypot((quad.trX - quad.tlX).toDouble(), (quad.trY - quad.tlY).toDouble()).toFloat()
+        val botW = hypot((quad.brX - quad.blX).toDouble(), (quad.brY - quad.blY).toDouble()).toFloat()
+        val leftH = hypot((quad.blX - quad.tlX).toDouble(), (quad.blY - quad.tlY).toDouble()).toFloat()
+        val rightH = hypot((quad.brX - quad.trX).toDouble(), (quad.brY - quad.trY).toDouble()).toFloat()
+        if (minOf(topW, botW, leftH, rightH) < 0.34f) return null
+        if (quad.tlX >= quad.trX - 0.25f || quad.blX >= quad.brX - 0.25f) return null
+        if (quad.tlY >= quad.blY - 0.25f || quad.trY >= quad.brY - 0.25f) return null
+
+        val maxInset = maxOf(
+            quad.tlX, quad.tlY,
+            1f - quad.trX, quad.trY,
+            1f - quad.brX, 1f - quad.brY,
+            quad.blX, 1f - quad.blY
+        )
+        if (maxInset < 0.02f) return null
+        return quad
+    }
+
+    /**
+     * Multi-cue (luminance + RGB chroma/tint distance + alpha mask) document boundary detector.
+     */
+    internal fun detectDocumentCropBoundsFromArgb(
+        pixels: IntArray?,
+        lum: IntArray,
+        w: Int,
+        h: Int,
+        padFrac: Float = 0.025f,
+        minPresence: Float = 0.44f
+    ): NormalizedCropBounds? {
+        val isPaper = buildPaperMask(pixels, lum, w, h) ?: return null
+
+        // Decoupled iterative axis scanning with 3-tap smoothing & sustained paper-run detection
         val midY0 = (h * 0.24f).toInt().coerceIn(0, h - 1)
         val midY1 = (h * 0.76f).toInt().coerceIn(midY0 + 1, h)
         val (l0, r0) = scanPaperAxisBounds(isRow = false, crossStart = midY0, crossEnd = midY1, axisSize = w, isPaper = isPaper, width = w, minPresence = minPresence)
@@ -953,9 +1487,10 @@ object VisionImageOptimizer {
             pixels = pixels,
             w = w,
             h = h,
-            blackFloor = 0.34f,
-            paperCeiling = 0.92f,
-            gamma = 2.05
+            blackFloor = 0.41f,
+            paperCeiling = 0.90f,
+            gamma = 2.35,
+            shoulderPullPct = 38
         )
     }
 
@@ -964,9 +1499,10 @@ object VisionImageOptimizer {
             pixels = pixels,
             w = w,
             h = h,
-            blackFloor = 0.42f,
-            paperCeiling = 0.90f,
-            gamma = 2.55
+            blackFloor = 0.47f,
+            paperCeiling = 0.89f,
+            gamma = 2.75,
+            shoulderPullPct = 46
         )
     }
 
@@ -976,7 +1512,8 @@ object VisionImageOptimizer {
         h: Int,
         blackFloor: Float,
         paperCeiling: Float,
-        gamma: Double
+        gamma: Double,
+        shoulderPullPct: Int
     ) {
         if (w <= 0 || h <= 0 || pixels.size < w * h) return
         val pixelCount = w * h
@@ -1022,19 +1559,18 @@ object VisionImageOptimizer {
                     }
                     y += sampleStep
                 }
-                // Estimate local paper whiteness from the ~88th percentile pixel luminance
-                // (avoids single specular highlights while completely ignoring dark pen ink)
-                val targetRank = (count * 0.88f).toInt().coerceIn(1, count.coerceAtLeast(1))
+                // Estimate local paper whiteness from ~85th percentile pixel luminance
+                val targetRank = (count * 0.85f).toInt().coerceIn(1, count.coerceAtLeast(1))
                 var acc = 0
-                var p88 = 220
+                var p85 = 220
                 for (v in 0..255) {
                     acc += hist[v]
                     if (acc >= targetRank) {
-                        p88 = v
+                        p85 = v
                         break
                     }
                 }
-                rawGrid[by * gridW + bx] = p88.toFloat().coerceAtLeast(48f)
+                rawGrid[by * gridW + bx] = p85.toFloat().coerceAtLeast(48f)
             }
         }
 
@@ -1087,15 +1623,30 @@ object VisionImageOptimizer {
 
                 val idx = rowOffset + x
                 val cur = inkVal[idx]
-                // Edge-aware crispness boost: restores blurred 1-2px pen strokes & small Bangla glyphs
                 val xL = (x - 1).coerceAtLeast(0)
                 val xR = (x + 1).coerceAtMost(w - 1)
-                val avg4 = (inkVal[rowUp + x] + inkVal[rowDn + x] + inkVal[rowOffset + xL] + inkVal[rowOffset + xR]) shr 2
-                val edgeDiff = cur - avg4
-                val crispVal = if (abs(edgeDiff) >= 8) {
-                    (cur + ((edgeDiff * 45) / 100)).coerceIn(0, 255)
-                } else {
-                    cur
+                val nU = inkVal[rowUp + x]
+                val nD = inkVal[rowDn + x]
+                val nL = inkVal[rowOffset + xL]
+                val nR = inkVal[rowOffset + xR]
+                val min4 = minOf(nU, nD, nL, nR)
+                val avg4 = (nU + nD + nL + nR) shr 2
+
+                // Ink-thickness preservation: reinforce antialiased stroke shoulders touching dark ink
+                // while keeping bright white interior counters/loops open and halo-free.
+                val inkTrigger = (localBg * 0.56f).toInt()
+                val shoulderCeiling = (localBg * 0.73f).toInt()
+                val crispVal = when {
+                    min4 < inkTrigger && cur < shoulderCeiling && cur > min4 -> {
+                        (cur - (((cur - min4) * shoulderPullPct) / 100)).coerceIn(0, 255)
+                    }
+                    cur < avg4 - 6 -> {
+                        (cur + (((cur - avg4) * 42) / 100)).coerceIn(0, 255)
+                    }
+                    cur >= shoulderCeiling && cur > avg4 + 10 -> {
+                        (cur + (((cur - avg4) * 25) / 100)).coerceIn(0, 255)
+                    }
+                    else -> cur
                 }
 
                 val ratioIdx = ((crispVal / localBg) * 255f).toInt().coerceIn(0, 255)

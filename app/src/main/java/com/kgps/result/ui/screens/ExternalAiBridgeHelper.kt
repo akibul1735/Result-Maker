@@ -10,6 +10,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.core.content.FileProvider
 import com.kgps.result.Repo
 import com.kgps.result.ai.NormalizedCropBounds
+import com.kgps.result.ai.NormalizedCropQuad
 import com.kgps.result.ai.VisionFilterMode
 import com.kgps.result.ai.VisionImageOptimizer
 import com.kgps.result.bn
@@ -296,17 +297,43 @@ object ExternalAiBridgeHelper {
         bottomFrac: Float,
         filterMode: VisionFilterMode,
         thumbMaxDim: Int = 360
+    ): EditedShareSheetImage? = transformQuadMasterInCache(
+        context = context,
+        masterCachePath = masterCachePath,
+        rotate90Steps = rotate90Steps,
+        straightenDegrees = straightenDegrees,
+        cropQuad = NormalizedCropQuad(
+            tlX = leftFrac,
+            tlY = topFrac,
+            trX = rightFrac,
+            trY = topFrac,
+            brX = rightFrac,
+            brY = bottomFrac,
+            blX = leftFrac,
+            blY = bottomFrac
+        ),
+        filterMode = filterMode,
+        thumbMaxDim = thumbMaxDim
+    )
+
+    fun transformQuadMasterInCache(
+        context: Context,
+        masterCachePath: String,
+        rotate90Steps: Int,
+        straightenDegrees: Float,
+        cropQuad: NormalizedCropQuad,
+        filterMode: VisionFilterMode,
+        thumbMaxDim: Int = 360
     ): EditedShareSheetImage? {
         if (masterCachePath.isBlank()) return null
         val file = File(masterCachePath)
         if (!file.exists()) return null
         val master = android.graphics.BitmapFactory.decodeFile(file.absolutePath) ?: return null
-        val bounds = NormalizedCropBounds(leftFrac, topFrac, rightFrac, bottomFrac)
-        val transformed = VisionImageOptimizer.transformBitmap(
+        val transformed = VisionImageOptimizer.transformQuadBitmap(
             src = master,
             rotate90Steps = rotate90Steps,
             straightenDegrees = straightenDegrees,
-            cropBounds = bounds
+            cropQuad = cropQuad
         )
         if (transformed !== master && !master.isRecycled) master.recycle()
         val finalMasterPath = if (transformed !== master) {

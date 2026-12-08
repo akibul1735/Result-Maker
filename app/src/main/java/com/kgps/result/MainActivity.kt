@@ -2697,6 +2697,7 @@ private fun WorkspaceAssistantSection(
         onRotateImage = vm::rotateMarksheetImage90,
         onCropImage = vm::cropMarksheetImage,
         onApplyFullImageEdit = vm::applyMarksheetImageTransform,
+        onApplyQuadImageEdit = vm::applyMarksheetImageQuadTransform,
         onRestoreOriginalImage = vm::restoreOriginalMarksheetImage,
         onAnalyzeImage = vm::analyzeSelectedMarksheet,
         onApplyExtracted = { ext -> vm.applyExtractedMarksheet(ext) },

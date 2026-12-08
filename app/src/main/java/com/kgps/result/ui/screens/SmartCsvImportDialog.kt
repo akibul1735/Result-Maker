@@ -78,6 +78,7 @@ import com.kgps.result.Repo
 import com.kgps.result.Settings
 import com.kgps.result.Student
 import com.kgps.result.ai.MlKitDocumentScannerHelper
+import com.kgps.result.ai.NormalizedCropQuad
 import com.kgps.result.ai.SheetQrScanner
 import com.kgps.result.ai.SheetScanDetection
 import com.kgps.result.ai.VisionFilterMode
@@ -364,14 +365,11 @@ fun SmartCsvImportDialog(
         }
     }
 
-    fun applyFullEditPhoto(
+    fun applyQuadEditPhoto(
         photoId: String,
         rotate90Steps: Int,
         straightenDegrees: Float,
-        leftFrac: Float,
-        topFrac: Float,
-        rightFrac: Float,
-        bottomFrac: Float,
+        cropQuad: NormalizedCropQuad,
         nextFilterMode: VisionFilterMode
     ) {
         val target = attachedPhotos.find { it.id == photoId } ?: return
@@ -385,15 +383,12 @@ fun SmartCsvImportDialog(
             isScanningSheet = true
             try {
                 val edited = withContext(Dispatchers.IO) {
-                    ExternalAiBridgeHelper.transformMasterInCache(
+                    ExternalAiBridgeHelper.transformQuadMasterInCache(
                         context = ctx,
                         masterCachePath = target.masterCachePath,
                         rotate90Steps = rotate90Steps,
                         straightenDegrees = straightenDegrees,
-                        leftFrac = leftFrac,
-                        topFrac = topFrac,
-                        rightFrac = rightFrac,
-                        bottomFrac = bottomFrac,
+                        cropQuad = cropQuad,
                         filterMode = nextFilterMode
                     )
                 } ?: return@launch
@@ -405,7 +400,7 @@ fun SmartCsvImportDialog(
                     val srcLabel = target.qrSourceLabel ?: det.sourceLabelBn.takeIf { it.isNotBlank() }
                     val didGeometryChange = rotate90Steps % 4 != 0 ||
                         kotlin.math.abs(straightenDegrees) > 0.1f ||
-                        leftFrac > 0.01f || topFrac > 0.01f || rightFrac < 0.99f || bottomFrac < 0.99f
+                        !cropQuad.isFullFrame
                     attachedPhotos = attachedPhotos.map { p ->
                         if (p.id == photoId) {
                             val oldThumb = p.thumbnail
@@ -1364,8 +1359,8 @@ fun SmartCsvImportDialog(
                 initialFilterMode = filterMode,
                 onRotate90 = { rotatePhoto(targetCropId) },
                 onRestoreOriginal = { restorePhoto(targetCropId) },
-                onApplyFullEdit = { rot90, deg, l, t, r, b, nextMode ->
-                    applyFullEditPhoto(targetCropId, rot90, deg, l, t, r, b, nextMode)
+                onApplyQuadEdit = { rot90, deg, quad, nextMode ->
+                    applyQuadEditPhoto(targetCropId, rot90, deg, quad, nextMode)
                 },
                 onDismiss = { closeCropDialog() }
             )

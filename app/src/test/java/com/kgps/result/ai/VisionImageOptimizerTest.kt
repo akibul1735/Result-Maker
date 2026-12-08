@@ -310,4 +310,135 @@ class VisionImageOptimizerTest {
         assertTrue("Real pen core should map to jet black (<= 10), got $core", core <= 10)
         assertTrue("Antialiased stroke shoulder must remain dark (<= 85) to keep stroke thickness, got $shoulder", shoulder <= 85)
     }
+
+    @Test
+    fun `detectDocumentQuadFromArgb recovers angled trapezoidal paper corners over desk`() {
+        val w = 240
+        val h = 280
+        val px = IntArray(w * h)
+        val lum = IntArray(w * h)
+
+        // Trapezoidal bright sheet:
+        // Top edge tapers from (36, 28) to (204, 42)
+        // Bottom edge flares from (18, 250) to (222, 238)
+        for (y in 0 until h) {
+            val yt = ((y - 28f) / 222f).coerceIn(0f, 1f)
+            val leftEdge = 36f + (18f - 36f) * yt
+            val rightEdge = 204f + (222f - 204f) * yt
+            for (x in 0 until w) {
+                val xt = ((x - 24f) / 192f).coerceIn(0f, 1f)
+                val topEdge = 28f + (42f - 28f) * xt
+                val botEdge = 250f + (238f - 250f) * xt
+                val onPaper = x >= leftEdge && x <= rightEdge && y >= topEdge && y <= botEdge
+                val r = if (onPaper) 232 else 150
+                val g = if (onPaper) 230 else 108
+                val b = if (onPaper) 225 else 72
+                px[y * w + x] = argb(r, g, b)
+                lum[y * w + x] = (77 * r + 150 * g + 29 * b) shr 8
+            }
+        }
+
+        val quad = VisionImageOptimizer.detectDocumentQuadFromArgb(px, lum, w, h)
+        assertTrue("Expected trapezoidal 4-corner quad to be detected", quad != null)
+        val q = quad!!
+        assertTrue("Expected top-left X near 36/240 (0.10..0.20), got ${q.tlX}", q.tlX in 0.10f..0.20f)
+        assertTrue("Expected bottom-left X wider than top-left X", q.blX < q.tlX - 0.03f)
+        assertTrue("Expected top-right Y noticeably lower than top-left Y", q.trY > q.tlY + 0.025f)
+        assertTrue("Expected bottom-right X wider than top-right X", q.brX > q.trX + 0.03f)
+    }
+
+    @Test
+    fun `detectDocumentCropBoundsFromArgb rejects cool-tinted desk while keeping neutral shadow`() {
+        val w = 180
+        val h = 220
+        val px = IntArray(w * h)
+        val lum = IntArray(w * h)
+        for (y in 0 until h) {
+            for (x in 0 until w) {
+                val onPaper = x in 18 until 162 && y in 22 until 198
+                // Cool blue-gray slate desk (chroma ~20, tint diff >= 18) surrounding white paper
+                val r = if (onPaper) 228 else 155
+                val g = if (onPaper) 226 else 166
+                val b = if (onPaper) 222 else 182
+                px[y * w + x] = argb(r, g, b)
+                lum[y * w + x] = (77 * r + 150 * g + 29 * b) shr 8
+            }
+        }
+        val bounds = VisionImageOptimizer.detectDocumentCropBoundsFromArgb(px, lum, w, h)
+        assertTrue("Cool-tinted slate desk should be trimmed cleanly", bounds != null)
+        assertTrue("Left border trimmed inward", bounds!!.leftFrac in 0.04f..0.14f)
+        assertTrue("Right border trimmed inward", bounds.rightFrac in 0.86f..0.96f)
+    }
+
+    @Test
+    fun `findInscribedOpaqueBounds eliminates transparent corner wedges after rotation`() {
+        val w = 200
+        val h = 240
+        val cx = w / 2.0
+        val cy = h / 2.0
+        val rad = Math.toRadians(-7.0)
+        val cosA = kotlin.math.cos(rad)
+        val sinA = kotlin.math.sin(rad)
+        val pixels = IntArray(w * h)
+
+        // Simulate a 170x210 sheet rotated 7 degrees into a 200x240 transparent canvas
+        for (y in 0 until h) {
+            for (x in 0 until w) {
+                val ox = (x - cx) * cosA - (y - cy) * sinA + 85.0
+                val oy = (x - cx) * sinA + (y - cy) * cosA + 105.0
+                val inside = ox >= 0.0 && ox < 170.0 && oy >= 0.0 && oy < 210.0
+                pixels[y * w + x] = if (inside) argb(240, 240, 240, 255) else argb(0, 0, 0, 0)
+            }
+        }
+
+        val bounds = VisionImageOptimizer.findInscribedOpaqueBounds(pixels, w, h)
+        assertTrue("Expected inscribed opaque rectangle to be found", bounds != null)
+        val b = bounds!!
+        val x0 = kotlin.math.ceil((b.leftFrac * w).toDouble()).toInt()
+        val y0 = kotlin.math.ceil((b.topFrac * h).toDouble()).toInt()
+        val x1 = kotlin.math.floor((b.rightFrac * w).toDouble()).toInt() - 1
+        val y1 = kotlin.math.floor((b.bottomFrac * h).toDouble()).toInt() - 1
+
+        assertTrue("Inscribed box should retain substantial width (> 0.65)", b.rightFrac - b.leftFrac > 0.65f)
+        assertTrue("Inscribed box should retain substantial height (> 0.65)", b.bottomFrac - b.topFrac > 0.65f)
+        for ((tx, ty) in listOf(x0 to y0, x1 to y0, x0 to y1, x1 to y1)) {
+            val alpha = (pixels[ty * w + tx] ushr 24) and 0xFF
+            assertTrue("Corner ($tx,$ty) inside inscribed bounds must be 100% opaque, got alpha=$alpha", alpha == 255)
+        }
+    }
+
+    @Test
+    fun `enhanceDocumentArgbPixelsInPlace keeps printed stroke thick and white loop counters open`() {
+        val w = 120
+        val h = 100
+        val pixels = IntArray(w * h) { argb(228, 226, 222) }
+
+        // Draw a small Bengali-like box glyph outline around a 3px-wide bright white counter (x=54..56, y=44..46)
+        // Outer shoulders at distance 1px have antialiased lum ~136; solid core lum ~52
+        for (y in 40..50) {
+            for (x in 50..60) {
+                val onStroke = (y in 41..42 || y in 48..49 || x in 51..52 || x in 58..59) &&
+                    x in 51..59 && y in 41..49
+                val inCounter = x in 54..56 && y in 44..46
+                val isShoulder = !onStroke && !inCounter && x in 50..60 && y in 40..50 &&
+                    (y == 43 || y == 47 || x == 53 || x == 57)
+                pixels[y * w + x] = when {
+                    onStroke -> argb(52, 52, 56)
+                    isShoulder -> argb(136, 136, 140)
+                    inCounter -> argb(218, 216, 212) // light gray anti-ringed white hole inside glyph
+                    else -> argb(228, 226, 222)
+                }
+            }
+        }
+
+        VisionImageOptimizer.enhanceDocumentArgbPixelsInPlace(pixels, w, h)
+
+        val strokeCore = channel(pixels[41 * w + 55])
+        val shoulder = channel(pixels[43 * w + 55])
+        val loopCenter = channel(pixels[45 * w + 55])
+
+        assertTrue("Printed black core should be jet black (<= 10), got $strokeCore", strokeCore <= 10)
+        assertTrue("Printed stroke shoulder should stay dark (<= 85) preserving stroke thickness, got $shoulder", shoulder <= 85)
+        assertTrue("Interior white character loop must stay open/bright (>= 225), got $loopCenter", loopCenter >= 225)
+    }
 }

@@ -29,6 +29,7 @@ import com.kgps.result.ai.ModelRateUsageSnapshot
 import com.kgps.result.ai.MultiPageScanQueue
 import com.kgps.result.ai.MultiScanProgressState
 import com.kgps.result.ai.NormalizedCropBounds
+import com.kgps.result.ai.NormalizedCropQuad
 import com.kgps.result.ai.PlaceholderAiRepository
 import com.kgps.result.ai.PreparedImageStats
 import com.kgps.result.ai.QueuedPageStatus
@@ -3697,6 +3698,29 @@ class ResultMakerViewModel(
         bottomFrac: Float,
         filterMode: VisionFilterMode
     ) {
+        applyMarksheetImageQuadTransform(
+            rotate90Steps = rotate90Steps,
+            straightenDegrees = straightenDegrees,
+            cropQuad = NormalizedCropQuad(
+                tlX = leftFrac,
+                tlY = topFrac,
+                trX = rightFrac,
+                trY = topFrac,
+                brX = rightFrac,
+                brY = bottomFrac,
+                blX = leftFrac,
+                blY = bottomFrac
+            ),
+            filterMode = filterMode
+        )
+    }
+
+    fun applyMarksheetImageQuadTransform(
+        rotate90Steps: Int,
+        straightenDegrees: Float,
+        cropQuad: NormalizedCropQuad,
+        filterMode: VisionFilterMode
+    ) {
         val currentMaster = activeMasterBitmap ?: _aiState.value.selectedImageBitmap ?: return
         val focusId = _aiState.value.activePageId
         val filterChanged = filterMode != _aiState.value.filterMode
@@ -3705,12 +3729,11 @@ class ResultMakerViewModel(
         }
         viewModelScope.launch {
             val (transformedMaster, displayBmp, stats, detection, thumb, savedPath) = withContext(Dispatchers.Default) {
-                val bounds = NormalizedCropBounds(leftFrac, topFrac, rightFrac, bottomFrac)
-                val transformed = VisionImageOptimizer.transformBitmap(
+                val transformed = VisionImageOptimizer.transformQuadBitmap(
                     src = currentMaster,
                     rotate90Steps = rotate90Steps,
                     straightenDegrees = straightenDegrees,
-                    cropBounds = bounds
+                    cropQuad = cropQuad
                 )
                 val disp = VisionImageOptimizer.buildFilteredBitmap(transformed, filterMode, 2048)
                 val st = VisionImageOptimizer.computeStatsOnly(transformed, filterMode)
