@@ -330,7 +330,12 @@ fun BlankSheetPdfScreen(
         append(activePage?.subjectTitleBn?.ifBlank { selectedSubjectLabel } ?: selectedSubjectLabel)
         append(" · ")
         if (config.rowFitMode == BlankSheetRowFitMode.AUTO_FIT_PAGES) {
-            append("${bn(config.autoFitPageCount.coerceIn(1, 20).toString())} পেজ ফিট")
+            val activeFitClasses = when {
+                config.selectedClasses.isNotEmpty() -> config.resolvedClasses(allowedClasses)
+                config.selectedClass != null -> listOf(config.selectedClass!!)
+                else -> allowedClasses.filter { cls -> students.any { it.cls == cls } }.ifEmpty { allowedClasses }
+            }
+            append(config.autoFitSummaryBn(activeFitClasses))
         } else {
             append("${bn(config.rowsPerPage.toString())} সারি/পেজ")
         }

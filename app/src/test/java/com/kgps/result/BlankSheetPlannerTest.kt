@@ -510,4 +510,51 @@ class BlankSheetPlannerTest {
         assertEquals(5, fivePagePages.size)
         assertEquals(listOf(8, 8, 7, 7, 7), fivePagePages.map { it.rows.size })
     }
+
+    @Test
+    fun perClassAutoFitPagesAndSmartSuggestionWorkTogether() {
+        val c1Students = (1..45).map { r -> Student(id = "c1-$r", cls = 1, roll = r, name = "প্রথম $r") }
+        val c5Students = (1..80).map { r -> Student(id = "c5-$r", cls = 5, roll = r, name = "পঞ্চম $r") }
+        val all = c1Students + c5Students
+
+        val baseConfig = BlankSheetConfig(
+            selectedClasses = listOf(1, 5),
+            subjectKey = "BAN",
+            rowFitMode = BlankSheetRowFitMode.AUTO_FIT_PAGES,
+            autoFitPageCount = 2,
+            autoFitPagesByClass = mapOf(5 to 3)
+        )
+        assertEquals(2, baseConfig.effectiveAutoFitPagesFor(1))
+        assertEquals(3, baseConfig.effectiveAutoFitPagesFor(5))
+
+        val pages = BlankSheetPlanner.buildPages(
+            students = all,
+            settings = Settings(),
+            config = baseConfig,
+            allowedClassIds = listOf(1, 5)
+        )
+        val c1Pages = pages.filter { it.cls == 1 }
+        val c5Pages = pages.filter { it.cls == 5 }
+        assertEquals(2, c1Pages.size)
+        assertEquals(listOf(23, 22), c1Pages.map { it.rows.size })
+        assertTrue(c1Pages.all { it.classTotalPages == 2 })
+        assertEquals(3, c5Pages.size)
+        assertEquals(listOf(27, 27, 26), c5Pages.map { it.rows.size })
+        assertTrue(c5Pages.all { it.classTotalPages == 3 })
+
+        // Smart suggestion picks 2 pages for Class 1 (45) and 3 pages for Class 5 (80) in Portrait A4
+        val (suggestedBase, suggestedOverrides) = BlankSheetPlanner.suggestAutoFitPagesByClass(
+            students = all,
+            config = baseConfig.copy(autoFitPagesByClass = emptyMap()),
+            activeClasses = listOf(1, 5)
+        )
+        assertEquals(2, suggestedBase)
+        assertEquals(mapOf(5 to 3), suggestedOverrides)
+
+        // JSON serialization round-trip preserves autoFitPagesByClass
+        val json = BlankSheetLocalStore.encodeConfigJson(baseConfig)
+        val restored = BlankSheetLocalStore.decodeConfigJson(json, BlankSheetConfig())
+        assertEquals(2, restored.autoFitPageCount)
+        assertEquals(mapOf(5 to 3), restored.autoFitPagesByClass)
+    }
 }

@@ -184,6 +184,7 @@ internal fun BlankSheetUnifiedSettingsPanel(
             config = config,
             students = students,
             settings = settings,
+            allowedClasses = allowedClasses,
             onUpdateConfig = onUpdateConfig,
             onResetPageIndex = onResetPageIndex
         )
@@ -599,34 +600,74 @@ private fun BlankSheetPaperAndRowsCompact(
     config: BlankSheetConfig,
     students: List<Student>,
     settings: Settings,
+    allowedClasses: List<Int>,
     onUpdateConfig: (BlankSheetConfig) -> Unit,
     onResetPageIndex: () -> Unit
 ) {
     var rowsMenuOpen by remember { mutableStateOf(false) }
     var customPageFitMenuOpen by remember { mutableStateOf(false) }
-    var customPageFitOpen by remember(config.autoFitPageCount) {
-        mutableStateOf(config.autoFitPageCount > 3)
+    var openClassFitMenuFor by remember { mutableStateOf<Int?>(null) }
+
+    val activeFitClasses = remember(config.selectedClasses, config.selectedClass, allowedClasses, students) {
+        when {
+            config.selectedClasses.isNotEmpty() -> config.resolvedClasses(allowedClasses)
+            config.selectedClass != null -> listOf(config.selectedClass)
+            else -> allowedClasses.filter { cls -> students.any { it.cls == cls } }.ifEmpty { allowedClasses }
+        }
+    }
+    val singleClassTarget = config.primarySelectedClass
+    val currentFitCount = remember(config.autoFitPageCount, config.autoFitPagesByClass, singleClassTarget) {
+        if (singleClassTarget != null) {
+            config.effectiveAutoFitPagesFor(singleClassTarget)
+        } else {
+            config.autoFitPageCount.coerceIn(1, 20)
+        }
+    }
+    var customPageFitOpen by remember(currentFitCount) {
+        mutableStateOf(currentFitCount > 3)
     }
 
-    val previewSplitHint = remember(config, students, settings) {
+    val previewSplitHint = remember(config, students, settings, activeFitClasses, currentFitCount) {
         if (config.rowFitMode != BlankSheetRowFitMode.AUTO_FIT_PAGES) return@remember null
-        val targetPages = config.autoFitPageCount.coerceIn(1, 20)
         val selCls = config.primarySelectedClass
         when {
-            config.selectedClasses.size > 1 ->
-                "নির্বাচিত ${bn(config.selectedClasses.size.toString())} শ্রেণির প্রতিটি ${bn(targetPages.toString())} পেজে সমান ভাগ"
+            activeFitClasses.size > 1 -> {
+                val hasOverrides = activeFitClasses.map { config.effectiveAutoFitPagesFor(it) }.distinct().size > 1
+                if (hasOverrides) {
+                    val details = activeFitClasses.joinToString(", ") { cls ->
+                        val p = config.effectiveAutoFitPagesFor(cls)
+                        val totalRows = students.count { it.cls == cls } + config.extraBlankRowsPerClass.coerceIn(0, 20)
+                        if (totalRows <= 0) {
+                            "${classShortBn(cls, settings)}:${bn(p.toString())}প"
+                        } else {
+                            val dummy = List(totalRows) { BlankSheetRow("", "", true) }
+                            val (_, chunks) = BlankSheetPlanner.partitionBalancedPages(dummy, p, fillRemaining = false)
+                            val perPage = chunks.joinToString("+") { bn(it.size.toString()) }
+                            "${classShortBn(cls, settings)}(${bn(p.toString())}প·$perPage)"
+                        }
+                    }
+                    "ভিন্ন পেজ: $details"
+                } else {
+                    val scopeLabel = if (config.selectedClasses.size > 1) {
+                        "নির্বাচিত ${bn(activeFitClasses.size.toString())} শ্রেণির প্রতিটি"
+                    } else {
+                        "সব শ্রেণির প্রতিটি সমানভাবে"
+                    }
+                    "$scopeLabel ${bn(currentFitCount.toString())} পেজে ভাগ"
+                }
+            }
             selCls == null ->
-                "সব শ্রেণির প্রতিটি সমানভাবে ${bn(targetPages.toString())} পেজে ভাগ"
+                "সব শ্রেণির প্রতিটি সমানভাবে ${bn(currentFitCount.toString())} পেজে ভাগ"
             else -> {
                 val stuCount = students.count { it.cls == selCls }
                 val totalRows = stuCount + config.extraBlankRowsPerClass.coerceIn(0, 20)
                 if (totalRows <= 0) {
-                    "${classShortBn(selCls, settings)}: ${bn(targetPages.toString())} পেজে ফাঁকা ফর্ম"
+                    "${classShortBn(selCls, settings)}: ${bn(currentFitCount.toString())} পেজে ফাঁকা ফর্ম"
                 } else {
                     val dummyRows = List(totalRows) { BlankSheetRow("", "", true) }
                     val (_, chunks) = BlankSheetPlanner.partitionBalancedPages(
                         rows = dummyRows,
-                        targetPages = targetPages,
+                        targetPages = currentFitCount,
                         fillRemaining = false
                     )
                     val breakdown = chunks.joinToString("+") { bn(it.size.toString()) }
@@ -767,7 +808,22 @@ private fun BlankSheetPaperAndRowsCompact(
             }
         }
     } else {
-        val currentFitCount = config.autoFitPageCount.coerceIn(1, 20)
+        fun applyDefaultOrSingleFitCount(nextCount: Int) {
+            val clean = nextCount.coerceIn(1, 20)
+            val updatedOverrides = if (singleClassTarget != null) {
+                config.autoFitPagesByClass - singleClassTarget
+            } else {
+                config.autoFitPagesByClass
+            }
+            onUpdateConfig(
+                config.copy(
+                    autoFitPageCount = clean,
+                    autoFitPagesByClass = updatedOverrides
+                )
+            )
+            onResetPageIndex()
+        }
+
         val isCustomSelected = customPageFitOpen || currentFitCount > 3
         val selectedFitChip = if (isCustomSelected) -1 else currentFitCount
         AdmitSegmentedOptionBar(
@@ -782,13 +838,13 @@ private fun BlankSheetPaperAndRowsCompact(
                 if (pagesTarget == -1) {
                     customPageFitOpen = true
                     if (currentFitCount <= 3) {
-                        onUpdateConfig(config.copy(autoFitPageCount = 4))
+                        applyDefaultOrSingleFitCount(4)
+                    } else {
+                        onResetPageIndex()
                     }
-                    onResetPageIndex()
                 } else {
                     customPageFitOpen = false
-                    onUpdateConfig(config.copy(autoFitPageCount = pagesTarget))
-                    onResetPageIndex()
+                    applyDefaultOrSingleFitCount(pagesTarget)
                 }
             },
             useLightActivePill = true,
@@ -813,12 +869,7 @@ private fun BlankSheetPaperAndRowsCompact(
                         modifier = Modifier.weight(1f)
                     )
                     Surface(
-                        onClick = {
-                            onUpdateConfig(
-                                config.copy(autoFitPageCount = (currentFitCount - 1).coerceAtLeast(1))
-                            )
-                            onResetPageIndex()
-                        },
+                        onClick = { applyDefaultOrSingleFitCount(currentFitCount - 1) },
                         shape = RoundedCornerShape(6.dp),
                         color = SlateBg,
                         border = BorderStroke(1.dp, SlateOutline),
@@ -870,20 +921,14 @@ private fun BlankSheetPaperAndRowsCompact(
                                     onClick = {
                                         customPageFitMenuOpen = false
                                         customPageFitOpen = count > 3
-                                        onUpdateConfig(config.copy(autoFitPageCount = count))
-                                        onResetPageIndex()
+                                        applyDefaultOrSingleFitCount(count)
                                     }
                                 )
                             }
                         }
                     }
                     Surface(
-                        onClick = {
-                            onUpdateConfig(
-                                config.copy(autoFitPageCount = (currentFitCount + 1).coerceAtMost(20))
-                            )
-                            onResetPageIndex()
-                        },
+                        onClick = { applyDefaultOrSingleFitCount(currentFitCount + 1) },
                         shape = RoundedCornerShape(6.dp),
                         color = SlateBg,
                         border = BorderStroke(1.dp, SlateOutline),
@@ -891,6 +936,182 @@ private fun BlankSheetPaperAndRowsCompact(
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(Icons.Rounded.Add, contentDescription = "পেজ বাড়ান", modifier = Modifier.size(15.dp), tint = SlateText)
+                        }
+                    }
+                }
+            }
+        }
+        if (activeFitClasses.size > 1) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = "ভিন্ন পেজ:",
+                    fontSize = 9.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = SlateMuted,
+                    modifier = Modifier.padding(end = 2.dp)
+                )
+                Surface(
+                    onClick = {
+                        val (baseCount, overrides) = BlankSheetPlanner.suggestAutoFitPagesByClass(
+                            students = students,
+                            config = config,
+                            activeClasses = activeFitClasses
+                        )
+                        customPageFitOpen = baseCount > 3
+                        onUpdateConfig(
+                            config.copy(
+                                autoFitPageCount = baseCount,
+                                autoFitPagesByClass = overrides
+                            )
+                        )
+                        onResetPageIndex()
+                    },
+                    shape = RoundedCornerShape(6.dp),
+                    color = TealSoft,
+                    border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.45f)),
+                    modifier = Modifier.heightIn(min = 26.dp).testTag("blank_autofit_smart_per_class_btn")
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+                    ) {
+                        Icon(
+                            Icons.Rounded.Tune,
+                            contentDescription = "প্রতি শ্রেণিতে স্মার্ট পেজ ফিট",
+                            tint = TealDark,
+                            modifier = Modifier.size(12.dp)
+                        )
+                        Text(
+                            "স্মার্ট ফিট",
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = TealDark,
+                            maxLines = 1
+                        )
+                    }
+                }
+                activeFitClasses.forEach { cls ->
+                    val effPages = config.effectiveAutoFitPagesFor(cls)
+                    val isOverridden = cls in config.autoFitPagesByClass &&
+                        config.autoFitPagesByClass[cls] != config.autoFitPageCount.coerceIn(1, 20)
+                    Box {
+                        Surface(
+                            onClick = { openClassFitMenuFor = cls },
+                            shape = RoundedCornerShape(6.dp),
+                            color = if (isOverridden) TealPrimary else SlateBg,
+                            border = BorderStroke(1.dp, if (isOverridden) TealPrimary else SlateOutline),
+                            modifier = Modifier.heightIn(min = 26.dp).testTag("blank_class_fit_chip_$cls")
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(start = 6.dp, top = 3.dp, end = 3.dp, bottom = 3.dp)
+                            ) {
+                                Text(
+                                    "${classShortBn(cls, settings)}·${bn(effPages.toString())}প",
+                                    fontSize = 9.5.sp,
+                                    fontWeight = if (isOverridden) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (isOverridden) Color.White else SlateText,
+                                    maxLines = 1
+                                )
+                                Icon(
+                                    Icons.Rounded.ArrowDropDown,
+                                    contentDescription = "${classShortBn(cls, settings)} পেজ নির্বাচন",
+                                    tint = if (isOverridden) Color.White else SlateMuted,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                            }
+                        }
+                        DropdownMenu(
+                            expanded = openClassFitMenuFor == cls,
+                            onDismissRequest = { openClassFitMenuFor = null }
+                        ) {
+                            val totalRows = students.count { it.cls == cls } + config.extraBlankRowsPerClass.coerceIn(0, 20)
+                            val defPages = config.autoFitPageCount.coerceIn(1, 20)
+                            DropdownMenuItem(
+                                modifier = Modifier.background(if (cls !in config.autoFitPagesByClass) TealContainer else Color.Transparent),
+                                text = {
+                                    Text(
+                                        "${classShortBn(cls, settings)}: ডিফল্ট (${bn(defPages.toString())} পেজ)",
+                                        fontWeight = if (cls !in config.autoFitPagesByClass) FontWeight.Bold else FontWeight.Normal,
+                                        color = if (cls !in config.autoFitPagesByClass) TealDark else SlateText
+                                    )
+                                },
+                                onClick = {
+                                    openClassFitMenuFor = null
+                                    onUpdateConfig(config.copy(autoFitPagesByClass = config.autoFitPagesByClass - cls))
+                                    onResetPageIndex()
+                                }
+                            )
+                            HorizontalDivider()
+                            listOf(1, 2, 3, 4, 5, 6, 8, 10).forEach { p ->
+                                val isSel = effPages == p && cls in config.autoFitPagesByClass
+                                val breakdown = if (totalRows > 0) {
+                                    val dummy = List(totalRows) { BlankSheetRow("", "", true) }
+                                    val (_, chunks) = BlankSheetPlanner.partitionBalancedPages(dummy, p, fillRemaining = false)
+                                    " (${chunks.joinToString("+") { bn(it.size.toString()) }})"
+                                } else {
+                                    ""
+                                }
+                                DropdownMenuItem(
+                                    modifier = Modifier.background(if (isSel) TealContainer else Color.Transparent),
+                                    text = {
+                                        Text(
+                                            "${bn(p.toString())} পেজ$breakdown",
+                                            fontWeight = if (isSel) FontWeight.Bold else FontWeight.Normal,
+                                            color = if (isSel) TealDark else SlateText
+                                        )
+                                    },
+                                    onClick = {
+                                        openClassFitMenuFor = null
+                                        val nextMap = if (p == defPages) {
+                                            config.autoFitPagesByClass - cls
+                                        } else {
+                                            config.autoFitPagesByClass + (cls to p)
+                                        }
+                                        onUpdateConfig(config.copy(autoFitPagesByClass = nextMap))
+                                        onResetPageIndex()
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+                if (config.autoFitPagesByClass.isNotEmpty()) {
+                    Surface(
+                        onClick = {
+                            onUpdateConfig(config.copy(autoFitPagesByClass = emptyMap()))
+                            onResetPageIndex()
+                        },
+                        shape = RoundedCornerShape(6.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, SlateOutline),
+                        modifier = Modifier.heightIn(min = 26.dp).testTag("blank_autofit_clear_overrides_btn")
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+                        ) {
+                            Icon(
+                                Icons.Rounded.RestartAlt,
+                                contentDescription = "সব শ্রেণি একই পেজ",
+                                tint = SlateMuted,
+                                modifier = Modifier.size(12.dp)
+                            )
+                            Text(
+                                "একই",
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = SlateMuted,
+                                maxLines = 1
+                            )
                         }
                     }
                 }
@@ -2140,7 +2361,7 @@ private fun BlankSheetPresetsAndColumnsCompact(
     if (showSavePresetDialog) {
         val activeTarget = savedCustomPresets.find { it.id == activeCustomPresetId }
         val pageFitSummary = if (config.rowFitMode == BlankSheetRowFitMode.AUTO_FIT_PAGES) {
-            "${bn(config.autoFitPageCount.coerceIn(1, 20).toString())} পেজ ফিট"
+            config.autoFitSummaryBn()
         } else {
             "${bn(config.rowsPerPage.toString())} সারি/পেজ"
         }

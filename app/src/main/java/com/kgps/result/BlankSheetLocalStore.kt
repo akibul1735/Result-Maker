@@ -40,6 +40,11 @@ object BlankSheetLocalStore {
                 if (v.isNotBlank()) put(m.toString(), v)
             }
         }
+        val fitPagesObj = JSONObject().apply {
+            cfg.autoFitPagesByClass.forEach { (clsId, pages) ->
+                put(clsId.toString(), pages.coerceIn(1, 20))
+            }
+        }
         return JSONObject().apply {
             if (cfg.subjectKey != null) put("subjectKey", cfg.subjectKey) else put("subjectKeyIsNull", true)
             put("customSubjectTitle", cfg.customSubjectTitle)
@@ -49,6 +54,7 @@ object BlankSheetLocalStore {
             put("rowsPerPage", cfg.rowsPerPage)
             put("rowFitMode", cfg.rowFitMode.name)
             put("autoFitPageCount", cfg.autoFitPageCount.coerceIn(1, 20))
+            put("autoFitPagesByClass", fitPagesObj)
             put("orientation", cfg.orientation.name)
             put("numeralStyle", cfg.numeralStyle.name)
             put("autoFillRollAndName", cfg.autoFillRollAndName)
@@ -159,6 +165,16 @@ object BlankSheetLocalStore {
                     if (mInt in 1..12 && v.isNotBlank()) monthWdMap[mInt] = v
                 }
             }
+            val fitPagesMap = mutableMapOf<Int, Int>()
+            o.optJSONObject("autoFitPagesByClass")?.let { fObj ->
+                val keys = fObj.keys()
+                while (keys.hasNext()) {
+                    val kStr = keys.next()
+                    val clsId = kStr.toIntOrNull() ?: continue
+                    val pages = fObj.optInt(kStr, -1)
+                    if (pages in 1..20) fitPagesMap[clsId] = pages
+                }
+            }
             val subjectKey = if (o.optBoolean("subjectKeyIsNull", false)) {
                 null
             } else {
@@ -174,6 +190,7 @@ object BlankSheetLocalStore {
                 rowFitMode = runCatching { BlankSheetRowFitMode.valueOf(o.optString("rowFitMode")) }
                     .getOrDefault(fallback.rowFitMode),
                 autoFitPageCount = o.optInt("autoFitPageCount", fallback.autoFitPageCount).coerceIn(1, 20),
+                autoFitPagesByClass = fitPagesMap.ifEmpty { fallback.autoFitPagesByClass },
                 orientation = runCatching { BlankSheetOrientation.valueOf(o.optString("orientation")) }
                     .getOrDefault(fallback.orientation),
                 numeralStyle = runCatching { BlankNumeralStyle.valueOf(o.optString("numeralStyle")) }

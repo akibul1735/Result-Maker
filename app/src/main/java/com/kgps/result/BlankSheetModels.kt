@@ -743,6 +743,7 @@ data class BlankSheetConfig(
     val bottomCodeStyle: BlankBottomCodeStyle = BlankBottomCodeStyle.THIN_QR,
     val rowFitMode: BlankSheetRowFitMode = BlankSheetRowFitMode.FIXED_ROWS,
     val autoFitPageCount: Int = 2,
+    val autoFitPagesByClass: Map<Int, Int> = emptyMap(),
     val hideTermInHeader: Boolean = false,
     val monthlyWorkingDays: Map<Int, String> = emptyMap()
 ) {
@@ -752,6 +753,26 @@ data class BlankSheetConfig(
             selectedClasses.size > 1 -> null
             else -> selectedClass
         }
+
+    fun effectiveAutoFitPagesFor(cls: Int): Int =
+        (autoFitPagesByClass[cls] ?: autoFitPageCount).coerceIn(1, 20)
+
+    fun autoFitSummaryBn(activeClasses: List<Int> = emptyList()): String {
+        val singleCls = primarySelectedClass
+        if (singleCls != null) {
+            return "${bn(effectiveAutoFitPagesFor(singleCls).toString())} পেজ ফিট"
+        }
+        val counts = if (activeClasses.isNotEmpty()) {
+            activeClasses.map { effectiveAutoFitPagesFor(it) }
+        } else {
+            (listOf(autoFitPageCount.coerceIn(1, 20)) + autoFitPagesByClass.values.map { it.coerceIn(1, 20) })
+        }.distinct().sorted()
+        return if (counts.size > 1) {
+            "${bn(counts.first().toString())}–${bn(counts.last().toString())} পেজ ফিট"
+        } else {
+            "${bn((counts.firstOrNull() ?: autoFitPageCount.coerceIn(1, 20)).toString())} পেজ ফিট"
+        }
+    }
 
     fun resolvedClasses(allowedClassIds: List<Int>): List<Int> = when {
         selectedClasses.isNotEmpty() -> {
@@ -918,14 +939,15 @@ object BlankSheetPlanner {
             val classPerPage: Int
             val chunks: List<List<BlankSheetRow>>
             if (config.rowFitMode == BlankSheetRowFitMode.AUTO_FIT_PAGES) {
+                val classTargetPages = config.effectiveAutoFitPagesFor(cls)
                 if (mappedRows.isEmpty()) {
-                    repeat(fixedPerPage * autoTargetPages) {
+                    repeat(fixedPerPage * classTargetPages) {
                         mappedRows.add(BlankSheetRow(rollText = "", nameText = "", isStudentRow = false))
                     }
                 }
                 val (balancedCap, balancedChunks) = partitionBalancedPages(
                     rows = mappedRows,
-                    targetPages = autoTargetPages,
+                    targetPages = classTargetPages,
                     fillRemaining = config.fillRemainingPageRows
                 )
                 classPerPage = balancedCap
@@ -1079,5 +1101,37 @@ object BlankSheetPlanner {
             pages.add(slice)
         }
         return maxPageSize to pages
+    }
+
+    /**
+     * প্রতিটি শ্রেণির শিক্ষার্থী সংখ্যার ওপর ভিত্তি করে আরামদায়ক পেজ সংখ্যা (১..২০) নির্ধারণ করে:
+     * খাড়া A4-এ সর্বোচ্চ ~৩০ সারি/পেজ এবং আড়াআড়ি A4-এ ~২০ সারি/পেজ ধরে সমানভাবে ভাগ করে।
+     */
+    fun suggestAutoFitPagesByClass(
+        students: List<Student>,
+        config: BlankSheetConfig,
+        activeClasses: List<Int>
+    ): Pair<Int, Map<Int, Int>> {
+        if (activeClasses.isEmpty()) return config.autoFitPageCount.coerceIn(1, 20) to emptyMap()
+        val comfortablePerPage = if (config.orientation == BlankSheetOrientation.LANDSCAPE) 20 else 30
+        val extraBlank = config.extraBlankRowsPerClass.coerceIn(0, 20)
+        val perClass = activeClasses.associateWith { cls ->
+            val totalRows = students.count { it.cls == cls } + extraBlank
+            if (totalRows <= 0) {
+                1
+            } else {
+                ((totalRows + comfortablePerPage - 1) / comfortablePerPage).coerceIn(1, 20)
+            }
+        }
+        val modeCount = perClass.values
+            .groupingBy { it }
+            .eachCount()
+            .entries
+            .sortedWith(compareByDescending<Map.Entry<Int, Int>> { it.value }.thenBy { it.key })
+            .firstOrNull()
+            ?.key
+            ?: config.autoFitPageCount.coerceIn(1, 20)
+        val overrides = perClass.filterValues { it != modeCount }
+        return modeCount to overrides
     }
 }
