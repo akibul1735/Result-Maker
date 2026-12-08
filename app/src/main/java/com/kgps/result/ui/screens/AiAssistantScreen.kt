@@ -337,6 +337,10 @@ fun AiAssistantScreen(
         autoFilledFromScan = true
     }
 
+    LaunchedEffect(Unit) {
+        MlKitDocumentScannerHelper.prewarmScanner(context)
+    }
+
     val photoPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickMultipleVisualMedia(MultiPageScanQueue.MAX_QUEUED_PAGES)
     ) { uris ->

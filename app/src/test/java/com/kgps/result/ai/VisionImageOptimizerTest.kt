@@ -264,6 +264,50 @@ class VisionImageOptimizerTest {
         val shadowBounds = VisionImageOptimizer.detectDocumentCropBoundsFromArgb(shadowPx, shadowLum, w, h)
         assertEquals("Soft hand shadow corner should not trigger false inward crop", null, shadowBounds)
     }
+
+    @Test
+    fun `estimateDocumentSkewDegrees detects gentle 1_4 degree tilt on single-pixel table rules`() {
+        val w = 360
+        val h = 280
+        val angleDeg = 1.4
+        val slope = kotlin.math.tan(Math.toRadians(angleDeg))
+        val lum = IntArray(w * h) { 236 }
+
+        // Draw strictly 1px-thick horizontal rules across the page (previously cancelled by central diff!)
+        for (baseY in listOf(42, 74, 106, 138, 170, 202, 234)) {
+            for (x in 30 until 330) {
+                val y = kotlin.math.round(baseY + (x - w / 2.0) * slope).toInt()
+                if (y in 2 until h - 2) {
+                    lum[y * w + x] = 48
+                }
+            }
+        }
+
+        val corr = VisionImageOptimizer.estimateDocumentSkewDegrees(lum, w, h)
+        assertTrue("Expected fine 1px-line corrective angle around -1.4 deg, got $corr", corr in -2.1f..-0.8f)
+    }
+
+    @Test
+    fun `enhanceDocumentArgbPixelsInPlace keeps pen core jet black and preserves stroke shoulder thickness`() {
+        val w = 120
+        val h = 100
+        val pixels = IntArray(w * h) { argb(226, 224, 220) }
+
+        // Simulate realistic blurred 3px camera stroke: shoulder (y=40,42) + ink core (y=41)
+        for (x in 30..85) {
+            pixels[40 * w + x] = argb(128, 130, 140) // antialiased outer edge shoulder
+            pixels[41 * w + x] = argb(76, 80, 96)    // real ballpoint ink core
+            pixels[42 * w + x] = argb(128, 130, 140)
+        }
+
+        VisionImageOptimizer.enhanceDocumentArgbPixelsInPlace(pixels, w, h)
+
+        val paper = channel(pixels[15 * w + 50])
+        val core = channel(pixels[41 * w + 55])
+        val shoulder = channel(pixels[40 * w + 55])
+
+        assertTrue("Paper should remain clean white (>= 248), got $paper", paper >= 248)
+        assertTrue("Real pen core should map to jet black (<= 10), got $core", core <= 10)
+        assertTrue("Antialiased stroke shoulder must remain dark (<= 85) to keep stroke thickness, got $shoulder", shoulder <= 85)
+    }
 }
-
-

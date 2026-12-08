@@ -212,6 +212,7 @@ fun SmartCsvImportDialog(
 
     LaunchedEffect(Unit) {
         refreshClipboardDetection()
+        MlKitDocumentScannerHelper.prewarmScanner(ctx)
     }
 
     fun removePhoto(photoId: String) {
@@ -306,7 +307,7 @@ fun SmartCsvImportDialog(
                     }
                     val cropPreview = if (cropTargetPhotoId == photoId) {
                         withContext(Dispatchers.Default) {
-                            VisionImageOptimizer.scaleDownIfNeeded(edited.decodedMasterForQr, 1600)
+                            VisionImageOptimizer.scaleDownIfNeeded(edited.decodedMasterForQr, 2048)
                         }
                     } else null
                     val hasQr = target.hasQrMatch || det.detectedCount > 0
@@ -352,7 +353,7 @@ fun SmartCsvImportDialog(
             val preview = withContext(Dispatchers.IO) {
                 val master = ExternalAiBridgeHelper.decodeMasterBitmapForEdit(target.masterCachePath)
                     ?: return@withContext null
-                val scaled = VisionImageOptimizer.scaleDownIfNeeded(master, 1600)
+                val scaled = VisionImageOptimizer.scaleDownIfNeeded(master, 2048)
                 if (scaled !== master && !master.isRecycled) master.recycle()
                 scaled
             } ?: return@launch
@@ -479,7 +480,7 @@ fun SmartCsvImportDialog(
                     withContext(Dispatchers.IO) {
                         val orig = ExternalAiBridgeHelper.decodeMasterBitmapForEdit(target.originalCachePath)
                             ?: return@withContext null
-                        val scaled = VisionImageOptimizer.scaleDownIfNeeded(orig, 1600)
+                        val scaled = VisionImageOptimizer.scaleDownIfNeeded(orig, 2048)
                         if (scaled !== orig && !orig.isRecycled) orig.recycle()
                         scaled
                     }

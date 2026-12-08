@@ -3487,8 +3487,8 @@ class ResultMakerViewModel(
                 activeMasterBitmap = firstMasterForFocus
                 originalMarksheetBitmap = firstOriginalForFocus ?: firstMasterForFocus
                 val (displayBmp, masterPreview, stats) = withContext(Dispatchers.Default) {
-                    val disp = VisionImageOptimizer.buildFilteredBitmap(firstMasterForFocus, filterMode, 1600)
-                    val rawPrev = if (filterMode == VisionFilterMode.ORIGINAL) disp else VisionImageOptimizer.scaleDownIfNeeded(firstMasterForFocus, 1600)
+                    val disp = VisionImageOptimizer.buildFilteredBitmap(firstMasterForFocus, filterMode, 2048)
+                    val rawPrev = if (filterMode == VisionFilterMode.ORIGINAL) disp else VisionImageOptimizer.scaleDownIfNeeded(firstMasterForFocus, 2048)
                     val st = VisionImageOptimizer.computeStatsOnly(firstMasterForFocus, filterMode)
                     Triple(disp, rawPrev, st)
                 }
@@ -3541,8 +3541,8 @@ class ResultMakerViewModel(
                 withContext(Dispatchers.IO) { MultiPageScanQueue.decodeCachedBitmap(page.originalCachePath) } ?: loaded
             } else loaded
             val (displayBmp, masterPreview, stats) = withContext(Dispatchers.Default) {
-                val disp = VisionImageOptimizer.buildFilteredBitmap(loaded, filterMode, 1600)
-                val rawPrev = if (filterMode == VisionFilterMode.ORIGINAL) disp else VisionImageOptimizer.scaleDownIfNeeded(loaded, 1600)
+                val disp = VisionImageOptimizer.buildFilteredBitmap(loaded, filterMode, 2048)
+                val rawPrev = if (filterMode == VisionFilterMode.ORIGINAL) disp else VisionImageOptimizer.scaleDownIfNeeded(loaded, 2048)
                 val st = VisionImageOptimizer.computeStatsOnly(loaded, filterMode)
                 Triple(disp, rawPrev, st)
             }
@@ -3606,8 +3606,8 @@ class ResultMakerViewModel(
         val master = activeMasterBitmap ?: _aiState.value.selectedImageBitmap ?: return
         viewModelScope.launch {
             val (displayBmp, masterPreview, stats) = withContext(Dispatchers.Default) {
-                val disp = VisionImageOptimizer.buildFilteredBitmap(master, mode, 1600)
-                val rawPrev = if (mode == VisionFilterMode.ORIGINAL) disp else VisionImageOptimizer.scaleDownIfNeeded(master, 1600)
+                val disp = VisionImageOptimizer.buildFilteredBitmap(master, mode, 2048)
+                val rawPrev = if (mode == VisionFilterMode.ORIGINAL) disp else VisionImageOptimizer.scaleDownIfNeeded(master, 2048)
                 val st = VisionImageOptimizer.computeStatsOnly(master, mode)
                 Triple(disp, rawPrev, st)
             }
@@ -3650,7 +3650,7 @@ class ResultMakerViewModel(
         viewModelScope.launch {
             val (rotatedMaster, displayBmp, stats, detection, thumb, savedPath) = withContext(Dispatchers.Default) {
                 val r = VisionImageOptimizer.rotate90Clockwise(currentMaster)
-                val disp = VisionImageOptimizer.buildFilteredBitmap(r, filterMode, 1600)
+                val disp = VisionImageOptimizer.buildFilteredBitmap(r, filterMode, 2048)
                 val st = VisionImageOptimizer.computeStatsOnly(r, filterMode)
                 val det = SheetQrScanner.decodeAllFromBitmap(r)
                 val th = MultiPageScanQueue.buildThumbnail(r, filterMode)
@@ -3705,7 +3705,7 @@ class ResultMakerViewModel(
                     straightenDegrees = straightenDegrees,
                     cropBounds = bounds
                 )
-                val disp = VisionImageOptimizer.buildFilteredBitmap(transformed, filterMode, 1600)
+                val disp = VisionImageOptimizer.buildFilteredBitmap(transformed, filterMode, 2048)
                 val st = VisionImageOptimizer.computeStatsOnly(transformed, filterMode)
                 val det = SheetQrScanner.decodeAllFromBitmap(transformed)
                 val th = MultiPageScanQueue.buildThumbnail(transformed, filterMode)
@@ -3793,7 +3793,7 @@ class ResultMakerViewModel(
             activeMasterBitmap = orig
             originalMarksheetBitmap = orig
             val (displayBmp, stats, detection, thumb) = withContext(Dispatchers.Default) {
-                val disp = VisionImageOptimizer.buildFilteredBitmap(orig, resetFilter, 1600)
+                val disp = VisionImageOptimizer.buildFilteredBitmap(orig, resetFilter, 2048)
                 val st = VisionImageOptimizer.computeStatsOnly(orig, resetFilter)
                 val det = SheetQrScanner.decodeAllFromBitmap(orig)
                 val th = MultiPageScanQueue.buildThumbnail(orig, resetFilter)
@@ -3976,7 +3976,7 @@ class ResultMakerViewModel(
         val needsOnlineFetch = offlineMeta == null && tid != null && cachedMeta == null && schoolId.isNotEmpty()
 
         val refreshedCropSrc = activeMasterBitmap?.let { master ->
-            VisionImageOptimizer.scaleDownIfNeeded(master, 1600)
+            VisionImageOptimizer.scaleDownIfNeeded(master, 2048)
         } ?: targetBmp
 
         _aiState.update {

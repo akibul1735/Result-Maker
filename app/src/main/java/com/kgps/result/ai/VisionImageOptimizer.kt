@@ -88,11 +88,11 @@ data class PreparedVisionImage(
 
 object VisionImageOptimizer {
 
-    private const val TARGET_MAX_LONGEST_PX = 1800
-    private const val FALLBACK_MAX_LONGEST_PX = 1440
-    private const val SOFT_MAX_BYTES = 480_000
-    private const val HARD_MAX_BYTES = 640_000
-    private const val RESCALE_TRIGGER_BYTES = 750_000
+    private const val TARGET_MAX_LONGEST_PX = 2048
+    private const val FALLBACK_MAX_LONGEST_PX = 1600
+    private const val SOFT_MAX_BYTES = 560_000
+    private const val HARD_MAX_BYTES = 780_000
+    private const val RESCALE_TRIGGER_BYTES = 920_000
 
     /**
      * গ্যালারি, ফটো-পিকার বা ক্যামেরা URI থেকে নিরাপদে Bitmap ডিকোড করে:
@@ -422,14 +422,14 @@ object VisionImageOptimizer {
             }
         }
 
-        // Pass 2: Deskew strictly on the isolated paper region using 480px proxy
-        val proxySkew = scaleDownIfNeeded(working, 480)
+        // Pass 2: Deskew strictly on the isolated paper region using 360px proxy at 1px step
+        val proxySkew = scaleDownIfNeeded(working, 360)
         val (_, lumSkew, pwS, phS) = extractArgbAndLumProxy(proxySkew)
         if (proxySkew !== working && !proxySkew.isRecycled) proxySkew.recycle()
 
         val detectedSkew = estimateDocumentSkewDegrees(lumSkew, pwS, phS)
         var appliedSkew = 0f
-        if (abs(detectedSkew) >= 0.7f) {
+        if (abs(detectedSkew) >= 0.6f) {
             val rotatedExpanded = rotateFineAngleTransparentExpand(working, detectedSkew)
             if (rotatedExpanded !== working) {
                 if (working !== src && !working.isRecycled) working.recycle()
@@ -438,13 +438,20 @@ object VisionImageOptimizer {
             }
         }
 
-        // Pass 3: Tight final border cleanup (removes transparent rotation wedges + remaining borders)
+        // Pass 3: Tight final border cleanup (removes rotation wedges + diagonal/stacked background slivers)
         val proxy2 = scaleDownIfNeeded(working, 360)
         val (px2, lum2, pw2, ph2) = extractArgbAndLumProxy(proxy2)
         if (proxy2 !== working && !proxy2.isRecycled) proxy2.recycle()
 
-        val tightPad = if (abs(appliedSkew) >= 0.7f) 0.012f else 0.018f
-        val tightBounds = detectDocumentCropBoundsFromArgb(px2, lum2, pw2, ph2, padFrac = tightPad)
+        val tightPad = 0.004f
+        val tightBounds = detectDocumentCropBoundsFromArgb(
+            pixels = px2,
+            lum = lum2,
+            w = pw2,
+            h = ph2,
+            padFrac = tightPad,
+            minPresence = 0.60f
+        )
         if (tightBounds != null && !tightBounds.isFullFrame) {
             val tightCropped = cropNormalized(
                 working,
@@ -460,7 +467,7 @@ object VisionImageOptimizer {
             }
         }
 
-        if (abs(appliedSkew) >= 0.7f) {
+        if (abs(appliedSkew) >= 0.6f) {
             val flattened = flattenTransparentPixelsIfNeeded(working)
             if (flattened !== working) {
                 if (working !== src && !working.isRecycled) working.recycle()
@@ -524,33 +531,35 @@ object VisionImageOptimizer {
         val yEnd = (h * 0.92f).toInt().coerceAtMost(h - 2)
         if (xEnd - xStart < 24 || yEnd - yStart < 24) return 0f
 
-        // Collect predominantly horizontal edges (table rules + text baselines; rejects vertical dividers)
-        val step = if (maxOf(w, h) >= 340) 2 else 1
-        val edgeXs = ArrayList<Float>(4096)
-        val edgeYs = ArrayList<Float>(4096)
-        val edgeWs = ArrayList<Float>(4096)
+        // Collect predominantly horizontal edges using 1px adjacent diffs (never cancels 1px lines)
+        val edgeXs = ArrayList<Float>(6144)
+        val edgeYs = ArrayList<Float>(6144)
+        val edgeWs = ArrayList<Float>(6144)
         val cx = w * 0.5f
         val cy = h * 0.5f
 
-        var y = yStart
-        while (y < yEnd) {
+        for (y in yStart until yEnd) {
             val rowAbove = (y - 1) * w
             val rowMid = y * w
             val rowBelow = (y + 1) * w
-            var x = xStart
-            while (x < xEnd) {
-                val dy = abs(lum[rowBelow + x] - lum[rowAbove + x])
-                if (dy >= 12) {
-                    val dx = abs(lum[rowMid + x + 1] - lum[rowMid + x - 1])
+            for (x in xStart until xEnd) {
+                val midLum = lum[rowMid + x]
+                val dy = maxOf(
+                    abs(midLum - lum[rowAbove + x]),
+                    abs(lum[rowBelow + x] - midLum)
+                )
+                if (dy >= 10) {
+                    val dx = maxOf(
+                        abs(midLum - lum[rowMid + x - 1]),
+                        abs(lum[rowMid + x + 1] - midLum)
+                    )
                     if (dy > dx * 1.15f) {
                         edgeXs.add(x - cx)
                         edgeYs.add(y - cy)
                         edgeWs.add(dy.coerceAtMost(96).toFloat())
                     }
                 }
-                x += step
             }
-            y += step
         }
 
         if (edgeXs.size < 40) return 0f
@@ -612,8 +621,8 @@ object VisionImageOptimizer {
             }
         }
 
-        if (abs(bestAngle) < 0.7f) return 0f
-        if (bestScore < zeroScore * 1.025) return 0f
+        if (abs(bestAngle) < 0.6f) return 0f
+        if (bestScore < zeroScore * 1.015) return 0f
         return bestAngle
     }
 
@@ -643,7 +652,8 @@ object VisionImageOptimizer {
         lum: IntArray,
         w: Int,
         h: Int,
-        padFrac: Float = 0.025f
+        padFrac: Float = 0.025f,
+        minPresence: Float = 0.44f
     ): NormalizedCropBounds? {
         if (w < 32 || h < 32 || lum.size < w * h) return null
         val useArgb = pixels != null && pixels.size >= w * h
@@ -737,11 +747,11 @@ object VisionImageOptimizer {
         }
 
         // 2. Classify each pixel as consistent with paper vs foreign background/desk/transparent wedge
-        val lumThreshold = (paperLum * 0.60f).toInt().coerceIn(72, 152)
+        val lumThreshold = (paperLum * 0.62f).toInt().coerceIn(72, 150)
         val isPaper = BooleanArray(w * h)
         if (useArgb) {
             val pxArr = pixels!!
-            val chromaCutoff = paperChroma + 24
+            val chromaCutoff = paperChroma + 22
             for (i in 0 until w * h) {
                 val c = pxArr[i]
                 if (((c ushr 24) and 0xFF) < 200) continue
@@ -752,7 +762,7 @@ object VisionImageOptimizer {
                 val chroma = maxOf(r, g, b) - minOf(r, g, b)
                 if (chroma >= chromaCutoff) {
                     val colorDist = (abs(r - paperR) + abs(g - paperG) + abs(b - paperB)) / 3
-                    if (colorDist >= 34) continue
+                    if (colorDist >= 32) continue
                 }
                 isPaper[i] = true
             }
@@ -765,22 +775,22 @@ object VisionImageOptimizer {
         // 3. Decoupled iterative axis scanning with 3-tap smoothing & sustained paper-run detection
         val midY0 = (h * 0.24f).toInt().coerceIn(0, h - 1)
         val midY1 = (h * 0.76f).toInt().coerceIn(midY0 + 1, h)
-        val (l0, r0) = scanPaperAxisBounds(isRow = false, crossStart = midY0, crossEnd = midY1, axisSize = w, isPaper = isPaper, width = w)
+        val (l0, r0) = scanPaperAxisBounds(isRow = false, crossStart = midY0, crossEnd = midY1, axisSize = w, isPaper = isPaper, width = w, minPresence = minPresence)
 
         val insetX0 = ((r0 - l0) * 0.04f).toInt()
         val scanX0 = (l0 + insetX0).coerceIn(0, w - 1)
         val scanX1 = (r0 + 1 - insetX0).coerceIn((scanX0 + 8).coerceAtMost(w), w)
-        val (t1, b1) = scanPaperAxisBounds(isRow = true, crossStart = scanX0, crossEnd = scanX1, axisSize = h, isPaper = isPaper, width = w)
+        val (t1, b1) = scanPaperAxisBounds(isRow = true, crossStart = scanX0, crossEnd = scanX1, axisSize = h, isPaper = isPaper, width = w, minPresence = minPresence)
 
         val insetY1 = ((b1 - t1) * 0.04f).toInt()
         val scanY0 = (t1 + insetY1).coerceIn(0, h - 1)
         val scanY1 = (b1 + 1 - insetY1).coerceIn((scanY0 + 8).coerceAtMost(h), h)
-        val (leftIdx, rightIdx) = scanPaperAxisBounds(isRow = false, crossStart = scanY0, crossEnd = scanY1, axisSize = w, isPaper = isPaper, width = w)
+        val (leftIdx, rightIdx) = scanPaperAxisBounds(isRow = false, crossStart = scanY0, crossEnd = scanY1, axisSize = w, isPaper = isPaper, width = w, minPresence = minPresence)
 
         val insetX2 = ((rightIdx - leftIdx) * 0.04f).toInt()
         val scanX2 = (leftIdx + insetX2).coerceIn(0, w - 1)
         val scanX3 = (rightIdx + 1 - insetX2).coerceIn((scanX2 + 8).coerceAtMost(w), w)
-        val (topIdx, botIdx) = scanPaperAxisBounds(isRow = true, crossStart = scanX2, crossEnd = scanX3, axisSize = h, isPaper = isPaper, width = w)
+        val (topIdx, botIdx) = scanPaperAxisBounds(isRow = true, crossStart = scanX2, crossEnd = scanX3, axisSize = h, isPaper = isPaper, width = w, minPresence = minPresence)
 
         val rawL = leftIdx.toFloat() / w
         val rawT = topIdx.toFloat() / h
@@ -813,7 +823,8 @@ object VisionImageOptimizer {
         crossEnd: Int,
         axisSize: Int,
         isPaper: BooleanArray,
-        width: Int
+        width: Int,
+        minPresence: Float = 0.44f
     ): Pair<Int, Int> {
         val span = (crossEnd - crossStart).coerceAtLeast(1).toFloat()
         val raw = FloatArray(axisSize)
@@ -850,7 +861,6 @@ object VisionImageOptimizer {
             sum / n
         }
 
-        val minPresence = 0.44f
         val runNeeded = (axisSize / 42).coerceIn(4, 10)
         val maxStart = (axisSize * 0.45f).toInt().coerceAtLeast(0)
         val minEnd = (axisSize * 0.55f).toInt().coerceAtMost(axisSize - 1)
@@ -943,9 +953,9 @@ object VisionImageOptimizer {
             pixels = pixels,
             w = w,
             h = h,
-            blackFloor = 0.12f,
-            paperCeiling = 0.88f,
-            gamma = 1.18
+            blackFloor = 0.34f,
+            paperCeiling = 0.92f,
+            gamma = 2.05
         )
     }
 
@@ -954,9 +964,9 @@ object VisionImageOptimizer {
             pixels = pixels,
             w = w,
             h = h,
-            blackFloor = 0.24f,
-            paperCeiling = 0.84f,
-            gamma = 1.85
+            blackFloor = 0.42f,
+            paperCeiling = 0.90f,
+            gamma = 2.55
         )
     }
 
@@ -972,15 +982,20 @@ object VisionImageOptimizer {
         val pixelCount = w * h
 
         val lum = IntArray(pixelCount)
+        val inkVal = IntArray(pixelCount)
         for (i in 0 until pixelCount) {
             val c = pixels[i]
             val r = (c ushr 16) and 0xFF
             val g = (c ushr 8) and 0xFF
             val b = c and 0xFF
-            lum[i] = (77 * r + 150 * g + 29 * b) shr 8
+            val yLum = (77 * r + 150 * g + 29 * b) shr 8
+            val minRgb = minOf(r, g, b)
+            lum[i] = yLum
+            // Preserve gray/neutral ink while darkening blue/colored ballpoint ink cleanly
+            inkVal[i] = (yLum * 2 + minRgb) / 3
         }
 
-        // Coarse grid (~48..72px blocks on 1800px image) to estimate local paper brightness
+        // Coarse grid (~48..72px blocks) to estimate local paper brightness
         val blockSize = (minOf(w, h) / 26).coerceIn(24, 72)
         val gridW = ((w + blockSize - 1) / blockSize).coerceAtLeast(1)
         val gridH = ((h + blockSize - 1) / blockSize).coerceAtLeast(1)
@@ -1051,6 +1066,8 @@ object VisionImageOptimizer {
             val gy1 = (gy0 + 1).coerceAtMost(gridH - 1)
             val ty = fy - gy0
             val rowOffset = y * w
+            val rowUp = (y - 1).coerceAtLeast(0) * w
+            val rowDn = (y + 1).coerceAtMost(h - 1) * w
             val gridRow0 = gy0 * gridW
             val gridRow1 = gy1 * gridW
 
@@ -1069,7 +1086,19 @@ object VisionImageOptimizer {
                 val localBg = (topBg + (botBg - topBg) * ty).coerceAtLeast(48f)
 
                 val idx = rowOffset + x
-                val ratioIdx = ((lum[idx] / localBg) * 255f).toInt().coerceIn(0, 255)
+                val cur = inkVal[idx]
+                // Edge-aware crispness boost: restores blurred 1-2px pen strokes & small Bangla glyphs
+                val xL = (x - 1).coerceAtLeast(0)
+                val xR = (x + 1).coerceAtMost(w - 1)
+                val avg4 = (inkVal[rowUp + x] + inkVal[rowDn + x] + inkVal[rowOffset + xL] + inkVal[rowOffset + xR]) shr 2
+                val edgeDiff = cur - avg4
+                val crispVal = if (abs(edgeDiff) >= 8) {
+                    (cur + ((edgeDiff * 45) / 100)).coerceIn(0, 255)
+                } else {
+                    cur
+                }
+
+                val ratioIdx = ((crispVal / localBg) * 255f).toInt().coerceIn(0, 255)
                 val v = toneLut[ratioIdx]
                 val alpha = pixels[idx] and (0xFF shl 24)
                 pixels[idx] = alpha or (v shl 16) or (v shl 8) or v
@@ -1189,15 +1218,15 @@ object VisionImageOptimizer {
             working = filtered
         }
 
-        var usedQuality = 86
+        var usedQuality = 90
         var jpegBytes = compressJpeg(working, usedQuality)
 
         if (jpegBytes.size > SOFT_MAX_BYTES) {
-            usedQuality = 82
+            usedQuality = 86
             jpegBytes = compressJpeg(working, usedQuality)
         }
         if (jpegBytes.size > HARD_MAX_BYTES) {
-            usedQuality = 78
+            usedQuality = 82
             jpegBytes = compressJpeg(working, usedQuality)
         }
         if (jpegBytes.size > RESCALE_TRIGGER_BYTES) {
@@ -1206,7 +1235,7 @@ object VisionImageOptimizer {
                 working.recycle()
             }
             working = rescaled
-            usedQuality = 82
+            usedQuality = 85
             jpegBytes = compressJpeg(working, usedQuality)
         }
 
