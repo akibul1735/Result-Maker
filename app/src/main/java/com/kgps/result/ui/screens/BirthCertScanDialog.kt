@@ -167,6 +167,13 @@ fun BirthCertScanDialog(
         cropQuad: NormalizedCropQuad,
         filterMode: VisionFilterMode
     ) -> Unit)? = null,
+    onApplyInitialQuadEdit: ((
+        rotate90Steps: Int,
+        straightenDegrees: Float,
+        cropQuad: NormalizedCropQuad,
+        filterMode: VisionFilterMode
+    ) -> Unit)? = onApplyQuadEdit,
+    onDismissInitialCrop: () -> Unit = {},
     onRestoreOriginal: () -> Unit = {},
     onRotateImage: () -> Unit,
     onClearImage: () -> Unit,
@@ -1423,25 +1430,55 @@ fun BirthCertScanDialog(
         )
     }
 
-    val cropTargetBitmap = state.cropSourceBitmap?.takeIf { !it.isRecycled }
-        ?: state.selectedBitmap?.takeIf { !it.isRecycled }
-    val applyQuad = onApplyQuadEdit
-    if (showCropDialog && cropTargetBitmap != null && applyQuad != null) {
-        ImageCropDialog(
-            bitmap = cropTargetBitmap,
-            canRestoreOriginal = state.hasOriginalBackup,
-            initialFilterMode = state.filterMode,
-            onRotate90 = onRotateImage,
-            onRestoreOriginal = {
-                onRestoreOriginal()
-                showCropDialog = false
-            },
-            onApplyQuadEdit = { rot90, deg, quad, nextMode ->
-                applyQuad(rot90, deg, quad, nextMode)
-                showCropDialog = false
-            },
-            onDismiss = { showCropDialog = false }
-        )
+    val initialCropBitmap = if (state.needsInitialGalleryCrop && !state.loadingImage) {
+        state.originalCropBitmap?.takeIf { !it.isRecycled }
+            ?: state.cropSourceBitmap?.takeIf { !it.isRecycled }
+            ?: state.selectedBitmap?.takeIf { !it.isRecycled }
+    } else null
+    val applyInitialQuad = onApplyInitialQuadEdit ?: onApplyQuadEdit
+    if (state.needsInitialGalleryCrop && initialCropBitmap != null && applyInitialQuad != null) {
+        androidx.compose.runtime.key(initialCropBitmap) {
+            ImageCropDialog(
+                bitmap = initialCropBitmap,
+                canRestoreOriginal = false,
+                initialFilterMode = state.filterMode,
+                autoDetectOnOpen = true,
+                titleOverride = "গ্যালারি ছবি ক্রপ (৪-কোণা মিলিয়ে নিন)",
+                onRotate90 = onRotateImage,
+                onRestoreOriginal = {
+                    onRestoreOriginal()
+                    onDismissInitialCrop()
+                },
+                onApplyQuadEdit = { rot90, deg, quad, nextMode ->
+                    applyInitialQuad(rot90, deg, quad, nextMode)
+                    showCropDialog = false
+                },
+                onDismiss = onDismissInitialCrop
+            )
+        }
+    } else {
+        val cropTargetBitmap = state.cropSourceBitmap?.takeIf { !it.isRecycled }
+            ?: state.selectedBitmap?.takeIf { !it.isRecycled }
+        val applyQuad = onApplyQuadEdit
+        if (showCropDialog && cropTargetBitmap != null && applyQuad != null) {
+            androidx.compose.runtime.key(cropTargetBitmap) {
+                ImageCropDialog(
+                    bitmap = cropTargetBitmap,
+                    canRestoreOriginal = state.hasOriginalBackup,
+                    initialFilterMode = state.filterMode,
+                    onRotate90 = onRotateImage,
+                    onRestoreOriginal = {
+                        onRestoreOriginal()
+                        showCropDialog = false
+                    },
+                    onApplyQuadEdit = { rot90, deg, quad, nextMode ->
+                        applyQuad(rot90, deg, quad, nextMode)
+                        showCropDialog = false
+                    },
+                    onDismiss = { showCropDialog = false }
+                )
+            }
+        }
     }
 }
 

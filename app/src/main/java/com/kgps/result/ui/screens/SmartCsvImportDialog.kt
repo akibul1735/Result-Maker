@@ -170,6 +170,11 @@ fun SmartCsvImportDialog(
     var cropTargetPhotoId by remember { mutableStateOf<String?>(null) }
     var zoomTargetPhotoId by remember { mutableStateOf<String?>(null) }
     var cropPreviewBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var cropFromOriginal by remember { mutableStateOf(false) }
+    var cropAutoDetectOnOpen by remember { mutableStateOf(false) }
+    var cropDialogTitle by remember { mutableStateOf<String?>(null) }
+    var pendingGalleryCropIds by remember { mutableStateOf<List<String>>(emptyList()) }
+    var pendingCropQueueTotal by remember { mutableStateOf(0) }
 
     // External AI Bridge state (Gemini / ChatGPT)
     var installedTargets by remember { mutableStateOf(ExternalAiBridgeHelper.detectInstalledTargets(ctx)) }
@@ -246,9 +251,16 @@ fun SmartCsvImportDialog(
         sharedWorkingDaysByTerm = parsedSheet.detectedWorkingDaysByTerm
     }
 
-    fun closeCropDialog() {
+    fun closeCropDialog(clearQueue: Boolean = false) {
         cropTargetPhotoId = null
         cropPreviewBitmap = null
+        cropFromOriginal = false
+        cropAutoDetectOnOpen = false
+        cropDialogTitle = null
+        if (clearQueue) {
+            pendingGalleryCropIds = emptyList()
+            pendingCropQueueTotal = 0
+        }
     }
 
     fun selectFilterMode(mode: VisionFilterMode) {
@@ -345,14 +357,24 @@ fun SmartCsvImportDialog(
         }
     }
 
-    fun openCropPhoto(photoId: String) {
+    fun openCropPhoto(
+        photoId: String,
+        useOriginal: Boolean = false,
+        autoDetect: Boolean = false,
+        title: String? = null
+    ) {
         val target = attachedPhotos.find { it.id == photoId } ?: return
-        if (target.masterCachePath.isBlank()) return
+        val decodePath = if (useOriginal && target.originalCachePath.isNotBlank()) {
+            target.originalCachePath
+        } else {
+            target.masterCachePath
+        }
+        if (decodePath.isBlank()) return
         selectedPhotoId = photoId
         scope.launch {
             try {
                 val preview = withContext(Dispatchers.IO) {
-                    val master = ExternalAiBridgeHelper.decodeMasterBitmapForEdit(target.masterCachePath)
+                    val master = ExternalAiBridgeHelper.decodeMasterBitmapForEdit(decodePath)
                         ?: return@withContext null
                     val scaled = VisionImageOptimizer.scaleDownIfNeeded(master, 2048)
                     if (scaled !== master && !master.isRecycled) master.recycle()
@@ -364,6 +386,9 @@ fun SmartCsvImportDialog(
                 if (!preview.isRecycled) {
                     cropTargetPhotoId = photoId
                     cropPreviewBitmap = preview
+                    cropFromOriginal = useOriginal && target.originalCachePath.isNotBlank()
+                    cropAutoDetectOnOpen = autoDetect
+                    cropDialogTitle = title
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -381,8 +406,20 @@ fun SmartCsvImportDialog(
         nextFilterMode: VisionFilterMode
     ) {
         val target = attachedPhotos.find { it.id == photoId } ?: return
+        val wasCropFromOriginal = cropFromOriginal
+        val remainingAfterThis = pendingGalleryCropIds.filterNot { it == photoId }
+        val totalQueue = pendingCropQueueTotal.coerceAtLeast(remainingAfterThis.size + 1)
+        pendingGalleryCropIds = remainingAfterThis
+        if (remainingAfterThis.isEmpty()) {
+            pendingCropQueueTotal = 0
+        }
         closeCropDialog()
-        if (target.masterCachePath.isBlank()) return
+        val sourceCachePath = if (wasCropFromOriginal && target.originalCachePath.isNotBlank()) {
+            target.originalCachePath
+        } else {
+            target.masterCachePath
+        }
+        if (sourceCachePath.isBlank()) return
         val filterChanged = nextFilterMode != filterMode
         if (filterChanged) {
             filterMode = nextFilterMode
@@ -393,7 +430,7 @@ fun SmartCsvImportDialog(
                 val edited = withContext(Dispatchers.IO) {
                     ExternalAiBridgeHelper.transformQuadMasterInCache(
                         context = ctx,
-                        masterCachePath = target.masterCachePath,
+                        masterCachePath = sourceCachePath,
                         rotate90Steps = rotate90Steps,
                         straightenDegrees = straightenDegrees,
                         cropQuad = cropQuad,
@@ -416,7 +453,8 @@ fun SmartCsvImportDialog(
                                 shareUri = edited.shareUri,
                                 thumbnail = edited.thumbnail,
                                 masterCachePath = edited.masterCachePath,
-                                hasEditBackup = p.hasEditBackup || didGeometryChange,
+                                hasEditBackup = if (wasCropFromOriginal) didGeometryChange else (p.hasEditBackup || didGeometryChange),
+                                autoCleaned = if (wasCropFromOriginal) didGeometryChange else p.autoCleaned,
                                 hasQrMatch = hasQr,
                                 qrSourceLabel = srcLabel
                             )
@@ -450,6 +488,16 @@ fun SmartCsvImportDialog(
                             } else p
                         }
                     }
+                }
+                val nextQueueId = remainingAfterThis.firstOrNull()
+                if (nextQueueId != null) {
+                    val currentNumber = (totalQueue - remainingAfterThis.size + 1).coerceIn(1, totalQueue)
+                    openCropPhoto(
+                        photoId = nextQueueId,
+                        useOriginal = true,
+                        autoDetect = true,
+                        title = "গ্যালারি ছবি ক্রপ (${bn(currentNumber.toString())}/${bn(totalQueue.toString())})"
+                    )
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -659,6 +707,23 @@ fun SmartCsvImportDialog(
                     else -> "${bn(newPhotos.size.toString())}টি ছবি যুক্ত হয়েছে (QR না থাকলে নিচ থেকে শ্রেণি-বিষয় ঠিক করুন)$limitNote"
                 }
                 runCatching { Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show() }
+                if (!fromDocumentScanner && newPhotos.isNotEmpty()) {
+                    val queueIds = newPhotos.map { it.id }
+                    pendingGalleryCropIds = queueIds
+                    pendingCropQueueTotal = queueIds.size
+                    val firstId = queueIds.first()
+                    val firstTitle = if (queueIds.size > 1) {
+                        "গ্যালারি ছবি ক্রপ (${bn("1")}/${bn(queueIds.size.toString())})"
+                    } else {
+                        "গ্যালারি ছবি ক্রপ (৪-কোণা মিলিয়ে নিন)"
+                    }
+                    openCropPhoto(
+                        photoId = firstId,
+                        useOriginal = true,
+                        autoDetect = true,
+                        title = firstTitle
+                    )
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Throwable) {
@@ -1468,17 +1533,21 @@ fun SmartCsvImportDialog(
         val targetCropBmp = cropPreviewBitmap?.takeIf { !it.isRecycled }
         if (targetCropId != null && targetCropBmp != null) {
             val targetPhoto = attachedPhotos.find { it.id == targetCropId }
-            ImageCropDialog(
-                bitmap = targetCropBmp,
-                canRestoreOriginal = targetPhoto?.hasEditBackup == true,
-                initialFilterMode = filterMode,
-                onRotate90 = { rotatePhoto(targetCropId) },
-                onRestoreOriginal = { restorePhoto(targetCropId) },
-                onApplyQuadEdit = { rot90, deg, quad, nextMode ->
-                    applyQuadEditPhoto(targetCropId, rot90, deg, quad, nextMode)
-                },
-                onDismiss = { closeCropDialog() }
-            )
+            androidx.compose.runtime.key(targetCropId, cropFromOriginal) {
+                ImageCropDialog(
+                    bitmap = targetCropBmp,
+                    canRestoreOriginal = !cropFromOriginal && targetPhoto?.hasEditBackup == true,
+                    initialFilterMode = filterMode,
+                    autoDetectOnOpen = cropAutoDetectOnOpen,
+                    titleOverride = cropDialogTitle,
+                    onRotate90 = { rotatePhoto(targetCropId) },
+                    onRestoreOriginal = { restorePhoto(targetCropId) },
+                    onApplyQuadEdit = { rot90, deg, quad, nextMode ->
+                        applyQuadEditPhoto(targetCropId, rot90, deg, quad, nextMode)
+                    },
+                    onDismiss = { closeCropDialog(clearQueue = true) }
+                )
+            }
         }
     }
 }

@@ -239,6 +239,8 @@ fun AiAssistantScreen(
         onCropImage(l, t, r, b)
     },
     onApplyQuadImageEdit: ((Int, Float, NormalizedCropQuad, VisionFilterMode) -> Unit)? = null,
+    onApplyGalleryCropQuad: ((Int, Float, NormalizedCropQuad, VisionFilterMode) -> Unit)? = onApplyQuadImageEdit,
+    onDismissGalleryCropQueue: () -> Unit = {},
     onRestoreOriginalImage: () -> Unit = {},
     onAnalyzeImage: (String) -> Unit,
     onApplyExtracted: (ExtractedMarksheet) -> Unit,
@@ -1392,27 +1394,67 @@ fun AiAssistantScreen(
         )
     }
 
-    val cropBmp = state.cropSourceBitmap?.takeIf { !it.isRecycled }
-        ?: state.selectedImageBitmap?.takeIf { !it.isRecycled }
-    if (cropDialogOpen && cropBmp != null) {
-        ImageCropDialog(
-            bitmap = cropBmp,
-            canRestoreOriginal = state.hasOriginalImageBackup,
-            initialFilterMode = state.filterMode,
-            onRotate90 = onRotateImage,
-            onRestoreOriginal = onRestoreOriginalImage,
-            onApplyFullEdit = { rot90, deg, l, t, r, b, nextMode ->
-                cropDialogOpen = false
-                onApplyFullImageEdit(rot90, deg, l, t, r, b, nextMode)
-            },
-            onApplyQuadEdit = onApplyQuadImageEdit?.let { quadCallback ->
-                { rot90, deg, quad, nextMode ->
-                    cropDialogOpen = false
-                    quadCallback(rot90, deg, quad, nextMode)
-                }
-            },
-            onDismiss = { cropDialogOpen = false }
-        )
+    val activeGalleryCropId = state.activePageId?.takeIf { it in state.pendingGalleryCropPageIds }
+    val galleryCropBmp = if (activeGalleryCropId != null && !state.loadingImage) {
+        state.originalCropBitmap?.takeIf { !it.isRecycled }
+            ?: state.cropSourceBitmap?.takeIf { !it.isRecycled }
+            ?: state.selectedImageBitmap?.takeIf { !it.isRecycled }
+    } else null
+    if (activeGalleryCropId != null && galleryCropBmp != null) {
+        val galleryTotal = state.queuedPages.size.coerceAtLeast(state.pendingGalleryCropPageIds.size)
+        val galleryDoneIndex = state.queuedPages.indexOfFirst { it.id == activeGalleryCropId }.let { idx ->
+            if (idx >= 0) idx + 1 else 1
+        }
+        val galleryTitle = if (state.pendingGalleryCropPageIds.size > 1 || galleryTotal > 1) {
+            "গ্যালারি ছবি ক্রপ (${bn(galleryDoneIndex.toString())}/${bn(galleryTotal.toString())})"
+        } else {
+            "গ্যালারি ছবি ক্রপ (৪-কোণা মিলিয়ে নিন)"
+        }
+        androidx.compose.runtime.key(activeGalleryCropId) {
+            ImageCropDialog(
+                bitmap = galleryCropBmp,
+                canRestoreOriginal = false,
+                initialFilterMode = state.filterMode,
+                autoDetectOnOpen = true,
+                titleOverride = galleryTitle,
+                onRotate90 = onRotateImage,
+                onRestoreOriginal = onRestoreOriginalImage,
+                onApplyFullEdit = { rot90, deg, l, t, r, b, nextMode ->
+                    onApplyFullImageEdit(rot90, deg, l, t, r, b, nextMode)
+                },
+                onApplyQuadEdit = (onApplyGalleryCropQuad ?: onApplyQuadImageEdit)?.let { quadCallback ->
+                    { rot90, deg, quad, nextMode ->
+                        quadCallback(rot90, deg, quad, nextMode)
+                    }
+                },
+                onDismiss = onDismissGalleryCropQueue
+            )
+        }
+    } else {
+        val cropBmp = state.cropSourceBitmap?.takeIf { !it.isRecycled }
+            ?: state.selectedImageBitmap?.takeIf { !it.isRecycled }
+        if (cropDialogOpen && cropBmp != null) {
+            androidx.compose.runtime.key(state.activePageId, cropBmp) {
+                ImageCropDialog(
+                    bitmap = cropBmp,
+                    canRestoreOriginal = state.hasOriginalImageBackup,
+                    initialFilterMode = state.filterMode,
+                    onRotate90 = onRotateImage,
+                    onRestoreOriginal = onRestoreOriginalImage,
+                    onApplyFullEdit = { rot90, deg, l, t, r, b, nextMode ->
+                        cropDialogOpen = false
+                        onApplyFullImageEdit(rot90, deg, l, t, r, b, nextMode)
+                    },
+                    onApplyQuadEdit = onApplyQuadImageEdit?.let { quadCallback ->
+                        { rot90, deg, quad, nextMode ->
+                            cropDialogOpen = false
+                            quadCallback(rot90, deg, quad, nextMode)
+                        }
+                    },
+                    onDismiss = { cropDialogOpen = false }
+                )
+            }
+        }
     }
 
     if (askUnreviewedConfirm) {

@@ -119,6 +119,8 @@ data class BirthCertScanModalState(
     val isOpen: Boolean = false,
     val selectedBitmap: Bitmap? = null,
     val cropSourceBitmap: Bitmap? = null,
+    val originalCropBitmap: Bitmap? = null,
+    val needsInitialGalleryCrop: Boolean = false,
     val filterMode: VisionFilterMode = VisionFilterMode.DOCUMENT_CLEAN,
     val autoCleaned: Boolean = false,
     val hasOriginalBackup: Boolean = false,
@@ -148,6 +150,7 @@ data class AiAssistantState(
     val chatError: String? = null,
     val selectedImageBitmap: Bitmap? = null,
     val cropSourceBitmap: Bitmap? = null,
+    val originalCropBitmap: Bitmap? = null,
     val documentEnhance: Boolean = true,
     val filterMode: VisionFilterMode = VisionFilterMode.DOCUMENT_CLEAN,
     val autoCleanedActive: Boolean = false,
@@ -168,6 +171,7 @@ data class AiAssistantState(
     val savingClassSheet: Boolean = false,
     val queuedPages: List<QueuedScanPage> = emptyList(),
     val activePageId: String? = null,
+    val pendingGalleryCropPageIds: List<String> = emptyList(),
     val multiScanProgress: MultiScanProgressState = MultiScanProgressState()
 )
 
@@ -3473,7 +3477,7 @@ class ResultMakerViewModel(
                         masterBmp = autoPrepared.bitmap
                         didAutoTransform = autoPrepared.anyAutoTransformApplied && masterBmp !== rawBmp
                         appliedSkewDeg = autoPrepared.straightenDegreesApplied
-                        markAutoCleaned = didAutoTransform || filterMode.isEnhanced
+                        markAutoCleaned = didAutoTransform
                     }
 
                     _aiState.update {
@@ -3584,15 +3588,18 @@ class ResultMakerViewModel(
                 }
 
                 val targetFocusPage = addedPages.first()
+                val rawOrigin = firstOriginalForFocus ?: firstMasterForFocus
                 activeMasterBitmap = firstMasterForFocus
-                originalMarksheetBitmap = firstOriginalForFocus ?: firstMasterForFocus
-                val (displayBmp, masterPreview, stats) = withContext(Dispatchers.Default) {
+                originalMarksheetBitmap = rawOrigin
+                val (displayBmp, masterPreview, origCropPrev, stats) = withContext(Dispatchers.Default) {
                     val disp = VisionImageOptimizer.buildFilteredBitmap(firstMasterForFocus, filterMode, 2048)
                     val rawPrev = if (filterMode == VisionFilterMode.ORIGINAL) disp else VisionImageOptimizer.scaleDownIfNeeded(firstMasterForFocus, 2048)
+                    val origPrev = VisionImageOptimizer.scaleDownIfNeeded(rawOrigin, 2048)
                     val st = VisionImageOptimizer.computeStatsOnly(firstMasterForFocus, filterMode)
-                    Triple(disp, rawPrev, st)
+                    Tuple4Compat(disp, rawPrev, origPrev, st)
                 }
 
+                val galleryCropIds = if (!fromDocumentScanner) addedPages.map { it.id } else emptyList()
                 _aiState.update { cur ->
                     val newQueue = cur.queuedPages + addedPages
                     cur.copy(
@@ -3601,8 +3608,10 @@ class ResultMakerViewModel(
                         loadingStepBn = null,
                         queuedPages = newQueue,
                         activePageId = targetFocusPage.id,
+                        pendingGalleryCropPageIds = if (galleryCropIds.isNotEmpty()) galleryCropIds else cur.pendingGalleryCropPageIds,
                         selectedImageBitmap = displayBmp,
                         cropSourceBitmap = masterPreview,
+                        originalCropBitmap = origCropPrev,
                         preparedImageStats = stats,
                         hasOriginalImageBackup = targetFocusPage.hasEditBackup,
                         autoCleanedActive = targetFocusPage.autoCleaned,
@@ -3640,16 +3649,19 @@ class ResultMakerViewModel(
                     MultiPageScanQueue.decodeCachedBitmap(page.sourceCachePath)
                 }?.takeIf { !it.isRecycled } ?: return@launch
                 activeMasterBitmap = loaded
-                originalMarksheetBitmap = if (page.hasEditBackup) {
+                val needsOrigBitmap = page.hasEditBackup || page.id in _aiState.value.pendingGalleryCropPageIds
+                val origBmp = if (needsOrigBitmap && page.originalCachePath.isNotBlank()) {
                     withContext(Dispatchers.IO) {
                         MultiPageScanQueue.decodeCachedBitmap(page.originalCachePath)
                     }?.takeIf { !it.isRecycled } ?: loaded
                 } else loaded
-                val (displayBmp, masterPreview, stats) = withContext(Dispatchers.Default) {
+                originalMarksheetBitmap = origBmp
+                val (displayBmp, masterPreview, origCropPrev, stats) = withContext(Dispatchers.Default) {
                     val disp = VisionImageOptimizer.buildFilteredBitmap(loaded, filterMode, 2048)
                     val rawPrev = if (filterMode == VisionFilterMode.ORIGINAL) disp else VisionImageOptimizer.scaleDownIfNeeded(loaded, 2048)
+                    val origPrev = if (origBmp === loaded) rawPrev else VisionImageOptimizer.scaleDownIfNeeded(origBmp, 2048)
                     val st = VisionImageOptimizer.computeStatsOnly(loaded, filterMode)
-                    Triple(disp, rawPrev, st)
+                    Tuple4Compat(disp, rawPrev, origPrev, st)
                 }
                 _aiState.update { cur ->
                     if (cur.queuedPages.none { it.id == pageId }) cur
@@ -3657,6 +3669,7 @@ class ResultMakerViewModel(
                         activePageId = pageId,
                         selectedImageBitmap = displayBmp,
                         cropSourceBitmap = masterPreview,
+                        originalCropBitmap = origCropPrev,
                         preparedImageStats = stats,
                         hasOriginalImageBackup = page.hasEditBackup,
                         autoCleanedActive = page.autoCleaned,
@@ -3697,6 +3710,7 @@ class ResultMakerViewModel(
         _aiState.update {
             it.copy(
                 queuedPages = remaining,
+                pendingGalleryCropPageIds = it.pendingGalleryCropPageIds.filterNot { id -> id == pageId },
                 classSheetResult = mergedClass,
                 analysisResult = mergedSingle
             )
@@ -3889,6 +3903,115 @@ class ResultMakerViewModel(
         }
     }
 
+    fun dismissGalleryCropQueue() {
+        _aiState.update { it.copy(pendingGalleryCropPageIds = emptyList()) }
+    }
+
+    fun applyGalleryCropQuad(
+        rotate90Steps: Int,
+        straightenDegrees: Float,
+        cropQuad: NormalizedCropQuad,
+        filterMode: VisionFilterMode
+    ) {
+        val focusId = _aiState.value.activePageId
+        val remainingAfterThis = if (focusId != null) {
+            _aiState.value.pendingGalleryCropPageIds.filterNot { it == focusId }
+        } else {
+            emptyList()
+        }
+        val activePage = focusId?.let { id -> _aiState.value.queuedPages.find { it.id == id } }
+        val filterChanged = filterMode != _aiState.value.filterMode
+        if (filterChanged) {
+            _aiState.update { it.copy(filterMode = filterMode, documentEnhance = filterMode.isEnhanced) }
+        }
+        viewModelScope.launch {
+            try {
+                val origSource = originalMarksheetBitmap?.takeIf { !it.isRecycled }
+                    ?: activePage?.originalCachePath?.takeIf { it.isNotBlank() }?.let { path ->
+                        withContext(Dispatchers.IO) { MultiPageScanQueue.decodeCachedBitmap(path) }
+                    }?.takeIf { !it.isRecycled }
+                    ?: activeMasterBitmap?.takeIf { !it.isRecycled }
+                    ?: _aiState.value.selectedImageBitmap?.takeIf { !it.isRecycled }
+                if (origSource == null) {
+                    _aiState.update { it.copy(pendingGalleryCropPageIds = remainingAfterThis) }
+                    remainingAfterThis.firstOrNull()?.let { focusQueuedPage(it) }
+                    return@launch
+                }
+                val didGeometryChange = rotate90Steps % 4 != 0 ||
+                    kotlin.math.abs(straightenDegrees) > 0.1f ||
+                    !cropQuad.isFullFrame
+                val (transformedMaster, displayBmp, stats, detection, thumb, savedPath) = withContext(Dispatchers.Default) {
+                    val transformed = VisionImageOptimizer.transformQuadBitmap(
+                        src = origSource,
+                        rotate90Steps = rotate90Steps,
+                        straightenDegrees = straightenDegrees,
+                        cropQuad = cropQuad
+                    )
+                    val disp = VisionImageOptimizer.buildFilteredBitmap(transformed, filterMode, 2048)
+                    val st = VisionImageOptimizer.computeStatsOnly(transformed, filterMode)
+                    val det = runCatching { SheetQrScanner.decodeAllFromBitmap(transformed) }
+                        .getOrElse { SheetScanDetection() }
+                    val th = MultiPageScanQueue.buildThumbnail(transformed, filterMode)
+                    val path = if (didGeometryChange && transformed !== origSource) {
+                        MultiPageScanQueue.saveMasterBitmapToCache(appContext, transformed, "edit")
+                    } else {
+                        activePage?.originalCachePath?.takeIf { it.isNotBlank() }
+                    }
+                    Tuple6(transformed, disp, st, det, th, path)
+                }
+                activeMasterBitmap = transformedMaster
+                originalMarksheetBitmap = origSource
+                if (focusId != null) {
+                    _aiState.update { cur ->
+                        cur.copy(
+                            pendingGalleryCropPageIds = remainingAfterThis,
+                            queuedPages = cur.queuedPages.map { p ->
+                                if (p.id == focusId) {
+                                    p.copy(
+                                        sourceCachePath = savedPath ?: p.sourceCachePath,
+                                        hasEditBackup = didGeometryChange,
+                                        autoCleaned = didGeometryChange,
+                                        thumbnail = thumb ?: p.thumbnail,
+                                        detection = if (detection.detectedCount > 0) detection else p.detection,
+                                        status = QueuedPageStatus.PENDING,
+                                        errorMessage = null,
+                                        extractedClassSheet = null,
+                                        extractedSingle = null
+                                    )
+                                } else p
+                            },
+                            autoCleanedActive = didGeometryChange
+                        )
+                    }
+                } else {
+                    _aiState.update {
+                        it.copy(
+                            pendingGalleryCropPageIds = remainingAfterThis,
+                            autoCleanedActive = didGeometryChange
+                        )
+                    }
+                }
+                applyDetectedSheetState(
+                    targetBmp = displayBmp,
+                    stats = stats,
+                    detection = detection,
+                    hasOriginalBackup = didGeometryChange,
+                    switchToScannerTab = false,
+                    keepExistingOnMiss = true
+                )
+                if (filterChanged) {
+                    setVisionFilterMode(filterMode)
+                }
+                remainingAfterThis.firstOrNull()?.let { focusQueuedPage(it) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                _aiState.update { it.copy(pendingGalleryCropPageIds = remainingAfterThis) }
+                showMessage("ছবি ক্রপ বা সোজা করতে সমস্যা হয়েছে")
+            }
+        }
+    }
+
     private data class Tuple6<A, B, C, D, E, F>(
         val first: A,
         val second: B,
@@ -4020,6 +4143,7 @@ class ResultMakerViewModel(
                 analyzingImage = false,
                 selectedImageBitmap = null,
                 cropSourceBitmap = null,
+                originalCropBitmap = null,
                 preparedImageStats = null,
                 hasOriginalImageBackup = false,
                 autoCleanedActive = false,
@@ -4034,6 +4158,7 @@ class ResultMakerViewModel(
                 analysisError = null,
                 queuedPages = emptyList(),
                 activePageId = null,
+                pendingGalleryCropPageIds = emptyList(),
                 multiScanProgress = MultiScanProgressState()
             )
         }
@@ -5982,6 +6107,8 @@ class ResultMakerViewModel(
             it.copy(
                 selectedBitmap = null,
                 cropSourceBitmap = null,
+                originalCropBitmap = null,
+                needsInitialGalleryCrop = false,
                 filterMode = VisionFilterMode.DOCUMENT_CLEAN,
                 autoCleaned = false,
                 hasOriginalBackup = false,
@@ -6006,6 +6133,7 @@ class ResultMakerViewModel(
             it.copy(
                 loadingImage = true,
                 scanning = false,
+                needsInitialGalleryCrop = false,
                 error = null,
                 extracted = null
             )
@@ -6024,7 +6152,7 @@ class ResultMakerViewModel(
                     }
                     return@launch
                 }
-                val (masterBmp, isDark, initialFilter, didAutoTransform, autoCleaned, dispBmp, cropPrev, stats) =
+                val (masterBmp, isDark, initialFilter, didAutoTransform, autoCleaned, dispBmp, cropPrev, origPrev, stats) =
                     withContext(Dispatchers.Default) {
                         val dark = BirthCertPreprocessor.isDarkThemeImage(decoded)
                         val autoPrepared = if (!fromDocumentScanner && !dark) {
@@ -6036,8 +6164,9 @@ class ResultMakerViewModel(
                         val filter = if (dark) VisionFilterMode.ORIGINAL else VisionFilterMode.DOCUMENT_CLEAN
                         val disp = VisionImageOptimizer.buildFilteredBitmap(master, filter, 2048)
                         val cropSrc = VisionImageOptimizer.scaleDownIfNeeded(master, 2048)
+                        val origSrc = VisionImageOptimizer.scaleDownIfNeeded(decoded, 2048)
                         val st = VisionImageOptimizer.computeStatsOnly(master, filter)
-                        Tuple8Compat(master, dark, filter, didAuto, cleanedFlag, disp, cropSrc, st)
+                        Tuple9Compat(master, dark, filter, didAuto, cleanedFlag, disp, cropSrc, origSrc, st)
                     }
 
                 birthCertOriginalBitmap = decoded
@@ -6047,6 +6176,8 @@ class ResultMakerViewModel(
                         loadingImage = false,
                         selectedBitmap = dispBmp,
                         cropSourceBitmap = cropPrev,
+                        originalCropBitmap = origPrev,
+                        needsInitialGalleryCrop = !fromDocumentScanner,
                         filterMode = initialFilter,
                         autoCleaned = autoCleaned,
                         hasOriginalBackup = didAutoTransform,
@@ -6071,7 +6202,7 @@ class ResultMakerViewModel(
         }
     }
 
-    private data class Tuple8Compat<A, B, C, D, E, F, G, H>(
+    private data class Tuple9Compat<A, B, C, D, E, F, G, H, I>(
         val a: A,
         val b: B,
         val c: C,
@@ -6079,8 +6210,65 @@ class ResultMakerViewModel(
         val e: E,
         val f: F,
         val g: G,
-        val h: H
+        val h: H,
+        val i: I
     )
+
+    fun dismissBirthCertInitialCrop() {
+        _birthCertScanState.update { it.copy(needsInitialGalleryCrop = false) }
+    }
+
+    fun applyBirthCertInitialQuadEdit(
+        rotate90Steps: Int,
+        straightenDegrees: Float,
+        cropQuad: NormalizedCropQuad,
+        filterMode: VisionFilterMode
+    ) {
+        val origSource = birthCertOriginalBitmap?.takeIf { !it.isRecycled }
+            ?: birthCertMasterBitmap?.takeIf { !it.isRecycled }
+            ?: _birthCertScanState.value.selectedBitmap?.takeIf { !it.isRecycled }
+            ?: run {
+                dismissBirthCertInitialCrop()
+                return
+            }
+        if (_birthCertScanState.value.loadingImage || _birthCertScanState.value.scanning) return
+        val didGeometryChange = rotate90Steps % 4 != 0 ||
+            kotlin.math.abs(straightenDegrees) > 0.1f ||
+            !cropQuad.isFullFrame
+        _birthCertScanState.update { it.copy(needsInitialGalleryCrop = false, filterMode = filterMode, error = null) }
+        viewModelScope.launch {
+            try {
+                val (transformedMaster, dispBmp, cropPrev, stats) = withContext(Dispatchers.Default) {
+                    val transformed = VisionImageOptimizer.transformQuadBitmap(
+                        src = origSource,
+                        rotate90Steps = rotate90Steps,
+                        straightenDegrees = straightenDegrees,
+                        cropQuad = cropQuad
+                    )
+                    val disp = VisionImageOptimizer.buildFilteredBitmap(transformed, filterMode, 2048)
+                    val cropSrc = VisionImageOptimizer.scaleDownIfNeeded(transformed, 2048)
+                    val st = VisionImageOptimizer.computeStatsOnly(transformed, filterMode)
+                    Tuple4Compat(transformed, disp, cropSrc, st)
+                }
+                birthCertMasterBitmap = transformedMaster
+                _birthCertScanState.update {
+                    it.copy(
+                        selectedBitmap = dispBmp,
+                        cropSourceBitmap = cropPrev,
+                        filterMode = filterMode,
+                        preparedStats = stats,
+                        hasOriginalBackup = didGeometryChange,
+                        autoCleaned = didGeometryChange,
+                        error = null
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                _birthCertScanState.update { it.copy(error = "ছবি ক্রপ বা সোজা করা যায়নি") }
+            }
+        }
+    }
 
     fun setBirthCertFilterMode(mode: VisionFilterMode) {
         if (_birthCertScanState.value.loadingImage || _birthCertScanState.value.scanning) return
@@ -6205,6 +6393,8 @@ class ResultMakerViewModel(
                     it.copy(
                         selectedBitmap = dispBmp,
                         cropSourceBitmap = cropPrev,
+                        originalCropBitmap = cropPrev,
+                        needsInitialGalleryCrop = false,
                         filterMode = resetFilter,
                         isDarkThemeDetected = isDark,
                         preparedStats = stats,

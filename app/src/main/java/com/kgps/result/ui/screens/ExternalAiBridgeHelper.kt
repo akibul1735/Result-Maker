@@ -204,7 +204,7 @@ object ExternalAiBridgeHelper {
                 val autoPrepared = VisionImageOptimizer.autoStraightenAndCrop(raw)
                 workingMaster = autoPrepared.bitmap
                 didAutoTransform = autoPrepared.anyAutoTransformApplied && workingMaster !== raw
-                autoApplied = didAutoTransform || filterMode.isEnhanced
+                autoApplied = didAutoTransform
                 hasBackup = didAutoTransform
             }
 

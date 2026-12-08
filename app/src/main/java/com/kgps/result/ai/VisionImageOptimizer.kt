@@ -159,7 +159,14 @@ object VisionImageOptimizer {
         } else null
 
         if (fromImageDecoder != null && fromImageDecoder.width > 0 && fromImageDecoder.height > 0) {
-            return scaleDownIfNeeded(fromImageDecoder, maxLongestSide)
+            val safeBitmap = if (fromImageDecoder.config != Bitmap.Config.ARGB_8888) {
+                runCatching { fromImageDecoder.copy(Bitmap.Config.ARGB_8888, false) }.getOrNull()?.also {
+                    if (it !== fromImageDecoder && !fromImageDecoder.isRecycled) fromImageDecoder.recycle()
+                } ?: fromImageDecoder
+            } else {
+                fromImageDecoder
+            }
+            return scaleDownIfNeeded(safeBitmap, maxLongestSide)
         }
 
         // Tier 2 & 3: Single-pass copy to temp cache file -> BitmapFactory + ExifInterface
@@ -1084,7 +1091,7 @@ object VisionImageOptimizer {
                 val b = c and 0xFF
                 val chroma = maxOf(r, g, b) - minOf(r, g, b)
                 val tintDiff = abs((r - g) - paperRG) + abs((g - b) - paperGB)
-                if (tintDiff >= 18) continue
+                if (tintDiff >= 25) continue
                 if (chroma >= chromaCutoff) {
                     val colorDist = (abs(r - paperR) + abs(g - paperG) + abs(b - paperB)) / 3
                     if (colorDist >= 24) continue
@@ -1235,7 +1242,7 @@ object VisionImageOptimizer {
                     for (p in pts) {
                         val pu = if (indepIsX) p.first else p.second
                         val pv = if (indepIsX) p.second else p.first
-                        if (abs(pv - (m * pu + c)) <= 2.6f) inliers.add(p)
+                        if (abs(pv - (m * pu + c)) <= 3.2f) inliers.add(p)
                     }
                     if (inliers.size > bestInliers.size) bestInliers = inliers
                 }
