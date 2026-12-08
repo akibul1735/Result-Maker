@@ -160,7 +160,6 @@ fun BatchDocumentCameraDialog(
     val cleanupUnsavedAndDismiss: () -> Unit = {
         if (!submitted) {
             capturedShots.forEach { shot ->
-                shot.thumbnail?.let { if (!it.isRecycled) it.recycle() }
                 runCatching { shot.file.delete() }
             }
         }
@@ -171,9 +170,6 @@ fun BatchDocumentCameraDialog(
         if (capturedShots.isNotEmpty() && !submitted) {
             submitted = true
             val uris = capturedShots.map { it.uri }
-            capturedShots.forEach { shot ->
-                shot.thumbnail?.let { if (!it.isRecycled) it.recycle() }
-            }
             onPhotosCaptured(uris)
         }
     }
@@ -192,7 +188,7 @@ fun BatchDocumentCameraDialog(
     LaunchedEffect(Unit) {
         if (!permissionGranted && !permissionRequestedOnce) {
             permissionRequestedOnce = true
-            permissionLauncher.launch(Manifest.permission.CAMERA)
+            runCatching { permissionLauncher.launch(Manifest.permission.CAMERA) }
         }
     }
 
@@ -209,7 +205,6 @@ fun BatchDocumentCameraDialog(
             runCatching { cameraProviderRef?.unbindAll() }
             if (!submitted) {
                 capturedShots.forEach { shot ->
-                    shot.thumbnail?.let { if (!it.isRecycled) it.recycle() }
                     runCatching { shot.file.delete() }
                 }
             }
@@ -252,7 +247,7 @@ fun BatchDocumentCameraDialog(
                     // Batch mode: keep viewfinder live, generate tiny thumbnail, accumulate shots until Done
                     scope.launch {
                         val thumb = withContext(Dispatchers.IO) {
-                            VisionImageOptimizer.decodeUriBitmap(context, uri, 200)
+                            runCatching { VisionImageOptimizer.decodeUriBitmap(context, uri, 200) }.getOrNull()
                         }
                         capturedShots = capturedShots + CapturedCameraShot(
                             id = UUID.randomUUID().toString(),
@@ -476,7 +471,10 @@ fun BatchDocumentCameraDialog(
                                         Text("সেটিংস", color = Color.White, fontSize = 12.sp)
                                     }
                                     Button(
-                                        onClick = { permissionLauncher.launch(Manifest.permission.CAMERA) },
+                                        onClick = {
+                                            runCatching { permissionLauncher.launch(Manifest.permission.CAMERA) }
+                                                .onFailure { cameraError = "ক্যামেরা অনুমতি চাওয়া যায়নি" }
+                                        },
                                         colors = ButtonDefaults.buttonColors(containerColor = TealPrimary),
                                         shape = RoundedCornerShape(9.dp),
                                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
@@ -664,7 +662,6 @@ fun BatchDocumentCameraDialog(
                                             .size(20.dp)
                                             .clickable {
                                                 capturedShots = capturedShots.filterNot { it.id == shot.id }
-                                                shot.thumbnail?.let { if (!it.isRecycled) it.recycle() }
                                                 runCatching { shot.file.delete() }
                                             }
                                             .testTag("camera_remove_shot_$idx")

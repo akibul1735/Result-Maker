@@ -725,7 +725,7 @@ internal fun ScannerPhotoAndActionCard(
                             modifier = Modifier
                                 .size(width = 68.dp, height = 78.dp)
                                 .clickable {
-                                    if (isActive && selectedImageBitmap != null) onOpenZoom() else onFocusPage(page.id)
+                                    if (isActive && selectedImageBitmap?.isRecycled == false) onOpenZoom() else onFocusPage(page.id)
                                 }
                                 .testTag("ai_queue_page_${index + 1}")
                         ) {
@@ -930,7 +930,7 @@ internal fun ScannerPhotoAndActionCard(
             }
 
             // Photo Preview & Edit Tools
-            selectedImageBitmap?.let { bmp ->
+            selectedImageBitmap?.takeIf { !it.isRecycled }?.let { bmp ->
                 var expandedCodeChannel by remember(bmp) { mutableStateOf<SheetCodeChannel?>(null) }
                 val rightQrDetected = sheetDetection?.detectedFromOfflineQr == true
                 val leftQrDetected = sheetDetection?.detectedFromThinQr == true

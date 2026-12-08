@@ -203,68 +203,58 @@ fun ImageCropDialog(
     // Stage 2: Fine straighten angle expanded cleanly (exact 1:1 WYSIWYG with Canvas overlay)
     var basePreviewBitmap by remember(bitmap) { mutableStateOf(bitmap) }
     var displayPreviewBitmap by remember(bitmap) { mutableStateOf(bitmap) }
-    val allocatedBitmaps = remember(bitmap) { mutableListOf<Bitmap>() }
-
-    fun registerOwnedBitmap(candidate: Bitmap) {
-        if (candidate !== bitmap && !allocatedBitmaps.contains(candidate)) {
-            allocatedBitmaps.add(candidate)
-        }
-        while (allocatedBitmaps.size > 6) {
-            val idx = allocatedBitmaps.indexOfFirst { it !== basePreviewBitmap && it !== displayPreviewBitmap }
-            if (idx < 0) break
-            val old = allocatedBitmaps.removeAt(idx)
-            if (!old.isRecycled) old.recycle()
-        }
-    }
 
     LaunchedEffect(bitmap, rotate90Steps, selectedFilterMode) {
+        if (bitmap.isRecycled) return@LaunchedEffect
         val computed = withContext(Dispatchers.Default) {
-            val scaledBase = VisionImageOptimizer.scaleDownIfNeeded(bitmap, 880)
-            val rotatedBase = if (rotate90Steps % 4 != 0) {
-                val r = VisionImageOptimizer.transformQuadBitmap(scaledBase, rotate90Steps = rotate90Steps)
-                if (scaledBase !== bitmap && scaledBase !== r && !scaledBase.isRecycled) {
-                    scaledBase.recycle()
+            runCatching {
+                val scaledBase = VisionImageOptimizer.scaleDownIfNeeded(bitmap, 880)
+                val rotatedBase = if (rotate90Steps % 4 != 0) {
+                    val r = VisionImageOptimizer.transformQuadBitmap(scaledBase, rotate90Steps = rotate90Steps)
+                    if (scaledBase !== bitmap && scaledBase !== r && !scaledBase.isRecycled) {
+                        scaledBase.recycle()
+                    }
+                    r
+                } else {
+                    scaledBase
                 }
-                r
-            } else {
-                scaledBase
-            }
-            val filtered = VisionImageOptimizer.buildFilteredBitmap(
-                src = rotatedBase,
-                filterMode = selectedFilterMode,
-                maxLongestSide = 880
-            )
-            if (rotatedBase !== bitmap && rotatedBase !== filtered && !rotatedBase.isRecycled) {
-                rotatedBase.recycle()
-            }
-            filtered
+                val filtered = VisionImageOptimizer.buildFilteredBitmap(
+                    src = rotatedBase,
+                    filterMode = selectedFilterMode,
+                    maxLongestSide = 880
+                )
+                if (rotatedBase !== bitmap && rotatedBase !== filtered && !rotatedBase.isRecycled) {
+                    rotatedBase.recycle()
+                }
+                filtered
+            }.getOrNull()
         }
-        basePreviewBitmap = computed
-        registerOwnedBitmap(computed)
+        if (computed != null && !computed.isRecycled) {
+            basePreviewBitmap = computed
+        }
     }
 
     LaunchedEffect(basePreviewBitmap, straightenDeg) {
-        val base = if (!basePreviewBitmap.isRecycled) basePreviewBitmap else bitmap
+        val base = basePreviewBitmap.takeIf { !it.isRecycled }
+            ?: bitmap.takeIf { !it.isRecycled }
+            ?: return@LaunchedEffect
         val computed = if (abs(straightenDeg) >= 0.25f) {
             withContext(Dispatchers.Default) {
-                VisionImageOptimizer.rotateFineAngleExpanded(base, straightenDeg)
+                runCatching {
+                    VisionImageOptimizer.rotateFineAngleExpanded(base, straightenDeg)
+                }.getOrElse { base }
             }
         } else {
             base
         }
-        displayPreviewBitmap = computed
-        registerOwnedBitmap(computed)
+        if (!computed.isRecycled) {
+            displayPreviewBitmap = computed
+        }
     }
 
+    // Do not call recycle() synchronously in onDispose; Compose RenderThread may still draw exit frames.
     DisposableEffect(bitmap) {
-        onDispose {
-            allocatedBitmaps.forEach { bmp ->
-                if (bmp !== bitmap && !bmp.isRecycled) {
-                    bmp.recycle()
-                }
-            }
-            allocatedBitmaps.clear()
-        }
+        onDispose { }
     }
 
     fun applyQuadValues(quad: NormalizedCropQuad) {
@@ -394,7 +384,11 @@ fun ImageCropDialog(
                 }
 
                 // 4-Corner Perspective Crop & Straighten Canvas Area (1:1 WYSIWYG coordinate alignment)
-                val activeDisplayBmp = if (!displayPreviewBitmap.isRecycled) displayPreviewBitmap else bitmap
+                val activeDisplayBmp = displayPreviewBitmap.takeIf { !it.isRecycled }
+                    ?: bitmap.takeIf { !it.isRecycled }
+                LaunchedEffect(activeDisplayBmp == null) {
+                    if (activeDisplayBmp == null) onDismiss()
+                }
                 Box(
                     modifier = Modifier
                         .weight(1f)
@@ -403,6 +397,7 @@ fun ImageCropDialog(
                         .clipToBounds()
                         .onSizeChanged { containerSize = it }
                 ) {
+                    if (activeDisplayBmp != null) {
                     Image(
                         bitmap = activeDisplayBmp.asImageBitmap(),
                         contentDescription = "সম্পাদনার জন্য নির্বাচিত ছবি",
@@ -641,6 +636,7 @@ fun ImageCropDialog(
                             }
                         }
                     }
+                    }
                 }
 
                 // Controls Panel: Straighten Slider + Clarity Filter Chips + Action Buttons
@@ -794,12 +790,12 @@ fun ImageCropDialog(
                         OutlinedButton(
                             onClick = {
                                 if (isAutoDetecting) return@OutlinedButton
+                                val snapBmp = activeDisplayBmp?.takeIf { !it.isRecycled } ?: return@OutlinedButton
                                 isAutoDetecting = true
-                                val snapBmp = activeDisplayBmp
                                 uiScope.launch {
                                     try {
                                         val detected = withContext(Dispatchers.Default) {
-                                            VisionImageOptimizer.detectAutoQuad(snapBmp)
+                                            runCatching { VisionImageOptimizer.detectAutoQuad(snapBmp) }.getOrNull()
                                         }
                                         if (detected != null) {
                                             applyQuadValues(detected)
@@ -809,7 +805,7 @@ fun ImageCropDialog(
                                     }
                                 }
                             },
-                            enabled = !isAutoDetecting,
+                            enabled = !isAutoDetecting && activeDisplayBmp != null,
                             contentPadding = PaddingValues(horizontal = 9.dp, vertical = 8.dp),
                             shape = RoundedCornerShape(8.dp),
                             modifier = Modifier

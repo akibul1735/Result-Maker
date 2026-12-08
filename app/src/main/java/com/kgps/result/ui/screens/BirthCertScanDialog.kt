@@ -196,8 +196,8 @@ fun BirthCertScanDialog(
         MlKitDocumentScannerHelper.prewarmScanner(context)
     }
 
-    LaunchedEffect(state.selectedBitmap == null) {
-        if (state.selectedBitmap == null) {
+    LaunchedEffect(state.selectedBitmap?.takeIf { !it.isRecycled } == null) {
+        if (state.selectedBitmap?.takeIf { !it.isRecycled } == null) {
             showFullScreenImage = false
             showCropDialog = false
         }
@@ -317,7 +317,8 @@ fun BirthCertScanDialog(
         runCatching { createTempBirthCertUri(context) }
             .onSuccess { uri ->
                 pendingCameraUri = uri
-                cameraLauncher.launch(uri)
+                runCatching { cameraLauncher.launch(uri) }
+                    .onFailure { pendingCameraUri = null }
             }
     }
 
@@ -534,7 +535,7 @@ fun BirthCertScanDialog(
                                                 PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                                             )
                                         }.onFailure {
-                                            docImageLauncher.launch(arrayOf("image/*"))
+                                            runCatching { docImageLauncher.launch(arrayOf("image/*")) }
                                         }
                                     },
                                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
@@ -618,7 +619,7 @@ fun BirthCertScanDialog(
                                 }
                             }
 
-                            state.selectedBitmap?.let { bmp ->
+                            state.selectedBitmap?.takeIf { !it.isRecycled }?.let { bmp ->
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -1414,7 +1415,7 @@ fun BirthCertScanDialog(
         }
     }
 
-    val previewBitmap = state.selectedBitmap
+    val previewBitmap = state.selectedBitmap?.takeIf { !it.isRecycled }
     if (showFullScreenImage && previewBitmap != null) {
         BirthCertFullScreenZoomDialog(
             bitmap = previewBitmap,
@@ -1422,7 +1423,8 @@ fun BirthCertScanDialog(
         )
     }
 
-    val cropTargetBitmap = state.cropSourceBitmap ?: state.selectedBitmap
+    val cropTargetBitmap = state.cropSourceBitmap?.takeIf { !it.isRecycled }
+        ?: state.selectedBitmap?.takeIf { !it.isRecycled }
     val applyQuad = onApplyQuadEdit
     if (showCropDialog && cropTargetBitmap != null && applyQuad != null) {
         ImageCropDialog(
@@ -1462,38 +1464,40 @@ private fun BirthCertFullScreenZoomDialog(
             modifier = Modifier.fillMaxSize()
         ) {
             Box(Modifier.fillMaxSize()) {
-                Image(
-                    bitmap = bitmap.asImageBitmap(),
-                    contentDescription = "জন্ম নিবন্ধন সনদের পূর্ণ স্ক্রিন ছবি",
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .pointerInput(Unit) {
-                            detectTapGestures(
-                                onDoubleTap = {
-                                    if (scale > 1.25f) {
-                                        scale = 1f
-                                        offset = Offset.Zero
-                                    } else {
-                                        scale = 2.5f
+                if (!bitmap.isRecycled) {
+                    Image(
+                        bitmap = bitmap.asImageBitmap(),
+                        contentDescription = "জন্ম নিবন্ধন সনদের পূর্ণ স্ক্রিন ছবি",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .pointerInput(Unit) {
+                                detectTapGestures(
+                                    onDoubleTap = {
+                                        if (scale > 1.25f) {
+                                            scale = 1f
+                                            offset = Offset.Zero
+                                        } else {
+                                            scale = 2.5f
+                                        }
                                     }
-                                }
-                            )
-                        }
-                        .pointerInput(Unit) {
-                            detectTransformGestures { _, pan, zoom, _ ->
-                                val nextScale = (scale * zoom).coerceIn(1f, 6f)
-                                scale = nextScale
-                                offset = if (nextScale <= 1.02f) Offset.Zero else offset + pan
+                                )
                             }
-                        }
-                        .graphicsLayer(
-                            scaleX = scale,
-                            scaleY = scale,
-                            translationX = offset.x,
-                            translationY = offset.y
-                        )
-                )
+                            .pointerInput(Unit) {
+                                detectTransformGestures { _, pan, zoom, _ ->
+                                    val nextScale = (scale * zoom).coerceIn(1f, 6f)
+                                    scale = nextScale
+                                    offset = if (nextScale <= 1.02f) Offset.Zero else offset + pan
+                                }
+                            }
+                            .graphicsLayer(
+                                scaleX = scale,
+                                scaleY = scale,
+                                translationX = offset.x,
+                                translationY = offset.y
+                            )
+                    )
+                }
 
                 // Top overlay bar
                 Row(

@@ -161,14 +161,10 @@ fun FullScreenImagePagerDialog(
                         }
                     }
 
+                    // Do not call Bitmap.recycle() synchronously in onDispose; Compose/RenderThread
+                    // may still submit or finish a transition frame on exit.
                     DisposableEffect(loadedBitmap, page.previewBitmap, page.recycleOnDispose) {
-                        val held = loadedBitmap
-                        val preview = page.previewBitmap
-                        onDispose {
-                            if (page.recycleOnDispose && held != null && held !== preview && !held.isRecycled) {
-                                held.recycle()
-                            }
-                        }
+                        onDispose { }
                     }
 
                     var scale by remember(page.id) { mutableFloatStateOf(1f) }

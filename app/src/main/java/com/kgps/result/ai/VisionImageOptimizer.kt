@@ -271,27 +271,37 @@ object VisionImageOptimizer {
     }
 
     fun rotate90Clockwise(src: Bitmap): Bitmap {
-        val matrix = Matrix().apply { postRotate(90f) }
-        return Bitmap.createBitmap(src, 0, 0, src.width, src.height, matrix, true)
+        if (src.isRecycled || src.width <= 0 || src.height <= 0) return src
+        return try {
+            val matrix = Matrix().apply { postRotate(90f) }
+            Bitmap.createBitmap(src, 0, 0, src.width, src.height, matrix, true)
+        } catch (_: Throwable) {
+            src
+        }
     }
 
     fun rotateFineAngle(src: Bitmap, angleDegrees: Float): Bitmap {
+        if (src.isRecycled || src.width <= 0 || src.height <= 0) return src
         val clamped = angleDegrees.coerceIn(-25f, 25f)
         if (abs(clamped) < 0.25f) return src
-        val w = src.width.coerceAtLeast(1)
-        val h = src.height.coerceAtLeast(1)
-        val bgColor = estimateBrightCornerPaperColor(src)
-        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(out)
-        canvas.drawColor(bgColor)
-        val matrix = Matrix().apply {
-            postTranslate(-w / 2f, -h / 2f)
-            postRotate(clamped)
-            postTranslate(w / 2f, h / 2f)
+        return try {
+            val w = src.width.coerceAtLeast(1)
+            val h = src.height.coerceAtLeast(1)
+            val bgColor = estimateBrightCornerPaperColor(src)
+            val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(out)
+            canvas.drawColor(bgColor)
+            val matrix = Matrix().apply {
+                postTranslate(-w / 2f, -h / 2f)
+                postRotate(clamped)
+                postTranslate(w / 2f, h / 2f)
+            }
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+            canvas.drawBitmap(src, matrix, paint)
+            out
+        } catch (_: Throwable) {
+            src
         }
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-        canvas.drawBitmap(src, matrix, paint)
-        return out
     }
 
     private fun rotateFineAngleTransparentExpand(src: Bitmap, angleDegrees: Float): Bitmap {
@@ -373,70 +383,81 @@ object VisionImageOptimizer {
         rightFrac: Float,
         bottomFrac: Float
     ): Bitmap {
+        if (src.isRecycled || src.width <= 0 || src.height <= 0) return src
         val l = leftFrac.coerceIn(0f, 0.9f)
         val t = topFrac.coerceIn(0f, 0.9f)
         val r = rightFrac.coerceIn(l + 0.08f, 1f)
         val b = bottomFrac.coerceIn(t + 0.08f, 1f)
         if (l <= 0.002f && t <= 0.002f && r >= 0.998f && b >= 0.998f) return src
 
-        val x = (l * src.width).toInt().coerceIn(0, (src.width - 32).coerceAtLeast(0))
-        val y = (t * src.height).toInt().coerceIn(0, (src.height - 32).coerceAtLeast(0))
-        val w = ((r - l) * src.width).toInt().coerceIn(32.coerceAtMost(src.width - x), src.width - x)
-        val h = ((b - t) * src.height).toInt().coerceIn(32.coerceAtMost(src.height - y), src.height - y)
-        return Bitmap.createBitmap(src, x, y, w, h)
+        return try {
+            val x = (l * src.width).toInt().coerceIn(0, (src.width - 32).coerceAtLeast(0))
+            val y = (t * src.height).toInt().coerceIn(0, (src.height - 32).coerceAtLeast(0))
+            val w = ((r - l) * src.width).toInt().coerceIn(32.coerceAtMost(src.width - x), src.width - x)
+            val h = ((b - t) * src.height).toInt().coerceIn(32.coerceAtMost(src.height - y), src.height - y)
+            if (w <= 0 || h <= 0) src else Bitmap.createBitmap(src, x, y, w, h)
+        } catch (_: Throwable) {
+            src
+        }
     }
 
     fun rotateFineAngleExpanded(src: Bitmap, angleDegrees: Float): Bitmap {
+        if (src.isRecycled || src.width <= 0 || src.height <= 0) return src
         val clamped = angleDegrees.coerceIn(-25f, 25f)
         if (abs(clamped) < 0.25f) return src
-        return rotateFineAngleTransparentExpand(src, clamped)
+        return runCatching { rotateFineAngleTransparentExpand(src, clamped) }.getOrElse { src }
     }
 
     fun warpPerspectiveQuad(src: Bitmap, quad: NormalizedCropQuad): Bitmap {
+        if (src.isRecycled || src.width <= 0 || src.height <= 0) return src
         if (quad.isFullFrame) return src
         if (quad.isAxisAligned) {
             val b = quad.boundingBounds()
             return cropNormalized(src, b.leftFrac, b.topFrac, b.rightFrac, b.bottomFrac)
         }
-        val w = src.width.toFloat().coerceAtLeast(32f)
-        val h = src.height.toFloat().coerceAtLeast(32f)
-        val tlx = quad.tlX.coerceIn(0f, 1f) * w
-        val tly = quad.tlY.coerceIn(0f, 1f) * h
-        val trx = quad.trX.coerceIn(0f, 1f) * w
-        val tryY = quad.trY.coerceIn(0f, 1f) * h
-        val brx = quad.brX.coerceIn(0f, 1f) * w
-        val bry = quad.brY.coerceIn(0f, 1f) * h
-        val blx = quad.blX.coerceIn(0f, 1f) * w
-        val bly = quad.blY.coerceIn(0f, 1f) * h
+        return try {
+            val w = src.width.toFloat().coerceAtLeast(32f)
+            val h = src.height.toFloat().coerceAtLeast(32f)
+            val tlx = quad.tlX.coerceIn(0f, 1f) * w
+            val tly = quad.tlY.coerceIn(0f, 1f) * h
+            val trx = quad.trX.coerceIn(0f, 1f) * w
+            val tryY = quad.trY.coerceIn(0f, 1f) * h
+            val brx = quad.brX.coerceIn(0f, 1f) * w
+            val bry = quad.brY.coerceIn(0f, 1f) * h
+            val blx = quad.blX.coerceIn(0f, 1f) * w
+            val bly = quad.blY.coerceIn(0f, 1f) * h
 
-        val topW = hypot((trx - tlx).toDouble(), (tryY - tly).toDouble()).toFloat()
-        val botW = hypot((brx - blx).toDouble(), (bry - bly).toDouble()).toFloat()
-        val leftH = hypot((blx - tlx).toDouble(), (bly - tly).toDouble()).toFloat()
-        val rightH = hypot((brx - trx).toDouble(), (bry - tryY).toDouble()).toFloat()
-        val maxSideCap = maxOf(src.width, src.height).coerceAtLeast(2400)
-        var outW = maxOf(topW, botW).roundToInt().coerceAtLeast(32)
-        var outH = maxOf(leftH, rightH).roundToInt().coerceAtLeast(32)
-        if (maxOf(outW, outH) > maxSideCap) {
-            val s = maxSideCap.toFloat() / maxOf(outW, outH).toFloat()
-            outW = (outW * s).roundToInt().coerceAtLeast(32)
-            outH = (outH * s).roundToInt().coerceAtLeast(32)
+            val topW = hypot((trx - tlx).toDouble(), (tryY - tly).toDouble()).toFloat()
+            val botW = hypot((brx - blx).toDouble(), (bry - bly).toDouble()).toFloat()
+            val leftH = hypot((blx - tlx).toDouble(), (bly - tly).toDouble()).toFloat()
+            val rightH = hypot((brx - trx).toDouble(), (bry - tryY).toDouble()).toFloat()
+            val maxSideCap = maxOf(src.width, src.height).coerceAtLeast(2400)
+            var outW = maxOf(topW, botW).roundToInt().coerceAtLeast(32)
+            var outH = maxOf(leftH, rightH).roundToInt().coerceAtLeast(32)
+            if (maxOf(outW, outH) > maxSideCap) {
+                val s = maxSideCap.toFloat() / maxOf(outW, outH).toFloat()
+                outW = (outW * s).roundToInt().coerceAtLeast(32)
+                outH = (outH * s).roundToInt().coerceAtLeast(32)
+            }
+
+            val matrix = Matrix()
+            val srcPts = floatArrayOf(tlx, tly, trx, tryY, brx, bry, blx, bly)
+            val dstPts = floatArrayOf(0f, 0f, outW.toFloat(), 0f, outW.toFloat(), outH.toFloat(), 0f, outH.toFloat())
+            if (!matrix.setPolyToPoly(srcPts, 0, dstPts, 0, 4)) {
+                val b = quad.boundingBounds()
+                return cropNormalized(src, b.leftFrac, b.topFrac, b.rightFrac, b.bottomFrac)
+            }
+
+            val bgColor = estimateBrightCornerPaperColor(src)
+            val out = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(out)
+            canvas.drawColor(bgColor)
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+            canvas.drawBitmap(src, matrix, paint)
+            out
+        } catch (_: Throwable) {
+            src
         }
-
-        val matrix = Matrix()
-        val srcPts = floatArrayOf(tlx, tly, trx, tryY, brx, bry, blx, bly)
-        val dstPts = floatArrayOf(0f, 0f, outW.toFloat(), 0f, outW.toFloat(), outH.toFloat(), 0f, outH.toFloat())
-        if (!matrix.setPolyToPoly(srcPts, 0, dstPts, 0, 4)) {
-            val b = quad.boundingBounds()
-            return cropNormalized(src, b.leftFrac, b.topFrac, b.rightFrac, b.bottomFrac)
-        }
-
-        val bgColor = estimateBrightCornerPaperColor(src)
-        val out = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(out)
-        canvas.drawColor(bgColor)
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-        canvas.drawBitmap(src, matrix, paint)
-        return out
     }
 
     fun transformBitmap(
@@ -466,41 +487,47 @@ object VisionImageOptimizer {
         straightenDegrees: Float = 0f,
         cropQuad: NormalizedCropQuad = NormalizedCropQuad()
     ): Bitmap {
+        if (src.isRecycled || src.width <= 0 || src.height <= 0) return src
         var current = src
-        val normSteps = ((rotate90Steps % 4) + 4) % 4
-        if (normSteps > 0) {
-            val matrix = Matrix().apply { postRotate(normSteps * 90f) }
-            current = Bitmap.createBitmap(current, 0, 0, current.width, current.height, matrix, true)
-        }
-        val didStraighten = abs(straightenDegrees) >= 0.25f
-        if (didStraighten) {
-            val straightened = rotateFineAngleTransparentExpand(current, straightenDegrees)
-            if (current !== src && current !== straightened && !current.isRecycled) {
-                current.recycle()
+        return try {
+            val normSteps = ((rotate90Steps % 4) + 4) % 4
+            if (normSteps > 0) {
+                val matrix = Matrix().apply { postRotate(normSteps * 90f) }
+                current = Bitmap.createBitmap(current, 0, 0, current.width, current.height, matrix, true)
             }
-            current = straightened
-        }
-        if (!cropQuad.isFullFrame) {
-            val warped = warpPerspectiveQuad(current, cropQuad)
-            if (current !== src && current !== warped && !current.isRecycled) {
-                current.recycle()
+            val didStraighten = abs(straightenDegrees) >= 0.25f
+            if (didStraighten) {
+                val straightened = rotateFineAngleTransparentExpand(current, straightenDegrees)
+                if (current !== src && current !== straightened && !current.isRecycled) {
+                    current.recycle()
+                }
+                current = straightened
             }
-            current = warped
-        } else if (didStraighten) {
-            val inscribed = trimRotatedTransparentCorners(current)
-            if (current !== src && current !== inscribed && !current.isRecycled) {
-                current.recycle()
+            if (!cropQuad.isFullFrame) {
+                val warped = warpPerspectiveQuad(current, cropQuad)
+                if (current !== src && current !== warped && !current.isRecycled) {
+                    current.recycle()
+                }
+                current = warped
+            } else if (didStraighten) {
+                val inscribed = trimRotatedTransparentCorners(current)
+                if (current !== src && current !== inscribed && !current.isRecycled) {
+                    current.recycle()
+                }
+                current = inscribed
             }
-            current = inscribed
-        }
-        if (didStraighten) {
-            val flattened = flattenTransparentPixelsIfNeeded(current)
-            if (flattened !== current) {
-                if (current !== src && !current.isRecycled) current.recycle()
-                current = flattened
+            if (didStraighten) {
+                val flattened = flattenTransparentPixelsIfNeeded(current)
+                if (flattened !== current) {
+                    if (current !== src && !current.isRecycled) current.recycle()
+                    current = flattened
+                }
             }
+            current
+        } catch (_: Throwable) {
+            if (current !== src && !current.isRecycled) current.recycle()
+            src
         }
-        return current
     }
 
     private fun trimRotatedTransparentCorners(src: Bitmap): Bitmap {
@@ -598,10 +625,11 @@ object VisionImageOptimizer {
     }
 
     fun detectAutoQuad(src: Bitmap): NormalizedCropQuad? {
-        if (src.width < 48 || src.height < 48) return null
-        val proxy = scaleDownIfNeeded(src, 360)
-        val (px, lum, pw, ph) = extractArgbAndLumProxy(proxy)
-        if (proxy !== src && !proxy.isRecycled) proxy.recycle()
+        if (src.isRecycled || src.width < 48 || src.height < 48) return null
+        return runCatching {
+            val proxy = scaleDownIfNeeded(src, 360)
+            val (px, lum, pw, ph) = extractArgbAndLumProxy(proxy)
+            if (proxy !== src && !proxy.isRecycled) proxy.recycle()
 
         val quad = detectDocumentQuadFromArgb(px, lum, pw, ph)
         if (quad != null && !quad.isFullFrame) return quad
@@ -635,7 +663,8 @@ object VisionImageOptimizer {
                 )
             }
         }
-        return null
+        return@runCatching null
+        }.getOrNull()
     }
 
     /**
@@ -643,17 +672,17 @@ object VisionImageOptimizer {
      * তারপর ডুয়াল-অ্যাক্সিস স্বয়ংক্রিয় সোজা (deskew), এবং শেষে ঘোরানোর ফলে তৈরি ফাঁকা কোণ ও অবশিষ্ট মার্জিন পরিষ্কার ক্রপ প্রয়োগ করে।
      */
     fun autoStraightenAndCrop(src: Bitmap): AutoPreparedMasterResult {
-        if (src.width < 64 || src.height < 64) {
+        if (src.isRecycled || src.width < 64 || src.height < 64) {
             return AutoPreparedMasterResult(src, 0f, false)
         }
-
-        // Pass 1: Perspective quad detection + warp (handles angled trapezoid photos) or coarse margin trim
-        val proxy1 = scaleDownIfNeeded(src, 360)
-        val (px1, lum1, pw1, ph1) = extractArgbAndLumProxy(proxy1)
-        if (proxy1 !== src && !proxy1.isRecycled) proxy1.recycle()
-
         var working = src
-        var didCrop = false
+        return try {
+            // Pass 1: Perspective quad detection + warp (handles angled trapezoid photos) or coarse margin trim
+            val proxy1 = scaleDownIfNeeded(src, 360)
+            val (px1, lum1, pw1, ph1) = extractArgbAndLumProxy(proxy1)
+            if (proxy1 !== src && !proxy1.isRecycled) proxy1.recycle()
+
+            var didCrop = false
 
         val detectedQuad = detectDocumentQuadFromArgb(px1, lum1, pw1, ph1)
         if (detectedQuad != null && !detectedQuad.isFullFrame) {
@@ -745,11 +774,15 @@ object VisionImageOptimizer {
             }
         }
 
-        return AutoPreparedMasterResult(
+        AutoPreparedMasterResult(
             bitmap = working,
             straightenDegreesApplied = appliedSkew,
             autoCropped = didCrop
         )
+        } catch (_: Throwable) {
+            if (working !== src && !working.isRecycled) working.recycle()
+            AutoPreparedMasterResult(src, 0f, false)
+        }
     }
 
     private data class ArgbLumProxy(
@@ -1446,12 +1479,13 @@ object VisionImageOptimizer {
     }
 
     fun scaleDownIfNeeded(src: Bitmap, maxLongestSide: Int): Bitmap {
+        if (src.isRecycled || src.width <= 0 || src.height <= 0 || maxLongestSide <= 0) return src
         val longest = maxOf(src.width, src.height)
         if (longest <= maxLongestSide) return src
         val ratio = maxLongestSide.toFloat() / longest
         val newW = (src.width * ratio).toInt().coerceAtLeast(1)
         val newH = (src.height * ratio).toInt().coerceAtLeast(1)
-        return Bitmap.createScaledBitmap(src, newW, newH, true)
+        return runCatching { Bitmap.createScaledBitmap(src, newW, newH, true) }.getOrElse { src }
     }
 
     /**
@@ -1469,27 +1503,32 @@ object VisionImageOptimizer {
 
     fun enhanceDocumentBitmap(src: Bitmap, filterMode: VisionFilterMode): Bitmap {
         if (filterMode == VisionFilterMode.ORIGINAL) return src
+        if (src.isRecycled || src.width <= 0 || src.height <= 0) return src
         val w = src.width
         val h = src.height
-        if (w <= 0 || h <= 0) return src
         if (w < 8 || h < 8) {
-            return enhanceSimpleLuminance(src, filterMode == VisionFilterMode.BRIGHT_TEXT)
+            return runCatching { enhanceSimpleLuminance(src, filterMode == VisionFilterMode.BRIGHT_TEXT) }
+                .getOrElse { src }
         }
 
-        val pixelCount = w * h
-        val pixels = IntArray(pixelCount)
-        src.getPixels(pixels, 0, w, 0, 0, w, h)
-        applyCrispUnsharpInPlace(pixels, w, h)
-        when (filterMode) {
-            VisionFilterMode.BRIGHT_TEXT -> enhanceBrightTextArgbPixelsInPlace(pixels, w, h)
-            VisionFilterMode.MAGIC_COLOR -> enhanceMagicColorArgbPixelsInPlace(pixels, w, h)
-            VisionFilterMode.DOCUMENT_CLEAN,
-            VisionFilterMode.ORIGINAL -> enhanceDocumentArgbPixelsInPlace(pixels, w, h)
-        }
+        return try {
+            val pixelCount = w * h
+            val pixels = IntArray(pixelCount)
+            src.getPixels(pixels, 0, w, 0, 0, w, h)
+            applyCrispUnsharpInPlace(pixels, w, h)
+            when (filterMode) {
+                VisionFilterMode.BRIGHT_TEXT -> enhanceBrightTextArgbPixelsInPlace(pixels, w, h)
+                VisionFilterMode.MAGIC_COLOR -> enhanceMagicColorArgbPixelsInPlace(pixels, w, h)
+                VisionFilterMode.DOCUMENT_CLEAN,
+                VisionFilterMode.ORIGINAL -> enhanceDocumentArgbPixelsInPlace(pixels, w, h)
+            }
 
-        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        out.setPixels(pixels, 0, w, 0, 0, w, h)
-        return out
+            val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            out.setPixels(pixels, 0, w, 0, 0, w, h)
+            out
+        } catch (_: Throwable) {
+            src
+        }
     }
 
     internal fun applyCrispUnsharpInPlace(pixels: IntArray, w: Int, h: Int, strength: Float = 0.28f) {
@@ -1927,6 +1966,7 @@ object VisionImageOptimizer {
         filterMode: VisionFilterMode,
         maxLongestSide: Int = TARGET_MAX_LONGEST_PX
     ): Bitmap {
+        if (src.isRecycled || src.width <= 0 || src.height <= 0) return src
         val scaled = scaleDownIfNeeded(src, maxLongestSide)
         if (filterMode == VisionFilterMode.ORIGINAL) return scaled
         val enhanced = enhanceDocumentBitmap(
@@ -1968,6 +2008,18 @@ object VisionImageOptimizer {
         filterMode: VisionFilterMode,
         encodeBase64: Boolean
     ): PreparedVisionImage {
+        if (src.isRecycled || src.width <= 0 || src.height <= 0) {
+            return PreparedVisionImage(
+                base64 = "",
+                byteSize = 0,
+                sha256Hex = "",
+                width = 0,
+                height = 0,
+                qualityUsed = 0,
+                documentEnhanced = filterMode.isEnhanced,
+                filterMode = filterMode
+            )
+        }
         var working = scaleDownIfNeeded(src, TARGET_MAX_LONGEST_PX)
         if (filterMode != VisionFilterMode.ORIGINAL) {
             val filtered = enhanceDocumentBitmap(

@@ -1079,7 +1079,12 @@ fun AiAssistantScreen(
                                     PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                                 )
                             }.onFailure {
-                                fallbackDocumentPicker.launch(arrayOf("image/*"))
+                                runCatching { fallbackDocumentPicker.launch(arrayOf("image/*")) }
+                                    .onFailure {
+                                        runCatching {
+                                            Toast.makeText(context, "গ্যালারি খোলা যায়নি", Toast.LENGTH_SHORT).show()
+                                        }
+                                    }
                             }
                         },
                         onFocusPage = onFocusQueuedPage,
@@ -1133,7 +1138,7 @@ fun AiAssistantScreen(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 modifier = Modifier.horizontalScroll(rememberScrollState())
                             ) {
-                                if (state.selectedImageBitmap != null && !state.analyzingImage) {
+                                if (state.selectedImageBitmap?.isRecycled == false && !state.analyzingImage) {
                                     OutlinedButton(
                                         onClick = {
                                             showOnlyIssues = false
@@ -1189,7 +1194,7 @@ fun AiAssistantScreen(
                             sheet = sheet,
                             existingStudents = students,
                             permissions = permissions,
-                            hasImage = state.selectedImageBitmap != null,
+                            hasImage = state.selectedImageBitmap?.isRecycled == false,
                             photos = previewPhotos,
                             activePhotoIndex = activePhotoIdx,
                             onSelectPhotoIndex = { idx ->
@@ -1296,7 +1301,7 @@ fun AiAssistantScreen(
         }
     }
 
-    if (zoomDialogOpen && (state.queuedPages.isNotEmpty() || state.selectedImageBitmap != null)) {
+    if (zoomDialogOpen && (state.queuedPages.isNotEmpty() || state.selectedImageBitmap?.isRecycled == false)) {
         val queued = state.queuedPages
         val pagerPages = remember(queued, state.activePageId, state.selectedImageBitmap, state.filterMode) {
             if (queued.isNotEmpty()) {
@@ -1307,20 +1312,22 @@ fun AiAssistantScreen(
                         id = page.id,
                         title = "পাতা ${bn((idx + 1).toString())}",
                         subtitle = page.resolvedSource ?: if (page.detection.detectedCount > 0) "QR ✓" else state.filterMode.labelBn,
-                        previewBitmap = activeBmp ?: page.thumbnail,
+                        previewBitmap = activeBmp ?: page.thumbnail?.takeIf { !it.isRecycled },
                         versionKey = page.sourceCachePath to state.filterMode,
                         recycleOnDispose = true,
                         loader = {
-                            val raw = MultiPageScanQueue.decodeCachedBitmap(page.sourceCachePath)
-                                ?: return@FullScreenImagePage null
-                            val filtered = VisionImageOptimizer.buildFilteredBitmap(raw, state.filterMode, 2048)
-                            if (filtered !== raw && !raw.isRecycled) raw.recycle()
-                            filtered
+                            runCatching {
+                                val raw = MultiPageScanQueue.decodeCachedBitmap(page.sourceCachePath)
+                                    ?: return@runCatching null
+                                val filtered = VisionImageOptimizer.buildFilteredBitmap(raw, state.filterMode, 2048)
+                                if (filtered !== raw && !raw.isRecycled) raw.recycle()
+                                filtered
+                            }.getOrNull()
                         }
                     )
                 }
             } else {
-                val singleBmp = state.selectedImageBitmap
+                val singleBmp = state.selectedImageBitmap?.takeIf { !it.isRecycled }
                 if (singleBmp != null) {
                     listOf(
                         FullScreenImagePage(
@@ -1330,7 +1337,7 @@ fun AiAssistantScreen(
                             previewBitmap = singleBmp,
                             versionKey = state.filterMode,
                             recycleOnDispose = false,
-                            loader = { singleBmp }
+                            loader = { singleBmp.takeIf { !it.isRecycled } }
                         )
                     )
                 } else emptyList()
@@ -1385,8 +1392,9 @@ fun AiAssistantScreen(
         )
     }
 
-    if (cropDialogOpen && state.selectedImageBitmap != null) {
-        val cropBmp = state.cropSourceBitmap?.takeIf { !it.isRecycled } ?: state.selectedImageBitmap
+    val cropBmp = state.cropSourceBitmap?.takeIf { !it.isRecycled }
+        ?: state.selectedImageBitmap?.takeIf { !it.isRecycled }
+    if (cropDialogOpen && cropBmp != null) {
         ImageCropDialog(
             bitmap = cropBmp,
             canRestoreOriginal = state.hasOriginalImageBackup,

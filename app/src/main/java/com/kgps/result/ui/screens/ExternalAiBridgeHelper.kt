@@ -108,18 +108,21 @@ object ExternalAiBridgeHelper {
         }.getOrNull()
     }
 
-    private fun buildThumbBitmap(source: Bitmap, thumbMaxDim: Int): Bitmap {
-        val w = source.width.coerceAtLeast(1)
-        val h = source.height.coerceAtLeast(1)
-        val maxSide = maxOf(w, h)
-        return if (maxSide <= thumbMaxDim) {
-            source.copy(Bitmap.Config.ARGB_8888, false)
-        } else {
-            val ratio = thumbMaxDim.toFloat() / maxSide.toFloat()
-            val tw = (w * ratio).toInt().coerceAtLeast(1)
-            val th = (h * ratio).toInt().coerceAtLeast(1)
-            Bitmap.createScaledBitmap(source, tw, th, true)
-        }
+    private fun buildThumbBitmap(source: Bitmap, thumbMaxDim: Int): Bitmap? {
+        if (source.isRecycled || source.width <= 0 || source.height <= 0) return null
+        return runCatching {
+            val w = source.width.coerceAtLeast(1)
+            val h = source.height.coerceAtLeast(1)
+            val maxSide = maxOf(w, h)
+            if (maxSide <= thumbMaxDim) {
+                source.copy(Bitmap.Config.ARGB_8888, false)
+            } else {
+                val ratio = thumbMaxDim.toFloat() / maxSide.toFloat()
+                val tw = (w * ratio).toInt().coerceAtLeast(1)
+                val th = (h * ratio).toInt().coerceAtLeast(1)
+                Bitmap.createScaledBitmap(source, tw, th, true)
+            }
+        }.getOrNull()
     }
 
     private fun exportShareUriAndThumb(
@@ -128,31 +131,38 @@ object ExternalAiBridgeHelper {
         filterMode: VisionFilterMode,
         thumbMaxDim: Int
     ): RebuiltShareImage? {
-        val processed = if (filterMode != VisionFilterMode.ORIGINAL) {
-            VisionImageOptimizer.buildFilteredBitmap(
-                src = master,
-                filterMode = filterMode,
-                maxLongestSide = 2200
-            )
-        } else {
-            master
+        if (master.isRecycled || master.width <= 0 || master.height <= 0) return null
+        var processed: Bitmap? = null
+        return try {
+            val p = if (filterMode != VisionFilterMode.ORIGINAL) {
+                VisionImageOptimizer.buildFilteredBitmap(
+                    src = master,
+                    filterMode = filterMode,
+                    maxLongestSide = 2200
+                )
+            } else {
+                master
+            }
+            processed = p
+            val outFile = saveBitmapJpegToCache(
+                context = context,
+                bitmap = p,
+                prefix = SHARE_FILE_PREFIX,
+                quality = if (filterMode.isEnhanced) 88 else 90
+            ) ?: return null
+            val uri = runCatching {
+                FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", outFile)
+            }.getOrNull() ?: return null
+            val thumb = buildThumbBitmap(p, thumbMaxDim) ?: return null
+            RebuiltShareImage(shareUri = uri, thumbnail = thumb)
+        } catch (_: Throwable) {
+            null
+        } finally {
+            val p = processed
+            if (p != null && p !== master && !p.isRecycled) {
+                p.recycle()
+            }
         }
-        val outFile = saveBitmapJpegToCache(
-            context = context,
-            bitmap = processed,
-            prefix = SHARE_FILE_PREFIX,
-            quality = if (filterMode.isEnhanced) 88 else 90
-        )
-        if (outFile == null) {
-            if (processed !== master && !processed.isRecycled) processed.recycle()
-            return null
-        }
-        val uri = runCatching {
-            FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", outFile)
-        }.getOrNull()
-        val thumb = buildThumbBitmap(processed, thumbMaxDim)
-        if (processed !== master && !processed.isRecycled) processed.recycle()
-        return uri?.let { RebuiltShareImage(shareUri = it, thumbnail = thumb) }
     }
 
     /**
@@ -171,56 +181,64 @@ object ExternalAiBridgeHelper {
         skipAutoPreprocess: Boolean = false,
         onStepProgress: ((String) -> Unit)? = null
     ): PreparedSheetImage? {
-        onStepProgress?.invoke("ধাপ ১/৪: ছবি লোড ও মূল ব্যাকআপ রাখা হচ্ছে...")
-        val rawDecoded = VisionImageOptimizer.decodeUriBitmap(context, sourceUri, maxDim) ?: return null
-        val origFile = saveBitmapJpegToCache(context, rawDecoded, "${MASTER_FILE_PREFIX}orig_", 92)
-        if (origFile == null) {
-            if (!rawDecoded.isRecycled) rawDecoded.recycle()
-            return null
-        }
+        var rawDecoded: Bitmap? = null
+        var workingMaster: Bitmap? = null
+        return try {
+            onStepProgress?.invoke("ধাপ ১/৪: ছবি লোড ও মূল ব্যাকআপ রাখা হচ্ছে...")
+            val raw = VisionImageOptimizer.decodeUriBitmap(context, sourceUri, maxDim) ?: return null
+            rawDecoded = raw
+            val origFile = saveBitmapJpegToCache(context, raw, "${MASTER_FILE_PREFIX}orig_", 92)
+                ?: return null
 
-        val workingMaster: Bitmap
-        val didAutoTransform: Boolean
-        val autoApplied: Boolean
-        val hasBackup: Boolean
-        if (skipAutoPreprocess) {
-            onStepProgress?.invoke("ধাপ ২/৪: ML Kit অটো-ক্রপ যাচাই হচ্ছে...")
-            workingMaster = rawDecoded
-            didAutoTransform = false
-            autoApplied = true
-            hasBackup = false
-        } else {
-            onStepProgress?.invoke("ধাপ ২/৪: অটো-ক্রপ ও সোজা (Deskew) করা হচ্ছে...")
-            val autoPrepared = VisionImageOptimizer.autoStraightenAndCrop(rawDecoded)
-            workingMaster = autoPrepared.bitmap
-            didAutoTransform = autoPrepared.anyAutoTransformApplied && workingMaster !== rawDecoded
-            autoApplied = didAutoTransform || filterMode.isEnhanced
-            hasBackup = didAutoTransform
-        }
+            val didAutoTransform: Boolean
+            val autoApplied: Boolean
+            val hasBackup: Boolean
+            if (skipAutoPreprocess) {
+                onStepProgress?.invoke("ধাপ ২/৪: ML Kit অটো-ক্রপ যাচাই হচ্ছে...")
+                workingMaster = raw
+                didAutoTransform = false
+                autoApplied = true
+                hasBackup = false
+            } else {
+                onStepProgress?.invoke("ধাপ ২/৪: অটো-ক্রপ ও সোজা (Deskew) করা হচ্ছে...")
+                val autoPrepared = VisionImageOptimizer.autoStraightenAndCrop(raw)
+                workingMaster = autoPrepared.bitmap
+                didAutoTransform = autoPrepared.anyAutoTransformApplied && workingMaster !== raw
+                autoApplied = didAutoTransform || filterMode.isEnhanced
+                hasBackup = didAutoTransform
+            }
 
-        val masterFile = if (!skipAutoPreprocess && didAutoTransform) {
-            val savedAuto = saveBitmapJpegToCache(context, workingMaster, MASTER_FILE_PREFIX, 92)
-            if (!rawDecoded.isRecycled) rawDecoded.recycle()
-            savedAuto ?: origFile
-        } else {
-            origFile
-        }
+            val master = workingMaster
+            val masterFile = if (!skipAutoPreprocess && didAutoTransform) {
+                val savedAuto = saveBitmapJpegToCache(context, master, MASTER_FILE_PREFIX, 92)
+                if (!raw.isRecycled) raw.recycle()
+                savedAuto ?: origFile
+            } else {
+                origFile
+            }
 
-        onStepProgress?.invoke("ধাপ ৩/৪: ছায়া ও লেখা পরিষ্কার হচ্ছে...")
-        val exported = exportShareUriAndThumb(context, workingMaster, filterMode, thumbMaxDim)
-        if (exported == null) {
-            if (!workingMaster.isRecycled) workingMaster.recycle()
-            return null
+            onStepProgress?.invoke("ধাপ ৩/৪: ছায়া ও লেখা পরিষ্কার হচ্ছে...")
+            val exported = exportShareUriAndThumb(context, master, filterMode, thumbMaxDim) ?: return null
+            PreparedSheetImage(
+                fullBitmapForQr = master,
+                thumbnail = exported.thumbnail,
+                shareUri = exported.shareUri,
+                masterCachePath = masterFile.absolutePath,
+                originalCachePath = origFile.absolutePath,
+                autoCleanApplied = autoApplied,
+                hasBackupForUndo = hasBackup
+            ).also {
+                rawDecoded = null
+                workingMaster = null
+            }
+        } catch (_: Throwable) {
+            null
+        } finally {
+            val wm = workingMaster
+            val rd = rawDecoded
+            if (wm != null && !wm.isRecycled) wm.recycle()
+            if (rd != null && rd !== wm && !rd.isRecycled) rd.recycle()
         }
-        return PreparedSheetImage(
-            fullBitmapForQr = workingMaster,
-            thumbnail = exported.thumbnail,
-            shareUri = exported.shareUri,
-            masterCachePath = masterFile.absolutePath,
-            originalCachePath = origFile.absolutePath,
-            autoCleanApplied = autoApplied,
-            hasBackupForUndo = hasBackup
-        )
     }
 
     fun rebuildShareFromMaster(
@@ -244,9 +262,12 @@ object ExternalAiBridgeHelper {
         if (masterCachePath.isBlank()) return null
         val file = File(masterCachePath)
         if (!file.exists()) return null
-        val master = android.graphics.BitmapFactory.decodeFile(file.absolutePath) ?: return null
+        val master = runCatching { android.graphics.BitmapFactory.decodeFile(file.absolutePath) }.getOrNull()
+            ?: return null
         return try {
             exportShareUriAndThumb(context, master, filterMode, thumbMaxDim)
+        } catch (_: Throwable) {
+            null
         } finally {
             if (!master.isRecycled) master.recycle()
         }
@@ -336,35 +357,44 @@ object ExternalAiBridgeHelper {
         if (masterCachePath.isBlank()) return null
         val file = File(masterCachePath)
         if (!file.exists()) return null
-        val master = android.graphics.BitmapFactory.decodeFile(file.absolutePath) ?: return null
-        val transformed = VisionImageOptimizer.transformQuadBitmap(
-            src = master,
-            rotate90Steps = rotate90Steps,
-            straightenDegrees = straightenDegrees,
-            cropQuad = cropQuad
-        )
-        if (transformed !== master && !master.isRecycled) master.recycle()
-        val finalMasterPath = if (transformed !== master) {
-            val saved = saveBitmapJpegToCache(context, transformed, MASTER_FILE_PREFIX, 92)
-            if (saved == null) {
-                if (!transformed.isRecycled) transformed.recycle()
-                return null
+        var master: Bitmap? = null
+        var transformed: Bitmap? = null
+        return try {
+            val m = runCatching { android.graphics.BitmapFactory.decodeFile(file.absolutePath) }.getOrNull()
+                ?: return null
+            master = m
+            val t = VisionImageOptimizer.transformQuadBitmap(
+                src = m,
+                rotate90Steps = rotate90Steps,
+                straightenDegrees = straightenDegrees,
+                cropQuad = cropQuad
+            )
+            transformed = t
+            if (t !== m && !m.isRecycled) m.recycle()
+            val finalMasterPath = if (t !== m) {
+                val saved = saveBitmapJpegToCache(context, t, MASTER_FILE_PREFIX, 92) ?: return null
+                saved.absolutePath
+            } else {
+                masterCachePath
             }
-            saved.absolutePath
-        } else {
-            masterCachePath
+            val exported = exportShareUriAndThumb(context, t, filterMode, thumbMaxDim) ?: return null
+            EditedShareSheetImage(
+                masterCachePath = finalMasterPath,
+                shareUri = exported.shareUri,
+                thumbnail = exported.thumbnail,
+                decodedMasterForQr = t
+            ).also {
+                master = null
+                transformed = null
+            }
+        } catch (_: Throwable) {
+            null
+        } finally {
+            val t = transformed
+            val m = master
+            if (t != null && !t.isRecycled) t.recycle()
+            if (m != null && m !== t && !m.isRecycled) m.recycle()
         }
-        val exported = exportShareUriAndThumb(context, transformed, filterMode, thumbMaxDim)
-        if (exported == null) {
-            if (!transformed.isRecycled) transformed.recycle()
-            return null
-        }
-        return EditedShareSheetImage(
-            masterCachePath = finalMasterPath,
-            shareUri = exported.shareUri,
-            thumbnail = exported.thumbnail,
-            decodedMasterForQr = transformed
-        )
     }
 
     fun decodeMasterBitmapForEdit(masterCachePath: String): Bitmap? {
