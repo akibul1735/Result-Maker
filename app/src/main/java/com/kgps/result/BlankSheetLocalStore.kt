@@ -7,9 +7,10 @@ import org.json.JSONObject
 object BlankSheetLocalStore {
     private const val PREFS_NAME = "blank_sheet_prefs"
     private const val CONFIG_KEY = "blank_sheet_config_v1"
+    private const val CUSTOM_PRESETS_KEY = "blank_sheet_custom_presets_v1"
     private const val KEY_UPDATED_AT_MS = "blank_updated_at_ms"
 
-    fun saveConfig(ctx: Context, cfg: BlankSheetConfig) {
+    fun encodeConfigJson(cfg: BlankSheetConfig): JSONObject {
         val colsArray = JSONArray().apply {
             cfg.columns.forEach { col ->
                 put(
@@ -39,7 +40,7 @@ object BlankSheetLocalStore {
                 if (v.isNotBlank()) put(m.toString(), v)
             }
         }
-        val obj = JSONObject().apply {
+        return JSONObject().apply {
             if (cfg.subjectKey != null) put("subjectKey", cfg.subjectKey) else put("subjectKeyIsNull", true)
             put("customSubjectTitle", cfg.customSubjectTitle)
             put("term", cfg.term)
@@ -47,7 +48,7 @@ object BlankSheetLocalStore {
             put("columns", colsArray)
             put("rowsPerPage", cfg.rowsPerPage)
             put("rowFitMode", cfg.rowFitMode.name)
-            put("autoFitPageCount", cfg.autoFitPageCount)
+            put("autoFitPageCount", cfg.autoFitPageCount.coerceIn(1, 20))
             put("orientation", cfg.orientation.name)
             put("numeralStyle", cfg.numeralStyle.name)
             put("autoFillRollAndName", cfg.autoFillRollAndName)
@@ -62,50 +63,10 @@ object BlankSheetLocalStore {
             put("hideTermInHeader", cfg.hideTermInHeader)
             put("monthlyWorkingDays", monthWdObj)
         }
-        val encoded = obj.toString()
-        val prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        if (prefs.getString(CONFIG_KEY, null) == encoded) return
-        prefs.edit()
-            .putString(CONFIG_KEY, encoded)
-            .putLong(KEY_UPDATED_AT_MS, System.currentTimeMillis())
-            .apply()
     }
 
-    fun exportAllJson(ctx: Context): JSONObject {
-        val prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        return JSONObject().apply {
-            prefs.getString(CONFIG_KEY, null)?.takeIf { it.isNotBlank() }?.let { raw ->
-                runCatching { put("config", JSONObject(raw)) }
-            }
-            put("updatedAtMs", prefs.getLong(KEY_UPDATED_AT_MS, 0L))
-        }
-    }
-
-    fun importAllJson(
-        ctx: Context,
-        obj: JSONObject?,
-        onlyIfNewer: Boolean = false
-    ) {
-        if (obj == null) return
-        val prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val localUpdated = prefs.getLong(KEY_UPDATED_AT_MS, 0L)
-        val remoteUpdated = obj.optLong("updatedAtMs", 0L)
-        if (onlyIfNewer && localUpdated > 0L && remoteUpdated in 1L until localUpdated) return
-
-        val cfg = obj.optJSONObject("config") ?: return
-        LocalDataChangeBus.runWithoutEmitting {
-            prefs.edit()
-                .putString(CONFIG_KEY, cfg.toString())
-                .putLong(KEY_UPDATED_AT_MS, if (remoteUpdated > 0L) remoteUpdated else System.currentTimeMillis())
-                .apply()
-        }
-    }
-
-    fun loadConfig(ctx: Context, fallback: BlankSheetConfig): BlankSheetConfig {
-        val prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val raw = prefs.getString(CONFIG_KEY, null) ?: return fallback
+    fun decodeConfigJson(o: JSONObject, fallback: BlankSheetConfig): BlankSheetConfig {
         return try {
-            val o = JSONObject(raw)
             val restoredCols = mutableListOf<BlankSheetColumn>()
             val colsArr = o.optJSONArray("columns")
             if (colsArr != null) {
@@ -205,7 +166,7 @@ object BlankSheetLocalStore {
                 rowsPerPage = o.optInt("rowsPerPage", fallback.rowsPerPage).coerceIn(5, 50),
                 rowFitMode = runCatching { BlankSheetRowFitMode.valueOf(o.optString("rowFitMode")) }
                     .getOrDefault(fallback.rowFitMode),
-                autoFitPageCount = o.optInt("autoFitPageCount", fallback.autoFitPageCount).coerceIn(1, 3),
+                autoFitPageCount = o.optInt("autoFitPageCount", fallback.autoFitPageCount).coerceIn(1, 20),
                 orientation = runCatching { BlankSheetOrientation.valueOf(o.optString("orientation")) }
                     .getOrDefault(fallback.orientation),
                 numeralStyle = runCatching { BlankNumeralStyle.valueOf(o.optString("numeralStyle")) }
@@ -223,6 +184,146 @@ object BlankSheetLocalStore {
                 hideTermInHeader = o.optBoolean("hideTermInHeader", fallback.hideTermInHeader),
                 monthlyWorkingDays = monthWdMap.ifEmpty { fallback.monthlyWorkingDays }
             )
+        } catch (_: Exception) {
+            fallback
+        }
+    }
+
+    fun encodeCustomPresetsJson(presets: List<SavedBlankSheetPreset>): JSONArray = JSONArray().apply {
+        presets.forEach { preset ->
+            put(
+                JSONObject().apply {
+                    put("id", preset.id)
+                    put("nameBn", preset.nameBn)
+                    put("updatedAtMs", preset.updatedAtMs)
+                    put("config", encodeConfigJson(preset.config))
+                }
+            )
+        }
+    }
+
+    fun decodeCustomPresetsJson(
+        arr: JSONArray?,
+        fallbackConfig: BlankSheetConfig = BlankSheetConfig()
+    ): List<SavedBlankSheetPreset> {
+        if (arr == null) return emptyList()
+        val out = mutableListOf<SavedBlankSheetPreset>()
+        for (i in 0 until arr.length()) {
+            val item = arr.optJSONObject(i) ?: continue
+            val id = item.optString("id").trim()
+            val nameBn = item.optString("nameBn").trim()
+            val cfgObj = item.optJSONObject("config") ?: continue
+            if (id.isEmpty() || nameBn.isEmpty()) continue
+            out.add(
+                SavedBlankSheetPreset(
+                    id = id,
+                    nameBn = nameBn,
+                    config = decodeConfigJson(cfgObj, fallbackConfig),
+                    updatedAtMs = item.optLong("updatedAtMs", 0L)
+                )
+            )
+        }
+        return out
+    }
+
+    fun saveConfig(ctx: Context, cfg: BlankSheetConfig) {
+        val encoded = encodeConfigJson(cfg).toString()
+        val prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        if (prefs.getString(CONFIG_KEY, null) == encoded) return
+        prefs.edit()
+            .putString(CONFIG_KEY, encoded)
+            .putLong(KEY_UPDATED_AT_MS, System.currentTimeMillis())
+            .apply()
+    }
+
+    fun loadCustomPresets(
+        ctx: Context,
+        fallbackConfig: BlankSheetConfig = BlankSheetConfig()
+    ): List<SavedBlankSheetPreset> {
+        val prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val raw = prefs.getString(CUSTOM_PRESETS_KEY, null) ?: return emptyList()
+        val arr = runCatching { JSONArray(raw) }.getOrNull() ?: return emptyList()
+        return decodeCustomPresetsJson(arr, fallbackConfig)
+    }
+
+    fun saveCustomPresets(ctx: Context, presets: List<SavedBlankSheetPreset>) {
+        val encoded = encodeCustomPresetsJson(presets).toString()
+        val prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit()
+            .putString(CUSTOM_PRESETS_KEY, encoded)
+            .putLong(KEY_UPDATED_AT_MS, System.currentTimeMillis())
+            .apply()
+        LocalDataChangeBus.emitAreaChanged(LocalDataArea.BLANK_SHEET)
+    }
+
+    fun upsertCustomPreset(
+        ctx: Context,
+        preset: SavedBlankSheetPreset
+    ): List<SavedBlankSheetPreset> {
+        val current = loadCustomPresets(ctx).toMutableList()
+        val clean = preset.copy(
+            id = preset.id.ifBlank { "BP_${System.currentTimeMillis()}" },
+            nameBn = preset.nameBn.trim().ifBlank { "কাস্টম প্রিসেট" },
+            updatedAtMs = System.currentTimeMillis()
+        )
+        val idx = current.indexOfFirst { it.id == clean.id }
+        if (idx >= 0) {
+            current[idx] = clean
+        } else {
+            current.add(0, clean)
+        }
+        saveCustomPresets(ctx, current)
+        return current
+    }
+
+    fun deleteCustomPreset(ctx: Context, presetId: String): List<SavedBlankSheetPreset> {
+        val next = loadCustomPresets(ctx).filterNot { it.id == presetId }
+        saveCustomPresets(ctx, next)
+        return next
+    }
+
+    fun exportAllJson(ctx: Context): JSONObject {
+        val prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return JSONObject().apply {
+            prefs.getString(CONFIG_KEY, null)?.takeIf { it.isNotBlank() }?.let { raw ->
+                runCatching { put("config", JSONObject(raw)) }
+            }
+            prefs.getString(CUSTOM_PRESETS_KEY, null)?.takeIf { it.isNotBlank() }?.let { raw ->
+                runCatching { put("customPresets", JSONArray(raw)) }
+            }
+            put("updatedAtMs", prefs.getLong(KEY_UPDATED_AT_MS, 0L))
+        }
+    }
+
+    fun importAllJson(
+        ctx: Context,
+        obj: JSONObject?,
+        onlyIfNewer: Boolean = false
+    ) {
+        if (obj == null) return
+        val prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val localUpdated = prefs.getLong(KEY_UPDATED_AT_MS, 0L)
+        val remoteUpdated = obj.optLong("updatedAtMs", 0L)
+        if (onlyIfNewer && localUpdated > 0L && remoteUpdated in 1L until localUpdated) return
+
+        val cfg = obj.optJSONObject("config")
+        val customPresets = obj.optJSONArray("customPresets")
+        if (cfg == null && customPresets == null) return
+
+        LocalDataChangeBus.runWithoutEmitting {
+            val editor = prefs.edit()
+            if (cfg != null) editor.putString(CONFIG_KEY, cfg.toString())
+            if (customPresets != null) editor.putString(CUSTOM_PRESETS_KEY, customPresets.toString())
+            editor.putLong(KEY_UPDATED_AT_MS, if (remoteUpdated > 0L) remoteUpdated else System.currentTimeMillis())
+            editor.apply()
+        }
+    }
+
+    fun loadConfig(ctx: Context, fallback: BlankSheetConfig): BlankSheetConfig {
+        val prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val raw = prefs.getString(CONFIG_KEY, null) ?: return fallback
+        return try {
+            decodeConfigJson(JSONObject(raw), fallback)
         } catch (_: Exception) {
             fallback
         }

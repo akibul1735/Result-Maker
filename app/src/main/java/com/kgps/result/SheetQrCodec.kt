@@ -42,7 +42,10 @@ data class DecodedSheetChannel(
 object SheetQrCodec {
 
     private const val BASE32_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+    private const val QR_ALPHA_44 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ\$%*+-./:"
+    private const val CUSTOM_TITLES_PACKED_PREFIX = "\$4:"
     private val customIdPrefixRegex = Regex("^CUS:(\\d+)$")
+    private val customRangeTokenRegex = Regex("^\\*(\\d+)-(\\d+)$")
     private val thinQrRegex = Regex("^KT1:([A-Z0-9]{6,24})$", RegexOption.IGNORE_CASE)
     private val barcodeRegex = Regex(
         "^(?:REF\\s*:\\s*)?C(\\d{1,2})-([A-Z0-9_]+)-([A-Z0-9]+)(?:-([A-Z0-9]+))?(?:-([A-Z0-9]{6,24}))?$",
@@ -122,7 +125,8 @@ object SheetQrCodec {
         "\$3" to BlankSheetPreset.THREE_TERM_MARKS.columnIds,
         "\$4" to BlankSheetCatalog.threeTermMarksColumns(includeTotal = true).map { it.id },
         "\$R" to BlankSheetPreset.THREE_TERM_ATTENDANCE_TRAITS.columnIds,
-        "\$M" to BlankSheetPreset.MONTHLY_ATTENDANCE.columnIds
+        "\$M" to BlankSheetPreset.MONTHLY_ATTENDANCE.columnIds,
+        "\$U" to listOf("ROLL", "NAME", "CUS:0", "CUS:1")
     )
     private val presetCodeToCols = presetShortcuts.toMap()
 
@@ -307,12 +311,7 @@ object SheetQrCodec {
         val pageCode = if (meta.pageIndex == 1 && meta.totalPages == 1) "." else "${meta.pageIndex}:${meta.totalPages}"
 
         val colsCode = presetShortcuts.firstOrNull { (_, presetIds) -> presetIds == meta.columnIds }?.first
-            ?: meta.columnIds.joinToString("+") { id ->
-                colToShort[id] ?: run {
-                    val m = customIdPrefixRegex.matchEntire(id)
-                    if (m != null) "*${m.groupValues[1]}" else id.replace('/', '.')
-                }
-            }
+            ?: encodeColumnIdList(meta.columnIds)
 
         val wdTokens = buildList {
             meta.workingDaysByTerm.toSortedMap().entries.forEach { (t, d) ->
@@ -342,13 +341,184 @@ object SheetQrCodec {
         ).joinToString("/")
 
         return if (meta.customColumnTitles.isNotEmpty()) {
-            val encodedTitles = meta.customColumnTitles.joinToString("~") { t ->
-                t.trim().take(28).replace("%", "%25").replace("/", "%2F").replace("~", "%7E")
-            }
-            "$base/$encodedTitles"
+            val packed = encodeCustomTitlesAlpha(meta.customColumnTitles)
+            "$base/$packed"
         } else {
             base
         }
+    }
+
+    private fun encodeColumnIdList(columnIds: List<String>): String {
+        val tokens = mutableListOf<String>()
+        var i = 0
+        while (i < columnIds.size) {
+            val id = columnIds[i]
+            val m = customIdPrefixRegex.matchEntire(id)
+            if (m != null) {
+                val startIdx = m.groupValues[1].toInt()
+                var endIdx = startIdx
+                var j = i + 1
+                while (j < columnIds.size) {
+                    val nextM = customIdPrefixRegex.matchEntire(columnIds[j])
+                    val nextIdx = nextM?.groupValues?.get(1)?.toIntOrNull()
+                    if (nextIdx == endIdx + 1) {
+                        endIdx = nextIdx
+                        j++
+                    } else {
+                        break
+                    }
+                }
+                if (endIdx - startIdx >= 2) {
+                    tokens.add("*$startIdx-$endIdx")
+                } else {
+                    for (k in startIdx..endIdx) tokens.add("*$k")
+                }
+                i = j
+            } else {
+                tokens.add(colToShort[id] ?: id.replace('/', '.'))
+                i++
+            }
+        }
+        return tokens.joinToString("+")
+    }
+
+    /**
+     * বাংলা কাস্টম কলাম শিরোনামকে Pure QR-Alphanumeric (Base44 + ৮-বিট বাংলা প্যাকিং) স্ট্রিংয়ে রূপান্তর করে।
+     * এতে ZXing UTF-8 Byte মোডের (২৪ বিট/অক্ষর) বদলে Alphanumeric মোডে (৫.৫ বিট/অক্ষর) ~৩ গুণ পাতলা QR তৈরি হয়।
+     */
+    internal fun encodeCustomTitlesAlpha(titles: List<String>): String {
+        val bits = StringBuilder(titles.size * 64)
+        titles.forEachIndexed { idx, raw ->
+            if (idx > 0) {
+                // SEP token: 10 + 0000000
+                bits.append("100000000")
+            }
+            val clean = raw.trim().take(28)
+            for (ch in clean) {
+                val code = ch.code
+                when {
+                    code in 0x0980..0x09FF -> {
+                        bits.append('0')
+                        val offset = code - 0x0980
+                        for (b in 6 downTo 0) bits.append(if (((offset ushr b) and 1) != 0) '1' else '0')
+                    }
+                    code in 1..127 -> {
+                        bits.append("10")
+                        for (b in 6 downTo 0) bits.append(if (((code ushr b) and 1) != 0) '1' else '0')
+                    }
+                    else -> {
+                        bits.append("11")
+                        val bmp = code and 0xFFFF
+                        for (b in 15 downTo 0) bits.append(if (((bmp ushr b) and 1) != 0) '1' else '0')
+                    }
+                }
+            }
+        }
+        val byteLen = (bits.length + 7) / 8
+        val bytes = ByteArray(byteLen)
+        for (bitIdx in 0 until bits.length) {
+            if (bits[bitIdx] == '1') {
+                bytes[bitIdx / 8] = (bytes[bitIdx / 8].toInt() or (1 shl (7 - (bitIdx % 8)))).toByte()
+            }
+        }
+        return CUSTOM_TITLES_PACKED_PREFIX + encodeBase44(bytes)
+    }
+
+    internal fun decodeCustomTitlesAlpha(rawPacked: String): List<String>? {
+        if (!rawPacked.startsWith(CUSTOM_TITLES_PACKED_PREFIX)) return null
+        val b44 = rawPacked.removePrefix(CUSTOM_TITLES_PACKED_PREFIX)
+        val bytes = decodeBase44(b44) ?: return null
+        val totalBits = bytes.size * 8
+        var bitPos = 0
+        fun readBit(): Int {
+            val b = (bytes[bitPos / 8].toInt() ushr (7 - (bitPos % 8))) and 1
+            bitPos++
+            return b
+        }
+        fun readBits(count: Int): Int {
+            var v = 0
+            repeat(count) {
+                v = (v shl 1) or readBit()
+            }
+            return v
+        }
+
+        val titles = mutableListOf<String>()
+        var current = StringBuilder()
+        while (totalBits - bitPos >= 8) {
+            val flag = readBit()
+            if (flag == 0) {
+                val offset = readBits(7)
+                current.append((0x0980 + offset).toChar())
+            } else {
+                val subFlag = readBit()
+                if (subFlag == 0) {
+                    if (totalBits - bitPos < 7) break
+                    val ascii = readBits(7)
+                    if (ascii == 0) {
+                        titles.add(current.toString().trim())
+                        current = StringBuilder()
+                    } else {
+                        current.append(ascii.toChar())
+                    }
+                } else {
+                    if (totalBits - bitPos < 16) break
+                    val u16 = readBits(16)
+                    current.append(u16.toChar())
+                }
+            }
+        }
+        titles.add(current.toString().trim())
+        return titles
+    }
+
+    private fun encodeBase44(bytes: ByteArray): String {
+        if (bytes.isEmpty()) return ""
+        val sb = StringBuilder(((bytes.size + 1) / 2) * 3)
+        var i = 0
+        while (i + 1 < bytes.size) {
+            val v = ((bytes[i].toInt() and 0xFF) shl 8) or (bytes[i + 1].toInt() and 0xFF)
+            val c0 = v % 44
+            val c1 = (v / 44) % 44
+            val c2 = (v / 1936) % 44
+            sb.append(QR_ALPHA_44[c0]).append(QR_ALPHA_44[c1]).append(QR_ALPHA_44[c2])
+            i += 2
+        }
+        if (i < bytes.size) {
+            val v = bytes[i].toInt() and 0xFF
+            val c0 = v % 44
+            val c1 = (v / 44) % 44
+            sb.append(QR_ALPHA_44[c0]).append(QR_ALPHA_44[c1])
+        }
+        return sb.toString()
+    }
+
+    private fun decodeBase44(encoded: String): ByteArray? {
+        if (encoded.isEmpty()) return ByteArray(0)
+        if (encoded.length % 3 == 1) return null
+        val out = ArrayList<Byte>((encoded.length / 3) * 2 + 1)
+        fun idxOf(ch: Char): Int = QR_ALPHA_44.indexOf(ch)
+        var i = 0
+        while (i + 2 < encoded.length) {
+            val d0 = idxOf(encoded[i])
+            val d1 = idxOf(encoded[i + 1])
+            val d2 = idxOf(encoded[i + 2])
+            if (d0 < 0 || d1 < 0 || d2 < 0) return null
+            val v = d0 + d1 * 44 + d2 * 1936
+            if (v > 0xFFFF) return null
+            out.add((v ushr 8).toByte())
+            out.add((v and 0xFF).toByte())
+            i += 3
+        }
+        if (i + 1 < encoded.length) {
+            val d0 = idxOf(encoded[i])
+            val d1 = idxOf(encoded[i + 1])
+            if (d0 < 0 || d1 < 0) return null
+            val v = d0 + d1 * 44
+            if (v > 0xFF) return null
+            out.add(v.toByte())
+        }
+        return out.toByteArray()
     }
 
     /**
@@ -418,7 +588,7 @@ object SheetQrCodec {
     }
 
     private fun decodeCompactK2(raw: String): BlankSheetQrMeta? {
-        val parts = raw.split('/')
+        val parts = raw.split('/', limit = 12)
         if (parts.size < 11 || parts[0] != "K2") return null
         val cls = parts[1].toIntOrNull()?.takeIf { it in 1..20 } ?: return null
         val sub = parts[2].trim().uppercase().takeIf { it.isNotBlank() && it != "." }
@@ -454,14 +624,29 @@ object SheetQrCodec {
         }
 
         val colsRaw = parts[9].trim()
-        val colIds = presetCodeToCols[colsRaw] ?: colsRaw.split('+').mapNotNull { token ->
+        val colIds = presetCodeToCols[colsRaw] ?: colsRaw.split('+').flatMap { token ->
             val clean = token.trim()
-            if (clean.isEmpty()) null
-            else shortToCol[clean] ?: if (clean.startsWith("*")) {
-                val idx = clean.drop(1).toIntOrNull()
-                if (idx != null) "CUS:$idx" else null
+            if (clean.isEmpty()) {
+                emptyList()
             } else {
-                clean
+                val rangeMatch = customRangeTokenRegex.matchEntire(clean)
+                if (rangeMatch != null) {
+                    val s = rangeMatch.groupValues[1].toIntOrNull()
+                    val e = rangeMatch.groupValues[2].toIntOrNull()
+                    if (s != null && e != null && e >= s && (e - s) <= 24) {
+                        (s..e).map { "CUS:$it" }
+                    } else {
+                        listOf(clean)
+                    }
+                } else {
+                    val resolved = shortToCol[clean] ?: if (clean.startsWith("*")) {
+                        val idx = clean.drop(1).toIntOrNull()
+                        if (idx != null) "CUS:$idx" else null
+                    } else {
+                        clean
+                    }
+                    listOfNotNull(resolved)
+                }
             }
         }.ifEmpty { BlankSheetCatalog.DEFAULT_COLUMNS.map { it.id } }
 
@@ -495,10 +680,13 @@ object SheetQrCodec {
         }
 
         val customTitles = if (parts.size > 11) {
-            val merged = parts.subList(11, parts.size).joinToString("/")
-            if (merged.isBlank()) emptyList()
-            else merged.split('~').map { enc ->
-                enc.replace("%7E", "~").replace("%2F", "/").replace("%25", "%").trim()
+            val rawTail = parts[11]
+            if (rawTail.isBlank()) {
+                emptyList()
+            } else {
+                decodeCustomTitlesAlpha(rawTail) ?: rawTail.split('~').map { enc ->
+                    enc.replace("%7E", "~").replace("%2F", "/").replace("%25", "%").trim()
+                }
             }
         } else {
             emptyList()
@@ -677,6 +865,20 @@ object SheetQrCodec {
             }
             QRCodeWriter().encode(payload, BarcodeFormat.QR_CODE, 0, 0, hints)
         }.getOrNull()
+    }
+
+    /**
+     * কাস্টম কলামসহ বড় অফলাইন পেলোডের জন্য ঘনত্ব কমাতে স্বয়ংক্রিয়ভাবে EC লেভেল অপ্টিমাইজ করে
+     * (৩৩x৩৩ মডিউলের বেশি হলে L লেভেলে পাতলা রাখে; বাম/নিচে KT1 ব্যাকআপ থাকে)।
+     */
+    fun encodeDenseSafeQrMatrix(payload: String): BitMatrix? {
+        if (payload.isBlank()) return null
+        val mMatrix = encodeQrMatrix(payload, ErrorCorrectionLevel.M) ?: return null
+        return if (mMatrix.width > 33) {
+            encodeQrMatrix(payload, ErrorCorrectionLevel.L) ?: mMatrix
+        } else {
+            mMatrix
+        }
     }
 
     fun encodeBarcodeMatrix(text: String): BitMatrix? {

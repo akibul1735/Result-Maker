@@ -88,6 +88,18 @@ enum class BlankSheetPreset(val labelBn: String, val columnIds: List<String>) {
             "T3_CONT", "T3_WR"
         )
     ),
+    MONTHLY_ATTENDANCE(
+        "মাসিক উপস্থিতি",
+        listOf(
+            "ROLL", "NAME",
+            "M_ATT_01", "M_ATT_02", "M_ATT_03", "M_ATT_04", "M_ATT_05",
+            "M_ATT_TOTAL"
+        )
+    ),
+    CUSTOM_FORM(
+        "কাস্টম ফর্ম",
+        listOf("ROLL", "NAME", "CUSTOM_DEFAULT_1", "CUSTOM_DEFAULT_2")
+    ),
     THREE_TERM_ATTENDANCE_TRAITS(
         "৩ প্রান্তিক উপস্থিতি ও গুণাবলি",
         listOf(
@@ -95,14 +107,6 @@ enum class BlankSheetPreset(val labelBn: String, val columnIds: List<String>) {
             "T1_PRES", "T1_ACT", "T1_DISC", "T1_COND",
             "T2_PRES", "T2_ACT", "T2_DISC", "T2_COND",
             "T3_PRES", "T3_ACT", "T3_DISC", "T3_COND"
-        )
-    ),
-    MONTHLY_ATTENDANCE(
-        "মাসিক উপস্থিতি",
-        listOf(
-            "ROLL", "NAME",
-            "M_ATT_01", "M_ATT_02", "M_ATT_03", "M_ATT_04", "M_ATT_05",
-            "M_ATT_TOTAL"
         )
     ),
     SINGLE_TERM_ATTENDANCE_TRAITS(
@@ -251,8 +255,27 @@ object BlankSheetCatalog {
 
     fun byId(id: String): BlankSheetColumn? = ALL_COLUMNS.find { it.id == id }
 
-    fun presetColumns(preset: BlankSheetPreset): List<BlankSheetColumn> =
-        preset.columnIds.mapNotNull { byId(it) }
+    fun presetColumns(preset: BlankSheetPreset): List<BlankSheetColumn> {
+        if (preset == BlankSheetPreset.CUSTOM_FORM) {
+            return listOfNotNull(
+                byId("ROLL"),
+                byId("NAME"),
+                BlankSheetColumn(
+                    id = "CUSTOM_DEFAULT_1",
+                    titleBn = "কলাম-১",
+                    widthWeight = 1.0f,
+                    isCustom = true
+                ),
+                BlankSheetColumn(
+                    id = "CUSTOM_DEFAULT_2",
+                    titleBn = "কলাম-২",
+                    widthWeight = 1.0f,
+                    isCustom = true
+                )
+            )
+        }
+        return preset.columnIds.mapNotNull { byId(it) }
+    }
 
     fun threeTermMarksColumns(includeTotal: Boolean): List<BlankSheetColumn> {
         val ids = buildList {
@@ -737,6 +760,13 @@ data class BlankSheetConfig(
     }
 }
 
+data class SavedBlankSheetPreset(
+    val id: String,
+    val nameBn: String,
+    val config: BlankSheetConfig,
+    val updatedAtMs: Long = System.currentTimeMillis()
+)
+
 data class BlankSheetRow(
     val rollText: String,
     val nameText: String,
@@ -789,7 +819,7 @@ object BlankSheetPlanner {
     ): List<BlankSheetPageSpec> {
         val safeCols = config.columns.ifEmpty { BlankSheetCatalog.DEFAULT_COLUMNS }
         val fixedPerPage = config.rowsPerPage.coerceIn(5, 50)
-        val autoTargetPages = config.autoFitPageCount.coerceIn(1, 3)
+        val autoTargetPages = config.autoFitPageCount.coerceIn(1, 20)
         val extraBlank = config.extraBlankRowsPerClass.coerceIn(0, 20)
         val isThreeTermMarks = BlankSheetCatalog.isThreeTermMarksActive(safeCols)
         val isThreeTermTraits = BlankSheetCatalog.isThreeTermAttendanceTraitsActive(safeCols)
@@ -1017,7 +1047,7 @@ object BlankSheetPlanner {
     }
 
     /**
-     * মোট সারিকে নির্ধারিত ১..৩টি পেজের মধ্যে সমানভাবে ভাগ করে।
+     * মোট সারিকে নির্ধারিত ১..২০টি পেজের মধ্যে সমানভাবে ভাগ করে।
      * যেমন ৩৭টি সারি ২ পেজে দিলে ১৯ + ১৮, ৩ পেজে দিলে ১৩ + ১২ + ১২ হয়।
      */
     fun partitionBalancedPages(
@@ -1025,7 +1055,7 @@ object BlankSheetPlanner {
         targetPages: Int,
         fillRemaining: Boolean = false
     ): Pair<Int, List<List<BlankSheetRow>>> {
-        val safeTarget = targetPages.coerceIn(1, 3)
+        val safeTarget = targetPages.coerceIn(1, 20)
         if (rows.isEmpty()) return 5 to emptyList()
         val effectivePages = minOf(safeTarget, rows.size).coerceAtLeast(1)
         val baseSize = rows.size / effectivePages

@@ -451,4 +451,55 @@ class BlankSheetPlannerTest {
         assertEquals(BlankHeaderSplitMode.VERTICAL, page.columns[2].headerSplitMode)
         assertTrue(page.qrPayload.isNotBlank())
     }
+
+    @Test
+    fun customFormBuiltInPresetAndCustomPageFitWorkCleanly() {
+        assertTrue(BlankSheetPreset.entries.contains(BlankSheetPreset.MONTHLY_ATTENDANCE))
+        assertTrue(BlankSheetPreset.entries.contains(BlankSheetPreset.CUSTOM_FORM))
+
+        val customCols = BlankSheetCatalog.presetColumns(BlankSheetPreset.CUSTOM_FORM)
+        assertTrue(BlankSheetCatalog.isCustomOnlyForm(customCols))
+        assertEquals(
+            com.kgps.result.ai.ClassSheetKind.CUSTOM_FORM,
+            SheetQrCodec.inferSheetKindAndScope(customCols).first
+        )
+
+        val twentyFive = (1..25).map { r ->
+            Student(id = "cf-$r", cls = 3, roll = r, name = "শিক্ষার্থী $r")
+        }
+        val fourPagePages = BlankSheetPlanner.buildPages(
+            students = twentyFive,
+            settings = Settings(),
+            config = BlankSheetConfig(
+                selectedClass = 3,
+                subjectKey = null,
+                customSubjectTitle = "কাস্টম মূল্যায়ন",
+                columns = customCols,
+                rowFitMode = BlankSheetRowFitMode.AUTO_FIT_PAGES,
+                autoFitPageCount = 4
+            ),
+            allowedClassIds = listOf(3)
+        )
+        assertEquals(4, fourPagePages.size)
+        assertEquals(listOf(7, 6, 6, 6), fourPagePages.map { it.rows.size })
+        assertEquals(listOf(1, 2, 3, 4), fourPagePages.map { it.classPageIndex })
+        assertTrue(fourPagePages.all { it.classTotalPages == 4 && it.qrPayload.isNotBlank() })
+
+        val thirtySeven = (1..37).map { r ->
+            Student(id = "cf5-$r", cls = 4, roll = r, name = "শিক্ষার্থী $r")
+        }
+        val fivePagePages = BlankSheetPlanner.buildPages(
+            students = thirtySeven,
+            settings = Settings(),
+            config = BlankSheetConfig(
+                selectedClass = 4,
+                columns = customCols,
+                rowFitMode = BlankSheetRowFitMode.AUTO_FIT_PAGES,
+                autoFitPageCount = 5
+            ),
+            allowedClassIds = listOf(4)
+        )
+        assertEquals(5, fivePagePages.size)
+        assertEquals(listOf(8, 8, 7, 7, 7), fivePagePages.map { it.rows.size })
+    }
 }

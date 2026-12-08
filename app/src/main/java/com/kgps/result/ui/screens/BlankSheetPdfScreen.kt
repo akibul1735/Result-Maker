@@ -116,6 +116,7 @@ import com.kgps.result.BlankSheetPageSpec
 import com.kgps.result.BlankSheetPlanner
 import com.kgps.result.BlankSheetRowFitMode
 import com.kgps.result.CustomFormLocalStore
+import com.kgps.result.SavedBlankSheetPreset
 import com.kgps.result.SavedCustomFormRecord
 import com.kgps.result.Settings
 import com.kgps.result.Student
@@ -184,6 +185,11 @@ fun BlankSheetPdfScreen(
             )
         )
     }
+    var savedCustomPresets by remember {
+        mutableStateOf(BlankSheetLocalStore.loadCustomPresets(ctx, defaultConfig))
+    }
+    var activeCustomPresetId by remember { mutableStateOf<String?>(null) }
+
     LaunchedEffect(config) {
         BlankSheetLocalStore.saveConfig(ctx, config)
     }
@@ -324,7 +330,7 @@ fun BlankSheetPdfScreen(
         append(activePage?.subjectTitleBn?.ifBlank { selectedSubjectLabel } ?: selectedSubjectLabel)
         append(" · ")
         if (config.rowFitMode == BlankSheetRowFitMode.AUTO_FIT_PAGES) {
-            append("${bn(config.autoFitPageCount.coerceIn(1, 3).toString())} পেজ ফিট")
+            append("${bn(config.autoFitPageCount.coerceIn(1, 20).toString())} পেজ ফিট")
         } else {
             append("${bn(config.rowsPerPage.toString())} সারি/পেজ")
         }
@@ -922,6 +928,37 @@ fun BlankSheetPdfScreen(
                                     selectedTermLabel = selectedTermLabel,
                                     sharedWorkingDaysTerms = sharedWorkingDaysTerms,
                                     commonWorkingDays = commonWorkingDays,
+                                    savedCustomPresets = savedCustomPresets,
+                                    activeCustomPresetId = activeCustomPresetId,
+                                    onSelectSavedPreset = { preset ->
+                                        val nextConfig = preset.config.copy(
+                                            selectedClass = config.selectedClass,
+                                            selectedClasses = config.selectedClasses
+                                        )
+                                        config = nextConfig
+                                        activeCustomPresetId = preset.id
+                                        scope.launch { pagerState.scrollToPage(0) }
+                                        Toast.makeText(ctx, "'${preset.nameBn}' প্রিসেট চালু হয়েছে", Toast.LENGTH_SHORT).show()
+                                    },
+                                    onSaveOrUpdateCustomPreset = { preset ->
+                                        val cleanPreset = preset.copy(
+                                            config = preset.config.copy(
+                                                selectedClass = null,
+                                                selectedClasses = emptyList()
+                                            )
+                                        )
+                                        savedCustomPresets = BlankSheetLocalStore.upsertCustomPreset(ctx, cleanPreset)
+                                        activeCustomPresetId = cleanPreset.id
+                                        Toast.makeText(ctx, "'${cleanPreset.nameBn}' প্রিসেট সংরক্ষিত হয়েছে", Toast.LENGTH_SHORT).show()
+                                    },
+                                    onDeleteSavedPreset = { presetId ->
+                                        savedCustomPresets = BlankSheetLocalStore.deleteCustomPreset(ctx, presetId)
+                                        if (activeCustomPresetId == presetId) {
+                                            activeCustomPresetId = null
+                                        }
+                                        Toast.makeText(ctx, "কাস্টম প্রিসেট মুছে ফেলা হয়েছে", Toast.LENGTH_SHORT).show()
+                                    },
+                                    onClearActiveSavedPreset = { activeCustomPresetId = null },
                                     onUpdateConfig = { config = it },
                                     onResetPageIndex = {
                                         scope.launch { pagerState.scrollToPage(0) }

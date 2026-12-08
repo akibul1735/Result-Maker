@@ -684,4 +684,62 @@ class SheetQrCodecTest {
         assertTrue("ROLL" !in customDecoded.columnIds)
         assertTrue("NAME" in customDecoded.columnIds)
     }
+
+    @Test
+    fun customColumnsStayPureQrAlphanumericAndReduceMatrixDensity() {
+        val titles = listOf("মৌখিক পরীক্ষা", "হাতের লেখা", "প্রজেক্ট কাজ", "শ্রেণি কাজ", "বিশেষ মন্তব্য")
+        val customCols = listOfNotNull(
+            BlankSheetCatalog.byId("ROLL"),
+            BlankSheetCatalog.byId("NAME")
+        ) + titles.mapIndexed { idx, t ->
+            BlankSheetColumn(id = "CUSTOM_$idx", titleBn = t, isCustom = true)
+        }
+        val pageSpec = BlankSheetPageSpec(
+            cls = 4,
+            classTitleBn = "চতুর্থ",
+            subjectTitleBn = "কাস্টম",
+            termTitleBn = "১ম প্রান্তিক",
+            classPageIndex = 1,
+            classTotalPages = 1,
+            globalPageNumber = 1,
+            totalPages = 1,
+            totalStudentsInClass = 30,
+            rowsPerPageCapacity = 30,
+            rows = emptyList(),
+            columns = customCols,
+            showSubjectMaxInHeader = false,
+            subjectKey = null,
+            numeralStyle = BlankNumeralStyle.ENGLISH
+        )
+        val meta = SheetQrCodec.fromPageConfig(pageSpec, term = 1)
+        val packedPayload = SheetQrCodec.encodePayload(meta)
+
+        val qrAlphaSet = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ\$%*+-./:"
+        assertTrue("Payload must stay K2/ prefix: $packedPayload", packedPayload.startsWith("K2/"))
+        assertTrue(
+            "Every char in custom payload must stay pure QR-Alphanumeric, was: $packedPayload",
+            packedPayload.all { it in qrAlphaSet }
+        )
+
+        val optimizedMatrix = SheetQrCodec.encodeDenseSafeQrMatrix(packedPayload)!!
+        val legacyUtf8Payload = "K2/4/./1/CF/B/E/0/./R+N+*0+*1+*2+*3+*4/./" + titles.joinToString("~")
+        val legacyMatrix = SheetQrCodec.encodeQrMatrix(legacyUtf8Payload)!!
+
+        assertTrue(
+            "Optimized alphanumeric QR (${optimizedMatrix.width}x${optimizedMatrix.width}) should be strictly sparser than UTF-8 (${legacyMatrix.width}x${legacyMatrix.width})",
+            optimizedMatrix.width < legacyMatrix.width
+        )
+
+        val zxingDecoded = decodeQrMatrixWithZxing(optimizedMatrix)
+        val decodedMeta = SheetQrCodec.decodePayload(zxingDecoded)
+        assertNotNull(decodedMeta)
+        assertEquals(titles, decodedMeta!!.customColumnTitles)
+        assertEquals(ClassSheetKind.CUSTOM_FORM, decodedMeta.sheetKind)
+        assertEquals(listOf("ROLL", "NAME", "CUS:0", "CUS:1", "CUS:2", "CUS:3", "CUS:4"), decodedMeta.columnIds)
+
+        // Legacy UTF-8 K2 payload with '~' still decodes cleanly
+        val legacyDecoded = SheetQrCodec.decodePayload(legacyUtf8Payload)
+        assertNotNull(legacyDecoded)
+        assertEquals(titles, legacyDecoded!!.customColumnTitles)
+    }
 }

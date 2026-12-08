@@ -205,10 +205,12 @@ object BlankSheetPdfGen {
 
         // 1. Far-Left Thin Firestore/Cache QR + Centered [DPE Logo + School Title & Subtitle] + Far-Right Compact Offline QR
         val leftQrMatrix = if (page.thinQrPayload.isNotBlank()) SheetQrCodec.encodeQrMatrix(page.thinQrPayload) else null
-        val rightQrMatrix = if (page.qrPayload.isNotBlank()) SheetQrCodec.encodeQrMatrix(page.qrPayload) else null
+        val rightQrMatrix = if (page.qrPayload.isNotBlank()) SheetQrCodec.encodeDenseSafeQrMatrix(page.qrPayload) else null
         val leftQrBoxSize = 48f
         val rightQrBoxSize = when {
             rightQrMatrix == null -> 48f
+            rightQrMatrix.width >= 41 -> 64f
+            rightQrMatrix.width >= 37 -> 60f
             rightQrMatrix.width >= 33 -> 56f
             rightQrMatrix.width >= 29 -> 53f
             else -> 50f
