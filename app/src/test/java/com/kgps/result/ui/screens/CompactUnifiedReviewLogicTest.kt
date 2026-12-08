@@ -77,7 +77,7 @@ class CompactUnifiedReviewLogicTest {
         )
 
         val specs = buildEditableCsvColumns(cols)
-        assertEquals(listOf("রোল", "নাম", "বাং১·মো", "গ্রাম"), specs.map { it.labelBn })
+        assertEquals(listOf("রোল", "নাম", "বাংলা (১ম) · মোট", "গ্রাম"), specs.map { it.labelBn })
         assertEquals(listOf(true, false), listOf(specs[2].isNumeric, specs[3].isNumeric))
     }
 }

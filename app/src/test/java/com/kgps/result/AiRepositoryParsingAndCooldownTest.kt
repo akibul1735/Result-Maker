@@ -7,6 +7,7 @@ import com.kgps.result.ai.GeminiApiConfig
 import com.kgps.result.ai.parseAutoScanJson
 import com.kgps.result.ai.parseClassSheetJsonRobust
 import com.kgps.result.ai.parseExtractedClassSheetJson
+import com.kgps.result.ai.parseExtractedMarksheetJson
 import com.kgps.result.ai.parseMarksheetJsonRobust
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -169,5 +170,27 @@ class AiRepositoryParsingAndCooldownTest {
             cachedIds = setOf("gemini-3.8-flash", "gemini-3.1-flash-lite")
         )
         assertEquals(listOf("gemini-3.8-flash", "gemini-3.1-flash-lite"), customPlan.healthyModels)
+    }
+
+    @Test
+    fun `parseExtractedMarksheetJson replaces cryptic English labels like Ban Cont 1 with clear Bengali`() {
+        val raw = """
+            {
+              "term": 1,
+              "student": {"name": "সাদিয়া", "cls": 3, "roll": 4},
+              "marks": [
+                {"key": "BAN_1_CONT", "value": 24, "subjectLabel": "Ban Cont 1"},
+                {"key": "MATH_1_WR", "value": 58, "subjectLabel": "MATH_1_WR"},
+                {"key": "ENG_2_TB", "value": 9, "subjectLabel": "ইংরেজি (পাঠ্যবই)"}
+              ]
+            }
+        """.trimIndent()
+        val parsed = parseExtractedMarksheetJson(JSONObject(raw))
+        assertEquals("বাংলা (১ম প্রান্তিক) - ধারাবাহিক মোট", parsed.marks[0].subjectLabel)
+        assertEquals("গণিত (১ম প্রান্তিক) - লিখিত", parsed.marks[1].subjectLabel)
+        assertEquals("ইংরেজি (পাঠ্যবই)", parsed.marks[2].subjectLabel)
+
+        val preview = Repo.friendlyCsvPreviewLabelBn("mark", "BAN_1_CONT")
+        assertEquals("বাংলা (১ম) ধারাবাহিক", preview)
     }
 }

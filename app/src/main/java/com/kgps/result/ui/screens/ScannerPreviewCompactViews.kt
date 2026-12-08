@@ -153,31 +153,31 @@ internal fun ScannerCompactTableSection(
                 }
                 buildList {
                     if (isArt) {
-                        add(ScannerTableColSpec("TOTAL", "শিল্প(${bn(activeSub.max.toString())})", 62.dp, isNumeric = true))
-                        if (showGrand) add(ScannerTableColSpec("GRAND", "মোট", 58.dp, isNumeric = true, isGrandField = true))
+                        add(ScannerTableColSpec("TOTAL", "শিল্পকলা (${bn(activeSub.max.toString())})", 82.dp, isNumeric = true))
+                        if (showGrand) add(ScannerTableColSpec("GRAND", "মোট", 64.dp, isNumeric = true, isGrandField = true))
                     } else if (allGrandOnly) {
-                        add(ScannerTableColSpec("GRAND", "মোট(${bn(activeSub.max.toString())})", 64.dp, isNumeric = true, isGrandField = true))
+                        add(ScannerTableColSpec("GRAND", "মোট (${bn(activeSub.max.toString())})", 72.dp, isNumeric = true, isGrandField = true))
                     } else {
                         if (anyBreakdown) {
                             activeSub.comps.forEach { c ->
-                                val short = when (c.key) {
-                                    "TB" -> "পাঠ্য"
-                                    "ACT" -> "সক্রি"
-                                    "LANG" -> "ভাষা"
-                                    "CT" -> "টেস্ট"
+                                val full = when (c.key) {
+                                    "TB" -> "পাঠ্যপুস্তক"
+                                    "ACT" -> "সক্রিয়তা"
+                                    "LANG" -> "ভাষাদক্ষতা"
+                                    "CT" -> "ক্লাস টেস্ট"
                                     else -> "মোট"
                                 }
-                                add(ScannerTableColSpec(c.key, "$short(${bn(c.max.toString())})", 56.dp, isNumeric = true))
+                                add(ScannerTableColSpec(c.key, "$full (${bn(c.max.toString())})", 78.dp, isNumeric = true))
                             }
                         }
                         if (showContinuous) {
-                            add(ScannerTableColSpec("CONT", "ধারা(${bn(activeSub.comps.sumOf { it.max }.toString())})", 58.dp, isNumeric = true, isContField = true))
+                            add(ScannerTableColSpec("CONT", "ধারাবাহিক (${bn(activeSub.comps.sumOf { it.max }.toString())})", 84.dp, isNumeric = true, isContField = true))
                         }
                         if (showWritten) {
-                            add(ScannerTableColSpec("WR", "সাম(${bn(activeSub.written.toString())})", 58.dp, isNumeric = true))
+                            add(ScannerTableColSpec("WR", "সামষ্টিক (${bn(activeSub.written.toString())})", 80.dp, isNumeric = true))
                         }
                         if (showGrand) {
-                            add(ScannerTableColSpec("GRAND", "মোট(${bn(activeSub.max.toString())})", 60.dp, isNumeric = true, isGrandField = true))
+                            add(ScannerTableColSpec("GRAND", "মোট (${bn(activeSub.max.toString())})", 68.dp, isNumeric = true, isGrandField = true))
                         }
                     }
                 }
@@ -185,14 +185,14 @@ internal fun ScannerCompactTableSection(
             ClassSheetKind.THREE_TERM_MARKS -> {
                 buildList {
                     (1..3).forEach { t ->
-                        val tp = termOrdinalBn(t).take(2)
+                        val tp = termOrdinalBn(t)
                         if (!isArt) {
-                            add(ScannerTableColSpec("T${t}_CONT", "$tp·ধারা", 54.dp, isNumeric = true))
+                            add(ScannerTableColSpec("T${t}_CONT", "$tp ধারাবাহিক", 80.dp, isNumeric = true))
                             if (activeSub.written > 0) {
-                                add(ScannerTableColSpec("T${t}_WR", "$tp·সাম", 54.dp, isNumeric = true))
+                                add(ScannerTableColSpec("T${t}_WR", "$tp সামষ্টিক", 76.dp, isNumeric = true))
                             }
                         }
-                        add(ScannerTableColSpec("T${t}_TOTAL", "$tp·মোট", 54.dp, isNumeric = true))
+                        add(ScannerTableColSpec("T${t}_TOTAL", "$tp মোট", 66.dp, isNumeric = true))
                     }
                 }
             }
@@ -201,14 +201,14 @@ internal fun ScannerCompactTableSection(
                 val multi = visibleTerms.size > 1
                 buildList {
                     visibleTerms.forEach { t ->
-                        val prefix = if (multi) "${termOrdinalBn(t).take(2)}·" else ""
-                        add(ScannerTableColSpec("PRES_$t", "${prefix}উপ.", 54.dp, isNumeric = true, isTraitField = true))
-                        add(ScannerTableColSpec("ACT_$t", "${prefix}সহপাঠ", 50.dp, isNumeric = false, isTraitField = true))
-                        add(ScannerTableColSpec("DISC_$t", "${prefix}শৃঙ্খলা", 50.dp, isNumeric = false, isTraitField = true))
-                        add(ScannerTableColSpec("COND_$t", "${prefix}আচরণ", 50.dp, isNumeric = false, isTraitField = true))
+                        val prefix = if (multi) "${termOrdinalBn(t)} · " else ""
+                        add(ScannerTableColSpec("PRES_$t", "${prefix}উপস্থিতি", if (multi) 84.dp else 72.dp, isNumeric = true, isTraitField = true))
+                        add(ScannerTableColSpec("ACT_$t", "${prefix}সহপাঠক্রমিক", if (multi) 88.dp else 76.dp, isNumeric = false, isTraitField = true))
+                        add(ScannerTableColSpec("DISC_$t", "${prefix}শৃঙ্খলা", if (multi) 80.dp else 68.dp, isNumeric = false, isTraitField = true))
+                        add(ScannerTableColSpec("COND_$t", "${prefix}আচরণ", if (multi) 76.dp else 64.dp, isNumeric = false, isTraitField = true))
                         val hasDays = rows.any { !it.traitValues["DAYS_$t"].isNullOrBlank() }
                         if (hasDays) {
-                            add(ScannerTableColSpec("DAYS_$t", "${prefix}কার্য.", 52.dp, isNumeric = true, isTraitField = true))
+                            add(ScannerTableColSpec("DAYS_$t", "${prefix}কার্যদিবস", if (multi) 84.dp else 72.dp, isNumeric = true, isTraitField = true))
                         }
                     }
                 }
@@ -264,7 +264,7 @@ internal fun ScannerCompactTableSection(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
-                    Text("নির্বা.", fontSize = 9.5.sp, fontWeight = FontWeight.Bold, color = TealDark, textAlign = TextAlign.Center, modifier = Modifier.width(34.dp))
+                    Text("নির্বাচন", fontSize = 9.5.sp, fontWeight = FontWeight.Bold, color = TealDark, textAlign = TextAlign.Center, modifier = Modifier.width(42.dp))
                     Text("অবস্থা", fontSize = 9.5.sp, fontWeight = FontWeight.Bold, color = TealDark, textAlign = TextAlign.Center, modifier = Modifier.width(38.dp))
                     if (showRollCol) {
                         Text("রোল", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = TealDark, textAlign = TextAlign.Center, modifier = Modifier.width(50.dp))
@@ -276,10 +276,11 @@ internal fun ScannerCompactTableSection(
                         Text(
                             text = col.labelBn,
                             fontSize = 9.5.sp,
+                            lineHeight = 11.5.sp,
                             fontWeight = FontWeight.Bold,
                             color = TealDark,
                             textAlign = TextAlign.Center,
-                            maxLines = 1,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.width(col.widthDp)
                         )
@@ -334,7 +335,7 @@ internal fun ScannerCompactTableSection(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
-                        Box(modifier = Modifier.width(34.dp), contentAlignment = Alignment.Center) {
+                        Box(modifier = Modifier.width(42.dp), contentAlignment = Alignment.Center) {
                             Checkbox(
                                 checked = row.selected,
                                 onCheckedChange = { onToggleRowSelected(row.id) },

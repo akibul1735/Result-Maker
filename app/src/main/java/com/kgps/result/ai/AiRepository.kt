@@ -7,6 +7,7 @@ import android.net.NetworkCapabilities
 import android.util.Base64
 import com.kgps.result.BlankSheetCatalog
 import com.kgps.result.BlankSheetQrMeta
+import com.kgps.result.CsvHeaderStyle
 import com.kgps.result.RELIGIONS
 import com.kgps.result.Repo
 import com.kgps.result.SheetQrCodec
@@ -810,6 +811,92 @@ internal fun normalizeDetectedSubjectKey(
     return candidate?.takeIf { it in validSubs }
 }
 
+internal fun friendlyMarksheetSubjectLabelBn(key: String, rawSubjectLabel: String): String {
+    val cleanRaw = rawSubjectLabel.trim()
+    val canonicalFromKey = parseFriendlyMarkKey(key)
+
+    val hasBengali = cleanRaw.any { it in '\u0980'..'\u09FF' }
+    val hasCrypticLatinCode = cleanRaw.contains('_') ||
+        Regex("""\b(ban|eng|mat|math|soc|sci|bgw|bgs|rel|pe|art|cont|wr|tb|act|lang|ct|total)\b""", RegexOption.IGNORE_CASE)
+            .containsMatchIn(cleanRaw)
+
+    val isCrypticOrBlank = cleanRaw.isBlank() ||
+        cleanRaw.equals(key.trim(), ignoreCase = true) ||
+        !hasBengali ||
+        hasCrypticLatinCode
+
+    if (!isCrypticOrBlank) return cleanRaw
+    if (canonicalFromKey != null) return canonicalFromKey
+
+    return parseFriendlyMarkTextFallback(cleanRaw) ?: cleanRaw.ifBlank { key }
+}
+
+private fun parseFriendlyMarkKey(rawKey: String): String? {
+    val parts = rawKey.trim().uppercase()
+        .replace('-', '_')
+        .replace(Regex("""\s+"""), "_")
+        .split('_')
+        .filter { it.isNotBlank() }
+    if (parts.size != 3) return null
+    val subRaw = parts[0]
+    val p1Int = parts[1].toIntOrNull()
+    val p2Int = parts[2].toIntOrNull()
+    val (term, compRaw) = when {
+        p1Int in 1..3 -> p1Int!! to parts[2]
+        p2Int in 1..3 -> p2Int!! to parts[1]
+        else -> return null
+    }
+    val normSub = Repo.normalizeSubjectAlias(subRaw)
+    val normComp = normalizeCompCodeToken(compRaw) ?: compRaw
+    val knownSub = normSub in setOf("BAN", "ENG", "MATH", "SOC", "SCI", "BGW", "REL", "PE", "ART")
+    val knownComp = normComp in setOf("TB", "ACT", "LANG", "CT", "WR", "CONT", "TOTAL")
+    if (!knownSub && !knownComp) return null
+    return Repo.friendlyMarkHeader("${normSub}_${term}_${normComp}", CsvHeaderStyle.FRIENDLY_BN)
+}
+
+private fun parseFriendlyMarkTextFallback(rawLabel: String): String? {
+    if (rawLabel.isBlank()) return null
+    val tokens = rawLabel.trim().lowercase()
+        .split(Regex("""[\s_\-().,:]+"""))
+        .filter { it.isNotBlank() }
+    if (tokens.isEmpty()) return null
+
+    var sub: String? = null
+    var comp: String? = null
+    var term = 1
+    tokens.forEach { tok ->
+        when {
+            sub == null && tok in setOf("ban", "bangla", "bengali") -> sub = "BAN"
+            sub == null && tok in setOf("eng", "english") -> sub = "ENG"
+            sub == null && tok in setOf("mat", "math", "mathematics") -> sub = "MATH"
+            sub == null && tok in setOf("soc", "social") -> sub = "SOC"
+            sub == null && tok in setOf("sci", "science") -> sub = "SCI"
+            sub == null && tok in setOf("bgw", "bgs") -> sub = "BGW"
+            sub == null && tok in setOf("rel", "religion", "islam", "hindu") -> sub = "REL"
+            sub == null && tok in setOf("pe", "physical") -> sub = "PE"
+            sub == null && tok in setOf("art", "craft") -> sub = "ART"
+            tok in setOf("1", "1st", "t1") -> term = 1
+            tok in setOf("2", "2nd", "t2") -> term = 2
+            tok in setOf("3", "3rd", "t3") -> term = 3
+            comp == null -> normalizeCompCodeToken(tok.uppercase())?.let { comp = it }
+        }
+    }
+    val resolvedSub = sub ?: return null
+    val resolvedComp = comp ?: return null
+    return Repo.friendlyMarkHeader("${resolvedSub}_${term}_${resolvedComp}", CsvHeaderStyle.FRIENDLY_BN)
+}
+
+private fun normalizeCompCodeToken(up: String): String? = when (up) {
+    "TB", "TEXTBOOK", "BOOK" -> "TB"
+    "ACT", "ACTIVITY", "CW", "CLASSWORK" -> "ACT"
+    "LANG", "LANGUAGE" -> "LANG"
+    "CT", "TEST", "CLASSTEST" -> "CT"
+    "WR", "WRITTEN", "SUM", "SUMMATIVE" -> "WR"
+    "CONT", "CONTINUOUS" -> "CONT"
+    "TOTAL", "TOT", "GRAND" -> "TOTAL"
+    else -> null
+}
+
 internal fun parseExtractedMarksheetJson(json: JSONObject): ExtractedMarksheet {
     val sObj = json.optJSONObject("student") ?: JSONObject()
     val marksArr = json.optJSONArray("marks") ?: JSONArray()
@@ -817,10 +904,11 @@ internal fun parseExtractedMarksheetJson(json: JSONObject): ExtractedMarksheet {
         val m = marksArr.optJSONObject(i) ?: return@mapNotNull null
         val k = m.optString("key").trim()
         if (k.isBlank()) return@mapNotNull null
+        val rawLabel = m.optString("subjectLabel", "").trim()
         ExtractedMarkItem(
             key = k,
             value = m.optDouble("value", 0.0),
-            subjectLabel = m.optString("subjectLabel", k)
+            subjectLabel = friendlyMarksheetSubjectLabelBn(k, rawLabel)
         )
     }
     val attObj = json.optJSONObject("attendanceAndTraits") ?: JSONObject()
@@ -1778,7 +1866,8 @@ class DirectGeminiAiRepository(
             বিষয়: BAN, ENG, MATH, SOC(১-২), SCI(৩-৫), BGW, REL, ART, PE। অংশ: TB, ACT, LANG, CT, WR, CONT, TOTAL। কী: "<SUB>_<TERM>_<COMP>"।
             নম্বর নিয়ম: ১ম-২য় শ্রেণিতে SOC, REL, ART, PE এবং ৩য়-৫ম শ্রেণিতে ART, PE বিষয়ে সামষ্টিক (WR) নেই (শুধু ধারাবাহিক ৫০)।
             অস্পষ্ট থাকলে uncertainNotes-এ বাংলায় লিখুন।
-            {"summary":"","term":1,"student":{"name":"","cls":3,"roll":1,"guardian":"","religion":"ইসলাম"},"marks":[{"key":"MATH_1_TB","value":9.0,"subjectLabel":"গণিত (পাঠ্যবই)"}],"attendanceAndTraits":{"days":"","present":"","act":"","disc":"","cond":"","remark":""},"uncertainNotes":[]}
+            "subjectLabel"-এ অবশ্যই স্পষ্ট পূর্ণ বাংলা নাম দিন (যেমন: "বাংলা (১ম প্রান্তিক) - ধারাবাহিক মোট", "গণিত (১ম প্রান্তিক) - পাঠ্যপুস্তক"); কখনো "Ban Cont 1" বা ইংরেজি সংক্ষিপ্ত কোড দেবেন না।
+            {"summary":"","term":1,"student":{"name":"","cls":3,"roll":1,"guardian":"","religion":"ইসলাম"},"marks":[{"key":"MATH_1_TB","value":9.0,"subjectLabel":"গণিত (১ম প্রান্তিক) - পাঠ্যপুস্তক"}],"attendanceAndTraits":{"days":"","present":"","act":"","disc":"","cond":"","remark":""},"uncertainNotes":[]}
         """.trimIndent()
 
         val payload = buildVisionJsonPayload(encoded.base64, prompt, maxOutputTokens = 4096)
@@ -2003,7 +2092,7 @@ class DirectGeminiAiRepository(
             appendLine("বাংলাদেশ প্রাথমিক বিদ্যালয়ের নম্বরপত্র / শ্রেণি-তালিকা অটো-ডিটেক্ট OCR। শুধু JSON দিন।")
             appendLine("প্রথমে ছবির ধরন (`scanMode`) এবং লক্ষ্য (`sheetKind`, `cls`, `term`, `subKey`) স্বয়ংক্রিয়ভাবে শনাক্ত করুন:")
             appendLine("• বহু-শিক্ষার্থীর শ্রেণি তালিকা / রোল-ভিত্তিক নম্বর শিট / হাজিরা ও গুণাবলি শিট হলে `scanMode`: \"CLASS_SHEET\" দিন এবং সব সারি `rows`-এ দিন।")
-            appendLine("• শুধুমাত্র ১ জন শিক্ষার্থীর একক প্রগ্রেসিভ রিপোর্ট কার্ড / একক নম্বরপত্র হলে `scanMode`: \"SINGLE_STUDENT\" দিন এবং `student`, `marks`, `attendanceAndTraits` পূরণ করুন।")
+            appendLine("• শুধুমাত্র ১ জন শিক্ষার্থীর একক প্রগ্রেসিভ রিপোর্ট কার্ড / একক নম্বরপত্র হলে `scanMode`: \"SINGLE_STUDENT\" দিন এবং `student`, `marks` (প্রতিটি আইটেমে `subjectLabel` পূর্ণ বাংলায়, যেমন \"বাংলা (১ম প্রান্তিক) - ধারাবাহিক মোট\"), `attendanceAndTraits` পূরণ করুন।")
             appendLine("ঐচ্ছিক ইঙ্গিত: শ্রেণি=${clsHint ?: "ছবি_থেকে_শনাক্ত(1-20)"}, প্রান্তিক=${termHint ?: "ছবি_থেকে_শনাক্ত(1-3)"}, বিষয়=${subKeyHint ?: "ছবি_থেকে_শনাক্ত(BAN/ENG/MATH/SOC/SCI/BGW/REL/PE/ART)"}, শিট=${sheetKindHint?.name ?: "অটো"}, নোট=${cleanNote.ifBlank { "নেই" }}")
             appendLine("বিষয় কাঠামো: $subsInfo")
             appendLine("নিয়ম:")

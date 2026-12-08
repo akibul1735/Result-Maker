@@ -105,59 +105,10 @@ internal fun buildEditableCsvColumns(columns: List<Repo.CsvColMapping>): List<Cs
     return active.sortedWith(compareBy<Repo.CsvColMapping> { priorityOrder(it) }.thenBy { it.colIndex })
         .map { col ->
             val shortLabel = when (col.targetType) {
-                "standard" -> when (col.targetKey) {
-                    "cls" -> "শ্রেণি"
-                    "roll" -> "রোল"
-                    "name" -> "নাম"
-                    "guardian" -> "অভিভাবক"
-                    "mobile" -> "মোবাইল"
-                    "village" -> "গ্রাম"
-                    "post" -> "ডাকঘর"
-                    "union" -> "ইউনিয়ন"
-                    "upazila" -> "উপজেলা"
-                    "district" -> "জেলা"
-                    "religion" -> "ধর্ম"
-                    else -> col.header.take(10)
-                }
-                "mark" -> {
-                    val parts = col.targetKey.split("_")
-                    val sub = parts.getOrNull(0).orEmpty()
-                    val term = parts.getOrNull(1).orEmpty()
-                    val comp = parts.getOrNull(2).orEmpty()
-                    val subBn = when (sub) {
-                        "BAN" -> "বাং"
-                        "ENG" -> "ইং"
-                        "MAT" -> "গণি"
-                        "SCI" -> "বিজ্ঞা"
-                        "BGS" -> "বাওবি"
-                        "REL" -> "ধর্ম"
-                        "ART" -> "শিল্প"
-                        else -> sub.take(4)
-                    }
-                    val compBn = when (comp) {
-                        "CONT" -> "ধা"
-                        "WR" -> "সা"
-                        "TOTAL" -> "মো"
-                        else -> comp
-                    }
-                    "$subBn${bn(term)}·$compBn"
-                }
-                "text" -> {
-                    val p = col.targetKey.substringBefore("_")
-                    val t = col.targetKey.substringAfter("_", "")
-                    val tBn = if (t.isNotBlank()) bn(t) else ""
-                    when (p) {
-                        "DAYS" -> "কার্য$tBn"
-                        "PRES" -> "উপ$tBn"
-                        "ACT" -> "সহ$tBn"
-                        "DISC" -> "শৃ$tBn"
-                        "COND" -> "আচ$tBn"
-                        "REM" -> "মন্ত$tBn"
-                        else -> col.targetKey
-                    }
-                }
-                "create_new" -> col.newLabel.ifBlank { col.header }.take(10)
-                else -> col.header.take(10)
+                "standard" -> Repo.friendlyCsvColumnHeaderBn("standard", col.targetKey, col.header.take(14))
+                "mark", "text" -> Repo.friendlyCsvColumnHeaderBn(col.targetType, col.targetKey, col.header)
+                "create_new" -> col.newLabel.ifBlank { col.header }.take(14)
+                else -> col.header.take(14)
             }
             val isNumeric = col.targetType == "mark" ||
                 (col.targetType == "standard" && (col.targetKey == "roll" || col.targetKey == "mobile")) ||
@@ -165,13 +116,13 @@ internal fun buildEditableCsvColumns(columns: List<Repo.CsvColMapping>): List<Cs
             val widthDp = when {
                 col.targetType == "standard" && col.targetKey == "roll" -> 52.dp
                 col.targetType == "standard" && col.targetKey == "cls" -> 58.dp
-                col.targetType == "standard" && col.targetKey == "name" -> 122.dp
+                col.targetType == "standard" && col.targetKey == "name" -> 124.dp
                 col.targetType == "standard" && (col.targetKey == "guardian" || col.targetKey == "village") -> 105.dp
                 col.targetType == "standard" && col.targetKey == "mobile" -> 96.dp
-                col.targetType == "mark" -> 64.dp
-                col.targetType == "text" && col.targetKey.startsWith("REM_") -> 115.dp
-                col.targetType == "text" -> 58.dp
-                else -> 88.dp
+                col.targetType == "mark" -> 104.dp
+                col.targetType == "text" && col.targetKey.startsWith("REM_") -> 124.dp
+                col.targetType == "text" -> 92.dp
+                else -> 94.dp
             }
             CsvEditableColumnSpec(
                 colIndex = col.colIndex,
@@ -431,15 +382,17 @@ internal fun CompactCsvEditableRowCard(
                                 val raw = row.rawCells.getOrNull(spec.colIndex).orEmpty()
                                 val hasKeyWarn = row.messages.any {
                                     it.contains(spec.targetKey, ignoreCase = true) ||
+                                        it.contains(spec.labelBn, ignoreCase = true) ||
                                         (spec.targetKey == "mobile" && it.contains("মোবাইল")) ||
                                         (spec.targetKey == "religion" && it.contains("ধর্ম"))
                                 }
-                                Column(modifier = Modifier.widthIn(min = 56.dp, max = 128.dp)) {
+                                Column(modifier = Modifier.widthIn(min = 90.dp, max = 165.dp)) {
                                     Text(
                                         spec.labelBn,
                                         fontSize = 8.5.sp,
+                                        lineHeight = 11.sp,
                                         color = if (hasKeyWarn) AmberNotice else SlateMuted,
-                                        maxLines = 1,
+                                        maxLines = 2,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     CompactTableCellInput(
@@ -589,10 +542,11 @@ internal fun CsvCompactTableHeaderRow(
                 Text(
                     col.labelBn,
                     fontSize = 9.5.sp,
+                    lineHeight = 11.5.sp,
                     fontWeight = FontWeight.Bold,
                     color = TealDark,
                     textAlign = if (col.isNumeric || col.targetKey == "cls") TextAlign.Center else TextAlign.Start,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.width(col.widthDp)
                 )
@@ -690,6 +644,7 @@ internal fun CsvCompactTableDataRow(
                     )
                 val cellWarn = !cellErr && row.messages.any {
                     it.contains(col.targetKey, ignoreCase = true) ||
+                        it.contains(col.labelBn, ignoreCase = true) ||
                         (col.targetKey == "roll" && isDupBlocked) ||
                         (col.targetKey == "mobile" && it.contains("মোবাইল")) ||
                         (col.targetKey == "religion" && it.contains("ধর্ম"))

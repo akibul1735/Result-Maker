@@ -254,7 +254,7 @@ object CsvImportAssistant {
             val groupName = if (includeTermPrefix) "${termOrdinalBn(term)} · $subShort" else "নম্বর ($subShort)"
             s.comps.forEach { c ->
                 val sample = ((c.max * 8) / 10).coerceAtLeast(1).toString()
-                val compLabel = if (s.key == "ART" && c.key == "TOTAL") "মোট" else c.key
+                val compLabel = if (s.key == "ART" && c.key == "TOTAL") "মোট" else Repo.friendlyMarkComponentBn(c.key, s.key)
                 out.add(
                     CsvColumnOption(
                         key = mk(s.key, term, c.key),
@@ -285,7 +285,7 @@ object CsvImportAssistant {
                 out.add(
                     CsvColumnOption(
                         key = mk(s.key, term, "WR"),
-                        labelBn = "$tPfx$subShort · WR সামষ্টিক (সর্বোচ্চ ${bn(s.written.toString())})",
+                        labelBn = "$tPfx$subShort · সামষ্টিক (লিখিত) (সর্বোচ্চ ${bn(s.written.toString())})",
                         group = groupName,
                         required = false,
                         sampleEn = sample,
@@ -1109,24 +1109,26 @@ object CsvImportAssistant {
 
                     "mark" -> {
                         if (!Repo.isBlankOrDashPlaceholder(raw)) {
+                            val markLabel = Repo.friendlyCsvPreviewLabelBn("mark", col.targetKey)
                             val num = fromBn(raw).toDoubleOrNull()
                             if (num == null) {
                                 hasWarning = true
-                                messages.add("${col.targetKey} এর মান \"$raw\" সংখ্যা নয় (বাদ যাবে)")
+                                messages.add("$markLabel [${col.targetKey}] এর মান \"$raw\" সংখ্যা নয় (বাদ যাবে)")
                             } else {
                                 parsedMarksCount++
                                 if (num < 0) {
                                     hasWarning = true
-                                    messages.add("${col.targetKey} ঋণাত্মক নম্বর (${fmt(num)})")
+                                    messages.add("$markLabel [${col.targetKey}] ঋণাত্মক নম্বর (${fmt(num)})")
                                 }
                                 if (previewItems.size < 3) {
-                                    previewItems.add("${col.targetKey}=${fmt(num)}")
+                                    previewItems.add("$markLabel: ${bn(fmt(num))}")
                                 }
                             }
                         }
                     }
 
                     "text" -> if (!Repo.isBlankOrDashPlaceholder(raw)) {
+                        val textLabel = Repo.friendlyCsvPreviewLabelBn("text", col.targetKey)
                         val parts = col.targetKey.split("_")
                         val prefix = parts.getOrNull(0).orEmpty()
                         val term = parts.getOrNull(1)?.toIntOrNull()
@@ -1137,7 +1139,7 @@ object CsvImportAssistant {
                                 val d = fromBn(stripped).toIntOrNull()
                                 if (d == null || d < 0) {
                                     hasWarning = true
-                                    messages.add("${col.targetKey} সংখ্যা নয়: \"$raw\"")
+                                    messages.add("$textLabel [${col.targetKey}] সংখ্যা নয়: \"$raw\"")
                                 } else if (term != null) termDays[term] = d
                             }
                             "PRES" -> {
@@ -1145,7 +1147,7 @@ object CsvImportAssistant {
                                 val p = fromBn(stripped).toIntOrNull()
                                 if (p == null || p < 0) {
                                     hasWarning = true
-                                    messages.add("${col.targetKey} সংখ্যা নয়: \"$raw\"")
+                                    messages.add("$textLabel [${col.targetKey}] সংখ্যা নয়: \"$raw\"")
                                 } else if (term != null) termPres[term] = p
                             }
                             "ACT", "DISC", "COND" -> {
@@ -1153,12 +1155,12 @@ object CsvImportAssistant {
                                 previewVal = normTrait
                                 if (normTrait !in listOf("ক", "খ", "গ")) {
                                     hasWarning = true
-                                    messages.add("${col.targetKey} মান \"$raw\" (প্রত্যাশিত: ক, খ, গ)")
+                                    messages.add("$textLabel [${col.targetKey}] মান \"$raw\" (প্রত্যাশিত: ক, খ, গ)")
                                 }
                             }
                         }
                         if (previewItems.size < 3) {
-                            previewItems.add("${col.targetKey}=$previewVal")
+                            previewItems.add("$textLabel: $previewVal")
                         }
                     }
 
@@ -1205,7 +1207,8 @@ object CsvImportAssistant {
                         val sub = clsSubjects.find { it.key == subKey }
                         if (sub == null) {
                             hasWarning = true
-                            messages.add("${classShortBn(effectiveCls, tempSettings)} শ্রেণিতে \"$subKey\" বিষয় নেই")
+                            val subBn = Repo.friendlySubjectBn(subKey)
+                            messages.add("${classShortBn(effectiveCls, tempSettings)} শ্রেণিতে \"$subBn\" বিষয় নেই")
                         } else {
                             val maxMark = when (compKey) {
                                 "WR" -> sub.written
@@ -1220,7 +1223,8 @@ object CsvImportAssistant {
                                 }
                             } else if (num > maxMark) {
                                 hasWarning = true
-                                messages.add("${col.targetKey} (${fmt(num)}) সর্বোচ্চ সীমা ${bn(maxMark.toString())}-এর বেশি")
+                                val markLabel = Repo.friendlyCsvPreviewLabelBn("mark", col.targetKey)
+                                messages.add("$markLabel [${col.targetKey}] (${fmt(num)}) সর্বোচ্চ সীমা ${bn(maxMark.toString())}-এর বেশি")
                             }
                         }
                     }

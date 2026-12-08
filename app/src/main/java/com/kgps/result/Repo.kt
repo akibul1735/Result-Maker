@@ -621,6 +621,114 @@ object Repo {
         }
     }
 
+    fun normalizeSubjectAlias(subKey: String): String = when (val up = subKey.trim().uppercase()) {
+        "MAT" -> "MATH"
+        "BGS" -> "BGW"
+        else -> up
+    }
+
+    fun friendlySubjectBn(subKey: String): String {
+        val norm = normalizeSubjectAlias(subKey)
+        return SUB_BN[norm] ?: subKey
+    }
+
+    fun friendlyMarkComponentBn(compKey: String, subKey: String = ""): String {
+        val normSub = normalizeSubjectAlias(subKey)
+        val normComp = compKey.trim().uppercase()
+        return if (normSub == "ART" && normComp == "TOTAL") {
+            "মোট নম্বর"
+        } else when (normComp) {
+            "TB" -> "পাঠ্যপুস্তক"
+            "ACT" -> "সক্রিয়তা"
+            "LANG" -> "ভাষাদক্ষতা"
+            "CT" -> "ক্লাস টেস্ট"
+            "WR" -> "সামষ্টিক"
+            "CONT" -> "ধারাবাহিক"
+            "TOTAL" -> "মোট"
+            else -> COMP_BN[normComp] ?: compKey
+        }
+    }
+
+    fun friendlyCsvColumnHeaderBn(targetType: String, targetKey: String, fallbackHeader: String = ""): String {
+        return when (targetType) {
+            "standard" -> when (targetKey) {
+                "cls" -> "শ্রেণি"
+                "roll" -> "রোল"
+                "name" -> "নাম"
+                "guardian" -> "অভিভাবক"
+                "mobile" -> "মোবাইল"
+                "village" -> "গ্রাম"
+                "post" -> "ডাকঘর"
+                "union" -> "ইউনিয়ন"
+                "upazila" -> "উপজেলা"
+                "district" -> "জেলা"
+                "religion" -> "ধর্ম"
+                else -> BASE_BN[targetKey] ?: fallbackHeader.ifBlank { targetKey }
+            }
+            "mark" -> {
+                val parts = targetKey.split('_')
+                if (parts.size == 3) {
+                    val sub = parts[0]
+                    val term = parts[1].toIntOrNull()
+                    val comp = parts[2]
+                    val subLabel = friendlySubjectBn(sub)
+                    val termLabel = term?.let { termOrdinalBn(it) }.orEmpty()
+                    val compLabel = friendlyMarkComponentBn(comp, sub)
+                    if (termLabel.isNotBlank()) "$subLabel ($termLabel) · $compLabel" else "$subLabel · $compLabel"
+                } else fallbackHeader.ifBlank { targetKey }
+            }
+            "text" -> {
+                val p = targetKey.substringBefore("_")
+                val t = targetKey.substringAfter("_", "").toIntOrNull()
+                val tLabel = t?.let { "${termOrdinalBn(it)} · " }.orEmpty()
+                val fieldLabel = when (p) {
+                    "DAYS" -> "কার্যদিবস"
+                    "PRES" -> "উপস্থিতি"
+                    "ACT" -> "সহপাঠক্রমিক"
+                    "DISC" -> "শৃঙ্খলা"
+                    "COND" -> "আচরণ"
+                    "REM" -> "মন্তব্য"
+                    else -> TEXT_BN[p] ?: p
+                }
+                "$tLabel$fieldLabel"
+            }
+            else -> fallbackHeader.ifBlank { targetKey }
+        }
+    }
+
+    fun friendlyCsvPreviewLabelBn(targetType: String, targetKey: String): String {
+        return when (targetType) {
+            "mark" -> {
+                val parts = targetKey.split('_')
+                if (parts.size == 3) {
+                    val sub = parts[0]
+                    val term = parts[1].toIntOrNull()
+                    val comp = parts[2]
+                    val subLabel = friendlySubjectBn(sub)
+                    val termLabel = term?.let { "(${termOrdinalBn(it)}) " }.orEmpty()
+                    val compLabel = friendlyMarkComponentBn(comp, sub)
+                    "$subLabel $termLabel$compLabel"
+                } else targetKey
+            }
+            "text" -> {
+                val p = targetKey.substringBefore("_")
+                val t = targetKey.substringAfter("_", "").toIntOrNull()
+                val tLabel = t?.let { "${termOrdinalBn(it)} " }.orEmpty()
+                val fieldLabel = when (p) {
+                    "DAYS" -> "কার্যদিবস"
+                    "PRES" -> "উপস্থিতি"
+                    "ACT" -> "সহপাঠক্রমিক"
+                    "DISC" -> "শৃঙ্খলা"
+                    "COND" -> "আচরণ"
+                    "REM" -> "মন্তব্য"
+                    else -> TEXT_BN[p] ?: p
+                }
+                "$tLabel$fieldLabel"
+            }
+            else -> friendlyCsvColumnHeaderBn(targetType, targetKey)
+        }
+    }
+
     private fun summaryHeaders(style: CsvHeaderStyle): List<String> = when (style) {
         CsvHeaderStyle.FRIENDLY_BN -> listOf("চূড়ান্ত মূল্যায়ন (%)", "সামগ্রিক গ্রেড")
         CsvHeaderStyle.FRIENDLY_EN -> listOf("Overall Avg (%)", "Overall Grade")

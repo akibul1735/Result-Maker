@@ -3391,10 +3391,10 @@ private fun ScannedStudentPreviewCard(
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 activeSub.comps.forEach { c ->
                                     val shortLabel = when (c.key) {
-                                        "TB" -> "পাঠ্য"
-                                        "ACT" -> "সক্রিয়"
-                                        "LANG" -> "ভাষা"
-                                        "CT" -> "টেস্ট"
+                                        "TB" -> "পাঠ্যপুস্তক"
+                                        "ACT" -> "সক্রিয়তা"
+                                        "LANG" -> "ভাষাদক্ষতা"
+                                        "CT" -> "ক্লাস টেস্ট"
                                         else -> "মোট"
                                     }
                                     EditableCellField(
@@ -3418,7 +3418,7 @@ private fun ScannedStudentPreviewCard(
                                 EditableCellField(
                                     value = row.sheetContinuousTotal ?: "",
                                     onValueChange = { onUpdateMark("CONT", it) },
-                                    label = "ধারা. (${bn(maxCont.toString())})",
+                                    label = "ধারাবাহিক (${bn(maxCont.toString())})",
                                     confidence = report.fieldConfidences["CONT"] ?: FieldConfidence.SURE,
                                     hardError = report.hardErrors["CONT"],
                                     uncertainWarning = report.uncertainWarnings["CONT"],
