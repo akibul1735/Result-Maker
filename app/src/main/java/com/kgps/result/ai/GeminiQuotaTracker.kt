@@ -24,12 +24,12 @@ data class ModelRateUsageSnapshot(
 )
 
 /**
- * ডিভাইস-লোকাল মডেল-ভিত্তিক রেট লিমিট গার্ড ও লাইভ ব্যবহার ট্র্যাকার:
+ * ডিভাইস-লোকাল মডেল-ভিত্তিক রেট লিমিট গার্ড, ছবি-প্রতি বিরতি (৫–১৫ সেকেন্ড) ও লাইভ ব্যবহার ট্র্যাকার:
  * - ডিফল্ট প্রতি মিনিট সীমা:
  *   • Flash Lite -> ৬টি / মিনিট
  *   • Flash (নন-লাইট) -> ৩টি / মিনিট
  *   • অন্যান্য (Pro/Hydrogen ইত্যাদি) -> ২টি / মিনিট
- * - নির্বাচিত প্রতিটি মডেলের জন্য কাস্টম লিমিট (১..৩০/মিনিট) সংরক্ষণ ও রিসেট সমর্থন।
+ * - নির্বাচিত প্রতিটি মডেলের জন্য কাস্টম লিমিট (১..৩০/মিনিট) এবং এক ছবি থেকে পরের ছবির বিরতি (৫..১৫ সে., ধাপ ২) সংরক্ষণ।
  * - Google API রেসপন্সের `usageMetadata` থেকে আসল টোকেন ও ৬০-সেকেন্ড স্লাইডিং RPM ট্র্যাক করে।
  */
 object GeminiQuotaTracker {
@@ -38,20 +38,76 @@ object GeminiQuotaTracker {
     const val SLIDING_WINDOW_MS = 60_000L
     private const val SAFETY_PAD_MS = 250L
 
+    const val MIN_SCAN_DELAY_SEC = 5
+    const val MAX_SCAN_DELAY_SEC = 15
+    const val SCAN_DELAY_STEP_SEC = 2
+    const val DEFAULT_SCAN_DELAY_SEC = 11
+    val SCAN_DELAY_OPTIONS_SEC: List<Int> = listOf(5, 7, 9, 11, 13, 15)
+
     private const val PREF_NAME = "gemini_api_prefs"
     private const val KEY_CUSTOM_RPM_LIMITS = "gemini_custom_rpm_limits_json"
     private const val KEY_DAILY_USAGE_DATE = "gemini_usage_daily_date"
     private const val KEY_DAILY_USAGE_JSON = "gemini_usage_daily_json"
+    private const val KEY_SCAN_DELAY_SECONDS = "gemini_multi_scan_delay_sec"
 
     private val lock = Any()
     private val requestTimestampsByModel = HashMap<String, MutableList<Long>>()
     private val lastTokenStatsByModel = HashMap<String, Triple<Int, Int, Int>>() // prompt, candidates, total
+
+    @Volatile
+    private var lastVisionScanCompletedAtMs: Long = 0L
 
     private val _usageVersion = MutableStateFlow(0L)
     val usageVersion: StateFlow<Long> = _usageVersion.asStateFlow()
 
     private fun cleanModelId(raw: String): String =
         raw.trim().removePrefix("models/").trim()
+
+    fun normalizeScanDelaySeconds(rawSec: Int): Int {
+        val clamped = rawSec.coerceIn(MIN_SCAN_DELAY_SEC, MAX_SCAN_DELAY_SEC)
+        val stepsFromMin = ((clamped - MIN_SCAN_DELAY_SEC + SCAN_DELAY_STEP_SEC / 2) / SCAN_DELAY_STEP_SEC)
+        return (MIN_SCAN_DELAY_SEC + stepsFromMin * SCAN_DELAY_STEP_SEC)
+            .coerceIn(MIN_SCAN_DELAY_SEC, MAX_SCAN_DELAY_SEC)
+    }
+
+    fun getScanDelaySeconds(context: Context): Int {
+        val sp = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+        val stored = sp.getInt(KEY_SCAN_DELAY_SECONDS, DEFAULT_SCAN_DELAY_SEC)
+        return normalizeScanDelaySeconds(stored)
+    }
+
+    fun setScanDelaySeconds(context: Context, seconds: Int): Int {
+        val normalized = normalizeScanDelaySeconds(seconds)
+        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putInt(KEY_SCAN_DELAY_SECONDS, normalized)
+            .apply()
+        _usageVersion.value++
+        return normalized
+    }
+
+    fun markVisionScanCompleted(nowMs: Long = System.currentTimeMillis()) {
+        lastVisionScanCompletedAtMs = nowMs
+    }
+
+    fun computeRemainingInterScanGapMs(
+        context: Context,
+        nowMs: Long = System.currentTimeMillis()
+    ): Long {
+        val delaySec = getScanDelaySeconds(context)
+        return computeInterScanWaitMs(lastVisionScanCompletedAtMs, delaySec, nowMs)
+    }
+
+    internal fun computeInterScanWaitMs(
+        lastCompletedAtMs: Long,
+        delaySeconds: Int,
+        nowMs: Long
+    ): Long {
+        if (lastCompletedAtMs <= 0L) return 0L
+        val requiredMs = normalizeScanDelaySeconds(delaySeconds) * 1000L
+        val elapsedMs = (nowMs - lastCompletedAtMs).coerceAtLeast(0L)
+        return (requiredMs - elapsedMs).coerceAtLeast(0L)
+    }
 
     fun defaultRpmLimitForModel(modelId: String): Int {
         val lower = cleanModelId(modelId).lowercase(Locale.ROOT)

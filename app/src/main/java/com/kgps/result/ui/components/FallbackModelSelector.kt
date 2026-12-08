@@ -432,6 +432,88 @@ fun OrderedThreeModelsCard(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
+fun ScanDelaySelectorCard(
+    scanDelaySec: Int,
+    onSelectScanDelaySec: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val normalizedSec = GeminiQuotaTracker.normalizeScanDelaySeconds(scanDelaySec)
+    Surface(
+        color = SlateBg,
+        border = BorderStroke(1.dp, SlateOutline),
+        shape = RoundedCornerShape(10.dp),
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                    Text(
+                        text = "মাল্টি-ইমেজ স্ক্যান বিরতি (মডেল সুরক্ষা)",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = SlateText
+                    )
+                    Text(
+                        text = "এক ছবি শেষ হওয়ার পর পরের ছবিতে যাওয়ার আগে সুরক্ষিত বিরতি",
+                        fontSize = 10.sp,
+                        color = SlateMuted,
+                        lineHeight = 13.sp
+                    )
+                }
+                Surface(
+                    color = TealSoft,
+                    border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.35f)),
+                    shape = RoundedCornerShape(6.dp)
+                ) {
+                    Text(
+                        text = "${bn(normalizedSec.toString())} সে.",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = TealDark,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                    )
+                }
+            }
+
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                GeminiQuotaTracker.SCAN_DELAY_OPTIONS_SEC.forEach { sec ->
+                    val selected = normalizedSec == sec
+                    Surface(
+                        color = if (selected) TealPrimary else Color.White,
+                        border = BorderStroke(1.dp, if (selected) TealPrimary else SlateOutline),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clickable { onSelectScanDelaySec(sec) }
+                            .testTag("scan_delay_option_$sec")
+                    ) {
+                        Text(
+                            text = "${bn(sec.toString())} সে.",
+                            fontSize = 11.5.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            color = if (selected) Color.White else SlateText,
+                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 9.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
 private fun LiveModelSlotPickerDialog(
     slotIndex: Int,
     currentSlotModel: String?,

@@ -45,6 +45,8 @@ import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.QrCode
 import androidx.compose.material.icons.rounded.QrCode2
+import androidx.compose.material.icons.rounded.Restore
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Tune
@@ -91,11 +93,13 @@ import com.kgps.result.RELIGIONS
 import com.kgps.result.SheetQrCodec
 import com.kgps.result.ai.ClassSheetImportScope
 import com.kgps.result.ai.ClassSheetKind
+import com.kgps.result.ai.GeminiQuotaTracker
 import com.kgps.result.ai.MultiPageScanQueue
 import com.kgps.result.ai.MultiScanProgressState
 import com.kgps.result.ai.QueuedPageStatus
 import com.kgps.result.ai.QueuedScanPage
 import com.kgps.result.ai.SheetScanDetection
+import com.kgps.result.ai.VisionFilterMode
 import com.kgps.result.bn
 import com.kgps.result.classNameBn
 import com.kgps.result.classShortBn
@@ -568,6 +572,10 @@ internal fun ScannerPhotoAndActionCard(
     resolvedTemplateSource: String? = null,
     resolvingSheetTemplate: Boolean = false,
     documentEnhance: Boolean,
+    filterMode: VisionFilterMode = VisionFilterMode.fromBoolean(documentEnhance),
+    canRestoreOriginal: Boolean = false,
+    autoCleanedActive: Boolean = false,
+    scanDelaySec: Int = GeminiQuotaTracker.DEFAULT_SCAN_DELAY_SEC,
     preparedStatsLabel: String?,
     preparedStatsGood: Boolean,
     loadingImage: Boolean = false,
@@ -585,6 +593,9 @@ internal fun ScannerPhotoAndActionCard(
     onOpenCrop: () -> Unit,
     onRotateImage: () -> Unit,
     onToggleDocumentEnhance: (Boolean) -> Unit,
+    onSelectFilterMode: (VisionFilterMode) -> Unit = { m -> onToggleDocumentEnhance(m.isEnhanced) },
+    onRestoreOriginal: () -> Unit = {},
+    onOpenDelaySettings: () -> Unit = {},
     onScan: () -> Unit,
     onLoadSample: () -> Unit
 ) {
@@ -901,8 +912,8 @@ internal fun ScannerPhotoAndActionCard(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(3.dp)
                             ) {
-                                Icon(Icons.Rounded.Crop, contentDescription = "ক্রপ", tint = TealPrimary, modifier = Modifier.size(14.dp))
-                                Text("ক্রপ", fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, color = SlateText)
+                                Icon(Icons.Rounded.Crop, contentDescription = "ক্রপ ও সোজা", tint = TealPrimary, modifier = Modifier.size(14.dp))
+                                Text("ক্রপ ও সোজা", fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, color = SlateText)
                             }
                         }
 
@@ -924,28 +935,56 @@ internal fun ScannerPhotoAndActionCard(
                             }
                         }
 
-                        Surface(
-                            color = if (documentEnhance) TealContainer else SlateBg,
-                            border = BorderStroke(1.dp, if (documentEnhance) TealPrimary else SlateOutline),
-                            shape = RoundedCornerShape(7.dp),
-                            modifier = Modifier
-                                .clickable { onToggleDocumentEnhance(!documentEnhance) }
-                                .testTag("ai_doc_enhance_toggle")
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 5.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        if (canRestoreOriginal) {
+                            Surface(
+                                color = AmberBg,
+                                border = BorderStroke(1.dp, AmberBorder),
+                                shape = RoundedCornerShape(7.dp),
+                                modifier = Modifier
+                                    .clickable { onRestoreOriginal() }
+                                    .testTag("ai_restore_original_btn")
                             ) {
-                                if (documentEnhance) {
-                                    Icon(Icons.Rounded.Check, contentDescription = null, tint = TealDark, modifier = Modifier.size(13.dp))
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Icon(Icons.Rounded.Restore, contentDescription = "আসল ছবি", tint = AmberNotice, modifier = Modifier.size(13.dp))
+                                    Text(
+                                        text = if (autoCleanedActive) "আসল (অটো)" else "আসল",
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = AmberNotice
+                                    )
                                 }
-                                Text(
-                                    if (documentEnhance) "স্ক্যানার ক্লিন" else "মূল রঙিন",
-                                    fontSize = 10.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = if (documentEnhance) TealDark else SlateText
-                                )
+                            }
+                        }
+
+                        VisionFilterMode.entries.forEach { mode ->
+                            val selected = filterMode == mode
+                            Surface(
+                                color = if (selected) TealContainer else SlateBg,
+                                border = BorderStroke(1.dp, if (selected) TealPrimary else SlateOutline),
+                                shape = RoundedCornerShape(7.dp),
+                                modifier = Modifier
+                                    .clickable { onSelectFilterMode(mode) }
+                                    .testTag("ai_filter_${mode.id}")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    if (selected) {
+                                        Icon(Icons.Rounded.Check, contentDescription = null, tint = TealDark, modifier = Modifier.size(12.dp))
+                                    }
+                                    Text(
+                                        text = mode.labelBn,
+                                        fontSize = 10.sp,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (selected) TealDark else SlateText
+                                    )
+                                }
                             }
                         }
 
@@ -982,12 +1021,45 @@ internal fun ScannerPhotoAndActionCard(
                         )
                     }
 
-                    preparedStatsLabel?.let { label ->
-                        Text(
-                            text = label,
-                            fontSize = 10.sp,
-                            color = if (preparedStatsGood) TealDark else SlateMuted
-                        )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (preparedStatsLabel != null) {
+                            Text(
+                                text = preparedStatsLabel,
+                                fontSize = 10.sp,
+                                color = if (preparedStatsGood) TealDark else SlateMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                        } else {
+                            Spacer(Modifier.weight(1f))
+                        }
+                        Surface(
+                            color = TealSoft,
+                            border = BorderStroke(1.dp, TealContainer),
+                            shape = RoundedCornerShape(6.dp),
+                            modifier = Modifier
+                                .clickable { onOpenDelaySettings() }
+                                .testTag("ai_scanner_delay_pill")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Icon(Icons.Rounded.Schedule, contentDescription = "মাল্টি-ইমেজ বিরতি", tint = TealDark, modifier = Modifier.size(11.dp))
+                                Text(
+                                    text = "বিরতি ${bn(scanDelaySec.toString())}সে",
+                                    fontSize = 9.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = TealDark
+                                )
+                            }
+                        }
                     }
 
                     AnimatedVisibility(

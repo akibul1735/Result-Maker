@@ -82,4 +82,94 @@ class VisionImageOptimizerTest {
         assertEquals(g, b)
         assertTrue(r <= 25)
     }
+
+    @Test
+    fun `estimateDocumentSkewDegrees detects tilted table lines and ignores level lines`() {
+        val w = 200
+        val h = 160
+
+        // 1. Level lines -> should return 0f
+        val levelLum = IntArray(w * h) { 242 }
+        for (lineY in listOf(35, 55, 75, 95, 115)) {
+            for (x in 25 until 175) {
+                levelLum[lineY * w + x] = 30
+                levelLum[(lineY + 1) * w + x] = 30
+            }
+        }
+        assertEquals(0f, VisionImageOptimizer.estimateDocumentSkewDegrees(levelLum, w, h), 0.01f)
+
+        // 2. Tilted down-to-the-right by ~4.5 degrees -> correction should rotate counter-clockwise (negative deg)
+        val tiltedDownRight = IntArray(w * h) { 242 }
+        val slope = kotlin.math.tan(Math.toRadians(4.5))
+        for (baseY in listOf(35, 55, 75, 95, 115)) {
+            for (x in 25 until 175) {
+                val y = (baseY + (x - w / 2.0) * slope).toInt()
+                if (y in 2 until h - 2) {
+                    tiltedDownRight[y * w + x] = 25
+                    tiltedDownRight[(y + 1) * w + x] = 25
+                }
+            }
+        }
+        val corr = VisionImageOptimizer.estimateDocumentSkewDegrees(tiltedDownRight, w, h)
+        assertTrue("Expected corrective angle around -4.5 deg, got $corr", corr in -6.0f..-3.0f)
+    }
+
+    @Test
+    fun `detectDocumentCropFractions trims dark desk border around bright marksheet`() {
+        val w = 200
+        val h = 240
+        // Dark wooden desk (lum ~45) with centered bright marksheet (lum ~235) inside [28..172, 34..206]
+        // Dark border occupies ~14-15% per side, well above darkRef threshold and sheet spans >60%
+        val lum = IntArray(w * h) { 45 }
+        for (y in 34 until 206) {
+            for (x in 28 until 172) {
+                lum[y * w + x] = 235
+            }
+        }
+        val detected = VisionImageOptimizer.detectDocumentCropFractions(lum, w, h)
+        assertTrue("Expected crop bounds to be detected", detected != null)
+        val bounds = detected!!
+        // Left/top trimmed inward from 0, right/bottom trimmed inward from 1, with 2.5% safety margin
+        assertTrue("Expected leftFrac in 0.08..0.16, got ${bounds.leftFrac}", bounds.leftFrac in 0.08f..0.16f)
+        assertTrue("Expected topFrac in 0.08..0.16, got ${bounds.topFrac}", bounds.topFrac in 0.08f..0.16f)
+        assertTrue("Expected rightFrac in 0.84..0.92, got ${bounds.rightFrac}", bounds.rightFrac in 0.84f..0.92f)
+        assertTrue("Expected bottomFrac in 0.84..0.92, got ${bounds.bottomFrac}", bounds.bottomFrac in 0.84f..0.92f)
+
+        // Uniform light sheet should return null (no unnecessary crop)
+        val uniform = IntArray(w * h) { 235 }
+        assertEquals(null, VisionImageOptimizer.detectDocumentCropFractions(uniform, w, h))
+    }
+
+    @Test
+    fun `enhanceBrightTextArgbPixelsInPlace sharpens faint pencil marks and lifts shadows`() {
+        val w = 140
+        val h = 100
+        val brightPixels = IntArray(w * h) { argb(175, 170, 160) } // dim paper (~170 lum)
+        // Medium pencil mark (~95 lum on 170 paper) & faint pencil mark (~108 lum)
+        for (y in 45..47) {
+            for (x in 40..70) {
+                brightPixels[y * w + x] = argb(96, 95, 93)
+            }
+            for (x in 71..95) {
+                brightPixels[y * w + x] = argb(110, 108, 106)
+            }
+        }
+        val cleanPixels = brightPixels.copyOf()
+
+        VisionImageOptimizer.enhanceBrightTextArgbPixelsInPlace(brightPixels, w, h)
+        VisionImageOptimizer.enhanceDocumentArgbPixelsInPlace(cleanPixels, w, h)
+
+        val paper = channel(brightPixels[10 * w + 10])
+        val medPencilBright = channel(brightPixels[46 * w + 55])
+        val faintPencilBright = channel(brightPixels[46 * w + 82])
+        val faintPencilClean = channel(cleanPixels[46 * w + 82])
+
+        assertTrue("Expected bright white paper (>= 248), got $paper", paper >= 248)
+        assertTrue("Expected dark legible medium pencil stroke (<= 85), got $medPencilBright", medPencilBright <= 85)
+        assertTrue(
+            "Bright-text mode ($faintPencilBright) should darken faint ink further than clean mode ($faintPencilClean)",
+            faintPencilBright < faintPencilClean
+        )
+    }
 }
+

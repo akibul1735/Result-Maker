@@ -109,8 +109,10 @@ import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.minimumInteractiveComponentSize
+import com.kgps.result.ai.GeminiQuotaTracker
 import com.kgps.result.ui.components.BiometricDeleteConfirmDialog
 import com.kgps.result.ui.components.OrderedThreeModelsCard
+import com.kgps.result.ui.components.ScanDelaySelectorCard
 import com.kgps.result.ui.components.TreeBranchItem
 import com.kgps.result.ui.theme.AmberBg
 import com.kgps.result.ui.theme.AmberBorder
@@ -1846,7 +1848,9 @@ internal fun SettingsGeminiAiContent(
     onRemoveCustomGeminiModel: (String) -> Unit,
     onClearGeminiApiKey: () -> Unit,
     geminiUsageByModel: Map<String, ModelRateUsageSnapshot> = emptyMap(),
-    onSetGeminiModelRpmLimit: (String, Int?) -> Unit = { _, _ -> }
+    onSetGeminiModelRpmLimit: (String, Int?) -> Unit = { _, _ -> },
+    geminiScanDelaySec: Int = GeminiQuotaTracker.DEFAULT_SCAN_DELAY_SEC,
+    onSetGeminiScanDelaySec: (Int) -> Unit = {}
 ) {
     var editingApiKey by remember(geminiApiKey) { mutableStateOf(geminiApiKey.isBlank()) }
     var askClearApiKey by remember { mutableStateOf(false) }
@@ -2379,18 +2383,24 @@ internal fun SettingsGeminiAiContent(
         }
     }
 
-    // ধাপ ৩: নির্বাচিত ৩টি মডেলের ক্রম সাজানো (১ → ২ → ৩)
+    // ধাপ ৩: নির্বাচিত ৩টি মডেলের ক্রম ও মাল্টি-ইমেজ বিরতি (১ → ২ → ৩)
     TreeBranchItem(isLast = false) {
-        OrderedThreeModelsCard(
-            orderedModels = geminiOrderedModels,
-            availableModels = geminiAvailableModels,
-            customModels = geminiCustomModels,
-            onSetModelSlot = onSetOrderedModelSlot,
-            onMoveModelSlot = onMoveOrderedModelSlot,
-            onRequestFetchLiveModels = { onRefreshGeminiModels(effectiveKey) },
-            modelUsageById = geminiUsageByModel,
-            onSetModelRpmLimit = onSetGeminiModelRpmLimit
-        )
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            OrderedThreeModelsCard(
+                orderedModels = geminiOrderedModels,
+                availableModels = geminiAvailableModels,
+                customModels = geminiCustomModels,
+                onSetModelSlot = onSetOrderedModelSlot,
+                onMoveModelSlot = onMoveOrderedModelSlot,
+                onRequestFetchLiveModels = { onRefreshGeminiModels(effectiveKey) },
+                modelUsageById = geminiUsageByModel,
+                onSetModelRpmLimit = onSetGeminiModelRpmLimit
+            )
+            ScanDelaySelectorCard(
+                scanDelaySec = geminiScanDelaySec,
+                onSelectScanDelaySec = onSetGeminiScanDelaySec
+            )
+        }
     }
 
     // ধাপ ৪: সংরক্ষণ ও সংযোগ পরীক্ষা

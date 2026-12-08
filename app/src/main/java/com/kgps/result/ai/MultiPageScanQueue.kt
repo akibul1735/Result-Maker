@@ -22,6 +22,8 @@ data class QueuedScanPage(
     val sourceCachePath: String,
     val originalCachePath: String,
     val hasEditBackup: Boolean = false,
+    val autoCleaned: Boolean = false,
+    val appliedSkewDeg: Float = 0f,
     val thumbnail: Bitmap? = null,
     val detection: SheetScanDetection = SheetScanDetection(),
     val resolvedQrMeta: BlankSheetQrMeta? = null,
@@ -86,10 +88,14 @@ object MultiPageScanQueue {
     }
 
     fun buildThumbnail(src: Bitmap, documentEnhance: Boolean, maxSide: Int = 260): Bitmap? {
+        return buildThumbnail(src, VisionFilterMode.fromBoolean(documentEnhance), maxSide)
+    }
+
+    fun buildThumbnail(src: Bitmap, filterMode: VisionFilterMode, maxSide: Int = 260): Bitmap? {
         return runCatching {
-            VisionImageOptimizer.buildPreviewOrCleanBitmap(
+            VisionImageOptimizer.buildFilteredBitmap(
                 src = src,
-                documentEnhance = documentEnhance,
+                filterMode = filterMode,
                 maxLongestSide = maxSide
             )
         }.getOrNull()

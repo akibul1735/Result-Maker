@@ -93,6 +93,7 @@ import com.kgps.result.CsvPromptConfig
 import com.kgps.result.Settings
 import com.kgps.result.Student
 import com.kgps.result.activeSchoolClasses
+import com.kgps.result.ai.VisionFilterMode
 import com.kgps.result.bn
 import com.kgps.result.classShortBn
 import com.kgps.result.defaultSelectedColumnKeys
@@ -125,6 +126,7 @@ data class AttachedSheetPhoto(
     val masterCachePath: String = "",
     val originalCachePath: String = "",
     val hasEditBackup: Boolean = false,
+    val autoCleaned: Boolean = false,
     val hasQrMatch: Boolean = false,
     val qrSourceLabel: String? = null
 )
@@ -140,6 +142,7 @@ fun CsvAiBridgeTab(
     attachedPhotos: List<AttachedSheetPhoto>,
     selectedPhotoId: String? = null,
     documentClean: Boolean = true,
+    filterMode: VisionFilterMode = VisionFilterMode.fromBoolean(documentClean),
     attachImageWithShare: Boolean,
     onAttachImageToggle: (Boolean) -> Unit,
     installedTargets: ExternalAiInstalledState,
@@ -151,6 +154,7 @@ fun CsvAiBridgeTab(
     onScanGallery: () -> Unit,
     onSelectPhoto: (String) -> Unit = {},
     onToggleDocumentClean: (Boolean) -> Unit = {},
+    onSelectFilterMode: (VisionFilterMode) -> Unit = { m -> onToggleDocumentClean(m.isEnhanced) },
     onRotatePhoto: (String) -> Unit = {},
     onOpenCropPhoto: (String) -> Unit = {},
     onRestorePhoto: (String) -> Unit = {},
@@ -533,7 +537,7 @@ fun CsvAiBridgeTab(
                         }
                     }
 
-                    // Compact scanner-clean + active-photo crop/rotate bar
+                    // Compact clarity filter presets + active-photo crop/straighten/rotate bar
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -541,12 +545,15 @@ fun CsvAiBridgeTab(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        CompactBadgeToggle(
-                            label = if (documentClean) "স্ক্যানার ক্লিন ✓" else "মূল রঙিন",
-                            selected = documentClean,
-                            testTag = "csv_bridge_doc_clean_toggle",
-                            onClick = { onToggleDocumentClean(!documentClean) }
-                        )
+                        VisionFilterMode.entries.forEach { mode ->
+                            val selected = filterMode == mode
+                            CompactBadgeToggle(
+                                label = if (selected) "${mode.labelBn} ✓" else mode.labelBn,
+                                selected = selected,
+                                testTag = "csv_bridge_filter_${mode.id}",
+                                onClick = { if (!isScanningSheet) onSelectFilterMode(mode) }
+                            )
+                        }
                         if (activePhoto != null && activePhoto.masterCachePath.isNotBlank()) {
                             Surface(
                                 onClick = { if (!isScanningSheet) onOpenCropPhoto(activePhoto.id) },
@@ -561,7 +568,7 @@ fun CsvAiBridgeTab(
                                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
                                     Icon(Icons.Rounded.Crop, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(13.dp))
-                                    Text("ক্রপ", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = SlateText)
+                                    Text("ক্রপ ও সোজা", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = SlateText)
                                 }
                             }
                             Surface(
@@ -594,7 +601,12 @@ fun CsvAiBridgeTab(
                                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
                                         Icon(Icons.Rounded.Refresh, contentDescription = null, tint = SlateMuted, modifier = Modifier.size(13.dp))
-                                        Text("আসল", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = SlateMuted)
+                                        Text(
+                                            if (activePhoto.autoCleaned) "আসল (অটো)" else "আসল",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = SlateMuted
+                                        )
                                     }
                                 }
                             }

@@ -78,11 +78,14 @@ import com.kgps.result.Settings
 import com.kgps.result.Student
 import com.kgps.result.ai.SheetQrScanner
 import com.kgps.result.ai.SheetScanDetection
+import com.kgps.result.ai.VisionFilterMode
 import com.kgps.result.ai.VisionImageOptimizer
 import com.kgps.result.backup.XlsxImporter
 import com.kgps.result.bn
 import com.kgps.result.cloud.SheetTemplateCache
 import com.kgps.result.defaultSelectedColumnKeys
+import com.kgps.result.ui.components.BatchDocumentCameraDialog
+import com.kgps.result.ui.components.CameraCaptureMode
 import com.kgps.result.ui.components.ImageCropDialog
 import com.kgps.result.ui.theme.SlateBg
 import com.kgps.result.ui.theme.SlateMuted
@@ -151,10 +154,10 @@ fun SmartCsvImportDialog(
     var isScanningSheet by remember { mutableStateOf(false) }
     var scannedBanner by remember { mutableStateOf<CsvScannedSheetBannerInfo?>(null) }
     var scannedWorkingDaysByTerm by remember { mutableStateOf<Map<Int, String>>(emptyMap()) }
-    var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
+    var showBatchCameraDialog by remember { mutableStateOf(false) }
     var attachedPhotos by remember { mutableStateOf<List<AttachedSheetPhoto>>(emptyList()) }
     var selectedPhotoId by remember { mutableStateOf<String?>(null) }
-    var documentClean by remember { mutableStateOf(true) }
+    var filterMode by remember { mutableStateOf(VisionFilterMode.DOCUMENT_CLEAN) }
     var attachImageWithShare by remember { mutableStateOf(true) }
     var cropTargetPhotoId by remember { mutableStateOf<String?>(null) }
     var cropPreviewBitmap by remember { mutableStateOf<Bitmap?>(null) }
@@ -244,9 +247,9 @@ fun SmartCsvImportDialog(
         if (old != null && !old.isRecycled) old.recycle()
     }
 
-    fun toggleDocumentClean(enabled: Boolean) {
-        if (documentClean == enabled) return
-        documentClean = enabled
+    fun selectFilterMode(mode: VisionFilterMode) {
+        if (filterMode == mode) return
+        filterMode = mode
         val snapshot = attachedPhotos
         if (snapshot.isEmpty()) return
         scope.launch {
@@ -258,7 +261,7 @@ fun SmartCsvImportDialog(
                         val rebuilt = ExternalAiBridgeHelper.rebuildShareFromMaster(
                             context = ctx,
                             masterCachePath = photo.masterCachePath,
-                            documentClean = enabled
+                            filterMode = mode
                         ) ?: return@mapNotNull null
                         photo.id to rebuilt
                     }.toMap()
@@ -291,7 +294,8 @@ fun SmartCsvImportDialog(
                     ExternalAiBridgeHelper.rotateMasterInCache(
                         context = ctx,
                         masterCachePath = target.masterCachePath,
-                        documentClean = documentClean
+                        documentClean = filterMode.isEnhanced,
+                        filterMode = filterMode
                     )
                 } ?: return@launch
                 try {
@@ -300,7 +304,7 @@ fun SmartCsvImportDialog(
                     }
                     val cropPreview = if (cropTargetPhotoId == photoId) {
                         withContext(Dispatchers.Default) {
-                            VisionImageOptimizer.buildPreviewOrCleanBitmap(edited.decodedMasterForQr, documentClean, 1600)
+                            VisionImageOptimizer.scaleDownIfNeeded(edited.decodedMasterForQr, 1600)
                         }
                     } else null
                     val hasQr = target.hasQrMatch || det.detectedCount > 0
@@ -346,11 +350,9 @@ fun SmartCsvImportDialog(
             val preview = withContext(Dispatchers.IO) {
                 val master = ExternalAiBridgeHelper.decodeMasterBitmapForEdit(target.masterCachePath)
                     ?: return@withContext null
-                try {
-                    VisionImageOptimizer.buildPreviewOrCleanBitmap(master, documentClean, 1600)
-                } finally {
-                    if (!master.isRecycled) master.recycle()
-                }
+                val scaled = VisionImageOptimizer.scaleDownIfNeeded(master, 1600)
+                if (scaled !== master && !master.isRecycled) master.recycle()
+                scaled
             } ?: return@launch
             val old = cropPreviewBitmap
             cropTargetPhotoId = photoId
@@ -359,22 +361,37 @@ fun SmartCsvImportDialog(
         }
     }
 
-    fun applyCropPhoto(photoId: String, leftFrac: Float, topFrac: Float, rightFrac: Float, bottomFrac: Float) {
+    fun applyFullEditPhoto(
+        photoId: String,
+        rotate90Steps: Int,
+        straightenDegrees: Float,
+        leftFrac: Float,
+        topFrac: Float,
+        rightFrac: Float,
+        bottomFrac: Float,
+        nextFilterMode: VisionFilterMode
+    ) {
         val target = attachedPhotos.find { it.id == photoId } ?: return
         closeCropDialog()
         if (target.masterCachePath.isBlank()) return
+        val filterChanged = nextFilterMode != filterMode
+        if (filterChanged) {
+            filterMode = nextFilterMode
+        }
         scope.launch {
             isScanningSheet = true
             try {
                 val edited = withContext(Dispatchers.IO) {
-                    ExternalAiBridgeHelper.cropMasterInCache(
+                    ExternalAiBridgeHelper.transformMasterInCache(
                         context = ctx,
                         masterCachePath = target.masterCachePath,
+                        rotate90Steps = rotate90Steps,
+                        straightenDegrees = straightenDegrees,
                         leftFrac = leftFrac,
                         topFrac = topFrac,
                         rightFrac = rightFrac,
                         bottomFrac = bottomFrac,
-                        documentClean = documentClean
+                        filterMode = nextFilterMode
                     )
                 } ?: return@launch
                 try {
@@ -383,6 +400,9 @@ fun SmartCsvImportDialog(
                     }
                     val hasQr = target.hasQrMatch || det.detectedCount > 0
                     val srcLabel = target.qrSourceLabel ?: det.sourceLabelBn.takeIf { it.isNotBlank() }
+                    val didGeometryChange = rotate90Steps % 4 != 0 ||
+                        kotlin.math.abs(straightenDegrees) > 0.1f ||
+                        leftFrac > 0.01f || topFrac > 0.01f || rightFrac < 0.99f || bottomFrac < 0.99f
                     attachedPhotos = attachedPhotos.map { p ->
                         if (p.id == photoId) {
                             val oldThumb = p.thumbnail
@@ -390,7 +410,7 @@ fun SmartCsvImportDialog(
                                 shareUri = edited.shareUri,
                                 thumbnail = edited.thumbnail,
                                 masterCachePath = edited.masterCachePath,
-                                hasEditBackup = true,
+                                hasEditBackup = p.hasEditBackup || didGeometryChange,
                                 hasQrMatch = hasQr,
                                 qrSourceLabel = srcLabel
                             )
@@ -400,6 +420,7 @@ fun SmartCsvImportDialog(
                             updated
                         } else p
                     }
+                    promptCopiedRecently = false
                 } finally {
                     if (!edited.decodedMasterForQr.isRecycled) {
                         edited.decodedMasterForQr.recycle()
@@ -407,6 +428,34 @@ fun SmartCsvImportDialog(
                 }
             } finally {
                 isScanningSheet = false
+            }
+            if (filterChanged && attachedPhotos.size > 1) {
+                // Rebuild other attached sheets to match the newly chosen clarity filter
+                val rest = attachedPhotos.filter { it.id != photoId }
+                if (rest.isNotEmpty()) {
+                    val rebuiltMap = withContext(Dispatchers.IO) {
+                        rest.mapNotNull { photo ->
+                            if (photo.masterCachePath.isBlank()) return@mapNotNull null
+                            val rebuilt = ExternalAiBridgeHelper.rebuildShareFromMaster(
+                                context = ctx,
+                                masterCachePath = photo.masterCachePath,
+                                filterMode = nextFilterMode
+                            ) ?: return@mapNotNull null
+                            photo.id to rebuilt
+                        }.toMap()
+                    }
+                    attachedPhotos = attachedPhotos.map { p ->
+                        val upd = rebuiltMap[p.id]
+                        if (upd != null) {
+                            val oldThumb = p.thumbnail
+                            val updated = p.copy(shareUri = upd.shareUri, thumbnail = upd.thumbnail)
+                            if (oldThumb != null && oldThumb !== upd.thumbnail && !oldThumb.isRecycled) {
+                                oldThumb.recycle()
+                            }
+                            updated
+                        } else p
+                    }
+                }
             }
         }
     }
@@ -421,18 +470,16 @@ fun SmartCsvImportDialog(
                     ExternalAiBridgeHelper.rebuildShareFromMaster(
                         context = ctx,
                         masterCachePath = target.originalCachePath,
-                        documentClean = documentClean
+                        filterMode = filterMode
                     )
                 } ?: return@launch
                 val preview = if (cropTargetPhotoId == photoId) {
                     withContext(Dispatchers.IO) {
                         val orig = ExternalAiBridgeHelper.decodeMasterBitmapForEdit(target.originalCachePath)
                             ?: return@withContext null
-                        try {
-                            VisionImageOptimizer.buildPreviewOrCleanBitmap(orig, documentClean, 1600)
-                        } finally {
-                            if (!orig.isRecycled) orig.recycle()
-                        }
+                        val scaled = VisionImageOptimizer.scaleDownIfNeeded(orig, 1600)
+                        if (scaled !== orig && !orig.isRecycled) orig.recycle()
+                        scaled
                     }
                 } else null
                 attachedPhotos = attachedPhotos.map { p ->
@@ -442,7 +489,8 @@ fun SmartCsvImportDialog(
                             shareUri = rebuilt.shareUri,
                             thumbnail = rebuilt.thumbnail,
                             masterCachePath = target.originalCachePath,
-                            hasEditBackup = false
+                            hasEditBackup = false,
+                            autoCleaned = false
                         )
                         if (oldThumb != null && oldThumb !== rebuilt.thumbnail && !oldThumb.isRecycled) {
                             oldThumb.recycle()
@@ -485,7 +533,8 @@ fun SmartCsvImportDialog(
                             context = ctx,
                             sourceUri = sourceUri,
                             maxDim = 2400,
-                            documentClean = documentClean
+                            documentClean = filterMode.isEnhanced,
+                            filterMode = filterMode
                         ) ?: return@mapNotNull null
                         try {
                             val det = SheetQrScanner.decodeAllFromBitmap(prepared.fullBitmapForQr)
@@ -499,6 +548,7 @@ fun SmartCsvImportDialog(
                                 thumbnail = prepared.thumbnail,
                                 masterCachePath = prepared.masterCachePath,
                                 originalCachePath = prepared.originalCachePath,
+                                autoCleanApplied = prepared.autoCleanApplied,
                                 detection = det,
                                 cachedMeta = cached
                             )
@@ -551,7 +601,8 @@ fun SmartCsvImportDialog(
                         thumbnail = item.thumbnail,
                         masterCachePath = item.masterCachePath,
                         originalCachePath = item.originalCachePath,
-                        hasEditBackup = false,
+                        hasEditBackup = item.autoCleanApplied,
+                        autoCleaned = item.autoCleanApplied,
                         hasQrMatch = hasQr,
                         qrSourceLabel = srcLabel
                     )
@@ -609,22 +660,16 @@ fun SmartCsvImportDialog(
         if (uris.isNotEmpty()) addAndScanSheetUris(uris)
     }
 
-    val sheetCameraLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.TakePicture()
-    ) { success ->
-        val uri = pendingCameraUri
-        if (success && uri != null) {
-            addAndScanSheetUris(listOf(uri))
-        }
-    }
-
     val launchSheetCamera: () -> Unit = {
-        runCatching {
-            val uri = ExternalAiBridgeHelper.createScanTempUri(ctx)
-            pendingCameraUri = uri
-            sheetCameraLauncher.launch(uri)
-        }.onFailure { e ->
-            onError("ক্যামেরা চালু করা যায়নি: ${e.message ?: "ত্রুটি"}")
+        val remaining = (ExternalAiBridgeHelper.MAX_ATTACHED_PHOTOS - attachedPhotos.size).coerceAtLeast(0)
+        if (remaining <= 0) {
+            Toast.makeText(
+                ctx,
+                "সর্বোচ্চ ${bn(ExternalAiBridgeHelper.MAX_ATTACHED_PHOTOS.toString())}টি ছবি যুক্ত করা যাবে",
+                Toast.LENGTH_SHORT
+            ).show()
+        } else {
+            showBatchCameraDialog = true
         }
     }
     val launchSheetGallery: () -> Unit = {
@@ -1018,7 +1063,8 @@ fun SmartCsvImportDialog(
                                     scannedBanner = scannedBanner,
                                     attachedPhotos = attachedPhotos,
                                     selectedPhotoId = selectedPhotoId,
-                                    documentClean = documentClean,
+                                    documentClean = filterMode.isEnhanced,
+                                    filterMode = filterMode,
                                     attachImageWithShare = attachImageWithShare,
                                     onAttachImageToggle = { attachImageWithShare = it },
                                     installedTargets = installedTargets,
@@ -1029,7 +1075,8 @@ fun SmartCsvImportDialog(
                                     onScanCamera = launchSheetCamera,
                                     onScanGallery = launchSheetGallery,
                                     onSelectPhoto = { selectedPhotoId = it },
-                                    onToggleDocumentClean = ::toggleDocumentClean,
+                                    onToggleDocumentClean = { enabled -> selectFilterMode(VisionFilterMode.fromBoolean(enabled)) },
+                                    onSelectFilterMode = ::selectFilterMode,
                                     onRotatePhoto = ::rotatePhoto,
                                     onOpenCropPhoto = ::openCropPhoto,
                                     onRestorePhoto = ::restorePhoto,
@@ -1243,6 +1290,24 @@ fun SmartCsvImportDialog(
                 }
             }
         }
+        if (showBatchCameraDialog) {
+            val maxCamPhotos = (ExternalAiBridgeHelper.MAX_ATTACHED_PHOTOS - attachedPhotos.size).coerceAtLeast(1)
+            BatchDocumentCameraDialog(
+                maxPhotos = maxCamPhotos,
+                initialMode = if (attachedPhotos.isNotEmpty() && maxCamPhotos > 1) {
+                    CameraCaptureMode.BATCH
+                } else {
+                    CameraCaptureMode.SINGLE
+                },
+                onPhotosCaptured = { capturedUris ->
+                    showBatchCameraDialog = false
+                    if (capturedUris.isNotEmpty()) {
+                        addAndScanSheetUris(capturedUris)
+                    }
+                },
+                onDismiss = { showBatchCameraDialog = false }
+            )
+        }
         val targetCropId = cropTargetPhotoId
         val targetCropBmp = cropPreviewBitmap
         if (targetCropId != null && targetCropBmp != null) {
@@ -1250,9 +1315,12 @@ fun SmartCsvImportDialog(
             ImageCropDialog(
                 bitmap = targetCropBmp,
                 canRestoreOriginal = targetPhoto?.hasEditBackup == true,
+                initialFilterMode = filterMode,
                 onRotate90 = { rotatePhoto(targetCropId) },
                 onRestoreOriginal = { restorePhoto(targetCropId) },
-                onApplyCrop = { l, t, r, b -> applyCropPhoto(targetCropId, l, t, r, b) },
+                onApplyFullEdit = { rot90, deg, l, t, r, b, nextMode ->
+                    applyFullEditPhoto(targetCropId, rot90, deg, l, t, r, b, nextMode)
+                },
                 onDismiss = { closeCropDialog() }
             )
         }
@@ -1264,6 +1332,7 @@ private data class ProcessedPhotoScan(
     val thumbnail: Bitmap,
     val masterCachePath: String,
     val originalCachePath: String,
+    val autoCleanApplied: Boolean = false,
     val detection: SheetScanDetection,
     val cachedMeta: BlankSheetQrMeta?
 )

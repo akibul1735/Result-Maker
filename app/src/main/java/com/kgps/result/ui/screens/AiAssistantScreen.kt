@@ -1,6 +1,5 @@
 package com.kgps.result.ui.screens
 
-import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -118,7 +117,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.core.content.FileProvider
 import com.kgps.result.AiAssistantState
 import com.kgps.result.BlankSheetCatalog
 import com.kgps.result.RELIGIONS
@@ -127,8 +125,11 @@ import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material3.minimumInteractiveComponentSize
+import com.kgps.result.ui.components.BatchDocumentCameraDialog
 import com.kgps.result.ui.components.BiometricDeleteConfirmDialog
+import com.kgps.result.ui.components.CameraCaptureMode
 import com.kgps.result.ui.components.OrderedThreeModelsCard
+import com.kgps.result.ui.components.ScanDelaySelectorCard
 import com.kgps.result.ai.AiModelMode
 import com.kgps.result.ai.ClassSheetImportScope
 import com.kgps.result.ai.ClassSheetKind
@@ -142,6 +143,7 @@ import com.kgps.result.ai.ModelRateUsageSnapshot
 import com.kgps.result.ai.MultiPageScanQueue
 import com.kgps.result.ai.RowValidationReport
 import com.kgps.result.ai.ScannedStudentRow
+import com.kgps.result.ai.VisionFilterMode
 import com.kgps.result.ai.validateScannedStudentRow
 import com.kgps.result.bn
 import com.kgps.result.classNameBn
@@ -171,12 +173,6 @@ import com.kgps.result.ui.theme.TealPrimary
 import com.kgps.result.ui.theme.TealSoft
 import com.kgps.result.ui.theme.appFilterChipBorder
 import com.kgps.result.ui.theme.appFilterChipColors
-import java.io.File
-
-private fun createTempScanImageUri(context: Context): Uri {
-    val imgFile = File(context.cacheDir, "scan_${System.currentTimeMillis()}.jpg")
-    return FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", imgFile)
-}
 
 @Composable
 fun AiAssistantScreen(
@@ -192,6 +188,8 @@ fun AiAssistantScreen(
     refreshingModels: Boolean = false,
     modelsError: String? = null,
     modelUsageById: Map<String, ModelRateUsageSnapshot> = emptyMap(),
+    scanDelaySec: Int = GeminiQuotaTracker.DEFAULT_SCAN_DELAY_SEC,
+    onSetScanDelaySec: (Int) -> Unit = {},
     onSetModelRpmLimit: (String, Int?) -> Unit = { _, _ -> },
     onToggleOrderedModel: (String) -> Unit = {},
     onRefreshModels: () -> Unit = {},
@@ -213,8 +211,13 @@ fun AiAssistantScreen(
     onCancelScanQueue: () -> Unit = {},
     onClearImage: () -> Unit,
     onToggleDocumentEnhance: (Boolean) -> Unit = {},
+    onSelectFilterMode: (VisionFilterMode) -> Unit = { m -> onToggleDocumentEnhance(m.isEnhanced) },
     onRotateImage: () -> Unit = {},
     onCropImage: (Float, Float, Float, Float) -> Unit = { _, _, _, _ -> },
+    onApplyFullImageEdit: (Int, Float, Float, Float, Float, Float, VisionFilterMode) -> Unit = { _, _, l, t, r, b, m ->
+        onToggleDocumentEnhance(m.isEnhanced)
+        onCropImage(l, t, r, b)
+    },
     onRestoreOriginalImage: () -> Unit = {},
     onAnalyzeImage: (String) -> Unit,
     onApplyExtracted: (ExtractedMarksheet) -> Unit,
@@ -271,7 +274,7 @@ fun AiAssistantScreen(
     var askUnreviewedConfirm by remember { mutableStateOf(false) }
     var unreviewedPendingCount by remember { mutableStateOf(0) }
 
-    var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
+    var showBatchCameraDialog by remember { mutableStateOf(false) }
     var activeConfigMenu by remember { mutableStateOf<ScannerConfigMenu?>(null) }
 
     LaunchedEffect(state.classSheetResult, state.analysisResult) {
@@ -340,15 +343,6 @@ fun AiAssistantScreen(
         contract = ActivityResultContracts.OpenMultipleDocuments()
     ) { uris ->
         if (uris.isNotEmpty()) onPickMarksheetUris(uris)
-    }
-
-    val cameraLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.TakePicture()
-    ) { success ->
-        val uri = pendingCameraUri
-        if (success && uri != null) {
-            onPickMarksheetUris(listOf(uri))
-        }
     }
 
     val sortedStudents = remember(students) {
@@ -899,8 +893,8 @@ fun AiAssistantScreen(
                 ) {
                     val preparedStatsInfo = state.preparedImageStats?.let { st ->
                         val kb = ((st.byteSize + 512) / 1024).coerceAtLeast(1)
-                        val label = "প্রস্তুত: ${st.width}×${st.height}px · ~${bn(kb.toString())} KB" +
-                            if (st.documentEnhanced) " · স্ক্যানার ক্লিন" else " · রঙিন"
+                        val autoNote = if (state.autoCleanedActive) " · অটো-সোজা/ক্রপ" else ""
+                        val label = "প্রস্তুত: ${st.width}×${st.height}px · ~${bn(kb.toString())} KB · ${state.filterMode.labelBn}$autoNote"
                         label to (kb <= 650)
                     }
 
@@ -969,6 +963,10 @@ fun AiAssistantScreen(
                         resolvedTemplateSource = state.resolvedTemplateSource,
                         resolvingSheetTemplate = state.resolvingSheetTemplate,
                         documentEnhance = state.documentEnhance,
+                        filterMode = state.filterMode,
+                        canRestoreOriginal = state.hasOriginalImageBackup,
+                        autoCleanedActive = state.autoCleanedActive,
+                        scanDelaySec = scanDelaySec,
                         preparedStatsLabel = preparedStatsInfo?.first,
                         preparedStatsGood = preparedStatsInfo?.second == true,
                         loadingImage = state.loadingImage,
@@ -978,9 +976,7 @@ fun AiAssistantScreen(
                         multiScanProgress = state.multiScanProgress,
                         onLaunchCamera = {
                             activeConfigMenu = null
-                            val uri = createTempScanImageUri(context)
-                            pendingCameraUri = uri
-                            cameraLauncher.launch(uri)
+                            showBatchCameraDialog = true
                         },
                         onLaunchGallery = {
                             activeConfigMenu = null
@@ -1007,6 +1003,9 @@ fun AiAssistantScreen(
                         onOpenCrop = { cropDialogOpen = true },
                         onRotateImage = onRotateImage,
                         onToggleDocumentEnhance = onToggleDocumentEnhance,
+                        onSelectFilterMode = onSelectFilterMode,
+                        onRestoreOriginal = onRestoreOriginalImage,
+                        onOpenDelaySettings = { showModelPicker = true },
                         onScan = {
                             activeConfigMenu = null
                             triggerScan()
@@ -1177,15 +1176,35 @@ fun AiAssistantScreen(
         )
     }
 
+    if (showBatchCameraDialog) {
+        val maxPhotos = (MultiPageScanQueue.MAX_QUEUED_PAGES - state.queuedPages.size).coerceAtLeast(1)
+        BatchDocumentCameraDialog(
+            maxPhotos = maxPhotos,
+            initialMode = if (state.queuedPages.isNotEmpty() && maxPhotos > 1) {
+                CameraCaptureMode.BATCH
+            } else {
+                CameraCaptureMode.SINGLE
+            },
+            onPhotosCaptured = { capturedUris ->
+                showBatchCameraDialog = false
+                if (capturedUris.isNotEmpty()) {
+                    onPickMarksheetUris(capturedUris)
+                }
+            },
+            onDismiss = { showBatchCameraDialog = false }
+        )
+    }
+
     if (cropDialogOpen && state.selectedImageBitmap != null) {
         ImageCropDialog(
             bitmap = state.selectedImageBitmap,
             canRestoreOriginal = state.hasOriginalImageBackup,
+            initialFilterMode = state.filterMode,
             onRotate90 = onRotateImage,
             onRestoreOriginal = onRestoreOriginalImage,
-            onApplyCrop = { l, t, r, b ->
+            onApplyFullEdit = { rot90, deg, l, t, r, b, nextMode ->
                 cropDialogOpen = false
-                onCropImage(l, t, r, b)
+                onApplyFullImageEdit(rot90, deg, l, t, r, b, nextMode)
             },
             onDismiss = { cropDialogOpen = false }
         )
@@ -1244,6 +1263,8 @@ fun AiAssistantScreen(
             refreshingModels = refreshingModels,
             modelsError = modelsError,
             modelUsageById = modelUsageById,
+            scanDelaySec = scanDelaySec,
+            onSetScanDelaySec = onSetScanDelaySec,
             onSetModelRpmLimit = onSetModelRpmLimit,
             onToggleOrderedModel = onToggleOrderedModel,
             onRefreshModels = onRefreshModels,
@@ -1323,6 +1344,8 @@ private fun AiModelPickerDialog(
     refreshingModels: Boolean,
     modelsError: String?,
     modelUsageById: Map<String, ModelRateUsageSnapshot>,
+    scanDelaySec: Int,
+    onSetScanDelaySec: (Int) -> Unit,
     onSetModelRpmLimit: (String, Int?) -> Unit,
     onToggleOrderedModel: (String) -> Unit,
     onRefreshModels: () -> Unit,
@@ -1458,6 +1481,11 @@ private fun AiModelPickerDialog(
                     onRequestFetchLiveModels = if (isGeminiConfigured) onRefreshModels else null,
                     modelUsageById = modelUsageById,
                     onSetModelRpmLimit = onSetModelRpmLimit
+                )
+
+                ScanDelaySelectorCard(
+                    scanDelaySec = scanDelaySec,
+                    onSelectScanDelaySec = onSetScanDelaySec
                 )
 
                 if (availableModels.isNotEmpty()) {

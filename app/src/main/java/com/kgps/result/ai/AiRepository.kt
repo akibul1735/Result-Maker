@@ -499,7 +499,8 @@ interface AiRepository {
     suspend fun analyzeMarksheetImage(
         bitmap: Bitmap,
         teacherNote: String,
-        documentEnhance: Boolean = true
+        documentEnhance: Boolean = true,
+        filterMode: VisionFilterMode = VisionFilterMode.fromBoolean(documentEnhance)
     ): ExtractedMarksheet
 
     suspend fun analyzeClassSheetImage(
@@ -511,7 +512,8 @@ interface AiRepository {
         importScope: ClassSheetImportScope = ClassSheetImportScope.AUTO,
         documentEnhance: Boolean = true,
         sheetKindHint: ClassSheetKind? = null,
-        qrMeta: BlankSheetQrMeta? = null
+        qrMeta: BlankSheetQrMeta? = null,
+        filterMode: VisionFilterMode = VisionFilterMode.fromBoolean(documentEnhance)
     ): ExtractedClassSheet
 
     suspend fun analyzeAutoSheetImage(
@@ -523,7 +525,8 @@ interface AiRepository {
         importScope: ClassSheetImportScope = ClassSheetImportScope.AUTO,
         documentEnhance: Boolean = true,
         sheetKindHint: ClassSheetKind? = null,
-        qrMeta: BlankSheetQrMeta? = null
+        qrMeta: BlankSheetQrMeta? = null,
+        filterMode: VisionFilterMode = VisionFilterMode.fromBoolean(documentEnhance)
     ): AutoScanResult
 
     suspend fun draftRemark(
@@ -1406,7 +1409,7 @@ class DirectGeminiAiRepository(
         for ((idx, candidateModel) in plan.healthyModels.withIndex()) {
             if (!hasNetworkTransport(appContext)) break
             if (idx > 0) {
-                delay(450L)
+                delay(if (isVisionOrHeavy) 1_500L else 450L)
             }
             attemptedModels.add(candidateModel)
             for (attempt in 0 until maxAttemptsPerModel) {
@@ -1418,9 +1421,15 @@ class DirectGeminiAiRepository(
                         preSerializedBody = serializedBody,
                         usageContext = appContext
                     )
+                    if (isVisionOrHeavy) {
+                        GeminiQuotaTracker.markVisionScanCompleted()
+                    }
                     modelCooldownUntilMs.remove(candidateModel)
                     return text to candidateModel
                 } catch (e: GeminiHttpException) {
+                    if (isVisionOrHeavy) {
+                        GeminiQuotaTracker.markVisionScanCompleted()
+                    }
                     lastError = e
                     if (e.httpCode == 401 || e.httpCode == 403) throw e
                     if (e.httpCode == 429) {
@@ -1449,6 +1458,9 @@ class DirectGeminiAiRepository(
                     }
                     break
                 } catch (e: GeminiNetworkException) {
+                    if (isVisionOrHeavy) {
+                        GeminiQuotaTracker.markVisionScanCompleted()
+                    }
                     lastError = e
                     if (e.isTimeout || maxAttemptsPerModel == 1) {
                         break
@@ -1459,6 +1471,9 @@ class DirectGeminiAiRepository(
                     }
                     break
                 } catch (e: Exception) {
+                    if (isVisionOrHeavy) {
+                        GeminiQuotaTracker.markVisionScanCompleted()
+                    }
                     lastError = e
                     if (idx == plan.healthyModels.lastIndex) throw e
                     break
@@ -1581,15 +1596,16 @@ class DirectGeminiAiRepository(
     override suspend fun analyzeMarksheetImage(
         bitmap: Bitmap,
         teacherNote: String,
-        documentEnhance: Boolean
+        documentEnhance: Boolean,
+        filterMode: VisionFilterMode
     ): ExtractedMarksheet {
         val apiKey = requireApiKey()
         val modelId = resolveModelId(null)
         val encoded = withContext(Dispatchers.Default) {
-            VisionImageOptimizer.prepareForVisionUpload(bitmap, documentEnhance)
+            VisionImageOptimizer.prepareForVisionUpload(bitmap, filterMode)
         }
         val cleanNote = teacherNote.trim()
-        val cacheKey = "$modelId|${encoded.sha256Hex}|$documentEnhance|$cleanNote"
+        val cacheKey = "$modelId|${encoded.sha256Hex}|${filterMode.id}|$cleanNote"
         synchronized(cacheLock) {
             singleSheetCache[cacheKey]?.let { return it }
         }
@@ -1631,13 +1647,14 @@ class DirectGeminiAiRepository(
         importScope: ClassSheetImportScope,
         documentEnhance: Boolean,
         sheetKindHint: ClassSheetKind?,
-        qrMeta: BlankSheetQrMeta?
+        qrMeta: BlankSheetQrMeta?,
+        filterMode: VisionFilterMode
     ): ExtractedClassSheet {
         val apiKey = requireApiKey()
         val modelId = resolveModelId(null)
         val (encoded, resolvedQr) = withContext(Dispatchers.Default) {
             val qr = qrMeta ?: SheetQrScanner.decodeFromBitmap(bitmap)
-            val enc = VisionImageOptimizer.prepareForVisionUpload(bitmap, documentEnhance)
+            val enc = VisionImageOptimizer.prepareForVisionUpload(bitmap, filterMode)
             enc to qr
         }
 
@@ -1659,7 +1676,7 @@ class DirectGeminiAiRepository(
         val qrKeyPart = resolvedQr?.let {
             "${it.templateId}|${it.sheetKind.name}|${it.refCode}|${it.numeralStyle.name}|${it.columnIds.joinToString(",")}|${it.customColumnTitles.joinToString(",")}|${it.workingDaysByTerm}"
         }.orEmpty()
-        val cacheKey = "$modelId|${encoded.sha256Hex}|$documentEnhance|$effClsHint|$effTermHint|$effSubHint|${effScope.name}|${effKindHint?.name}|$qrKeyPart|$cleanNote"
+        val cacheKey = "$modelId|${encoded.sha256Hex}|${filterMode.id}|$effClsHint|$effTermHint|$effSubHint|${effScope.name}|${effKindHint?.name}|$qrKeyPart|$cleanNote"
         synchronized(cacheLock) {
             classSheetCache[cacheKey]?.let { return it }
         }
@@ -1766,7 +1783,8 @@ class DirectGeminiAiRepository(
         importScope: ClassSheetImportScope,
         documentEnhance: Boolean,
         sheetKindHint: ClassSheetKind?,
-        qrMeta: BlankSheetQrMeta?
+        qrMeta: BlankSheetQrMeta?,
+        filterMode: VisionFilterMode
     ): AutoScanResult {
         val resolvedQr = qrMeta ?: withContext(Dispatchers.Default) {
             SheetQrScanner.decodeFromBitmap(bitmap)
@@ -1782,7 +1800,8 @@ class DirectGeminiAiRepository(
                     importScope = importScope,
                     documentEnhance = documentEnhance,
                     sheetKindHint = sheetKindHint,
-                    qrMeta = resolvedQr
+                    qrMeta = resolvedQr,
+                    filterMode = filterMode
                 )
             )
         }
@@ -1790,10 +1809,10 @@ class DirectGeminiAiRepository(
         val apiKey = requireApiKey()
         val modelId = resolveModelId(null)
         val encoded = withContext(Dispatchers.Default) {
-            VisionImageOptimizer.prepareForVisionUpload(bitmap, documentEnhance)
+            VisionImageOptimizer.prepareForVisionUpload(bitmap, filterMode)
         }
         val cleanNote = teacherNote.trim()
-        val cacheKey = "auto|$modelId|${encoded.sha256Hex}|$documentEnhance|$clsHint|$termHint|$subKeyHint|${importScope.name}|${sheetKindHint?.name}|$cleanNote"
+        val cacheKey = "auto|$modelId|${encoded.sha256Hex}|${filterMode.id}|$clsHint|$termHint|$subKeyHint|${importScope.name}|${sheetKindHint?.name}|$cleanNote"
         synchronized(cacheLock) {
             autoScanCache[cacheKey]?.let { return it }
         }
@@ -1870,7 +1889,7 @@ class DirectGeminiAiRepository(
             val dark = BirthCertPreprocessor.isDarkThemeImage(bitmap)
             val barcodeHints = BirthCertPreprocessor.extractBarcodeAndQrHints(bitmap)
             val scaled = VisionImageOptimizer.scaleDownIfNeeded(bitmap, 1440)
-            val prepared = VisionImageOptimizer.prepareForVisionUpload(scaled, documentEnhance = !dark)
+            val prepared = VisionImageOptimizer.prepareForVisionUpload(scaled, VisionFilterMode.fromBoolean(!dark))
             if (scaled !== bitmap) scaled.recycle()
             Triple(prepared, dark, barcodeHints)
         }
@@ -2643,7 +2662,8 @@ class PlaceholderAiRepository : AiRepository {
     override suspend fun analyzeMarksheetImage(
         bitmap: Bitmap,
         teacherNote: String,
-        documentEnhance: Boolean
+        documentEnhance: Boolean,
+        filterMode: VisionFilterMode
     ): ExtractedMarksheet {
         delay(450)
         val t = 1
@@ -2670,7 +2690,8 @@ class PlaceholderAiRepository : AiRepository {
         importScope: ClassSheetImportScope,
         documentEnhance: Boolean,
         sheetKindHint: ClassSheetKind?,
-        qrMeta: BlankSheetQrMeta?
+        qrMeta: BlankSheetQrMeta?,
+        filterMode: VisionFilterMode
     ): ExtractedClassSheet {
         delay(500)
         val cls = (clsHint ?: qrMeta?.cls ?: 3).coerceIn(1, 20)
@@ -2807,7 +2828,8 @@ class PlaceholderAiRepository : AiRepository {
         importScope: ClassSheetImportScope,
         documentEnhance: Boolean,
         sheetKindHint: ClassSheetKind?,
-        qrMeta: BlankSheetQrMeta?
+        qrMeta: BlankSheetQrMeta?,
+        filterMode: VisionFilterMode
     ): AutoScanResult = AutoScanResult.ClassSheet(
         analyzeClassSheetImage(
             bitmap = bitmap,
@@ -2818,7 +2840,8 @@ class PlaceholderAiRepository : AiRepository {
             importScope = importScope,
             documentEnhance = documentEnhance,
             sheetKindHint = sheetKindHint,
-            qrMeta = qrMeta
+            qrMeta = qrMeta,
+            filterMode = filterMode
         )
     )
 

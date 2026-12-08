@@ -28,6 +28,7 @@ import com.kgps.result.ai.GeminiQuotaTracker
 import com.kgps.result.ai.ModelRateUsageSnapshot
 import com.kgps.result.ai.MultiPageScanQueue
 import com.kgps.result.ai.MultiScanProgressState
+import com.kgps.result.ai.NormalizedCropBounds
 import com.kgps.result.ai.PlaceholderAiRepository
 import com.kgps.result.ai.PreparedImageStats
 import com.kgps.result.ai.QueuedPageStatus
@@ -36,6 +37,7 @@ import com.kgps.result.ai.ScanConstraintSolver
 import com.kgps.result.ai.ScannedStudentRow
 import com.kgps.result.ai.SheetQrScanner
 import com.kgps.result.ai.SheetScanDetection
+import com.kgps.result.ai.VisionFilterMode
 import com.kgps.result.ai.VisionImageOptimizer
 import com.kgps.result.ai.validateScannedStudentRow
 import com.kgps.result.backup.AutoBackupManager
@@ -140,6 +142,8 @@ data class AiAssistantState(
     val chatError: String? = null,
     val selectedImageBitmap: Bitmap? = null,
     val documentEnhance: Boolean = true,
+    val filterMode: VisionFilterMode = VisionFilterMode.DOCUMENT_CLEAN,
+    val autoCleanedActive: Boolean = false,
     val preparedImageStats: PreparedImageStats? = null,
     val hasOriginalImageBackup: Boolean = false,
     val detectedSheetQr: BlankSheetQrMeta? = null,
@@ -565,6 +569,14 @@ class ResultMakerViewModel(
         SharingStarted.Eagerly,
         GeminiQuotaTracker.snapshotForAllModels(appContext, _geminiOrderedModels.value)
     )
+
+    val geminiScanDelaySec: StateFlow<Int> = GeminiQuotaTracker.usageVersion
+        .map { GeminiQuotaTracker.getScanDelaySeconds(appContext) }
+        .stateIn(
+            viewModelScope,
+            SharingStarted.Eagerly,
+            GeminiQuotaTracker.getScanDelaySeconds(appContext)
+        )
 
     val geminiModel: StateFlow<String> = _geminiOrderedModels
         .map { it.firstOrNull().orEmpty() }
@@ -3327,26 +3339,41 @@ class ResultMakerViewModel(
         }
         loadImageJob = viewModelScope.launch {
             try {
-                val enhance = _aiState.value.documentEnhance
+                val filterMode = _aiState.value.filterMode
                 val schoolId = activeSchool.value?.id?.trim().orEmpty()
                 val addedPages = mutableListOf<QueuedScanPage>()
                 var firstMasterForFocus: Bitmap? = null
+                var firstOriginalForFocus: Bitmap? = null
 
                 for (uri in toAddUris) {
-                    val masterBmp = withContext(Dispatchers.IO) {
+                    val rawBmp = withContext(Dispatchers.IO) {
                         VisionImageOptimizer.decodeUriBitmap(appContext, uri, 2600)
                     } ?: continue
 
-                    val savedPath = withContext(Dispatchers.IO) {
-                        MultiPageScanQueue.saveMasterBitmapToCache(appContext, masterBmp, "src")
+                    val origPath = withContext(Dispatchers.IO) {
+                        MultiPageScanQueue.saveMasterBitmapToCache(appContext, rawBmp, "orig")
                     }
-                    if (savedPath == null) {
-                        masterBmp.recycle()
+                    if (origPath == null) {
+                        rawBmp.recycle()
                         continue
                     }
 
+                    val autoPrepared = withContext(Dispatchers.Default) {
+                        VisionImageOptimizer.autoStraightenAndCrop(rawBmp)
+                    }
+                    val masterBmp = autoPrepared.bitmap
+                    val didAutoTransform = autoPrepared.anyAutoTransformApplied && masterBmp !== rawBmp
+
+                    val masterPath = if (didAutoTransform) {
+                        withContext(Dispatchers.IO) {
+                            MultiPageScanQueue.saveMasterBitmapToCache(appContext, masterBmp, "auto")
+                        } ?: origPath
+                    } else {
+                        origPath
+                    }
+
                     val (thumb, detection) = withContext(Dispatchers.Default) {
-                        val t = MultiPageScanQueue.buildThumbnail(masterBmp, enhance)
+                        val t = MultiPageScanQueue.buildThumbnail(masterBmp, filterMode)
                         val det = runCatching { SheetQrScanner.decodeAllFromBitmap(masterBmp) }
                             .getOrElse { SheetScanDetection() }
                         t to det
@@ -3368,9 +3395,11 @@ class ResultMakerViewModel(
                     val pageId = UUID.randomUUID().toString()
                     val page = QueuedScanPage(
                         id = pageId,
-                        sourceCachePath = savedPath,
-                        originalCachePath = savedPath,
-                        hasEditBackup = false,
+                        sourceCachePath = masterPath,
+                        originalCachePath = origPath,
+                        hasEditBackup = didAutoTransform,
+                        autoCleaned = didAutoTransform,
+                        appliedSkewDeg = autoPrepared.straightenDegreesApplied,
                         thumbnail = thumb,
                         detection = detection,
                         resolvedQrMeta = initialMeta,
@@ -3380,8 +3409,10 @@ class ResultMakerViewModel(
                     addedPages.add(page)
                     if (firstMasterForFocus == null) {
                         firstMasterForFocus = masterBmp
+                        firstOriginalForFocus = rawBmp
                     } else {
-                        masterBmp.recycle()
+                        if (masterBmp !== rawBmp && !masterBmp.isRecycled) masterBmp.recycle()
+                        if (!rawBmp.isRecycled) rawBmp.recycle()
                     }
 
                     if (offlineMeta == null && tid != null && cachedMeta == null && schoolId.isNotEmpty()) {
@@ -3424,7 +3455,7 @@ class ResultMakerViewModel(
                     _aiState.update {
                         it.copy(
                             loadingImage = false,
-                            analysisError = "গ্যালারি থেকে ছবিটি পড়া যায়নি — অনুগ্রহ করে অন্য ছবি দিন অথবা স্ক্রিনশট/ক্রপ করে চেষ্টা করুন।"
+                            analysisError = "গ্যালারি/ক্যামেরা থেকে ছবিটি পড়া যায়নি — অনুগ্রহ করে অন্য ছবি দিন অথবা স্ক্রিনশট/ক্রপ করে চেষ্টা করুন।"
                         )
                     }
                     showMessage("ছবি পড়া যায়নি")
@@ -3433,10 +3464,10 @@ class ResultMakerViewModel(
 
                 val targetFocusPage = addedPages.first()
                 activeMasterBitmap = firstMasterForFocus
-                originalMarksheetBitmap = firstMasterForFocus
+                originalMarksheetBitmap = firstOriginalForFocus ?: firstMasterForFocus
                 val (displayBmp, stats) = withContext(Dispatchers.Default) {
-                    val disp = VisionImageOptimizer.buildPreviewOrCleanBitmap(firstMasterForFocus, enhance, 1600)
-                    val st = VisionImageOptimizer.computeStatsOnly(firstMasterForFocus, enhance)
+                    val disp = VisionImageOptimizer.buildFilteredBitmap(firstMasterForFocus, filterMode, 1600)
+                    val st = VisionImageOptimizer.computeStatsOnly(firstMasterForFocus, filterMode)
                     disp to st
                 }
 
@@ -3449,7 +3480,8 @@ class ResultMakerViewModel(
                         activePageId = targetFocusPage.id,
                         selectedImageBitmap = displayBmp,
                         preparedImageStats = stats,
-                        hasOriginalImageBackup = false,
+                        hasOriginalImageBackup = targetFocusPage.hasEditBackup,
+                        autoCleanedActive = targetFocusPage.autoCleaned,
                         detectedSheetQr = targetFocusPage.resolvedQrMeta,
                         sheetDetectionSource = targetFocusPage.resolvedSource,
                         sheetDetection = targetFocusPage.detection,
@@ -3465,7 +3497,7 @@ class ResultMakerViewModel(
                 _aiState.update {
                     it.copy(
                         loadingImage = false,
-                        analysisError = "গ্যালারি থেকে ছবি লোড করতে সমস্যা হয়েছে — আবার চেষ্টা করুন।"
+                        analysisError = "গ্যালারি/ক্যামেরা থেকে ছবি লোড করতে সমস্যা হয়েছে — আবার চেষ্টা করুন।"
                     )
                 }
                 showMessage("ছবি লোড করা যায়নি")
@@ -3476,7 +3508,7 @@ class ResultMakerViewModel(
     fun focusQueuedPage(pageId: String) {
         val page = _aiState.value.queuedPages.find { it.id == pageId } ?: return
         if (_aiState.value.activePageId == pageId && _aiState.value.selectedImageBitmap != null) return
-        val enhance = _aiState.value.documentEnhance
+        val filterMode = _aiState.value.filterMode
         viewModelScope.launch {
             val loaded = withContext(Dispatchers.IO) {
                 MultiPageScanQueue.decodeCachedBitmap(page.sourceCachePath)
@@ -3486,8 +3518,8 @@ class ResultMakerViewModel(
                 withContext(Dispatchers.IO) { MultiPageScanQueue.decodeCachedBitmap(page.originalCachePath) } ?: loaded
             } else loaded
             val (displayBmp, stats) = withContext(Dispatchers.Default) {
-                val disp = VisionImageOptimizer.buildPreviewOrCleanBitmap(loaded, enhance, 1600)
-                val st = VisionImageOptimizer.computeStatsOnly(loaded, enhance)
+                val disp = VisionImageOptimizer.buildFilteredBitmap(loaded, filterMode, 1600)
+                val st = VisionImageOptimizer.computeStatsOnly(loaded, filterMode)
                 disp to st
             }
             _aiState.update { cur ->
@@ -3497,6 +3529,7 @@ class ResultMakerViewModel(
                     selectedImageBitmap = displayBmp,
                     preparedImageStats = stats,
                     hasOriginalImageBackup = page.hasEditBackup,
+                    autoCleanedActive = page.autoCleaned,
                     detectedSheetQr = page.resolvedQrMeta,
                     sheetDetectionSource = page.resolvedSource,
                     sheetDetection = page.detection,
@@ -3539,32 +3572,36 @@ class ResultMakerViewModel(
     }
 
     fun setDocumentEnhanceMode(enabled: Boolean) {
-        _aiState.update { it.copy(documentEnhance = enabled) }
+        setVisionFilterMode(VisionFilterMode.fromBoolean(enabled))
+    }
+
+    fun setVisionFilterMode(mode: VisionFilterMode) {
+        val enhanced = mode.isEnhanced
+        _aiState.update { it.copy(documentEnhance = enhanced, filterMode = mode) }
         val master = activeMasterBitmap ?: _aiState.value.selectedImageBitmap ?: return
         viewModelScope.launch {
             val (displayBmp, stats) = withContext(Dispatchers.Default) {
-                val disp = VisionImageOptimizer.buildPreviewOrCleanBitmap(master, enabled, 1600)
-                val st = VisionImageOptimizer.computeStatsOnly(master, enabled)
+                val disp = VisionImageOptimizer.buildFilteredBitmap(master, mode, 1600)
+                val st = VisionImageOptimizer.computeStatsOnly(master, mode)
                 disp to st
             }
             _aiState.update { cur ->
-                if (cur.documentEnhance == enabled) {
+                if (cur.filterMode == mode) {
                     cur.copy(selectedImageBitmap = displayBmp, preparedImageStats = stats)
                 } else cur
             }
-            // Refresh queued page thumbnails cleanly
             val curQueue = _aiState.value.queuedPages
             if (curQueue.isNotEmpty()) {
                 val updatedThumbs = withContext(Dispatchers.IO) {
                     curQueue.associate { p ->
                         val b = MultiPageScanQueue.decodeCachedBitmap(p.sourceCachePath)
-                        val t = b?.let { MultiPageScanQueue.buildThumbnail(it, enabled) }
+                        val t = b?.let { MultiPageScanQueue.buildThumbnail(it, mode) }
                         if (b != null && b !== t && !b.isRecycled) b.recycle()
                         p.id to t
                     }
                 }
                 _aiState.update { cur ->
-                    if (cur.documentEnhance != enabled) cur
+                    if (cur.filterMode != mode) cur
                     else cur.copy(
                         queuedPages = cur.queuedPages.map { p ->
                             val nt = updatedThumbs[p.id]
@@ -3578,15 +3615,15 @@ class ResultMakerViewModel(
 
     fun rotateMarksheetImage90() {
         val currentMaster = activeMasterBitmap ?: _aiState.value.selectedImageBitmap ?: return
-        val enhance = _aiState.value.documentEnhance
+        val filterMode = _aiState.value.filterMode
         val focusId = _aiState.value.activePageId
         viewModelScope.launch {
             val (rotatedMaster, displayBmp, stats, detection, thumb, savedPath) = withContext(Dispatchers.Default) {
                 val r = VisionImageOptimizer.rotate90Clockwise(currentMaster)
-                val disp = VisionImageOptimizer.buildPreviewOrCleanBitmap(r, enhance, 1600)
-                val st = VisionImageOptimizer.computeStatsOnly(r, enhance)
+                val disp = VisionImageOptimizer.buildFilteredBitmap(r, filterMode, 1600)
+                val st = VisionImageOptimizer.computeStatsOnly(r, filterMode)
                 val det = SheetQrScanner.decodeAllFromBitmap(r)
-                val th = MultiPageScanQueue.buildThumbnail(r, enhance)
+                val th = MultiPageScanQueue.buildThumbnail(r, filterMode)
                 val path = MultiPageScanQueue.saveMasterBitmapToCache(appContext, r, "rot")
                 Tuple6(r, disp, st, det, th, path)
             }
@@ -3603,20 +3640,53 @@ class ResultMakerViewModel(
     }
 
     fun cropMarksheetImage(leftFrac: Float, topFrac: Float, rightFrac: Float, bottomFrac: Float) {
+        applyMarksheetImageTransform(
+            rotate90Steps = 0,
+            straightenDegrees = 0f,
+            leftFrac = leftFrac,
+            topFrac = topFrac,
+            rightFrac = rightFrac,
+            bottomFrac = bottomFrac,
+            filterMode = _aiState.value.filterMode
+        )
+    }
+
+    fun applyMarksheetImageTransform(
+        rotate90Steps: Int,
+        straightenDegrees: Float,
+        leftFrac: Float,
+        topFrac: Float,
+        rightFrac: Float,
+        bottomFrac: Float,
+        filterMode: VisionFilterMode
+    ) {
         val currentMaster = activeMasterBitmap ?: _aiState.value.selectedImageBitmap ?: return
-        val enhance = _aiState.value.documentEnhance
         val focusId = _aiState.value.activePageId
+        val filterChanged = filterMode != _aiState.value.filterMode
+        if (filterChanged) {
+            _aiState.update { it.copy(filterMode = filterMode, documentEnhance = filterMode.isEnhanced) }
+        }
         viewModelScope.launch {
-            val (croppedMaster, displayBmp, stats, detection, thumb, savedPath) = withContext(Dispatchers.Default) {
-                val c = VisionImageOptimizer.cropNormalized(currentMaster, leftFrac, topFrac, rightFrac, bottomFrac)
-                val disp = VisionImageOptimizer.buildPreviewOrCleanBitmap(c, enhance, 1600)
-                val st = VisionImageOptimizer.computeStatsOnly(c, enhance)
-                val det = SheetQrScanner.decodeAllFromBitmap(c)
-                val th = MultiPageScanQueue.buildThumbnail(c, enhance)
-                val path = MultiPageScanQueue.saveMasterBitmapToCache(appContext, c, "crop")
-                Tuple6(c, disp, st, det, th, path)
+            val (transformedMaster, displayBmp, stats, detection, thumb, savedPath) = withContext(Dispatchers.Default) {
+                val bounds = NormalizedCropBounds(leftFrac, topFrac, rightFrac, bottomFrac)
+                val transformed = VisionImageOptimizer.transformBitmap(
+                    src = currentMaster,
+                    rotate90Steps = rotate90Steps,
+                    straightenDegrees = straightenDegrees,
+                    cropBounds = bounds
+                )
+                val disp = VisionImageOptimizer.buildFilteredBitmap(transformed, filterMode, 1600)
+                val st = VisionImageOptimizer.computeStatsOnly(transformed, filterMode)
+                val det = SheetQrScanner.decodeAllFromBitmap(transformed)
+                val th = MultiPageScanQueue.buildThumbnail(transformed, filterMode)
+                val path = if (transformed !== currentMaster) {
+                    MultiPageScanQueue.saveMasterBitmapToCache(appContext, transformed, "edit")
+                } else {
+                    focusId?.let { id -> _aiState.value.queuedPages.find { it.id == id }?.sourceCachePath }
+                }
+                Tuple6(transformed, disp, st, det, th, path)
             }
-            activeMasterBitmap = croppedMaster
+            activeMasterBitmap = transformedMaster
             applyEditedPageResult(
                 focusId = focusId,
                 newMasterPath = savedPath,
@@ -3625,6 +3695,9 @@ class ResultMakerViewModel(
                 detection = detection,
                 newThumb = thumb
             )
+            if (filterChanged) {
+                setVisionFilterMode(filterMode)
+            }
         }
     }
 
@@ -3653,6 +3726,7 @@ class ResultMakerViewModel(
                             p.copy(
                                 sourceCachePath = newMasterPath ?: p.sourceCachePath,
                                 hasEditBackup = true,
+                                autoCleaned = false,
                                 thumbnail = newThumb ?: p.thumbnail,
                                 detection = if (detection.detectedCount > 0) detection else p.detection,
                                 status = QueuedPageStatus.PENDING,
@@ -3661,7 +3735,8 @@ class ResultMakerViewModel(
                                 extractedSingle = null
                             )
                         } else p
-                    }
+                    },
+                    autoCleanedActive = false
                 )
             }
         }
@@ -3678,7 +3753,8 @@ class ResultMakerViewModel(
     fun restoreOriginalMarksheetImage() {
         val focusId = _aiState.value.activePageId
         val activePage = focusId?.let { id -> _aiState.value.queuedPages.find { it.id == id } }
-        val enhance = _aiState.value.documentEnhance
+        val resetFilter = VisionFilterMode.DOCUMENT_CLEAN
+        _aiState.update { it.copy(filterMode = resetFilter, documentEnhance = true, autoCleanedActive = false) }
         viewModelScope.launch {
             val orig = if (activePage != null) {
                 withContext(Dispatchers.IO) { MultiPageScanQueue.decodeCachedBitmap(activePage.originalCachePath) }
@@ -3687,10 +3763,10 @@ class ResultMakerViewModel(
             activeMasterBitmap = orig
             originalMarksheetBitmap = orig
             val (displayBmp, stats, detection, thumb) = withContext(Dispatchers.Default) {
-                val disp = VisionImageOptimizer.buildPreviewOrCleanBitmap(orig, enhance, 1600)
-                val st = VisionImageOptimizer.computeStatsOnly(orig, enhance)
+                val disp = VisionImageOptimizer.buildFilteredBitmap(orig, resetFilter, 1600)
+                val st = VisionImageOptimizer.computeStatsOnly(orig, resetFilter)
                 val det = SheetQrScanner.decodeAllFromBitmap(orig)
-                val th = MultiPageScanQueue.buildThumbnail(orig, enhance)
+                val th = MultiPageScanQueue.buildThumbnail(orig, resetFilter)
                 Tuple4Compat(disp, st, det, th)
             }
             if (activePage != null) {
@@ -3701,6 +3777,8 @@ class ResultMakerViewModel(
                                 p.copy(
                                     sourceCachePath = p.originalCachePath,
                                     hasEditBackup = false,
+                                    autoCleaned = false,
+                                    appliedSkewDeg = 0f,
                                     thumbnail = thumb ?: p.thumbnail,
                                     detection = detection,
                                     status = QueuedPageStatus.PENDING,
@@ -3721,6 +3799,7 @@ class ResultMakerViewModel(
                 switchToScannerTab = false,
                 keepExistingOnMiss = false
             )
+            showMessage("আসল অসংস্কারকৃত ছবি পুনরুদ্ধার হয়েছে")
         }
     }
 
@@ -3746,6 +3825,7 @@ class ResultMakerViewModel(
                 selectedImageBitmap = null,
                 preparedImageStats = null,
                 hasOriginalImageBackup = false,
+                autoCleanedActive = false,
                 detectedSheetQr = null,
                 sheetDetectionSource = null,
                 sheetDetection = null,
@@ -3931,11 +4011,12 @@ class ResultMakerViewModel(
         val bmp = activeMasterBitmap ?: _aiState.value.selectedImageBitmap ?: return
         if (_aiState.value.analyzingImage) return
         val enhance = _aiState.value.documentEnhance
+        val filterMode = _aiState.value.filterMode
         _aiState.update { it.copy(analyzingImage = true, analysisError = null, classSheetResult = null) }
         viewModelScope.launch {
             try {
-                val result = aiRepository.analyzeMarksheetImage(bmp, teacherNote, enhance)
-                _aiState.update { it.copy(analyzingImage = false, analysisResult = result) }
+                val result = aiRepository.analyzeMarksheetImage(bmp, teacherNote, enhance, filterMode)
+                _aiState.update { it.copy(analyzingImage = false, classSheetResult = null, analysisResult = result) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -4017,6 +4098,7 @@ class ResultMakerViewModel(
         val bmp = activeMasterBitmap ?: _aiState.value.selectedImageBitmap ?: return
         if (_aiState.value.analyzingImage) return
         val enhance = _aiState.value.documentEnhance
+        val filterMode = _aiState.value.filterMode
 
         _aiState.update {
             it.copy(
@@ -4029,7 +4111,7 @@ class ResultMakerViewModel(
             try {
                 val qrMeta = resolveEffectiveSheetQrMeta(bmp)
                 val result = aiRepository.analyzeClassSheetImage(
-                    bmp, clsHint, termHint, subKeyHint, teacherNote, importScope, enhance, sheetKindHint, qrMeta
+                    bmp, clsHint, termHint, subKeyHint, teacherNote, importScope, enhance, sheetKindHint, qrMeta, filterMode
                 )
                 _aiState.update { it.copy(analyzingImage = false, classSheetResult = result) }
             } catch (e: CancellationException) {
@@ -4068,6 +4150,7 @@ class ResultMakerViewModel(
         val bmp = activeMasterBitmap ?: _aiState.value.selectedImageBitmap ?: return
         if (_aiState.value.analyzingImage) return
         val enhance = _aiState.value.documentEnhance
+        val filterMode = _aiState.value.filterMode
 
         _aiState.update {
             it.copy(
@@ -4090,7 +4173,8 @@ class ResultMakerViewModel(
                         importScope = importScope,
                         documentEnhance = enhance,
                         sheetKindHint = sheetKindHint,
-                        qrMeta = qrMeta
+                        qrMeta = qrMeta,
+                        filterMode = filterMode
                     )
                 ) {
                     is AutoScanResult.ClassSheet -> {
@@ -4149,6 +4233,7 @@ class ResultMakerViewModel(
         if (targetPageIds.isEmpty()) return
 
         val enhance = _aiState.value.documentEnhance
+        val filterMode = _aiState.value.filterMode
         _aiState.update {
             it.copy(
                 queuedPages = effectiveQueue,
@@ -4184,30 +4269,46 @@ class ResultMakerViewModel(
                     val page = curQueue.getOrNull(pageIndexInQueue) ?: continue
                     val displayPageNum = pageIndexInQueue + 1
 
-                    if (runIdx > 0) {
-                        delay(1_400L)
+                    // একটি ছবি প্রসেসিং শেষ হওয়ার পর কনফিগার করা বিরতি (৫–১৫ সে., ডিফল্ট ১১ সে.)
+                    // এবং নির্বাচিত প্রাথমিক মডেলের RPM সীমা উভয়ই লাইভ কাউন্টডাউন সহ মেনে চলে।
+                    val primaryModel = _geminiOrderedModels.value.firstOrNull().orEmpty()
+                    fun computeCombinedWait(): Triple<Long, Long, Long> {
+                        val gapMs = if (runIdx > 0) {
+                            GeminiQuotaTracker.computeRemainingInterScanGapMs(appContext)
+                        } else {
+                            // যদি অল্প সময় আগেই আরেকটি স্ক্যান শেষ হয়ে থাকে, সেক্ষেত্রেও বিরতি মেনে চলবে
+                            GeminiQuotaTracker.computeRemainingInterScanGapMs(appContext)
+                        }
+                        val rpmMs = if (primaryModel.isNotBlank()) {
+                            GeminiQuotaTracker.computeWaitMsBeforeNextRequest(appContext, primaryModel)
+                        } else 0L
+                        return Triple(maxOf(gapMs, rpmMs), gapMs, rpmMs)
                     }
 
-                    // অপশন ক: নির্বাচিত প্রাথমিক মডেলের মিনিট-লিমিট (যেমন ৬ বা ৩) পূর্ণ হলে
-                    // বিকল্প মডেলে না গিয়ে লাইভ কাউন্টডাউন বিরতি দিয়ে পরবর্তী পাতা চালাবে।
-                    val primaryModel = _geminiOrderedModels.value.firstOrNull().orEmpty()
-                    if (primaryModel.isNotBlank()) {
-                        var waitMs = GeminiQuotaTracker.computeWaitMsBeforeNextRequest(appContext, primaryModel)
-                        while (waitMs > 0L && isActive) {
-                            val waitSec = ((waitMs + 999L) / 1000L).toInt().coerceAtLeast(1)
+                    var (waitMs, gapMs, rpmMs) = computeCombinedWait()
+                    while (waitMs > 0L && isActive) {
+                        val waitSec = ((waitMs + 999L) / 1000L).toInt().coerceAtLeast(1)
+                        val configuredDelaySec = GeminiQuotaTracker.getScanDelaySeconds(appContext)
+                        val msg = if (rpmMs > gapMs && primaryModel.isNotBlank()) {
                             val effLimit = GeminiQuotaTracker.getEffectiveRpmLimit(appContext, primaryModel)
-                            _aiState.update { st ->
-                                st.copy(
-                                    multiScanProgress = st.multiScanProgress.copy(
-                                        currentPageNum = runIdx + 1,
-                                        pauseCooldownSec = waitSec,
-                                        statusMessage = "সুরক্ষিত বিরতি (${bn(effLimit.toString())}/মি.): আর ${bn(waitSec.toString())} সে. পর পাতা ${bn(displayPageNum.toString())} শুরু হবে"
-                                    )
-                                )
-                            }
-                            delay(minOf(waitMs, 500L))
-                            waitMs = GeminiQuotaTracker.computeWaitMsBeforeNextRequest(appContext, primaryModel)
+                            "সুরক্ষিত বিরতি (${bn(effLimit.toString())}/মি.): আর ${bn(waitSec.toString())} সে. পর পাতা ${bn(displayPageNum.toString())} শুরু হবে"
+                        } else {
+                            "মডেল বিরতি (${bn(configuredDelaySec.toString())}সে): আর ${bn(waitSec.toString())} সে. পর পাতা ${bn(displayPageNum.toString())} শুরু হবে"
                         }
+                        _aiState.update { st ->
+                            st.copy(
+                                multiScanProgress = st.multiScanProgress.copy(
+                                    currentPageNum = runIdx + 1,
+                                    pauseCooldownSec = waitSec,
+                                    statusMessage = msg
+                                )
+                            )
+                        }
+                        delay(minOf(waitMs, 500L))
+                        val next = computeCombinedWait()
+                        waitMs = next.first
+                        gapMs = next.second
+                        rpmMs = next.third
                     }
 
                     if (!isActive) break
@@ -4259,7 +4360,8 @@ class ResultMakerViewModel(
                                     importScope = importScope,
                                     documentEnhance = enhance,
                                     sheetKindHint = sheetKindHint,
-                                    qrMeta = qrMeta
+                                    qrMeta = qrMeta,
+                                    filterMode = filterMode
                                 )
                                 completedCount++
                                 _aiState.update { st ->
@@ -4293,7 +4395,8 @@ class ResultMakerViewModel(
                                         importScope = importScope,
                                         documentEnhance = enhance,
                                         sheetKindHint = sheetKindHint,
-                                        qrMeta = qrMeta
+                                        qrMeta = qrMeta,
+                                        filterMode = filterMode
                                     )
                                 ) {
                                     is AutoScanResult.ClassSheet -> {
@@ -4343,7 +4446,7 @@ class ResultMakerViewModel(
                                 }
                             }
                             else -> {
-                                val single = aiRepository.analyzeMarksheetImage(pageMasterBmp, teacherNote, enhance)
+                                val single = aiRepository.analyzeMarksheetImage(pageMasterBmp, teacherNote, enhance, filterMode)
                                 completedCount++
                                 _aiState.update { st ->
                                     val updated = st.queuedPages.map { p ->
@@ -4380,6 +4483,7 @@ class ResultMakerViewModel(
                             )
                         }
                     } finally {
+                        GeminiQuotaTracker.markVisionScanCompleted()
                         if (pageMasterBmp !== activeMasterBitmap && pageMasterBmp !== originalMarksheetBitmap && !pageMasterBmp.isRecycled) {
                             pageMasterBmp.recycle()
                         }
@@ -5147,6 +5251,11 @@ class ResultMakerViewModel(
         } else {
             showMessage("$modelId-এর মিনিট সীমা ${bn(eff.toString())}/মি. সেট করা হয়েছে")
         }
+    }
+
+    fun setGeminiScanDelaySeconds(seconds: Int) {
+        val saved = GeminiQuotaTracker.setScanDelaySeconds(appContext, seconds)
+        showMessage("একাধিক ছবির মাঝে ${bn(saved.toString())} সেকেন্ড বিরতি সেট করা হয়েছে")
     }
 
     fun addCustomGeminiModel(rawModelId: String) {

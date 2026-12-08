@@ -2650,6 +2650,7 @@ private fun WorkspaceAssistantSection(
     val geminiRefreshingModels by vm.geminiRefreshingModels.collectAsStateWithLifecycle()
     val geminiModelsError by vm.geminiModelsError.collectAsStateWithLifecycle()
     val geminiUsageByModel by vm.geminiUsageByModel.collectAsStateWithLifecycle()
+    val geminiScanDelaySec by vm.geminiScanDelaySec.collectAsStateWithLifecycle()
 
     AiAssistantScreen(
         state = aiState,
@@ -2664,6 +2665,8 @@ private fun WorkspaceAssistantSection(
         refreshingModels = geminiRefreshingModels,
         modelsError = geminiModelsError,
         modelUsageById = geminiUsageByModel,
+        scanDelaySec = geminiScanDelaySec,
+        onSetScanDelaySec = vm::setGeminiScanDelaySeconds,
         onSetModelRpmLimit = vm::setGeminiModelRpmLimit,
         onToggleOrderedModel = vm::toggleOrderedGeminiModel,
         onRefreshModels = { vm.refreshGeminiModels(silent = false) },
@@ -2685,8 +2688,10 @@ private fun WorkspaceAssistantSection(
         onCancelScanQueue = vm::cancelMultiScanQueue,
         onClearImage = vm::clearMarksheetImage,
         onToggleDocumentEnhance = vm::setDocumentEnhanceMode,
+        onSelectFilterMode = vm::setVisionFilterMode,
         onRotateImage = vm::rotateMarksheetImage90,
         onCropImage = vm::cropMarksheetImage,
+        onApplyFullImageEdit = vm::applyMarksheetImageTransform,
         onRestoreOriginalImage = vm::restoreOriginalMarksheetImage,
         onAnalyzeImage = vm::analyzeSelectedMarksheet,
         onApplyExtracted = { ext -> vm.applyExtractedMarksheet(ext) },
@@ -2745,6 +2750,7 @@ private fun WorkspaceSettingsSection(
     val geminiTestStatus by vm.geminiTestStatus.collectAsStateWithLifecycle()
     val geminiTestSuccess by vm.geminiTestSuccess.collectAsStateWithLifecycle()
     val geminiUsageByModel by vm.geminiUsageByModel.collectAsStateWithLifecycle()
+    val geminiScanDelaySec by vm.geminiScanDelaySec.collectAsStateWithLifecycle()
 
     SettingsScreen(
         students = students,
@@ -2766,6 +2772,8 @@ private fun WorkspaceSettingsSection(
         geminiTesting = geminiTesting,
         geminiTestStatus = geminiTestStatus,
         geminiTestSuccess = geminiTestSuccess,
+        geminiScanDelaySec = geminiScanDelaySec,
+        onSetGeminiScanDelaySec = vm::setGeminiScanDelaySeconds,
         appFontId = appFontId,
         appEnglishFontId = appEnglishFontId,
         onSelectAppFont = onSelectAppFont,

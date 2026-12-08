@@ -9,6 +9,8 @@ import androidx.compose.ui.platform.ClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.core.content.FileProvider
 import com.kgps.result.Repo
+import com.kgps.result.ai.NormalizedCropBounds
+import com.kgps.result.ai.VisionFilterMode
 import com.kgps.result.ai.VisionImageOptimizer
 import com.kgps.result.bn
 import java.io.File
@@ -42,7 +44,8 @@ data class PreparedSheetImage(
     val thumbnail: Bitmap,
     val shareUri: Uri,
     val masterCachePath: String = "",
-    val originalCachePath: String = ""
+    val originalCachePath: String = "",
+    val autoCleanApplied: Boolean = false
 )
 
 data class RebuiltShareImage(
@@ -120,13 +123,13 @@ object ExternalAiBridgeHelper {
     private fun exportShareUriAndThumb(
         context: Context,
         master: Bitmap,
-        documentClean: Boolean,
+        filterMode: VisionFilterMode,
         thumbMaxDim: Int
     ): RebuiltShareImage? {
-        val processed = if (documentClean) {
-            VisionImageOptimizer.buildPreviewOrCleanBitmap(
+        val processed = if (filterMode != VisionFilterMode.ORIGINAL) {
+            VisionImageOptimizer.buildFilteredBitmap(
                 src = master,
-                documentEnhance = true,
+                filterMode = filterMode,
                 maxLongestSide = 2200
             )
         } else {
@@ -136,7 +139,7 @@ object ExternalAiBridgeHelper {
             context = context,
             bitmap = processed,
             prefix = SHARE_FILE_PREFIX,
-            quality = if (documentClean) 88 else 90
+            quality = if (filterMode.isEnhanced) 88 else 90
         )
         if (outFile == null) {
             if (processed !== master && !processed.isRecycled) processed.recycle()
@@ -151,8 +154,9 @@ object ExternalAiBridgeHelper {
     }
 
     /**
-     * Decodes a camera or gallery image URI into a disk-cached master JPEG plus an optionally
-     * adaptive-cleaned shareable JPEG exposed via [FileProvider] and a lightweight thumbnail.
+     * Decodes a camera or gallery image URI, saves an untouched original copy, runs automatic
+     * straighten (deskew) + safe border auto-crop, detects QR on the prepared sheet, and exports
+     * a clarity-filtered shareable JPEG via [FileProvider] plus a lightweight thumbnail.
      * Caller should recycle [PreparedSheetImage.fullBitmapForQr] once QR decoding finishes.
      */
     fun prepareShareableSheetImage(
@@ -160,21 +164,40 @@ object ExternalAiBridgeHelper {
         sourceUri: Uri,
         maxDim: Int = 2400,
         thumbMaxDim: Int = 360,
-        documentClean: Boolean = true
+        documentClean: Boolean = true,
+        filterMode: VisionFilterMode = VisionFilterMode.fromBoolean(documentClean)
     ): PreparedSheetImage? {
-        val decoded = VisionImageOptimizer.decodeUriBitmap(context, sourceUri, maxDim) ?: return null
-        val masterFile = saveBitmapJpegToCache(context, decoded, MASTER_FILE_PREFIX, 92)
-        val exported = exportShareUriAndThumb(context, decoded, documentClean, thumbMaxDim)
-        if (masterFile == null || exported == null) {
-            if (!decoded.isRecycled) decoded.recycle()
+        val rawDecoded = VisionImageOptimizer.decodeUriBitmap(context, sourceUri, maxDim) ?: return null
+        val origFile = saveBitmapJpegToCache(context, rawDecoded, "${MASTER_FILE_PREFIX}orig_", 92)
+        if (origFile == null) {
+            if (!rawDecoded.isRecycled) rawDecoded.recycle()
+            return null
+        }
+
+        val autoPrepared = VisionImageOptimizer.autoStraightenAndCrop(rawDecoded)
+        val workingMaster = autoPrepared.bitmap
+        val autoApplied = autoPrepared.anyAutoTransformApplied && workingMaster !== rawDecoded
+
+        val masterFile = if (autoApplied) {
+            val savedAuto = saveBitmapJpegToCache(context, workingMaster, MASTER_FILE_PREFIX, 92)
+            if (!rawDecoded.isRecycled) rawDecoded.recycle()
+            savedAuto ?: origFile
+        } else {
+            origFile
+        }
+
+        val exported = exportShareUriAndThumb(context, workingMaster, filterMode, thumbMaxDim)
+        if (exported == null) {
+            if (!workingMaster.isRecycled) workingMaster.recycle()
             return null
         }
         return PreparedSheetImage(
-            fullBitmapForQr = decoded,
+            fullBitmapForQr = workingMaster,
             thumbnail = exported.thumbnail,
             shareUri = exported.shareUri,
             masterCachePath = masterFile.absolutePath,
-            originalCachePath = masterFile.absolutePath
+            originalCachePath = origFile.absolutePath,
+            autoCleanApplied = autoApplied
         )
     }
 
@@ -183,13 +206,25 @@ object ExternalAiBridgeHelper {
         masterCachePath: String,
         documentClean: Boolean,
         thumbMaxDim: Int = 360
+    ): RebuiltShareImage? = rebuildShareFromMaster(
+        context = context,
+        masterCachePath = masterCachePath,
+        filterMode = VisionFilterMode.fromBoolean(documentClean),
+        thumbMaxDim = thumbMaxDim
+    )
+
+    fun rebuildShareFromMaster(
+        context: Context,
+        masterCachePath: String,
+        filterMode: VisionFilterMode,
+        thumbMaxDim: Int = 360
     ): RebuiltShareImage? {
         if (masterCachePath.isBlank()) return null
         val file = File(masterCachePath)
         if (!file.exists()) return null
         val master = android.graphics.BitmapFactory.decodeFile(file.absolutePath) ?: return null
         return try {
-            exportShareUriAndThumb(context, master, documentClean, thumbMaxDim)
+            exportShareUriAndThumb(context, master, filterMode, thumbMaxDim)
         } finally {
             if (!master.isRecycled) master.recycle()
         }
@@ -199,27 +234,20 @@ object ExternalAiBridgeHelper {
         context: Context,
         masterCachePath: String,
         documentClean: Boolean,
-        thumbMaxDim: Int = 360
-    ): EditedShareSheetImage? {
-        if (masterCachePath.isBlank()) return null
-        val file = File(masterCachePath)
-        if (!file.exists()) return null
-        val master = android.graphics.BitmapFactory.decodeFile(file.absolutePath) ?: return null
-        val rotated = VisionImageOptimizer.rotate90Clockwise(master)
-        if (rotated !== master && !master.isRecycled) master.recycle()
-        val newMaster = saveBitmapJpegToCache(context, rotated, MASTER_FILE_PREFIX, 92)
-        val exported = exportShareUriAndThumb(context, rotated, documentClean, thumbMaxDim)
-        if (newMaster == null || exported == null) {
-            if (!rotated.isRecycled) rotated.recycle()
-            return null
-        }
-        return EditedShareSheetImage(
-            masterCachePath = newMaster.absolutePath,
-            shareUri = exported.shareUri,
-            thumbnail = exported.thumbnail,
-            decodedMasterForQr = rotated
-        )
-    }
+        thumbMaxDim: Int = 360,
+        filterMode: VisionFilterMode = VisionFilterMode.fromBoolean(documentClean)
+    ): EditedShareSheetImage? = transformMasterInCache(
+        context = context,
+        masterCachePath = masterCachePath,
+        rotate90Steps = 1,
+        straightenDegrees = 0f,
+        leftFrac = 0f,
+        topFrac = 0f,
+        rightFrac = 1f,
+        bottomFrac = 1f,
+        filterMode = filterMode,
+        thumbMaxDim = thumbMaxDim
+    )
 
     fun cropMasterInCache(
         context: Context,
@@ -229,25 +257,65 @@ object ExternalAiBridgeHelper {
         rightFrac: Float,
         bottomFrac: Float,
         documentClean: Boolean,
+        thumbMaxDim: Int = 360,
+        filterMode: VisionFilterMode = VisionFilterMode.fromBoolean(documentClean)
+    ): EditedShareSheetImage? = transformMasterInCache(
+        context = context,
+        masterCachePath = masterCachePath,
+        rotate90Steps = 0,
+        straightenDegrees = 0f,
+        leftFrac = leftFrac,
+        topFrac = topFrac,
+        rightFrac = rightFrac,
+        bottomFrac = bottomFrac,
+        filterMode = filterMode,
+        thumbMaxDim = thumbMaxDim
+    )
+
+    fun transformMasterInCache(
+        context: Context,
+        masterCachePath: String,
+        rotate90Steps: Int,
+        straightenDegrees: Float,
+        leftFrac: Float,
+        topFrac: Float,
+        rightFrac: Float,
+        bottomFrac: Float,
+        filterMode: VisionFilterMode,
         thumbMaxDim: Int = 360
     ): EditedShareSheetImage? {
         if (masterCachePath.isBlank()) return null
         val file = File(masterCachePath)
         if (!file.exists()) return null
         val master = android.graphics.BitmapFactory.decodeFile(file.absolutePath) ?: return null
-        val cropped = VisionImageOptimizer.cropNormalized(master, leftFrac, topFrac, rightFrac, bottomFrac)
-        if (cropped !== master && !master.isRecycled) master.recycle()
-        val newMaster = saveBitmapJpegToCache(context, cropped, MASTER_FILE_PREFIX, 92)
-        val exported = exportShareUriAndThumb(context, cropped, documentClean, thumbMaxDim)
-        if (newMaster == null || exported == null) {
-            if (!cropped.isRecycled) cropped.recycle()
+        val bounds = NormalizedCropBounds(leftFrac, topFrac, rightFrac, bottomFrac)
+        val transformed = VisionImageOptimizer.transformBitmap(
+            src = master,
+            rotate90Steps = rotate90Steps,
+            straightenDegrees = straightenDegrees,
+            cropBounds = bounds
+        )
+        if (transformed !== master && !master.isRecycled) master.recycle()
+        val finalMasterPath = if (transformed !== master) {
+            val saved = saveBitmapJpegToCache(context, transformed, MASTER_FILE_PREFIX, 92)
+            if (saved == null) {
+                if (!transformed.isRecycled) transformed.recycle()
+                return null
+            }
+            saved.absolutePath
+        } else {
+            masterCachePath
+        }
+        val exported = exportShareUriAndThumb(context, transformed, filterMode, thumbMaxDim)
+        if (exported == null) {
+            if (!transformed.isRecycled) transformed.recycle()
             return null
         }
         return EditedShareSheetImage(
-            masterCachePath = newMaster.absolutePath,
+            masterCachePath = finalMasterPath,
             shareUri = exported.shareUri,
             thumbnail = exported.thumbnail,
-            decodedMasterForQr = cropped
+            decodedMasterForQr = transformed
         )
     }
 

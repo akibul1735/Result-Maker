@@ -43,4 +43,37 @@ class GeminiQuotaTrackerTest {
         assertEquals(3, GeminiQuotaTracker.countRequestsInWindow(timestamps, now, windowMs = 60_000L))
         assertTrue(GeminiQuotaTracker.computeWaitMsFromTimestamps(timestamps, rpmLimit = 3, nowMs = now) > 0L)
     }
+
+    @Test
+    fun `normalizeScanDelaySeconds clamps between 5 and 15 with step 2`() {
+        assertEquals(5, GeminiQuotaTracker.normalizeScanDelaySeconds(0))
+        assertEquals(5, GeminiQuotaTracker.normalizeScanDelaySeconds(4))
+        assertEquals(5, GeminiQuotaTracker.normalizeScanDelaySeconds(5))
+        assertEquals(7, GeminiQuotaTracker.normalizeScanDelaySeconds(6))
+        assertEquals(7, GeminiQuotaTracker.normalizeScanDelaySeconds(7))
+        assertEquals(9, GeminiQuotaTracker.normalizeScanDelaySeconds(9))
+        assertEquals(11, GeminiQuotaTracker.normalizeScanDelaySeconds(11))
+        assertEquals(13, GeminiQuotaTracker.normalizeScanDelaySeconds(13))
+        assertEquals(15, GeminiQuotaTracker.normalizeScanDelaySeconds(14))
+        assertEquals(15, GeminiQuotaTracker.normalizeScanDelaySeconds(15))
+        assertEquals(15, GeminiQuotaTracker.normalizeScanDelaySeconds(25))
+    }
+
+    @Test
+    fun `computeInterScanWaitMs returns remaining cooldown only after a completed scan`() {
+        // First image (no prior completed scan) starts immediately with zero wait
+        assertEquals(0L, GeminiQuotaTracker.computeInterScanWaitMs(lastCompletedAtMs = 0L, delaySeconds = 11, nowMs = 500_000L))
+
+        val completedAt = 1_000_000L
+        // 3 seconds elapsed with 11s gap configured -> 8000ms remaining
+        assertEquals(8_000L, GeminiQuotaTracker.computeInterScanWaitMs(completedAt, delaySeconds = 11, nowMs = completedAt + 3_000L))
+
+        // Step snapping applies even if raw even delay passed
+        assertEquals(5_000L, GeminiQuotaTracker.computeInterScanWaitMs(completedAt, delaySeconds = 6, nowMs = completedAt + 2_000L))
+
+        // Full cooldown elapsed -> 0ms remaining
+        assertEquals(0L, GeminiQuotaTracker.computeInterScanWaitMs(completedAt, delaySeconds = 11, nowMs = completedAt + 11_000L))
+        assertEquals(0L, GeminiQuotaTracker.computeInterScanWaitMs(completedAt, delaySeconds = 11, nowMs = completedAt + 15_000L))
+    }
 }
+
