@@ -932,6 +932,8 @@ private fun BlankSheetPresetsAndColumnsCompact(
     var showSavePresetDialog by remember { mutableStateOf(false) }
     var savePresetNameInput by remember { mutableStateOf("") }
     var editingPresetTarget by remember { mutableStateOf<SavedBlankSheetPreset?>(null) }
+    var editingPresetIsDefault by remember { mutableStateOf(false) }
+    var editingDefaultSourceName by remember { mutableStateOf("") }
     var editPresetNameInput by remember { mutableStateOf("") }
     var editPresetSubjectInput by remember { mutableStateOf("") }
     var editPresetOrientation by remember { mutableStateOf(BlankSheetOrientation.PORTRAIT) }
@@ -974,9 +976,9 @@ private fun BlankSheetPresetsAndColumnsCompact(
             onClick = {
                 savePresetNameInput = when {
                     config.customSubjectTitle.isNotBlank() -> config.customSubjectTitle.trim()
-                    BlankSheetCatalog.isMonthlyAttendanceActive(config.columns) -> "মাসিক উপস্থিতি"
+                    BlankSheetCatalog.isMonthlyAttendanceActive(config.columns) -> "মাসিক উপস্থিতি (কাস্টম)"
                     BlankSheetCatalog.isCustomOnlyForm(config.columns) -> "আমার কাস্টম ফর্ম"
-                    else -> "$selectedSubjectLabel ফর্ম"
+                    else -> "$selectedSubjectLabel (কাস্টম)"
                 }
                 showSavePresetDialog = true
             },
@@ -1024,6 +1026,7 @@ private fun BlankSheetPresetsAndColumnsCompact(
                 else -> config.columns.map { it.id } == presetBaseIds ||
                     config.columns.map { it.id } == preset.columnIds
             }
+            val isBuiltInActive = isExact && activeCustomPresetId == null
             Surface(
                 onClick = {
                     val cols = BlankSheetCatalog.withRollNameMode(
@@ -1059,21 +1062,75 @@ private fun BlankSheetPresetsAndColumnsCompact(
                     onResetPageIndex()
                 },
                 shape = RoundedCornerShape(7.dp),
-                color = if (isExact && activeCustomPresetId == null) TealPrimary else MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, if (isExact && activeCustomPresetId == null) TealPrimary else SlateOutline),
+                color = if (isBuiltInActive) TealPrimary else MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, if (isBuiltInActive) TealPrimary else SlateOutline),
                 modifier = Modifier.heightIn(min = 28.dp).testTag("blank_preset_${preset.name.lowercase()}")
             ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.padding(start = 7.dp, top = 3.dp, end = 4.dp, bottom = 3.dp)
                 ) {
                     Text(
                         preset.labelBn,
                         fontSize = 10.sp,
-                        fontWeight = if (isExact && activeCustomPresetId == null) FontWeight.Bold else FontWeight.Medium,
-                        color = if (isExact && activeCustomPresetId == null) Color.White else SlateText,
+                        fontWeight = if (isBuiltInActive) FontWeight.Bold else FontWeight.Medium,
+                        color = if (isBuiltInActive) Color.White else SlateText,
                         maxLines = 1
                     )
+                    Surface(
+                        onClick = {
+                            val baseCols = BlankSheetCatalog.withRollNameMode(
+                                BlankSheetCatalog.presetColumns(preset),
+                                currentRollMode
+                            )
+                            val suggestedOri = if (baseCols.size >= 8) {
+                                BlankSheetOrientation.LANDSCAPE
+                            } else {
+                                BlankSheetOrientation.PORTRAIT
+                            }
+                            val baseSubKey = if (
+                                preset == BlankSheetPreset.MONTHLY_ATTENDANCE ||
+                                preset == BlankSheetPreset.CUSTOM_FORM
+                            ) {
+                                null
+                            } else {
+                                config.subjectKey
+                            }
+                            val baseCfg = config.copy(
+                                selectedClass = null,
+                                selectedClasses = emptyList(),
+                                columns = baseCols,
+                                orientation = suggestedOri,
+                                subjectKey = baseSubKey
+                            )
+                            editingPresetIsDefault = true
+                            editingDefaultSourceName = preset.labelBn
+                            editingPresetTarget = SavedBlankSheetPreset(
+                                id = "DEFAULT_${preset.name}",
+                                nameBn = preset.labelBn,
+                                config = baseCfg
+                            )
+                            editPresetNameInput = "${preset.labelBn} (কাস্টম)"
+                            editPresetSubjectInput = baseCfg.customSubjectTitle
+                            editPresetOrientation = baseCfg.orientation
+                            editPresetRollNameMode = BlankSheetCatalog.rollNameMode(baseCfg.columns)
+                            editPresetHideTerm = baseCfg.hideTermInHeader
+                            editPresetReplaceWithCurrent = false
+                        },
+                        shape = RoundedCornerShape(5.dp),
+                        color = if (isBuiltInActive) Color.White.copy(alpha = 0.22f) else TealSoft.copy(alpha = 0.7f),
+                        modifier = Modifier.size(20.dp).testTag("blank_preset_edit_${preset.name.lowercase()}")
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                Icons.Rounded.Edit,
+                                contentDescription = "${preset.labelBn} এডিট করে নতুন প্রিসেট সেভ",
+                                tint = if (isBuiltInActive) Color.White else TealDark,
+                                modifier = Modifier.size(11.dp)
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -1122,6 +1179,8 @@ private fun BlankSheetPresetsAndColumnsCompact(
                         )
                         Surface(
                             onClick = {
+                                editingPresetIsDefault = false
+                                editingDefaultSourceName = ""
                                 editingPresetTarget = preset
                                 editPresetNameInput = preset.nameBn
                                 editPresetSubjectInput = preset.config.customSubjectTitle
@@ -2175,11 +2234,18 @@ private fun BlankSheetPresetsAndColumnsCompact(
     }
 
     editingPresetTarget?.let { target ->
+        val cleanNewName = editPresetNameInput.trim()
+        val collidesWithDefaultName = editingPresetIsDefault && (
+            cleanNewName.equals(editingDefaultSourceName.trim(), ignoreCase = true) ||
+                BlankSheetPreset.entries.any { it.labelBn.equals(cleanNewName, ignoreCase = true) }
+            )
+        val canSubmitEdit = cleanNewName.isNotEmpty() && !collidesWithDefaultName
+
         AlertDialog(
             onDismissRequest = { editingPresetTarget = null },
             title = {
                 Text(
-                    "প্রিসেট এডিট করুন",
+                    if (editingPresetIsDefault) "ডিফল্ট প্রিসেট এডিট করুন" else "প্রিসেট এডিট করুন",
                     fontWeight = FontWeight.Bold,
                     fontSize = 15.sp
                 )
@@ -2191,14 +2257,38 @@ private fun BlankSheetPresetsAndColumnsCompact(
                         .fillMaxWidth()
                         .verticalScroll(rememberScrollState())
                 ) {
+                    if (editingPresetIsDefault) {
+                        Surface(
+                            color = TealSoft.copy(alpha = 0.7f),
+                            border = BorderStroke(1.dp, TealContainer),
+                            shape = RoundedCornerShape(7.dp),
+                            modifier = Modifier.fillMaxWidth().testTag("blank_edit_default_preset_notice")
+                        ) {
+                            Text(
+                                text = "অ্যাপের ডিফল্ট '${editingDefaultSourceName}' ডিলিট বা পরিবর্তন হবে না — এডিট করে নতুন প্রিসেট নামে সেভ হবে।",
+                                fontSize = 10.5.sp,
+                                color = TealDark,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
                     AdmitCompactTextInput(
-                        label = "প্রিসেটের নাম",
+                        label = if (editingPresetIsDefault) "নতুন প্রিসেটের নাম" else "প্রিসেটের নাম",
                         value = editPresetNameInput,
                         onValueChange = { editPresetNameInput = it },
-                        placeholder = "প্রিসেটের নাম লিখুন",
+                        placeholder = "নতুন প্রিসেটের নাম লিখুন",
                         modifier = Modifier.fillMaxWidth(),
                         testTag = "blank_edit_preset_name_input"
                     )
+                    if (collidesWithDefaultName) {
+                        Text(
+                            text = "ডিফল্ট প্রিসেটের নামের বদলে একটি নতুন নাম দিন।",
+                            fontSize = 10.sp,
+                            color = RoseDanger,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.testTag("blank_edit_preset_name_error")
+                        )
+                    }
                     if (target.config.subjectKey == null) {
                         AdmitCompactTextInput(
                             label = "কাস্টম বিষয়ের শিরোনাম",
@@ -2253,23 +2343,29 @@ private fun BlankSheetPresetsAndColumnsCompact(
                         testTag = "blank_edit_preset_hideterm"
                     )
                     AdmitCompactSwitchRow(
-                        label = "বর্তমান শিটের কলাম ও লেআউট দিয়ে আপডেট করুন",
+                        label = if (editingPresetIsDefault) {
+                            "বর্তমান শিটের কলাম ও লেআউট নিন"
+                        } else {
+                            "বর্তমান শিটের কলাম ও লেআউট দিয়ে আপডেট করুন"
+                        },
                         checked = editPresetReplaceWithCurrent,
                         onCheckedChange = { editPresetReplaceWithCurrent = it },
                         testTag = "blank_edit_preset_replace_current"
                     )
-                    OutlinedButton(
-                        onClick = {
-                            onDeleteSavedPreset(target.id)
-                            editingPresetTarget = null
-                        },
-                        border = BorderStroke(1.dp, RoseDanger.copy(alpha = 0.65f)),
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("blank_edit_preset_delete_btn")
-                    ) {
-                        Icon(Icons.Rounded.DeleteOutline, contentDescription = "প্রিসেট মুছুন", tint = RoseDanger, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(5.dp))
-                        Text("এই প্রিসেট মুছুন", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = RoseDanger)
+                    if (!editingPresetIsDefault) {
+                        OutlinedButton(
+                            onClick = {
+                                onDeleteSavedPreset(target.id)
+                                editingPresetTarget = null
+                            },
+                            border = BorderStroke(1.dp, RoseDanger.copy(alpha = 0.65f)),
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("blank_edit_preset_delete_btn")
+                        ) {
+                            Icon(Icons.Rounded.DeleteOutline, contentDescription = "প্রিসেট মুছুন", tint = RoseDanger, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text("এই প্রিসেট মুছুন", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = RoseDanger)
+                        }
                     }
                 }
             },
@@ -2281,26 +2377,35 @@ private fun BlankSheetPresetsAndColumnsCompact(
                             sourceCfg.columns,
                             editPresetRollNameMode
                         ).ifEmpty { sourceCfg.columns }
-                        val updatedPreset = target.copy(
-                            nameBn = editPresetNameInput.trim().ifBlank { target.nameBn },
-                            config = sourceCfg.copy(
-                                columns = nextCols,
-                                customSubjectTitle = if (sourceCfg.subjectKey == null) editPresetSubjectInput else sourceCfg.customSubjectTitle,
-                                orientation = editPresetOrientation,
-                                hideTermInHeader = editPresetHideTerm
-                            )
+                        val updatedCfg = sourceCfg.copy(
+                            columns = nextCols,
+                            customSubjectTitle = if (sourceCfg.subjectKey == null) editPresetSubjectInput else sourceCfg.customSubjectTitle,
+                            orientation = editPresetOrientation,
+                            hideTermInHeader = editPresetHideTerm
                         )
-                        onSaveOrUpdateCustomPreset(updatedPreset)
-                        if (activeCustomPresetId == target.id || editPresetReplaceWithCurrent) {
-                            onSelectSavedPreset(updatedPreset)
+                        val presetToSave = if (editingPresetIsDefault) {
+                            SavedBlankSheetPreset(
+                                id = "BP_${System.currentTimeMillis()}",
+                                nameBn = cleanNewName,
+                                config = updatedCfg
+                            )
+                        } else {
+                            target.copy(
+                                nameBn = cleanNewName.ifBlank { target.nameBn },
+                                config = updatedCfg
+                            )
+                        }
+                        onSaveOrUpdateCustomPreset(presetToSave)
+                        if (editingPresetIsDefault || activeCustomPresetId == target.id || editPresetReplaceWithCurrent) {
+                            onSelectSavedPreset(presetToSave)
                         }
                         editingPresetTarget = null
                     },
-                    enabled = editPresetNameInput.isNotBlank(),
+                    enabled = canSubmitEdit,
                     colors = ButtonDefaults.buttonColors(containerColor = TealPrimary),
                     modifier = Modifier.heightIn(min = 48.dp).testTag("blank_edit_preset_save_btn")
                 ) {
-                    Text("আপডেট করুন")
+                    Text(if (editingPresetIsDefault) "নতুন প্রিসেট সেভ" else "আপডেট করুন")
                 }
             },
             dismissButton = {

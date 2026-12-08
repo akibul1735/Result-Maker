@@ -277,6 +277,7 @@ object BlankSheetLocalStore {
     }
 
     fun deleteCustomPreset(ctx: Context, presetId: String): List<SavedBlankSheetPreset> {
+        if (presetId.startsWith("DEFAULT_")) return loadCustomPresets(ctx)
         val next = loadCustomPresets(ctx).filterNot { it.id == presetId }
         saveCustomPresets(ctx, next)
         return next
