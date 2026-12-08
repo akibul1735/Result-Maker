@@ -30,6 +30,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
@@ -54,7 +55,9 @@ import com.kgps.result.fromBn
 import com.kgps.result.termOrdinalBn
 import com.kgps.result.ui.components.CompactSmartSuggestionPill
 import com.kgps.result.ui.components.CompactTableCellInput
+import com.kgps.result.ui.components.CompactTableZoomControls
 import com.kgps.result.ui.components.findBestMatchingStudentByName
+import com.kgps.result.ui.components.pinchToZoomTable
 import com.kgps.result.ui.theme.AmberNotice
 import com.kgps.result.ui.theme.EmeraldGrade
 import com.kgps.result.ui.theme.EmeraldSoft
@@ -112,6 +115,9 @@ internal fun ScannerCompactTableSection(
     reportsByRowId: Map<String, RowValidationReport>,
     existingStudents: List<Student>,
     canManageStudents: Boolean,
+    editMode: Boolean = false,
+    tableZoom: Float = 1.0f,
+    onTableZoomChange: (Float) -> Unit = {},
     onToggleRowSelected: (String) -> Unit,
     onUpdateRowField: (rowId: String, rollText: String?, name: String?, markEntry: Pair<String, String>?, verifyField: String?) -> Unit,
     onRemoveRow: (String) -> Unit
@@ -245,47 +251,86 @@ internal fun ScannerCompactTableSection(
         }
     }
 
+    val checkW = (40f * tableZoom).coerceIn(28f, 60f).dp
+    val statusW = (38f * tableZoom).coerceIn(28f, 58f).dp
+    val rollW = (50f * tableZoom).coerceIn(36f, 78f).dp
+    val nameW = (124f * tableZoom).coerceIn(84f, 190f).dp
+    val hPad = (6f * tableZoom).coerceIn(4f, 10f).dp
+    val vPad = (5f * tableZoom).coerceIn(3f, 8f).dp
+    val gap = (5f * tableZoom).coerceIn(3f, 8f).dp
+    val hdrSp = (9.5f * tableZoom).coerceIn(7.5f, 14f).sp
+    val hdrLine = (11.5f * tableZoom).coerceIn(9f, 16.5f).sp
+    val badgeSp = (9f * tableZoom).coerceIn(7f, 13f).sp
+
     Surface(
         color = Color.White,
         border = BorderStroke(1.dp, SlateOutline),
         shape = RoundedCornerShape(9.dp),
         modifier = Modifier
             .fillMaxWidth()
+            .pinchToZoomTable(zoom = tableZoom, onZoomChange = onTableZoomChange)
             .testTag("scanner_compact_table")
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(SlateSurfaceVariant)
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "টেবিল (${bn(rows.size.toString())} জন) · পিঞ্চ/বোতামে জুম",
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = SlateMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                CompactTableZoomControls(
+                    zoom = tableZoom,
+                    onZoomChange = onTableZoomChange,
+                    testTagPrefix = "scanner_table_zoom"
+                )
+            }
+            HorizontalDivider(color = SlateOutline)
+
             // Sticky Header Row
             Surface(color = TealSoft, modifier = Modifier.fillMaxWidth()) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(hScroll)
-                        .padding(horizontal = 6.dp, vertical = 6.dp),
+                        .padding(horizontal = hPad, vertical = vPad),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    horizontalArrangement = Arrangement.spacedBy(gap)
                 ) {
-                    Text("নির্বাচন", fontSize = 9.5.sp, fontWeight = FontWeight.Bold, color = TealDark, textAlign = TextAlign.Center, modifier = Modifier.width(42.dp))
-                    Text("অবস্থা", fontSize = 9.5.sp, fontWeight = FontWeight.Bold, color = TealDark, textAlign = TextAlign.Center, modifier = Modifier.width(38.dp))
+                    Text("নির্বাচন", fontSize = hdrSp, fontWeight = FontWeight.Bold, color = TealDark, textAlign = TextAlign.Center, modifier = Modifier.width(checkW))
+                    Text("অবস্থা", fontSize = hdrSp, fontWeight = FontWeight.Bold, color = TealDark, textAlign = TextAlign.Center, modifier = Modifier.width(statusW))
                     if (showRollCol) {
-                        Text("রোল", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = TealDark, textAlign = TextAlign.Center, modifier = Modifier.width(50.dp))
+                        Text("রোল", fontSize = hdrSp, fontWeight = FontWeight.Bold, color = TealDark, textAlign = TextAlign.Center, modifier = Modifier.width(rollW))
                     }
                     if (showNameCol) {
-                        Text("শিক্ষার্থীর নাম", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = TealDark, modifier = Modifier.width(124.dp))
+                        Text("শিক্ষার্থীর নাম", fontSize = hdrSp, fontWeight = FontWeight.Bold, color = TealDark, modifier = Modifier.width(nameW))
                     }
                     dynamicCols.forEach { col ->
                         Text(
                             text = col.labelBn,
-                            fontSize = 9.5.sp,
-                            lineHeight = 11.5.sp,
+                            fontSize = hdrSp,
+                            lineHeight = hdrLine,
                             fontWeight = FontWeight.Bold,
                             color = TealDark,
                             textAlign = TextAlign.Center,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.width(col.widthDp)
+                            modifier = Modifier.width(col.widthDp * tableZoom)
                         )
                     }
-                    Spacer(Modifier.width(26.dp))
+                    if (editMode) {
+                        Spacer(Modifier.width((26f * tableZoom).dp))
+                    }
                 }
             }
             HorizontalDivider(color = TealPrimary.copy(alpha = 0.25f))
@@ -331,15 +376,18 @@ internal fun ScannerCompactTableSection(
                         modifier = Modifier
                             .fillMaxWidth()
                             .horizontalScroll(hScroll)
-                            .padding(horizontal = 6.dp, vertical = 4.dp),
+                            .padding(horizontal = hPad, vertical = (4f * tableZoom).coerceIn(2.5f, 6.5f).dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        horizontalArrangement = Arrangement.spacedBy(gap)
                     ) {
-                        Box(modifier = Modifier.width(42.dp), contentAlignment = Alignment.Center) {
+                        Box(modifier = Modifier.width(checkW), contentAlignment = Alignment.Center) {
                             Checkbox(
                                 checked = row.selected,
-                                onCheckedChange = { onToggleRowSelected(row.id) },
-                                modifier = Modifier.scale(0.84f).size(22.dp)
+                                onCheckedChange = { if (editMode) onToggleRowSelected(row.id) },
+                                enabled = editMode,
+                                modifier = Modifier
+                                    .scale((0.84f * tableZoom).coerceIn(0.62f, 1.05f))
+                                    .size(22.dp)
                             )
                         }
                         val (stLabel, stColor, stBg) = when {
@@ -353,11 +401,11 @@ internal fun ScannerCompactTableSection(
                         Surface(
                             color = stBg,
                             shape = RoundedCornerShape(5.dp),
-                            modifier = Modifier.width(38.dp)
+                            modifier = Modifier.width(statusW)
                         ) {
                             Text(
                                 text = stLabel,
-                                fontSize = 9.sp,
+                                fontSize = badgeSp,
                                 fontWeight = FontWeight.Bold,
                                 color = stColor,
                                 textAlign = TextAlign.Center,
@@ -377,8 +425,11 @@ internal fun ScannerCompactTableSection(
                                 isError = rErr,
                                 isWarning = rWarn,
                                 isSure = !rErr && !rWarn && rConf == FieldConfidence.SURE && row.rollText.isNotBlank(),
+                                readOnly = !editMode,
+                                enabled = editMode,
+                                zoom = tableZoom,
                                 placeholder = "রোল",
-                                modifier = Modifier.width(50.dp)
+                                modifier = Modifier.width(rollW)
                             )
                         }
 
@@ -396,10 +447,12 @@ internal fun ScannerCompactTableSection(
                                 isError = nErr,
                                 isWarning = nWarn,
                                 isSure = useDbName || (!nErr && !nWarn && nConf == FieldConfidence.SURE && displayedName.isNotBlank()),
-                                readOnly = useDbName,
+                                readOnly = useDbName || !editMode,
+                                enabled = editMode && !useDbName,
+                                zoom = tableZoom,
                                 centered = false,
                                 placeholder = "নাম",
-                                modifier = Modifier.width(124.dp)
+                                modifier = Modifier.width(nameW)
                             )
                         }
 
@@ -421,24 +474,29 @@ internal fun ScannerCompactTableSection(
                                 isError = fErr,
                                 isWarning = fWarn,
                                 isSure = !fErr && !fWarn && fConf == FieldConfidence.SURE && rawVal.isNotBlank(),
+                                readOnly = !editMode,
+                                enabled = editMode,
+                                zoom = tableZoom,
                                 centered = col.isNumeric || col.isTraitField,
                                 placeholder = "—",
-                                modifier = Modifier.width(col.widthDp)
+                                modifier = Modifier.width(col.widthDp * tableZoom)
                             )
                         }
 
-                        IconButton(
-                            onClick = { onRemoveRow(row.id) },
-                            modifier = Modifier.size(26.dp)
-                        ) {
-                            Icon(Icons.Rounded.DeleteOutline, contentDescription = "সারি মুছুন", tint = SlateMuted, modifier = Modifier.size(15.dp))
+                        if (editMode) {
+                            IconButton(
+                                onClick = { onRemoveRow(row.id) },
+                                modifier = Modifier.size((26f * tableZoom).coerceIn(22f, 34f).dp)
+                            ) {
+                                Icon(Icons.Rounded.DeleteOutline, contentDescription = "সারি মুছুন", tint = SlateMuted, modifier = Modifier.size(15.dp))
+                            }
                         }
                     }
 
                     val hasFirstIssue = report.hardErrors.values.firstOrNull()
                         ?: report.uncertainWarnings.values.firstOrNull()
                         ?: report.arithmeticWarning
-                    if (hasFirstIssue != null || fuzzyMatch != null || nextFreeRoll != null || report.quickFixes.isNotEmpty()) {
+                    if (hasFirstIssue != null || (editMode && (fuzzyMatch != null || nextFreeRoll != null || report.quickFixes.isNotEmpty()))) {
                         FlowRow(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -462,49 +520,51 @@ internal fun ScannerCompactTableSection(
                                     )
                                 }
                             }
-                            report.quickFixes.take(2).forEach { fix ->
-                                CompactSmartSuggestionPill(
-                                    label = fix.labelBn,
-                                    accentColor = EmeraldGrade,
-                                    bgColor = EmeraldSoft,
-                                    onClick = { onUpdateRowField(row.id, null, null, fix.targetField to fix.newValue, null) }
-                                )
-                            }
-                            if (nextFreeRoll != null) {
-                                CompactSmartSuggestionPill(
-                                    label = "ফাঁকা রোল ${bn(nextFreeRoll.toString())} দিন",
-                                    accentColor = AmberNotice,
-                                    bgColor = Color(0xFFFFFBEB),
-                                    onClick = { onUpdateRowField(row.id, nextFreeRoll.toString(), null, null, "roll") }
-                                )
-                            }
-                            if (fuzzyMatch != null) {
-                                CompactSmartSuggestionPill(
-                                    label = "প্রস্তাব: রোল ${bn(fuzzyMatch.roll.toString())} (${fuzzyMatch.name.take(12)})",
-                                    onClick = { onUpdateRowField(row.id, fuzzyMatch.roll.toString(), null, null, "roll") }
-                                )
-                            }
-                            if (report.uncertainWarnings.isNotEmpty() || report.arithmeticWarning != null) {
-                                Surface(
-                                    color = Color.White,
-                                    shape = RoundedCornerShape(6.dp),
-                                    border = BorderStroke(1.dp, RoseDanger.copy(alpha = 0.45f)),
-                                    modifier = Modifier.clickable {
-                                        report.uncertainWarnings.keys.forEach { k ->
-                                            onUpdateRowField(row.id, null, null, null, k)
-                                        }
-                                        if (report.arithmeticWarning != null) {
-                                            onUpdateRowField(row.id, null, null, null, "arithmetic")
-                                        }
-                                    }
-                                ) {
-                                    Text(
-                                        "✓ সব ঠিক",
-                                        fontSize = 9.5.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = RoseDanger,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+                            if (editMode) {
+                                report.quickFixes.take(2).forEach { fix ->
+                                    CompactSmartSuggestionPill(
+                                        label = fix.labelBn,
+                                        accentColor = EmeraldGrade,
+                                        bgColor = EmeraldSoft,
+                                        onClick = { onUpdateRowField(row.id, null, null, fix.targetField to fix.newValue, null) }
                                     )
+                                }
+                                if (nextFreeRoll != null) {
+                                    CompactSmartSuggestionPill(
+                                        label = "ফাঁকা রোল ${bn(nextFreeRoll.toString())} দিন",
+                                        accentColor = AmberNotice,
+                                        bgColor = Color(0xFFFFFBEB),
+                                        onClick = { onUpdateRowField(row.id, nextFreeRoll.toString(), null, null, "roll") }
+                                    )
+                                }
+                                if (fuzzyMatch != null) {
+                                    CompactSmartSuggestionPill(
+                                        label = "প্রস্তাব: রোল ${bn(fuzzyMatch.roll.toString())} (${fuzzyMatch.name.take(12)})",
+                                        onClick = { onUpdateRowField(row.id, fuzzyMatch.roll.toString(), null, null, "roll") }
+                                    )
+                                }
+                                if (report.uncertainWarnings.isNotEmpty() || report.arithmeticWarning != null) {
+                                    Surface(
+                                        color = Color.White,
+                                        shape = RoundedCornerShape(6.dp),
+                                        border = BorderStroke(1.dp, RoseDanger.copy(alpha = 0.45f)),
+                                        modifier = Modifier.clickable {
+                                            report.uncertainWarnings.keys.forEach { k ->
+                                                onUpdateRowField(row.id, null, null, null, k)
+                                            }
+                                            if (report.arithmeticWarning != null) {
+                                                onUpdateRowField(row.id, null, null, null, "arithmetic")
+                                            }
+                                        }
+                                    ) {
+                                        Text(
+                                            "✓ সব ঠিক",
+                                            fontSize = 9.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = RoseDanger,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+                                        )
+                                    }
                                 }
                             }
                         }

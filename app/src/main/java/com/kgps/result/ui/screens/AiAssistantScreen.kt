@@ -99,6 +99,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -109,12 +110,15 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -132,6 +136,7 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import com.kgps.result.ui.components.BatchDocumentCameraDialog
 import com.kgps.result.ui.components.BiometricDeleteConfirmDialog
 import com.kgps.result.ui.components.CameraCaptureMode
+import com.kgps.result.ui.components.CompactEditModeButton
 import com.kgps.result.ui.components.CompactFocusReviewBanner
 import com.kgps.result.ui.components.CompactMetricFilterChip
 import com.kgps.result.ui.components.CompactPinnedPhotoBar
@@ -1926,6 +1931,8 @@ private fun ClassSheetPreviewSection(
     val activeSub = subList.find { it.key == sheet.subKey } ?: subList.first()
 
     var viewMode by remember { mutableStateOf(ReviewViewMode.CARD) }
+    var editMode by remember { mutableStateOf(false) }
+    var tableZoom by remember { mutableFloatStateOf(1.0f) }
     var activeFilter by remember {
         mutableStateOf(if (showOnlyIssues) ScannerPreviewFilter.ISSUES else ScannerPreviewFilter.ALL)
     }
@@ -2039,27 +2046,34 @@ private fun ClassSheetPreviewSection(
         border = BorderStroke(1.5.dp, TealPrimary.copy(alpha = 0.45f)),
         shape = RoundedCornerShape(12.dp)
     ) {
-        Column(Modifier.padding(9.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+        Column(Modifier.padding(9.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(
                 Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Icon(
                     Icons.Rounded.AutoAwesome,
                     contentDescription = null,
                     tint = TealPrimary,
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(18.dp)
                 )
                 Column(Modifier.weight(1f)) {
                     Text(
-                        if (sheet.isSample) "নমুনা প্রিভিউ (সংরক্ষণের আগে যাচাই)"
-                        else "স্ক্যান প্রিভিউ (সংরক্ষণের আগে যাচাই ও সংশোধন)",
+                        if (sheet.isSample) "নমুনা প্রিভিউ"
+                        else "স্ক্যান প্রিভিউ (${bn(sheet.rows.size.toString())} জন)",
                         fontWeight = FontWeight.Bold,
-                        fontSize = 14.sp,
+                        fontSize = 13.5.sp,
                         color = TealDark
                     )
-                    Text(sheet.summary, fontSize = 11.5.sp, color = SlateMuted)
+                    Text(
+                        text = if (editMode) "এডিট চালু — ট্যাপ করে পরিবর্তন করতে পারবেন"
+                        else "${sheet.summary} · পরিবর্তনের জন্য \"এডিট\" চাপুন",
+                        fontSize = 10.5.sp,
+                        color = if (editMode) TealPrimary else SlateMuted,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
                     if (sheet.templateColumnIds.isNotEmpty()) {
                         val colLabels = sheet.templateColumnIds.mapNotNull { id ->
                             val col = BlankSheetCatalog.byId(id) ?: return@mapNotNull null
@@ -2068,14 +2082,19 @@ private fun ClassSheetPreviewSection(
                         if (colLabels.isNotEmpty()) {
                             Text(
                                 text = "QR টেমপ্লেট কলাম: ${colLabels.joinToString(" · ")}",
-                                fontSize = 10.sp,
+                                fontSize = 9.5.sp,
                                 color = TealDark,
-                                maxLines = 2,
+                                maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
                 }
+                CompactEditModeButton(
+                    editMode = editMode,
+                    onToggle = { editMode = !editMode },
+                    testTag = "scanner_edit_mode_btn"
+                )
             }
 
             // Sheet Format Switcher (১ প্রান্তিক / ৩ প্রান্তিক / উপস্থিতি / মাসিক / কাস্টম)
@@ -2083,7 +2102,9 @@ private fun ClassSheetPreviewSection(
                 color = SlateSurfaceVariant,
                 border = BorderStroke(1.dp, SlateOutline),
                 shape = RoundedCornerShape(8.dp),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .alpha(if (editMode) 1f else 0.78f)
             ) {
                 Row(
                     Modifier
@@ -2104,7 +2125,7 @@ private fun ClassSheetPreviewSection(
                             color = if (selectedKind) TealPrimary else Color.Transparent,
                             shape = RoundedCornerShape(6.dp),
                             modifier = Modifier
-                                .clickable { onUpdateSheetKind(kindOpt) }
+                                .clickable(enabled = editMode) { onUpdateSheetKind(kindOpt) }
                                 .testTag("preview_kind_${kindOpt.name.lowercase()}_btn")
                         ) {
                             Text(
@@ -2132,6 +2153,7 @@ private fun ClassSheetPreviewSection(
                 Box(Modifier.weight(1f)) {
                     OutlinedButton(
                         onClick = { clsDrop = true },
+                        enabled = editMode,
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(8.dp),
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
@@ -2170,6 +2192,7 @@ private fun ClassSheetPreviewSection(
                     Box(Modifier.weight(1f)) {
                         OutlinedButton(
                             onClick = { termDrop = true },
+                            enabled = editMode,
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(8.dp),
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
@@ -2224,6 +2247,7 @@ private fun ClassSheetPreviewSection(
                     Box(Modifier.weight(1.2f)) {
                         OutlinedButton(
                             onClick = { subDrop = true },
+                            enabled = editMode,
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(8.dp),
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
@@ -2280,6 +2304,7 @@ private fun ClassSheetPreviewSection(
                                     deducedHint = null,
                                     onVerify = {},
                                     isNumeric = true,
+                                    enabled = editMode,
                                     modifier = Modifier.weight(1f)
                                 )
                             }
@@ -2347,6 +2372,7 @@ private fun ClassSheetPreviewSection(
                                     deducedHint = null,
                                     onVerify = {},
                                     isNumeric = true,
+                                    enabled = editMode,
                                     modifier = Modifier.width(62.dp)
                                 )
                             }
@@ -2360,7 +2386,9 @@ private fun ClassSheetPreviewSection(
                     color = SlateSurfaceVariant,
                     border = BorderStroke(1.dp, SlateOutline),
                     shape = RoundedCornerShape(8.dp),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .alpha(if (editMode) 1f else 0.78f)
                 ) {
                     Row(
                         Modifier.fillMaxWidth().padding(2.dp),
@@ -2377,7 +2405,7 @@ private fun ClassSheetPreviewSection(
                                 shape = RoundedCornerShape(6.dp),
                                 modifier = Modifier
                                     .weight(if (scOpt == ClassSheetImportScope.BOTH) 1.25f else 1f)
-                                    .clickable { onUpdateScope(scOpt) }
+                                    .clickable(enabled = editMode) { onUpdateScope(scOpt) }
                             ) {
                                 Text(
                                     scLabel,
@@ -2536,9 +2564,11 @@ private fun ClassSheetPreviewSection(
                 }
                 Surface(
                     onClick = { onSetAllSelected(selectedRows.size < sheet.rows.size) },
+                    enabled = editMode,
                     color = SlateSurfaceVariant,
                     shape = RoundedCornerShape(7.dp),
-                    border = BorderStroke(1.dp, SlateOutline)
+                    border = BorderStroke(1.dp, SlateOutline),
+                    modifier = Modifier.alpha(if (editMode) 1f else 0.45f)
                 ) {
                     Text(
                         text = if (selectedRows.size < sheet.rows.size) "সব নির্বাচন" else "সব বাতিল",
@@ -2551,9 +2581,11 @@ private fun ClassSheetPreviewSection(
                 }
                 Surface(
                     onClick = onAddBlankRow,
+                    enabled = editMode,
                     color = SlateSurfaceVariant,
                     shape = RoundedCornerShape(7.dp),
-                    border = BorderStroke(1.dp, SlateOutline)
+                    border = BorderStroke(1.dp, SlateOutline),
+                    modifier = Modifier.alpha(if (editMode) 1f else 0.45f)
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.5.dp),
@@ -2567,10 +2599,13 @@ private fun ClassSheetPreviewSection(
                 if (unreviewedIssueRows > 0) {
                     Surface(
                         onClick = onMarkAllVerified,
+                        enabled = editMode,
                         color = EmeraldSoft,
                         shape = RoundedCornerShape(7.dp),
-                        border = BorderStroke(1.dp, EmeraldGrade.copy(alpha = 0.45f)),
-                        modifier = Modifier.testTag("scanner_mark_all_verified_btn")
+                        border = BorderStroke(1.dp, EmeraldGrade.copy(alpha = if (editMode) 0.45f else 0.2f)),
+                        modifier = Modifier
+                            .alpha(if (editMode) 1f else 0.45f)
+                            .testTag("scanner_mark_all_verified_btn")
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.5.dp),
@@ -2642,6 +2677,7 @@ private fun ClassSheetPreviewSection(
                         isExistingStudent = matchedExisting != null,
                         existingName = matchedExisting?.name,
                         isNewUnauthorized = isNewUnauthorized,
+                        editMode = editMode,
                         onToggleSelected = { onToggleRowSelected(focusRow.id) },
                         onUpdateRoll = { onUpdateRowField(focusRow.id, it, null, null, null) },
                         onUpdateName = { onUpdateRowField(focusRow.id, null, it, null, null) },
@@ -2667,6 +2703,9 @@ private fun ClassSheetPreviewSection(
                     reportsByRowId = reportsByRowId,
                     existingStudents = existingStudents,
                     canManageStudents = permissions.canManageStudents,
+                    editMode = editMode,
+                    tableZoom = tableZoom,
+                    onTableZoomChange = { tableZoom = it },
                     onToggleRowSelected = onToggleRowSelected,
                     onUpdateRowField = onUpdateRowField,
                     onRemoveRow = onRemoveRow
@@ -2700,6 +2739,7 @@ private fun ClassSheetPreviewSection(
                         isExistingStudent = matchedExisting != null,
                         existingName = matchedExisting?.name,
                         isNewUnauthorized = isNewUnauthorized,
+                        editMode = editMode,
                         onToggleSelected = { onToggleRowSelected(row.id) },
                         onUpdateRoll = { onUpdateRowField(row.id, it, null, null, null) },
                         onUpdateName = { onUpdateRowField(row.id, null, it, null, null) },
@@ -2761,7 +2801,7 @@ private fun ClassSheetPreviewSection(
                         Switch(
                             checked = alsoSyncToResultCard && canSyncTerm,
                             onCheckedChange = onToggleAlsoSyncToResultCard,
-                            enabled = canSyncTerm,
+                            enabled = editMode && canSyncTerm,
                             modifier = Modifier.testTag("ai_sync_monthly_to_result_switch")
                         )
                     }
@@ -2832,6 +2872,7 @@ private fun ScannedStudentPreviewCard(
     isExistingStudent: Boolean,
     existingName: String?,
     isNewUnauthorized: Boolean,
+    editMode: Boolean = false,
     onToggleSelected: () -> Unit,
     onUpdateRoll: (String) -> Unit,
     onUpdateName: (String) -> Unit,
@@ -2851,14 +2892,291 @@ private fun ScannedStudentPreviewCard(
         else -> Color(0xFFF6FEF9)
     }
 
+    val isArt = activeSub.comps.size == 1 && activeSub.comps.first().key == "TOTAL" && activeSub.written == 0
+    val maxCont = activeSub.comps.sumOf { it.max }
+    val showRollField = hasRollColumn || row.rollText.isNotBlank() || report.hardErrors["roll"] != null
+    val showNameField = hasNameColumn || row.name.isNotBlank() || isExistingStudent || report.hardErrors["name"] != null
+    val hasDbName = isExistingStudent && !existingName.isNullOrBlank()
+    val useDbName = hasDbName && !row.useScannedNameForExisting
+    val displayedName = if (useDbName) existingName!! else row.name
+
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = cardBg),
-        border = BorderStroke(if (row.selected) 1.5.dp else 1.dp, borderColor),
+        border = BorderStroke(if (row.selected) 1.3.dp else 1.dp, borderColor),
         shape = RoundedCornerShape(9.dp)
     ) {
-        Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            // Header row: Checkbox + Badge + Delete
+        if (!editMode) {
+            // Ultra-compact read-only card view (accidental touch free + full scanned visibility)
+            Column(Modifier.padding(horizontal = 8.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Icon(
+                        imageVector = if (row.selected) Icons.Rounded.CheckCircle else Icons.Rounded.ErrorOutline,
+                        contentDescription = if (row.selected) "নির্বাচিত" else "বাদ",
+                        tint = if (!row.selected) SlateMuted else if (hasSuspect) RoseDanger else EmeraldGrade,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    val rollStr = row.rollText.trim().takeIf { it.isNotEmpty() }?.let { "রোল ${bn(it)}" }
+                    val titleStr = buildString {
+                        if (rollStr != null) append(rollStr)
+                        if (displayedName.isNotBlank()) {
+                            if (isNotEmpty()) append(" · ")
+                            append(displayedName)
+                        }
+                        if (isEmpty()) append("তথ্যহীন সারি")
+                    }
+                    Text(
+                        text = titleStr,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = SlateText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    val statusLabel = when {
+                        isNewUnauthorized -> "অনু!"
+                        isExistingStudent -> "আপডেট"
+                        sheetKind == ClassSheetKind.MONTHLY_ATTENDANCE || sheetKind == ClassSheetKind.CUSTOM_FORM -> "জমা"
+                        else -> "নতুন"
+                    }
+                    val statusColor = when {
+                        isNewUnauthorized -> RoseDanger
+                        isExistingStudent -> TealDark
+                        else -> EmeraldGrade
+                    }
+                    Surface(
+                        color = statusColor.copy(alpha = 0.12f),
+                        shape = RoundedCornerShape(4.dp)
+                    ) {
+                        Text(
+                            statusLabel,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = statusColor,
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                        )
+                    }
+                    if (report.hasHardError || hasSuspect) {
+                        Text(
+                            text = if (report.hasHardError) "ত্রুটি" else "সন্দেহ",
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = RoseDanger
+                        )
+                    }
+                }
+
+                data class ScanMiniChip(val label: String, val value: String, val fieldKey: String, val isTotal: Boolean = false)
+                val chips = buildList {
+                    when (sheetKind) {
+                        ClassSheetKind.SINGLE_TERM_MARKS -> {
+                            val showContinuous = scope != ClassSheetImportScope.WR_ONLY
+                            val showWritten = activeSub.written > 0 && scope != ClassSheetImportScope.CONT_ONLY
+                            val showGrand = scope == ClassSheetImportScope.BOTH
+                            if (isArt) {
+                                add(ScanMiniChip("শিল্পকলা", row.marksText["TOTAL"]?.takeIf { it.isNotBlank() } ?: "—", "TOTAL"))
+                                if (showGrand) {
+                                    add(ScanMiniChip("মোট", row.sheetGrandTotal?.takeIf { it.isNotBlank() } ?: (report.calculatedGrandTotal?.let { bn(fmtEn(it)) } ?: "—"), "GRAND", isTotal = true))
+                                }
+                            } else if (report.isGrandTotalOnlyMode) {
+                                add(ScanMiniChip("মোট", row.sheetGrandTotal?.takeIf { it.isNotBlank() } ?: "—", "GRAND", isTotal = true))
+                            } else {
+                                if (showContinuous) {
+                                    activeSub.comps.forEach { c ->
+                                        val v = row.marksText[c.key]
+                                        if (!v.isNullOrBlank() || report.hardErrors[c.key] != null || report.uncertainWarnings[c.key] != null) {
+                                            val lbl = when (c.key) {
+                                                "TB" -> "পাঠ্য"
+                                                "ACT" -> "সক্রি"
+                                                "LANG" -> "ভাষা"
+                                                "CT" -> "টেস্ট"
+                                                else -> c.key
+                                            }
+                                            add(ScanMiniChip(lbl, v?.takeIf { it.isNotBlank() } ?: "—", c.key))
+                                        }
+                                    }
+                                    val contVal = row.sheetContinuousTotal?.takeIf { it.isNotBlank() } ?: (report.calculatedContinuous?.let { bn(fmtEn(it)) } ?: "—")
+                                    add(ScanMiniChip("ধারাবাহিক", contVal, "CONT"))
+                                }
+                                if (showWritten) {
+                                    add(ScanMiniChip("সামষ্টিক", row.marksText["WR"]?.takeIf { it.isNotBlank() } ?: "—", "WR"))
+                                }
+                                if (showGrand) {
+                                    val grandVal = row.sheetGrandTotal?.takeIf { it.isNotBlank() } ?: (report.calculatedGrandTotal?.let { bn(fmtEn(it)) } ?: "—")
+                                    add(ScanMiniChip("মোট", grandVal, "GRAND", isTotal = true))
+                                }
+                            }
+                        }
+                        ClassSheetKind.THREE_TERM_MARKS -> {
+                            (1..3).forEach { t ->
+                                val kCont = "T${t}_CONT"
+                                val kWr = "T${t}_WR"
+                                val kTot = "T${t}_TOTAL"
+                                val cVal = row.marksText[kCont].orEmpty()
+                                val wVal = row.marksText[kWr].orEmpty()
+                                val totVal = row.marksText[kTot].orEmpty()
+                                val hasAnyTerm = cVal.isNotBlank() || wVal.isNotBlank() || totVal.isNotBlank() ||
+                                    report.hardErrors[kCont] != null || report.hardErrors[kWr] != null || report.hardErrors[kTot] != null
+                                if (hasAnyTerm) {
+                                    val tp = termOrdinalBn(t)
+                                    if (!isArt && cVal.isNotBlank()) add(ScanMiniChip("$tp ধা", cVal, kCont))
+                                    if (!isArt && activeSub.written > 0 && wVal.isNotBlank()) add(ScanMiniChip("$tp সা", wVal, kWr))
+                                    add(ScanMiniChip("$tp মোট", totVal.ifBlank { "—" }, kTot, isTotal = true))
+                                }
+                            }
+                        }
+                        ClassSheetKind.ATTENDANCE_TRAITS -> {
+                            val visibleTerms = if (hasOtherTermTraitData || activeTerm !in 1..3) listOf(1, 2, 3) else listOf(activeTerm.coerceIn(1, 3))
+                            visibleTerms.forEach { t ->
+                                val p = if (visibleTerms.size > 1) "${termOrdinalBn(t)} " else ""
+                                listOf(
+                                    "PRES_$t" to "${p}উপস্থিত",
+                                    "ACT_$t" to "${p}সহপাঠ",
+                                    "DISC_$t" to "${p}শৃঙ্খলা",
+                                    "COND_$t" to "${p}আচরণ",
+                                    "DAYS_$t" to "${p}কার্য"
+                                ).forEach { (k, lbl) ->
+                                    val v = row.traitValues[k].orEmpty()
+                                    if (v.isNotBlank() || report.hardErrors[k] != null || report.uncertainWarnings[k] != null) {
+                                        add(ScanMiniChip(lbl, v.ifBlank { "—" }, k))
+                                    }
+                                }
+                            }
+                        }
+                        ClassSheetKind.MONTHLY_ATTENDANCE -> {
+                            val detectedMonths = run {
+                                val fromRow = row.marksText.keys.mapNotNull { BlankSheetCatalog.monthFromColId(it) }
+                                val fromWd = monthlyWorkingDays.keys
+                                (fromRow + fromWd).distinct().sorted().ifEmpty { (1..5).toList() }
+                            }
+                            detectedMonths.forEach { m ->
+                                val k = BlankSheetCatalog.monthColId(m)
+                                val v = row.marksText[k].orEmpty()
+                                if (v.isNotBlank() || report.hardErrors[k] != null || report.uncertainWarnings[k] != null) {
+                                    add(ScanMiniChip(BlankSheetCatalog.MONTH_SHORT_NAMES_BN[m - 1], v.ifBlank { "—" }, k))
+                                }
+                            }
+                            val totKey = BlankSheetCatalog.MONTHLY_TOTAL_ID
+                            val totVal = row.marksText[totKey]?.takeIf { it.isNotBlank() }
+                                ?: report.calculatedGrandTotal?.toInt()?.let { bn(it.toString()) }
+                                ?: "—"
+                            add(ScanMiniChip("মোট", totVal, totKey, isTotal = true))
+                        }
+                        ClassSheetKind.CUSTOM_FORM -> {
+                            val customKeys = run {
+                                val fromRow = row.marksText.keys.filter { it.startsWith("CUS_") }
+                                val fromTitles = customColumnTitles.indices.map { idx -> "CUS_$idx" }
+                                (fromTitles + fromRow).distinct().sortedBy { it.removePrefix("CUS_").toIntOrNull() ?: 999 }
+                            }
+                            customKeys.forEach { k ->
+                                val v = row.marksText[k].orEmpty()
+                                if (v.isNotBlank() || report.hardErrors[k] != null || report.uncertainWarnings[k] != null) {
+                                    val idx = k.removePrefix("CUS_").toIntOrNull()
+                                    val lbl = idx?.let { customColumnTitles.getOrNull(it) }?.takeIf { it.isNotBlank() }
+                                        ?: idx?.let { "ক${bn((it + 1).toString())}" } ?: k
+                                    add(ScanMiniChip(lbl, v.ifBlank { "—" }, k))
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (chips.isNotEmpty()) {
+                    FlowRow(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 19.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        chips.forEach { ch ->
+                            val isBad = report.hardErrors[ch.fieldKey] != null ||
+                                report.uncertainWarnings[ch.fieldKey] != null ||
+                                report.fieldConfidences[ch.fieldKey] == FieldConfidence.SUSPECT ||
+                                ch.fieldKey in report.mismatchFields
+                            val isSure = !isBad && report.fieldConfidences[ch.fieldKey] == FieldConfidence.SURE && ch.value != "—"
+                            val chipBg = when {
+                                isBad -> RoseBg
+                                ch.isTotal -> TealContainer
+                                isSure -> EmeraldSoft.copy(alpha = 0.72f)
+                                else -> SlateSurfaceVariant
+                            }
+                            val chipBorder = when {
+                                isBad -> RoseDanger.copy(alpha = 0.55f)
+                                ch.isTotal -> TealPrimary.copy(alpha = 0.45f)
+                                isSure -> EmeraldGrade.copy(alpha = 0.3f)
+                                else -> SlateOutline
+                            }
+                            val valColor = when {
+                                isBad -> RoseDanger
+                                ch.isTotal -> TealDark
+                                isSure -> EmeraldGrade
+                                else -> SlateText
+                            }
+                            Surface(
+                                color = chipBg,
+                                shape = RoundedCornerShape(5.dp),
+                                border = BorderStroke(0.75.dp, chipBorder)
+                            ) {
+                                Text(
+                                    text = buildAnnotatedString {
+                                        withStyle(SpanStyle(color = if (ch.isTotal) TealDark else SlateMuted, fontWeight = FontWeight.Medium)) {
+                                            append("${ch.label}: ")
+                                        }
+                                        withStyle(SpanStyle(color = valColor, fontWeight = FontWeight.Bold)) {
+                                            append(bn(ch.value))
+                                        }
+                                    },
+                                    fontSize = 9.5.sp,
+                                    lineHeight = 12.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (row.remark.isNotBlank() || row.rawNotes.isNotBlank()) {
+                    Text(
+                        text = row.remark.ifBlank { row.rawNotes },
+                        fontSize = 9.5.sp,
+                        color = SlateMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(start = 19.dp)
+                    )
+                }
+
+                val firstIssue = report.hardErrors.values.firstOrNull()
+                    ?: report.uncertainWarnings.values.firstOrNull()
+                    ?: report.arithmeticWarning
+                if (firstIssue != null) {
+                    Row(
+                        modifier = Modifier.padding(start = 19.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = RoseDanger, modifier = Modifier.size(11.dp))
+                        Text(
+                            text = firstIssue,
+                            fontSize = 9.5.sp,
+                            color = RoseDanger,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        } else {
+        Column(Modifier.padding(7.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            // Header row: Checkbox + Badge + Delete (only in editMode)
             Row(
                 Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -2906,8 +3224,6 @@ private fun ScannedStudentPreviewCard(
             }
 
             // Roll + Name editable row (respects optional Roll / Name columns)
-            val showRollField = hasRollColumn || row.rollText.isNotBlank() || report.hardErrors["roll"] != null
-            val showNameField = hasNameColumn || row.name.isNotBlank() || isExistingStudent || report.hardErrors["name"] != null
             if (showRollField || showNameField) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (showRollField) {
@@ -2925,9 +3241,6 @@ private fun ScannedStudentPreviewCard(
                         )
                     }
                     if (showNameField) {
-                        val hasDbName = isExistingStudent && !existingName.isNullOrBlank()
-                        val useDbName = hasDbName && !row.useScannedNameForExisting
-                        val displayedName = if (useDbName) existingName!! else row.name
                         val nameHint = when {
                             useDbName -> "অ্যাপ ডেটাবেসের নাম সুরক্ষিত"
                             else -> row.deducedFields["name"]
@@ -3004,8 +3317,6 @@ private fun ScannedStudentPreviewCard(
                 }
             }
 
-            val isArt = activeSub.comps.size == 1 && activeSub.comps.first().key == "TOTAL" && activeSub.written == 0
-            val maxCont = activeSub.comps.sumOf { it.max }
             var showRemarkField by remember(row.id) { mutableStateOf(false) }
             val hasRemarkContent = row.remark.isNotBlank() || report.uncertainWarnings["remark"] != null
 
@@ -3649,6 +3960,7 @@ private fun ScannedStudentPreviewCard(
                 }
             }
         }
+        }
     }
 }
 
@@ -3666,6 +3978,7 @@ private fun EditableCellField(
     isNumeric: Boolean,
     centered: Boolean = true,
     readOnly: Boolean = false,
+    enabled: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val isSuspect = hardError != null || uncertainWarning != null || confidence == FieldConfidence.SUSPECT
@@ -3691,12 +4004,15 @@ private fun EditableCellField(
     val fieldColors = OutlinedTextFieldDefaults.colors(
         focusedContainerColor = containerBg,
         unfocusedContainerColor = containerBg,
+        disabledContainerColor = containerBg.copy(alpha = 0.72f),
         focusedBorderColor = borderColor,
         unfocusedBorderColor = borderColor,
+        disabledBorderColor = borderColor.copy(alpha = 0.65f),
         errorContainerColor = RoseBg,
         errorBorderColor = RoseDanger,
         focusedLabelColor = labelColor,
         unfocusedLabelColor = labelColor,
+        disabledLabelColor = labelColor,
         cursorColor = borderColor
     )
 
@@ -3704,10 +4020,11 @@ private fun EditableCellField(
         BasicTextField(
             value = value,
             onValueChange = onValueChange,
-            readOnly = readOnly,
+            enabled = enabled,
+            readOnly = readOnly || !enabled,
             singleLine = true,
             textStyle = TextStyle(
-                fontSize = 13.sp,
+                fontSize = 12.sp,
                 fontWeight = if (isSure || isSuspect) FontWeight.SemiBold else FontWeight.Normal,
                 color = if (isSuspect) RoseDanger else SlateText,
                 textAlign = if (centered) TextAlign.Center else TextAlign.Start
@@ -3722,7 +4039,7 @@ private fun EditableCellField(
             OutlinedTextFieldDefaults.DecorationBox(
                 value = value,
                 innerTextField = innerTextField,
-                enabled = true,
+                enabled = enabled,
                 singleLine = true,
                 visualTransformation = VisualTransformation.None,
                 interactionSource = interactionSource,
@@ -3730,17 +4047,17 @@ private fun EditableCellField(
                 label = {
                     Text(
                         label,
-                        fontSize = 9.sp,
+                        fontSize = 8.5.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         color = labelColor
                     )
                 },
                 colors = fieldColors,
-                contentPadding = PaddingValues(horizontal = 5.dp, vertical = 6.dp),
+                contentPadding = PaddingValues(horizontal = 5.dp, vertical = 4.dp),
                 container = {
                     OutlinedTextFieldDefaults.Container(
-                        enabled = true,
+                        enabled = enabled,
                         isError = isSuspect,
                         interactionSource = interactionSource,
                         colors = fieldColors,
@@ -3763,7 +4080,7 @@ private fun EditableCellField(
                     modifier = Modifier.weight(1f),
                     lineHeight = 12.sp
                 )
-                if (hardError == null) {
+                if (enabled && hardError == null) {
                     Surface(
                         color = RoseDanger.copy(alpha = 0.12f),
                         shape = RoundedCornerShape(4.dp),

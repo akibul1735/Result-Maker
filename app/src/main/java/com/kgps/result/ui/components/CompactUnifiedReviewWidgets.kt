@@ -39,12 +39,16 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.CenterFocusStrong
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.GridOn
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.ViewAgenda
 import androidx.compose.material.icons.rounded.ZoomIn
+import androidx.compose.material.icons.rounded.ZoomOut
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
@@ -55,9 +59,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
@@ -542,20 +548,192 @@ fun CompactFocusReviewBanner(
     }
 }
 
+const val MIN_TABLE_ZOOM = 0.60f
+const val MAX_TABLE_ZOOM = 1.60f
+
+@Composable
+fun CompactEditModeButton(
+    editMode: Boolean,
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier,
+    testTag: String = "review_edit_mode_btn"
+) {
+    Surface(
+        onClick = onToggle,
+        color = if (editMode) TealPrimary else Color.White,
+        shape = RoundedCornerShape(8.dp),
+        border = BorderStroke(1.2.dp, if (editMode) TealPrimary else TealPrimary.copy(alpha = 0.55f)),
+        modifier = modifier.testTag(testTag)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Icon(
+                imageVector = if (editMode) Icons.Rounded.Check else Icons.Rounded.Edit,
+                contentDescription = if (editMode) "এডিট বন্ধ করুন" else "এডিট চালু করুন",
+                tint = if (editMode) Color.White else TealDark,
+                modifier = Modifier.size(14.dp)
+            )
+            Text(
+                text = if (editMode) "এডিট চালু" else "এডিট",
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                color = if (editMode) Color.White else TealDark,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+fun CompactReadOnlyLockHintBanner(
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        color = SlateSurfaceVariant,
+        border = BorderStroke(1.dp, SlateOutline),
+        shape = RoundedCornerShape(7.dp),
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Lock,
+                contentDescription = null,
+                tint = SlateMuted,
+                modifier = Modifier.size(12.dp)
+            )
+            Text(
+                text = "নিরাপদ রিভিউ মোড চালু — পরিবর্তনের জন্য উপরে \"এডিট\" চাপুন",
+                fontSize = 10.sp,
+                color = SlateMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+fun CompactTableZoomControls(
+    zoom: Float,
+    onZoomChange: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+    testTagPrefix: String = "table_zoom"
+) {
+    val canZoomOut = zoom > MIN_TABLE_ZOOM + 0.03f
+    val canZoomIn = zoom < MAX_TABLE_ZOOM - 0.03f
+    val pct = (zoom * 100f).toInt().coerceIn(60, 160)
+
+    Surface(
+        color = Color.White,
+        shape = RoundedCornerShape(7.dp),
+        border = BorderStroke(1.dp, SlateOutline),
+        modifier = modifier
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 2.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Surface(
+                onClick = { onZoomChange((zoom - 0.15f).coerceIn(MIN_TABLE_ZOOM, MAX_TABLE_ZOOM)) },
+                enabled = canZoomOut,
+                color = if (canZoomOut) SlateSurfaceVariant else Color.Transparent,
+                shape = RoundedCornerShape(5.dp),
+                modifier = Modifier.testTag("${testTagPrefix}_out_btn")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.ZoomOut,
+                    contentDescription = "টেবিল জুম আউট",
+                    tint = if (canZoomOut) TealDark else SlateMuted.copy(alpha = 0.4f),
+                    modifier = Modifier
+                        .padding(horizontal = 5.dp, vertical = 3.dp)
+                        .size(14.dp)
+                )
+            }
+            Surface(
+                onClick = { onZoomChange(1.0f) },
+                color = if (abs(zoom - 1f) > 0.04f) TealSoft else Color.Transparent,
+                shape = RoundedCornerShape(5.dp),
+                modifier = Modifier.testTag("${testTagPrefix}_reset_btn")
+            ) {
+                Text(
+                    text = "${bn(pct.toString())}%",
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (abs(zoom - 1f) > 0.04f) TealDark else SlateText,
+                    maxLines = 1,
+                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                )
+            }
+            Surface(
+                onClick = { onZoomChange((zoom + 0.15f).coerceIn(MIN_TABLE_ZOOM, MAX_TABLE_ZOOM)) },
+                enabled = canZoomIn,
+                color = if (canZoomIn) SlateSurfaceVariant else Color.Transparent,
+                shape = RoundedCornerShape(5.dp),
+                modifier = Modifier.testTag("${testTagPrefix}_in_btn")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.ZoomIn,
+                    contentDescription = "টেবিল জুম ইন",
+                    tint = if (canZoomIn) TealDark else SlateMuted.copy(alpha = 0.4f),
+                    modifier = Modifier
+                        .padding(horizontal = 5.dp, vertical = 3.dp)
+                        .size(14.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun Modifier.pinchToZoomTable(
+    zoom: Float,
+    onZoomChange: (Float) -> Unit
+): Modifier {
+    val latestZoom by rememberUpdatedState(zoom)
+    val latestOnChange by rememberUpdatedState(onZoomChange)
+    return this.pointerInput(Unit) {
+        awaitEachGesture {
+            awaitFirstDown(requireUnconsumed = false)
+            do {
+                val event = awaitPointerEvent()
+                val pressed = event.changes.count { it.pressed }
+                if (pressed >= 2) {
+                    val z = event.calculateZoom()
+                    if (abs(z - 1f) > 0.005f) {
+                        val next = (latestZoom * z).coerceIn(MIN_TABLE_ZOOM, MAX_TABLE_ZOOM)
+                        latestOnChange(next)
+                    }
+                    event.changes.forEach { if (it.positionChanged()) it.consume() }
+                }
+            } while (event.changes.any { it.pressed })
+        }
+    }
+}
+
 @Composable
 fun CompactSmartSuggestionPill(
     label: String,
     onClick: () -> Unit,
     accentColor: Color = TealPrimary,
     bgColor: Color = TealSoft,
+    enabled: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     Surface(
         onClick = onClick,
+        enabled = enabled,
         color = bgColor,
         shape = RoundedCornerShape(6.dp),
-        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.4f)),
-        modifier = modifier
+        border = BorderStroke(1.dp, accentColor.copy(alpha = if (enabled) 0.4f else 0.2f)),
+        modifier = modifier.alpha(if (enabled) 1f else 0.55f)
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.5.dp),
@@ -584,6 +762,8 @@ fun CompactTableCellInput(
     isWarning: Boolean = false,
     isSure: Boolean = false,
     readOnly: Boolean = false,
+    enabled: Boolean = true,
+    zoom: Float = 1f,
     centered: Boolean = true,
     placeholder: String = "",
     modifier: Modifier = Modifier
@@ -605,25 +785,32 @@ fun CompactTableCellInput(
         isWarning -> AmberNotice
         else -> SlateText
     }
+    val minH = (30f * zoom).coerceIn(22f, 46f).dp
+    val hPad = (4.5f * zoom).coerceIn(3f, 8f).dp
+    val vPad = (4.5f * zoom).coerceIn(2.5f, 8f).dp
+    val txtSp = (11.5f * zoom).coerceIn(8f, 16.5f).sp
+    val phSp = (10f * zoom).coerceIn(7.5f, 14f).sp
+
     Surface(
         color = bg,
         shape = RoundedCornerShape(6.dp),
         border = BorderStroke(if (isError || isWarning) 1.2.dp else 1.dp, border),
-        modifier = modifier.heightIn(min = 32.dp)
+        modifier = modifier.heightIn(min = minH)
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 5.dp, vertical = 6.dp),
+                .padding(horizontal = hPad, vertical = vPad),
             contentAlignment = if (centered) Alignment.Center else Alignment.CenterStart
         ) {
             BasicTextField(
                 value = value,
                 onValueChange = onValueChange,
-                readOnly = readOnly,
+                enabled = enabled,
+                readOnly = readOnly || !enabled,
                 singleLine = true,
                 textStyle = TextStyle(
-                    fontSize = 11.5.sp,
+                    fontSize = txtSp,
                     fontWeight = if (isError || isWarning || isSure) FontWeight.SemiBold else FontWeight.Normal,
                     color = textColor,
                     textAlign = if (centered) TextAlign.Center else TextAlign.Start
@@ -637,7 +824,7 @@ fun CompactTableCellInput(
                     if (value.isEmpty() && placeholder.isNotEmpty()) {
                         Text(
                             text = placeholder,
-                            fontSize = 10.5.sp,
+                            fontSize = phSp,
                             color = SlateMuted.copy(alpha = 0.65f),
                             textAlign = if (centered) TextAlign.Center else TextAlign.Start,
                             maxLines = 1,

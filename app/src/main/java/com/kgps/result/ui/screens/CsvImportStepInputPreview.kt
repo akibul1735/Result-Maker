@@ -57,12 +57,14 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
@@ -87,13 +89,16 @@ import com.kgps.result.classShortBn
 import com.kgps.result.fromBn
 import com.kgps.result.subjectsFor
 import com.kgps.result.termNameBn
+import com.kgps.result.ui.components.CompactEditModeButton
 import com.kgps.result.ui.components.CompactFocusReviewBanner
 import com.kgps.result.ui.components.CompactMetricFilterChip
 import com.kgps.result.ui.components.CompactPinnedPhotoBar
 import com.kgps.result.ui.components.CompactReviewPhotoItem
 import com.kgps.result.ui.components.CompactSaveImpactBar
+import com.kgps.result.ui.components.CompactTableZoomControls
 import com.kgps.result.ui.components.CompactViewModeSwitch
 import com.kgps.result.ui.components.ReviewViewMode
+import com.kgps.result.ui.components.pinchToZoomTable
 import com.kgps.result.ui.theme.AmberBg
 import com.kgps.result.ui.theme.AmberBorder
 import com.kgps.result.ui.theme.AmberNotice
@@ -871,7 +876,8 @@ fun CsvClassFilterAndDuplicateCard(
     onSelectedClassFilterChange: (Int?) -> Unit,
     skipDuplicates: Boolean,
     onSkipDuplicatesChange: (Boolean) -> Unit,
-    tagPrefix: String = "csv"
+    tagPrefix: String = "csv",
+    allowSkipDuplicatesEdit: Boolean = true
 ) {
     val activeSummary = selectedClassFilter?.let { selId ->
         detectedClasses.find { it.clsId == selId }
@@ -983,7 +989,11 @@ fun CsvClassFilterAndDuplicateCard(
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { onSkipDuplicatesChange(!skipDuplicates) }
+                    .alpha(if (allowSkipDuplicatesEdit) 1f else 0.72f)
+                    .then(
+                        if (allowSkipDuplicatesEdit) Modifier.clickable { onSkipDuplicatesChange(!skipDuplicates) }
+                        else Modifier
+                    )
             ) {
                 Row(
                     modifier = Modifier
@@ -1020,6 +1030,7 @@ fun CsvClassFilterAndDuplicateCard(
                     Switch(
                         checked = skipDuplicates,
                         onCheckedChange = onSkipDuplicatesChange,
+                        enabled = allowSkipDuplicatesEdit,
                         colors = SwitchDefaults.colors(
                             checkedThumbColor = Color.White,
                             checkedTrackColor = TealPrimary
@@ -1093,6 +1104,8 @@ fun CsvStepPreviewAndSave(
     }
 
     var viewMode by remember { mutableStateOf(ReviewViewMode.CARD) }
+    var editMode by remember { mutableStateOf(false) }
+    var tableZoom by remember { mutableFloatStateOf(1.0f) }
     var focusMode by remember { mutableStateOf(false) }
     var focusIssueCursor by remember { mutableIntStateOf(0) }
     var photoPinned by remember { mutableStateOf(false) }
@@ -1174,6 +1187,37 @@ fun CsvStepPreviewAndSave(
             .padding(horizontal = 9.dp, vertical = 5.dp),
         verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
+        // Prominent Top Header Strip with Edit Mode Button
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "ইমপোর্ট প্রিভিউ (${bn(classScopedRows.size.toString())} জন)",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = TealDark,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = if (editMode) "এডিট চালু — চেকবক্স ও তথ্য পরিবর্তন করতে পারবেন"
+                    else "নিরাপদ রিভিউ — পরিবর্তনের জন্য \"এডিট\" চাপুন",
+                    fontSize = 10.sp,
+                    color = if (editMode) TealPrimary else SlateMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            CompactEditModeButton(
+                editMode = editMode,
+                onToggle = { editMode = !editMode },
+                testTag = "csv_edit_mode_btn"
+            )
+        }
+
         if (photos.isNotEmpty()) {
             CompactPinnedPhotoBar(
                 photos = photos,
@@ -1195,7 +1239,8 @@ fun CsvStepPreviewAndSave(
                 onSelectedClassFilterChange = onSelectedClassFilterChange,
                 skipDuplicates = skipDuplicates,
                 onSkipDuplicatesChange = onSkipDuplicatesChange,
-                tagPrefix = "csv_preview"
+                tagPrefix = "csv_preview",
+                allowSkipDuplicatesEdit = editMode
             )
         }
 
@@ -1321,10 +1366,13 @@ fun CsvStepPreviewAndSave(
             Spacer(Modifier.weight(1f))
             Surface(
                 onClick = onSelectAllValid,
+                enabled = editMode,
                 color = TealSoft,
                 shape = RoundedCornerShape(7.dp),
-                border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.35f)),
-                modifier = Modifier.testTag("csv_select_all_valid_btn")
+                border = BorderStroke(1.dp, TealPrimary.copy(alpha = if (editMode) 0.35f else 0.18f)),
+                modifier = Modifier
+                    .alpha(if (editMode) 1f else 0.45f)
+                    .testTag("csv_select_all_valid_btn")
             ) {
                 Text(
                     "বৈধ সব",
@@ -1336,10 +1384,13 @@ fun CsvStepPreviewAndSave(
             }
             Surface(
                 onClick = onClearSelection,
+                enabled = editMode,
                 color = SlateBg,
                 shape = RoundedCornerShape(7.dp),
                 border = BorderStroke(1.dp, SlateOutline),
-                modifier = Modifier.testTag("csv_clear_sel_btn")
+                modifier = Modifier
+                    .alpha(if (editMode) 1f else 0.45f)
+                    .testTag("csv_clear_sel_btn")
             ) {
                 Text(
                     "বাদ",
@@ -1370,12 +1421,43 @@ fun CsvStepPreviewAndSave(
             )
         }
 
-        // Scrollable preview area
+        if (viewMode == ReviewViewMode.TABLE && !focusMode && editableColumns.isNotEmpty() && displayedRows.isNotEmpty()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 2.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "প্রিভিউ (${bn(displayedRows.size.toString())}) · নির্বাচিত ${bn(selectedRowIndices.size.toString())}",
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = TealDark,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                CompactTableZoomControls(
+                    zoom = tableZoom,
+                    onZoomChange = { tableZoom = it },
+                    testTagPrefix = "csv_table_zoom"
+                )
+            }
+        }
+
+        // Scrollable preview area (supports 2-finger pinch zoom in Table mode)
+        val isTableActive = viewMode == ReviewViewMode.TABLE && !focusMode && editableColumns.isNotEmpty() && displayedRows.isNotEmpty()
         LazyColumn(
             modifier = Modifier
                 .weight(1f)
-                .fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(if (viewMode == ReviewViewMode.TABLE && !focusMode) 0.dp else 5.dp),
+                .fillMaxWidth()
+                .then(
+                    if (isTableActive) {
+                        Modifier.pinchToZoomTable(zoom = tableZoom, onZoomChange = { tableZoom = it })
+                    } else Modifier
+                ),
+            verticalArrangement = Arrangement.spacedBy(if (isTableActive) 0.dp else 5.dp),
             contentPadding = PaddingValues(bottom = 4.dp)
         ) {
             if (report.hasMissingRollOrNameMapping) {
@@ -1518,7 +1600,7 @@ fun CsvStepPreviewAndSave(
                 }
             }
 
-            if (!focusMode) {
+            if (!focusMode && viewMode != ReviewViewMode.TABLE) {
                 item(key = "preview_list_header") {
                     Row(
                         modifier = Modifier
@@ -1547,7 +1629,8 @@ fun CsvStepPreviewAndSave(
                 item(key = "csv_table_header") {
                     CsvCompactTableHeaderRow(
                         editableColumns = editableColumns,
-                        horizontalScrollState = tableHScroll
+                        horizontalScrollState = tableHScroll,
+                        tableZoom = tableZoom
                     )
                 }
                 items(displayedRows, key = { it.dataRowIndex }) { row ->
@@ -1557,6 +1640,8 @@ fun CsvStepPreviewAndSave(
                         skipDuplicates = skipDuplicates,
                         editableColumns = editableColumns,
                         horizontalScrollState = tableHScroll,
+                        editMode = editMode,
+                        tableZoom = tableZoom,
                         onToggle = { onToggleRow(row.dataRowIndex) },
                         onEditCell = onEditCell
                     )
@@ -1571,6 +1656,7 @@ fun CsvStepPreviewAndSave(
                             editableColumns = editableColumns,
                             existingStudents = existingStudents,
                             forceExpanded = focusMode,
+                            editMode = editMode,
                             onToggle = { onToggleRow(row.dataRowIndex) },
                             onEditCell = onEditCell,
                             onEnableUpdatesForDuplicates = { onSkipDuplicatesChange(false) }
@@ -1580,6 +1666,7 @@ fun CsvStepPreviewAndSave(
                             row = row,
                             selected = selectedRowIndices.contains(row.dataRowIndex),
                             skipDuplicates = skipDuplicates,
+                            editMode = editMode,
                             onToggle = { onToggleRow(row.dataRowIndex) }
                         )
                     }
@@ -1602,6 +1689,7 @@ private fun CsvPreviewRowCard(
     row: CsvValidatedRow,
     selected: Boolean,
     skipDuplicates: Boolean = false,
+    editMode: Boolean = false,
     onToggle: () -> Unit
 ) {
     val isError = row.status == CsvRowStatus.ERROR
@@ -1638,9 +1726,7 @@ private fun CsvPreviewRowCard(
     }
 
     Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .then(if (isInteractive) Modifier.clickable(onClick = onToggle) else Modifier),
+        modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = bg),
         border = BorderStroke(if (isInteractive && selected) 1.5.dp else 1.dp, border),
         shape = RoundedCornerShape(9.dp)
@@ -1652,8 +1738,8 @@ private fun CsvPreviewRowCard(
         ) {
             Checkbox(
                 checked = isInteractive && selected,
-                onCheckedChange = { if (isInteractive) onToggle() },
-                enabled = isInteractive,
+                onCheckedChange = { if (editMode && isInteractive) onToggle() },
+                enabled = editMode && isInteractive,
                 modifier = Modifier
                     .size(28.dp)
                     .scale(0.85f)
