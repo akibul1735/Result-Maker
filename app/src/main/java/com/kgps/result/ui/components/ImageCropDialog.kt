@@ -106,10 +106,10 @@ fun ImageCropDialog(
     ) -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
-    var leftFrac by remember(bitmap) { mutableFloatStateOf(0.02f) }
-    var topFrac by remember(bitmap) { mutableFloatStateOf(0.02f) }
-    var rightFrac by remember(bitmap) { mutableFloatStateOf(0.98f) }
-    var bottomFrac by remember(bitmap) { mutableFloatStateOf(0.98f) }
+    var leftFrac by remember(bitmap) { mutableFloatStateOf(0f) }
+    var topFrac by remember(bitmap) { mutableFloatStateOf(0f) }
+    var rightFrac by remember(bitmap) { mutableFloatStateOf(1f) }
+    var bottomFrac by remember(bitmap) { mutableFloatStateOf(1f) }
     var rotate90Steps by remember(bitmap) { mutableIntStateOf(0) }
     var straightenDeg by remember(bitmap) { mutableFloatStateOf(0f) }
     var selectedFilterMode by remember(bitmap, initialFilterMode) { mutableStateOf(initialFilterMode) }
@@ -381,8 +381,11 @@ fun ImageCropDialog(
                                 cropRect.bottomLeft,
                                 cropRect.bottomRight
                             ).forEach { corner ->
-                                drawCircle(color = TealPrimary, radius = handleR, center = corner)
-                                drawCircle(color = Color.White, radius = handleR * 0.55f, center = corner)
+                                val cx = corner.x.coerceIn(handleR, (size.width - handleR).coerceAtLeast(handleR))
+                                val cy = corner.y.coerceIn(handleR, (size.height - handleR).coerceAtLeast(handleR))
+                                val safeCenter = Offset(cx, cy)
+                                drawCircle(color = TealPrimary, radius = handleR, center = safeCenter)
+                                drawCircle(color = Color.White, radius = handleR * 0.55f, center = safeCenter)
                             }
                         }
                     }

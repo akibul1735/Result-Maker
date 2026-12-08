@@ -1196,8 +1196,9 @@ fun AiAssistantScreen(
     }
 
     if (cropDialogOpen && state.selectedImageBitmap != null) {
+        val cropBmp = state.cropSourceBitmap?.takeIf { !it.isRecycled } ?: state.selectedImageBitmap
         ImageCropDialog(
-            bitmap = state.selectedImageBitmap,
+            bitmap = cropBmp,
             canRestoreOriginal = state.hasOriginalImageBackup,
             initialFilterMode = state.filterMode,
             onRotate90 = onRotateImage,

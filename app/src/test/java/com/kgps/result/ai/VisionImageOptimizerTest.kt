@@ -171,5 +171,99 @@ class VisionImageOptimizerTest {
             faintPencilBright < faintPencilClean
         )
     }
+
+    @Test
+    fun `estimateDocumentSkewDegrees handles steep 11-degree tilt despite dense vertical column lines`() {
+        val w = 240
+        val h = 200
+        val angleDeg = 11.2
+        val rad = Math.toRadians(angleDeg)
+        val sinA = kotlin.math.sin(rad)
+        val cosA = kotlin.math.cos(rad)
+        val lum = IntArray(w * h) { 232 }
+        val cx = w / 2.0
+        val cy = h / 2.0
+
+        // Draw tilted marksheet grid: 6 horizontal table lines + 8 heavy vertical column lines
+        fun drawRotPixel(x0: Int, y0: Int) {
+            val rx = (cx + (x0 - cx) * cosA - (y0 - cy) * sinA).toInt()
+            val ry = (cy + (x0 - cx) * sinA + (y0 - cy) * cosA).toInt()
+            if (rx in 1 until w - 1 && ry in 1 until h - 1) {
+                lum[ry * w + rx] = 28
+                lum[(ry + 1) * w + rx] = 28
+            }
+        }
+        for (lineY in listOf(35, 60, 85, 110, 135, 160)) {
+            for (x in 30 until 210) drawRotPixel(x, lineY)
+        }
+        for (colX in listOf(35, 60, 85, 110, 135, 160, 185, 205)) {
+            for (y in 35 until 162) drawRotPixel(colX, y)
+        }
+
+        val corr = VisionImageOptimizer.estimateDocumentSkewDegrees(lum, w, h)
+        assertTrue(
+            "Expected corrective angle near -11.2 deg despite vertical column lines, got $corr",
+            corr in -13.0f..-9.5f
+        )
+    }
+
+    @Test
+    fun `detectDocumentCropBoundsFromArgb separates warm wooden table and narrow 8pct borders while keeping shadowed paper`() {
+        val w = 200
+        val h = 240
+
+        // 1. Warm brown wooden table (lum ~125, high chroma) with dim white paper (lum ~170, neutral chroma)
+        val woodPx = IntArray(w * h)
+        val woodLum = IntArray(w * h)
+        for (y in 0 until h) {
+            for (x in 0 until w) {
+                val onPaper = x in 20 until 180 && y in 24 until 216
+                val r = if (onPaper) 172 else 166
+                val g = if (onPaper) 170 else 112
+                val b = if (onPaper) 166 else 68
+                woodPx[y * w + x] = argb(r, g, b)
+                woodLum[y * w + x] = (77 * r + 150 * g + 29 * b) shr 8
+            }
+        }
+        val woodBounds = VisionImageOptimizer.detectDocumentCropBoundsFromArgb(woodPx, woodLum, w, h)
+        assertTrue("Expected colored wooden desk border to be detected", woodBounds != null)
+        assertTrue("Expected leftFrac in 0.05..0.12, got ${woodBounds!!.leftFrac}", woodBounds.leftFrac in 0.05f..0.12f)
+        assertTrue("Expected topFrac in 0.05..0.12, got ${woodBounds.topFrac}", woodBounds.topFrac in 0.05f..0.12f)
+        assertTrue("Expected rightFrac in 0.88..0.95, got ${woodBounds.rightFrac}", woodBounds.rightFrac in 0.88f..0.95f)
+        assertTrue("Expected bottomFrac in 0.88..0.95, got ${woodBounds.bottomFrac}", woodBounds.bottomFrac in 0.88f..0.95f)
+
+        // 2. Narrow ~8% dark border on only bottom-left sides (smaller than old 15th percentile floor)
+        val narrowPx = IntArray(w * h)
+        val narrowLum = IntArray(w * h)
+        for (y in 0 until h) {
+            for (x in 0 until w) {
+                val inDesk = x < 16 || y >= 220
+                val c = if (inDesk) argb(35, 35, 35) else argb(232, 232, 228)
+                narrowPx[y * w + x] = c
+                narrowLum[y * w + x] = if (inDesk) 35 else 231
+            }
+        }
+        val narrowBounds = VisionImageOptimizer.detectDocumentCropBoundsFromArgb(narrowPx, narrowLum, w, h, padFrac = 0.015f)
+        assertTrue("Expected narrow 8% border on 2 sides to be cropped", narrowBounds != null)
+        assertTrue("Expected left trim >= 0.04, got ${narrowBounds!!.leftFrac}", narrowBounds.leftFrac >= 0.04f)
+        assertTrue("Expected bottom trim <= 0.96, got ${narrowBounds.bottomFrac}", narrowBounds.bottomFrac <= 0.96f)
+
+        // 3. Soft hand shadow on one corner of full-bleed white marksheet should NOT crop paper
+        val shadowPx = IntArray(w * h)
+        val shadowLum = IntArray(w * h)
+        for (y in 0 until h) {
+            for (x in 0 until w) {
+                val inShadowCorner = x < 75 && y < 85
+                val r = if (inShadowCorner) 156 else 234
+                val g = if (inShadowCorner) 154 else 232
+                val b = if (inShadowCorner) 148 else 228
+                shadowPx[y * w + x] = argb(r, g, b)
+                shadowLum[y * w + x] = (77 * r + 150 * g + 29 * b) shr 8
+            }
+        }
+        val shadowBounds = VisionImageOptimizer.detectDocumentCropBoundsFromArgb(shadowPx, shadowLum, w, h)
+        assertEquals("Soft hand shadow corner should not trigger false inward crop", null, shadowBounds)
+    }
 }
+
 

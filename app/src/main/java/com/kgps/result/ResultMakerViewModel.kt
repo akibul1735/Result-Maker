@@ -141,6 +141,7 @@ data class AiAssistantState(
     val chatLoading: Boolean = false,
     val chatError: String? = null,
     val selectedImageBitmap: Bitmap? = null,
+    val cropSourceBitmap: Bitmap? = null,
     val documentEnhance: Boolean = true,
     val filterMode: VisionFilterMode = VisionFilterMode.DOCUMENT_CLEAN,
     val autoCleanedActive: Boolean = false,
@@ -3465,10 +3466,11 @@ class ResultMakerViewModel(
                 val targetFocusPage = addedPages.first()
                 activeMasterBitmap = firstMasterForFocus
                 originalMarksheetBitmap = firstOriginalForFocus ?: firstMasterForFocus
-                val (displayBmp, stats) = withContext(Dispatchers.Default) {
+                val (displayBmp, masterPreview, stats) = withContext(Dispatchers.Default) {
                     val disp = VisionImageOptimizer.buildFilteredBitmap(firstMasterForFocus, filterMode, 1600)
+                    val rawPrev = if (filterMode == VisionFilterMode.ORIGINAL) disp else VisionImageOptimizer.scaleDownIfNeeded(firstMasterForFocus, 1600)
                     val st = VisionImageOptimizer.computeStatsOnly(firstMasterForFocus, filterMode)
-                    disp to st
+                    Triple(disp, rawPrev, st)
                 }
 
                 _aiState.update { cur ->
@@ -3479,6 +3481,7 @@ class ResultMakerViewModel(
                         queuedPages = newQueue,
                         activePageId = targetFocusPage.id,
                         selectedImageBitmap = displayBmp,
+                        cropSourceBitmap = masterPreview,
                         preparedImageStats = stats,
                         hasOriginalImageBackup = targetFocusPage.hasEditBackup,
                         autoCleanedActive = targetFocusPage.autoCleaned,
@@ -3517,16 +3520,18 @@ class ResultMakerViewModel(
             originalMarksheetBitmap = if (page.hasEditBackup) {
                 withContext(Dispatchers.IO) { MultiPageScanQueue.decodeCachedBitmap(page.originalCachePath) } ?: loaded
             } else loaded
-            val (displayBmp, stats) = withContext(Dispatchers.Default) {
+            val (displayBmp, masterPreview, stats) = withContext(Dispatchers.Default) {
                 val disp = VisionImageOptimizer.buildFilteredBitmap(loaded, filterMode, 1600)
+                val rawPrev = if (filterMode == VisionFilterMode.ORIGINAL) disp else VisionImageOptimizer.scaleDownIfNeeded(loaded, 1600)
                 val st = VisionImageOptimizer.computeStatsOnly(loaded, filterMode)
-                disp to st
+                Triple(disp, rawPrev, st)
             }
             _aiState.update { cur ->
                 if (cur.queuedPages.none { it.id == pageId }) cur
                 else cur.copy(
                     activePageId = pageId,
                     selectedImageBitmap = displayBmp,
+                    cropSourceBitmap = masterPreview,
                     preparedImageStats = stats,
                     hasOriginalImageBackup = page.hasEditBackup,
                     autoCleanedActive = page.autoCleaned,
@@ -3580,14 +3585,19 @@ class ResultMakerViewModel(
         _aiState.update { it.copy(documentEnhance = enhanced, filterMode = mode) }
         val master = activeMasterBitmap ?: _aiState.value.selectedImageBitmap ?: return
         viewModelScope.launch {
-            val (displayBmp, stats) = withContext(Dispatchers.Default) {
+            val (displayBmp, masterPreview, stats) = withContext(Dispatchers.Default) {
                 val disp = VisionImageOptimizer.buildFilteredBitmap(master, mode, 1600)
+                val rawPrev = if (mode == VisionFilterMode.ORIGINAL) disp else VisionImageOptimizer.scaleDownIfNeeded(master, 1600)
                 val st = VisionImageOptimizer.computeStatsOnly(master, mode)
-                disp to st
+                Triple(disp, rawPrev, st)
             }
             _aiState.update { cur ->
                 if (cur.filterMode == mode) {
-                    cur.copy(selectedImageBitmap = displayBmp, preparedImageStats = stats)
+                    cur.copy(
+                        selectedImageBitmap = displayBmp,
+                        cropSourceBitmap = masterPreview,
+                        preparedImageStats = stats
+                    )
                 } else cur
             }
             val curQueue = _aiState.value.queuedPages
@@ -3823,6 +3833,7 @@ class ResultMakerViewModel(
                 loadingImage = false,
                 analyzingImage = false,
                 selectedImageBitmap = null,
+                cropSourceBitmap = null,
                 preparedImageStats = null,
                 hasOriginalImageBackup = false,
                 autoCleanedActive = false,
@@ -3944,10 +3955,15 @@ class ResultMakerViewModel(
         val schoolId = activeSchool.value?.id?.trim().orEmpty()
         val needsOnlineFetch = offlineMeta == null && tid != null && cachedMeta == null && schoolId.isNotEmpty()
 
+        val refreshedCropSrc = activeMasterBitmap?.let { master ->
+            VisionImageOptimizer.scaleDownIfNeeded(master, 1600)
+        } ?: targetBmp
+
         _aiState.update {
             it.copy(
                 activeTab = if (switchToScannerTab) 1 else it.activeTab,
                 selectedImageBitmap = targetBmp,
+                cropSourceBitmap = refreshedCropSrc,
                 preparedImageStats = stats,
                 hasOriginalImageBackup = hasOriginalBackup,
                 detectedSheetQr = immediateMeta,
