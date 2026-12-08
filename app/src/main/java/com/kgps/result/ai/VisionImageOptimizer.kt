@@ -1131,10 +1131,10 @@ object VisionImageOptimizer {
             }
             return if (tot > 0) cnt.toFloat() / tot.toFloat() else 1f
         }
-        if (borderPaperFrac(0) >= 0.94f &&
-            borderPaperFrac(1) >= 0.94f &&
-            borderPaperFrac(2) >= 0.94f &&
-            borderPaperFrac(3) >= 0.94f
+        if (borderPaperFrac(0) >= 0.96f &&
+            borderPaperFrac(1) >= 0.96f &&
+            borderPaperFrac(2) >= 0.96f &&
+            borderPaperFrac(3) >= 0.96f
         ) {
             return null
         }
@@ -1151,16 +1151,122 @@ object VisionImageOptimizer {
         val spanH = (coarseB - coarseT).coerceAtLeast(1)
         if (spanW < w * 0.30f || spanH < h * 0.30f) return null
 
-        val ySample0 = (coarseT + spanH * 0.10f).toInt().coerceIn(2, h - 4)
-        val ySample1 = (coarseB - spanH * 0.10f).toInt().coerceIn(ySample0 + 4, h - 2)
-        val xSample0 = (coarseL + spanW * 0.10f).toInt().coerceIn(2, w - 4)
-        val xSample1 = (coarseR - spanW * 0.10f).toInt().coerceIn(xSample0 + 4, w - 2)
+        val ySample0 = (coarseT + spanH * 0.025f).toInt().coerceIn(2, h - 4)
+        val ySample1 = (coarseB - spanH * 0.025f).toInt().coerceIn(ySample0 + 4, h - 2)
+        val xSample0 = (coarseL + spanW * 0.025f).toInt().coerceIn(2, w - 4)
+        val xSample1 = (coarseR - spanW * 0.025f).toInt().coerceIn(xSample0 + 4, w - 2)
 
-        val leftPts = ArrayList<Pair<Float, Float>>(28)
-        val rightPts = ArrayList<Pair<Float, Float>>(28)
+        data class EdgeCandidate(
+            val u: Float,
+            val v: Float,
+            val sampleIdx: Int,
+            val fromDesk: Boolean
+        )
+
+        val sampleCount = 36
+        val leftCands = ArrayList<EdgeCandidate>(sampleCount * 2)
+        val rightCands = ArrayList<EdgeCandidate>(sampleCount * 2)
+        val topCands = ArrayList<EdgeCandidate>(sampleCount * 2)
+        val botCands = ArrayList<EdgeCandidate>(sampleCount * 2)
         val runLen = 5
-        for (i in 0 until 28) {
-            val y = ySample0 + ((ySample1 - ySample0) * i) / 27
+        val seamBandX = (w * 0.13f).toInt().coerceIn(8, w / 3)
+        val seamBandY = (h * 0.13f).toInt().coerceIn(8, h / 3)
+        val outerSlipX = (w * 0.055f).toInt().coerceAtLeast(4)
+        val outerSlipY = (h * 0.055f).toInt().coerceAtLeast(4)
+
+        fun scanInwardSeamX(rowOff: Int, fromLeft: Boolean, startX: Int, endX: Int): Int {
+            var bestScore = 0
+            var bestX = -1
+            if (fromLeft) {
+                if (startX > endX) return -1
+                for (x in startX..endX) {
+                    val innerAvg = (lum[rowOff + x + 2] + lum[rowOff + x + 3] + lum[rowOff + x + 4]) / 3
+                    if (innerAvg < 120) continue
+                    val outerAvg = (lum[rowOff + x - 3] + lum[rowOff + x - 2]) / 2
+                    val curLum = lum[rowOff + x]
+                    val creaseDrop = minOf(outerAvg, innerAvg) - curLum
+                    val stepJump = innerAvg - outerAvg
+                    // Skip isolated crisp black ink table rules surrounded by identically bright paper
+                    val looksLikePrintedInk = curLum < 72 && minOf(outerAvg, innerAvg) > 175 && abs(stepJump) < 14
+                    if (looksLikePrintedInk) continue
+                    val score = maxOf(creaseDrop, if (curLum < outerAvg - 18) stepJump else 0)
+                    if (creaseDrop >= 16 || (stepJump >= 20 && curLum <= innerAvg - 18)) {
+                        if (score > bestScore) {
+                            bestScore = score
+                            bestX = x
+                        }
+                    }
+                }
+            } else {
+                if (endX < startX) return -1
+                for (x in endX downTo startX) {
+                    val innerAvg = (lum[rowOff + x - 2] + lum[rowOff + x - 3] + lum[rowOff + x - 4]) / 3
+                    if (innerAvg < 120) continue
+                    val outerAvg = (lum[rowOff + x + 2] + lum[rowOff + x + 3]) / 2
+                    val curLum = lum[rowOff + x]
+                    val creaseDrop = minOf(outerAvg, innerAvg) - curLum
+                    val stepJump = innerAvg - outerAvg
+                    val looksLikePrintedInk = curLum < 72 && minOf(outerAvg, innerAvg) > 175 && abs(stepJump) < 14
+                    if (looksLikePrintedInk) continue
+                    val score = maxOf(creaseDrop, if (curLum < outerAvg - 18) stepJump else 0)
+                    if (creaseDrop >= 16 || (stepJump >= 20 && curLum <= innerAvg - 18)) {
+                        if (score > bestScore) {
+                            bestScore = score
+                            bestX = x
+                        }
+                    }
+                }
+            }
+            return bestX
+        }
+
+        fun scanInwardSeamY(colX: Int, fromTop: Boolean, startY: Int, endY: Int): Int {
+            var bestScore = 0
+            var bestY = -1
+            if (fromTop) {
+                if (startY > endY) return -1
+                for (y in startY..endY) {
+                    val innerAvg = (lum[(y + 2) * w + colX] + lum[(y + 3) * w + colX] + lum[(y + 4) * w + colX]) / 3
+                    if (innerAvg < 120) continue
+                    val outerAvg = (lum[(y - 3) * w + colX] + lum[(y - 2) * w + colX]) / 2
+                    val curLum = lum[y * w + colX]
+                    val creaseDrop = minOf(outerAvg, innerAvg) - curLum
+                    val stepJump = innerAvg - outerAvg
+                    val looksLikePrintedInk = curLum < 72 && minOf(outerAvg, innerAvg) > 175 && abs(stepJump) < 14
+                    if (looksLikePrintedInk) continue
+                    val score = maxOf(creaseDrop, if (curLum < outerAvg - 18) stepJump else 0)
+                    if (creaseDrop >= 16 || (stepJump >= 20 && curLum <= innerAvg - 18)) {
+                        if (score > bestScore) {
+                            bestScore = score
+                            bestY = y
+                        }
+                    }
+                }
+            } else {
+                if (endY < startY) return -1
+                for (y in endY downTo startY) {
+                    val innerAvg = (lum[(y - 2) * w + colX] + lum[(y - 3) * w + colX] + lum[(y - 4) * w + colX]) / 3
+                    if (innerAvg < 120) continue
+                    val outerAvg = (lum[(y + 2) * w + colX] + lum[(y + 3) * w + colX]) / 2
+                    val curLum = lum[y * w + colX]
+                    val creaseDrop = minOf(outerAvg, innerAvg) - curLum
+                    val stepJump = innerAvg - outerAvg
+                    val looksLikePrintedInk = curLum < 72 && minOf(outerAvg, innerAvg) > 175 && abs(stepJump) < 14
+                    if (looksLikePrintedInk) continue
+                    val score = maxOf(creaseDrop, if (curLum < outerAvg - 18) stepJump else 0)
+                    if (creaseDrop >= 16 || (stepJump >= 20 && curLum <= innerAvg - 18)) {
+                        if (score > bestScore) {
+                            bestScore = score
+                            bestY = y
+                        }
+                    }
+                }
+            }
+            return bestY
+        }
+
+        for (i in 0 until sampleCount) {
+            val y = ySample0 + ((ySample1 - ySample0) * i) / (sampleCount - 1)
             val rowOff = y * w
             var foundL = -1
             for (x in 0..(w - runLen).coerceAtLeast(0)) {
@@ -1171,9 +1277,18 @@ object VisionImageOptimizer {
                     break
                 }
             }
-            if (foundL in 0..(w * 0.48f).toInt()) {
-                leftPts.add(foundL.toFloat() to y.toFloat())
+            if (foundL in 3..(w * 0.48f).toInt()) {
+                leftCands.add(EdgeCandidate(u = y.toFloat(), v = foundL.toFloat(), sampleIdx = i, fromDesk = true))
             }
+            if (foundL < 0 || foundL <= outerSlipX) {
+                val seamStartX = maxOf(3, if (foundL >= 0) foundL + 4 else 3)
+                val seamEndX = seamBandX.coerceAtMost(w - 6)
+                val seamX = scanInwardSeamX(rowOff, fromLeft = true, startX = seamStartX, endX = seamEndX)
+                if (seamX >= seamStartX) {
+                    leftCands.add(EdgeCandidate(u = y.toFloat(), v = seamX.toFloat(), sampleIdx = i, fromDesk = false))
+                }
+            }
+
             var foundR = -1
             for (x in (w - 1) downTo (runLen - 1).coerceAtMost(w - 1)) {
                 var pCnt = 0
@@ -1183,15 +1298,21 @@ object VisionImageOptimizer {
                     break
                 }
             }
-            if (foundR >= (w * 0.52f).toInt()) {
-                rightPts.add(foundR.toFloat() to y.toFloat())
+            if (foundR in (w * 0.52f).toInt()..(w - 3)) {
+                rightCands.add(EdgeCandidate(u = y.toFloat(), v = foundR.toFloat(), sampleIdx = i, fromDesk = true))
+            }
+            if (foundR < 0 || foundR >= w - outerSlipX) {
+                val seamStartX = (w - seamBandX).coerceAtLeast(5)
+                val seamEndX = minOf(w - 4, if (foundR >= 0) foundR - 4 else w - 4)
+                val seamX = scanInwardSeamX(rowOff, fromLeft = false, startX = seamStartX, endX = seamEndX)
+                if (seamX in seamStartX..seamEndX) {
+                    rightCands.add(EdgeCandidate(u = y.toFloat(), v = seamX.toFloat(), sampleIdx = i, fromDesk = false))
+                }
             }
         }
 
-        val topPts = ArrayList<Pair<Float, Float>>(28)
-        val botPts = ArrayList<Pair<Float, Float>>(28)
-        for (i in 0 until 28) {
-            val x = xSample0 + ((xSample1 - xSample0) * i) / 27
+        for (i in 0 until sampleCount) {
+            val x = xSample0 + ((xSample1 - xSample0) * i) / (sampleCount - 1)
             var foundT = -1
             for (y in 0..(h - runLen).coerceAtLeast(0)) {
                 var pCnt = 0
@@ -1201,9 +1322,18 @@ object VisionImageOptimizer {
                     break
                 }
             }
-            if (foundT in 0..(h * 0.48f).toInt()) {
-                topPts.add(x.toFloat() to foundT.toFloat())
+            if (foundT in 3..(h * 0.48f).toInt()) {
+                topCands.add(EdgeCandidate(u = x.toFloat(), v = foundT.toFloat(), sampleIdx = i, fromDesk = true))
             }
+            if (foundT < 0 || foundT <= outerSlipY) {
+                val seamStartY = maxOf(3, if (foundT >= 0) foundT + 4 else 3)
+                val seamEndY = seamBandY.coerceAtMost(h - 6)
+                val seamY = scanInwardSeamY(x, fromTop = true, startY = seamStartY, endY = seamEndY)
+                if (seamY >= seamStartY) {
+                    topCands.add(EdgeCandidate(u = x.toFloat(), v = seamY.toFloat(), sampleIdx = i, fromDesk = false))
+                }
+            }
+
             var foundB = -1
             for (y in (h - 1) downTo (runLen - 1).coerceAtMost(h - 1)) {
                 var pCnt = 0
@@ -1213,74 +1343,131 @@ object VisionImageOptimizer {
                     break
                 }
             }
-            if (foundB >= (h * 0.52f).toInt()) {
-                botPts.add(x.toFloat() to foundB.toFloat())
+            if (foundB in (h * 0.52f).toInt()..(h - 3)) {
+                botCands.add(EdgeCandidate(u = x.toFloat(), v = foundB.toFloat(), sampleIdx = i, fromDesk = true))
+            }
+            if (foundB < 0 || foundB >= h - outerSlipY) {
+                val seamStartY = (h - seamBandY).coerceAtLeast(5)
+                val seamEndY = minOf(h - 4, if (foundB >= 0) foundB - 4 else h - 4)
+                val seamY = scanInwardSeamY(x, fromTop = false, startY = seamStartY, endY = seamEndY)
+                if (seamY in seamStartY..seamEndY) {
+                    botCands.add(EdgeCandidate(u = x.toFloat(), v = seamY.toFloat(), sampleIdx = i, fromDesk = false))
+                }
             }
         }
 
         data class LineFit(val slope: Float, val intercept: Float)
 
-        // Fits dep = slope * indep + intercept robustly using RANSAC pair selection + inlier OLS
-        fun fitRobustEdge(pts: List<Pair<Float, Float>>, indepIsX: Boolean): LineFit? {
-            if (pts.size < 10) return null
-            var bestInliers = emptyList<Pair<Float, Float>>()
-            val step = if (pts.size > 18) 2 else 1
-            for (i in pts.indices step step) {
-                val p1 = pts[i]
-                val u1 = if (indepIsX) p1.first else p1.second
-                val v1 = if (indepIsX) p1.second else p1.first
-                for (j in (i + 2) until pts.size step step) {
-                    val p2 = pts[j]
-                    val u2 = if (indepIsX) p2.first else p2.second
-                    val v2 = if (indepIsX) p2.second else p2.first
-                    val du = u2 - u1
+        // Fits dep = slope * indep + intercept using RANSAC over both outer-desk hits and inward shadow seams
+        fun fitRobustEdge(
+            cands: List<EdgeCandidate>,
+            indepIsX: Boolean,
+            fallbackIntercept: Float
+        ): LineFit {
+            if (cands.size < 7) return LineFit(0f, fallbackIntercept)
+            val indepMax = if (indepIsX) w.toFloat() else h.toFloat()
+            val seenRows = BooleanArray(sampleCount)
+
+            var bestInliers = emptyList<EdgeCandidate>()
+            var bestUniqueRows = 0
+            var bestDeskRows = 0
+            var bestSpan = 0f
+            var bestScore = -1f
+
+            val step = if (cands.size > 26) 2 else 1
+            for (i in cands.indices step step) {
+                val p1 = cands[i]
+                for (j in (i + 1) until cands.size step step) {
+                    val p2 = cands[j]
+                    val du = p2.u - p1.u
                     if (abs(du) < 8f) continue
-                    val m = (v2 - v1) / du
+                    val m = (p2.v - p1.v) / du
                     if (abs(m) > 0.42f) continue
-                    val c = v1 - m * u1
-                    val inliers = ArrayList<Pair<Float, Float>>(pts.size)
-                    for (p in pts) {
-                        val pu = if (indepIsX) p.first else p.second
-                        val pv = if (indepIsX) p.second else p.first
-                        if (abs(pv - (m * pu + c)) <= 3.2f) inliers.add(p)
+                    val c = p1.v - m * p1.u
+
+                    seenRows.fill(false)
+                    var uniqueRows = 0
+                    var deskRows = 0
+                    var minU = Float.MAX_VALUE
+                    var maxU = -Float.MAX_VALUE
+                    val inliers = ArrayList<EdgeCandidate>(sampleCount)
+
+                    for (cand in cands) {
+                        val tol = if (cand.fromDesk) 3.4f else 2.8f
+                        if (abs(cand.v - (m * cand.u + c)) <= tol) {
+                            inliers.add(cand)
+                            if (cand.fromDesk) deskRows++
+                            if (!seenRows[cand.sampleIdx]) {
+                                seenRows[cand.sampleIdx] = true
+                                uniqueRows++
+                            }
+                            if (cand.u < minU) minU = cand.u
+                            if (cand.u > maxU) maxU = cand.u
+                        }
                     }
-                    if (inliers.size > bestInliers.size) bestInliers = inliers
+
+                    val span = if (uniqueRows >= 2) maxU - minU else 0f
+                    // Prefer edges combining actual desk-to-paper transitions + long straight span
+                    val score = uniqueRows.toFloat() + (span / indepMax) * 10f + (if (deskRows >= 4) 4f else 0f)
+                    if (score > bestScore) {
+                        bestScore = score
+                        bestInliers = inliers
+                        bestUniqueRows = uniqueRows
+                        bestDeskRows = deskRows
+                        bestSpan = span
+                    }
                 }
             }
-            if (bestInliers.size < (pts.size * 0.55f).toInt().coerceAtLeast(8)) return null
+
+            if (bestUniqueRows < 8) return LineFit(0f, fallbackIntercept)
+            val deskCountAll = cands.count { it.fromDesk }
+            // When zero desk transitions exist anywhere on this edge, require a full-span seam with <=0.16 slope
+            val minRequiredRows = if (bestDeskRows >= 4) {
+                maxOf(8, (deskCountAll * 0.42f).toInt().coerceAtMost(14))
+            } else {
+                (sampleCount * 0.56f).toInt().coerceAtLeast(18)
+            }
+            val minSpanFrac = if (bestDeskRows >= 4) 0.24f else 0.72f
+            if (bestUniqueRows < minRequiredRows || bestSpan < indepMax * minSpanFrac) {
+                return LineFit(0f, fallbackIntercept)
+            }
+
+            // One candidate per sample row (preferring desk hits when both exist) for unbiased OLS
+            val dedup = HashMap<Int, EdgeCandidate>(bestUniqueRows)
+            for (cand in bestInliers) {
+                val prev = dedup[cand.sampleIdx]
+                if (prev == null || (!prev.fromDesk && cand.fromDesk)) {
+                    dedup[cand.sampleIdx] = cand
+                }
+            }
+
             var sumU = 0.0
             var sumV = 0.0
-            for (p in bestInliers) {
-                sumU += if (indepIsX) p.first else p.second
-                sumV += if (indepIsX) p.second else p.first
+            for (p in dedup.values) {
+                sumU += p.u
+                sumV += p.v
             }
-            val meanU = sumU / bestInliers.size
-            val meanV = sumV / bestInliers.size
+            val meanU = sumU / dedup.size
+            val meanV = sumV / dedup.size
             var num = 0.0
             var den = 0.0
-            for (p in bestInliers) {
-                val du = (if (indepIsX) p.first else p.second) - meanU
-                val dv = (if (indepIsX) p.second else p.first) - meanV
+            for (p in dedup.values) {
+                val du = p.u - meanU
+                val dv = p.v - meanV
                 num += du * dv
                 den += du * du
             }
             val m = if (den > 1e-3) (num / den).toFloat() else 0f
-            if (abs(m) > 0.42f) return null
+            val maxFinalSlope = if (bestDeskRows >= 4) 0.42f else 0.16f
+            if (abs(m) > maxFinalSlope) return LineFit(0f, fallbackIntercept)
             val c = (meanV - m * meanU).toFloat()
             return LineFit(m, c)
         }
 
-        val leftInterior = leftPts.count { it.first >= 3f } >= (leftPts.size * 0.40f).toInt()
-        val rightInterior = rightPts.count { it.first <= w - 3f } >= (rightPts.size * 0.40f).toInt()
-        val topInterior = topPts.count { it.second >= 3f } >= (topPts.size * 0.40f).toInt()
-        val botInterior = botPts.count { it.second <= h - 3f } >= (botPts.size * 0.40f).toInt()
-
-        if (!leftInterior && !rightInterior && !topInterior && !botInterior) return null
-
-        val leftLine = if (leftInterior) (fitRobustEdge(leftPts, indepIsX = false) ?: return null) else LineFit(0f, 0f)
-        val rightLine = if (rightInterior) (fitRobustEdge(rightPts, indepIsX = false) ?: return null) else LineFit(0f, w.toFloat())
-        val topLine = if (topInterior) (fitRobustEdge(topPts, indepIsX = true) ?: return null) else LineFit(0f, 0f)
-        val botLine = if (botInterior) (fitRobustEdge(botPts, indepIsX = true) ?: return null) else LineFit(0f, h.toFloat())
+        val leftLine = fitRobustEdge(leftCands, indepIsX = false, fallbackIntercept = 0f)
+        val rightLine = fitRobustEdge(rightCands, indepIsX = false, fallbackIntercept = w.toFloat())
+        val topLine = fitRobustEdge(topCands, indepIsX = true, fallbackIntercept = 0f)
+        val botLine = fitRobustEdge(botCands, indepIsX = true, fallbackIntercept = h.toFloat())
 
         // Intersect x = mx*y + cx and y = my*x + cy => x = (mx*cy + cx) / (1 - mx*my)
         fun intersect(vert: LineFit, horiz: LineFit): Pair<Float, Float>? {
@@ -1330,7 +1517,7 @@ object VisionImageOptimizer {
             1f - quad.brX, 1f - quad.brY,
             quad.blX, 1f - quad.blY
         )
-        if (maxInset < 0.02f) return null
+        if (maxInset < 0.012f) return null
         return quad
     }
 
@@ -1380,7 +1567,8 @@ object VisionImageOptimizer {
         val cropW = rightFrac - leftFrac
         val cropH = bottomFrac - topFrac
         if (cropW < 0.36f || cropH < 0.36f) return null
-        if (leftFrac < 0.02f && topFrac < 0.02f && rightFrac > 0.98f && bottomFrac > 0.98f) {
+        val minEdgeInset = if (padFrac <= 0.018f) 0.012f else 0.02f
+        if (leftFrac < minEdgeInset && topFrac < minEdgeInset && rightFrac > 1f - minEdgeInset && bottomFrac > 1f - minEdgeInset) {
             return null
         }
 

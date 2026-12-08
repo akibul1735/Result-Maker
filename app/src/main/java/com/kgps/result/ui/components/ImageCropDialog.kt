@@ -1,6 +1,7 @@
 package com.kgps.result.ui.components
 
 import android.graphics.Bitmap
+import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -68,6 +69,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -199,6 +201,7 @@ fun ImageCropDialog(
     var isAutoDetecting by remember { mutableStateOf(false) }
     var userAdjustedQuad by remember(bitmap) { mutableStateOf(false) }
 
+    val context = LocalContext.current
     val uiScope = rememberCoroutineScope()
 
     // Two-stage live preview (keeping unfiltered color version matched 1:1 in geometry for Auto edge detection):
@@ -851,8 +854,14 @@ fun ImageCropDialog(
                                         val detected = withContext(Dispatchers.Default) {
                                             runCatching { VisionImageOptimizer.detectAutoQuad(snapBmp) }.getOrNull()
                                         }
-                                        if (detected != null) {
+                                        if (detected != null && !detected.isFullFrame) {
                                             applyQuadValues(detected)
+                                        } else {
+                                            Toast.makeText(
+                                                context,
+                                                "কাগজের কিনারা আলাদাভাবে শনাক্ত হয়নি—কোণা ধরে টেনে ক্রপ করুন",
+                                                Toast.LENGTH_SHORT
+                                            ).show()
                                         }
                                     } finally {
                                         isAutoDetecting = false

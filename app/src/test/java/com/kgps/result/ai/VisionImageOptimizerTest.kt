@@ -523,4 +523,100 @@ class VisionImageOptimizerTest {
         assertTrue("Dark stroke edge should crisp darker ($beforeDarkEdge -> $afterDarkEdge)", afterDarkEdge < beforeDarkEdge)
         assertTrue("Edge contrast separation should increase", (afterLightEdge - afterDarkEdge) > (beforeLightEdge - beforeDarkEdge))
     }
+
+    @Test
+    fun `detectDocumentQuadFromArgb detects front sheet when stacked over other white sheets with narrow desk corners`() {
+        val w = 240
+        val h = 320
+        val px = IntArray(w * h)
+        val lum = IntArray(w * h)
+
+        // Simulate screenshot geometry:
+        // Front sheet occupies x in [18..216] (7.5%..90%), y in [10..308] (3.1%..96.25%)
+        // Underlying white back sheets poke out to x in [2..18] on left (y in 25..240),
+        // x in [216..237] on right (y in 45..200), and y in [308..319] on bottom (x in 30..205),
+        // leaving dark wooden/black desk at corners and top edge, with 2px shadow seams between sheets.
+        for (y in 0 until h) {
+            for (x in 0 until w) {
+                val onFront = x in 18..216 && y in 10..308
+                val onBackLeft = !onFront && x in 2..17 && y in 26..245
+                val onBackRight = !onFront && x in 217..237 && y in 46..198
+                val onBackBot = !onFront && y in 309 until h && x in 32..204
+                val onSeam = (onFront && (x == 18 || x == 216 || y == 10 || y == 308)) ||
+                    (onBackLeft && x == 17) ||
+                    (onBackRight && x == 217) ||
+                    (onBackBot && y == 309)
+
+                val (r, g, b) = when {
+                    onSeam -> Triple(132, 130, 128)
+                    onFront -> Triple(236, 234, 230)
+                    onBackLeft || onBackRight || onBackBot -> Triple(216, 214, 210)
+                    else -> Triple(54, 34, 30) // dark reddish-brown desk/edge
+                }
+                px[y * w + x] = argb(r, g, b)
+                lum[y * w + x] = (77 * r + 150 * g + 29 * b) shr 8
+            }
+        }
+
+        // Draw printed table lines inside the front sheet to verify interior borders don't hijack outer paper edge
+        for (y in 44..245) {
+            px[y * w + 32] = argb(30, 30, 30)
+            lum[y * w + 32] = 30
+            px[y * w + 202] = argb(30, 30, 30)
+            lum[y * w + 202] = 30
+        }
+        for (x in 32..202) {
+            px[44 * w + x] = argb(30, 30, 30)
+            lum[44 * w + x] = 30
+            px[245 * w + x] = argb(30, 30, 30)
+            lum[245 * w + x] = 30
+        }
+
+        val quad = VisionImageOptimizer.detectDocumentQuadFromArgb(px, lum, w, h)
+        assertTrue("Expected stacked front sheet quad to be detected", quad != null)
+        val q = quad!!
+        assertTrue("Expected tlX near 18/240 (0.05..0.11), got ${q.tlX}", q.tlX in 0.05f..0.11f)
+        assertTrue("Expected trX near 216/240 (0.86..0.93), got ${q.trX}", q.trX in 0.86f..0.93f)
+        assertTrue("Expected tlY near 10/320 (0.015..0.06), got ${q.tlY}", q.tlY in 0.015f..0.06f)
+        assertTrue("Expected brY near 308/320 (0.935..0.985), got ${q.brY}", q.brY in 0.935f..0.985f)
+    }
+
+    @Test
+    fun `detectDocumentQuadFromArgb does not falsely crop printed table border on full-bleed white sheet with corner shadow`() {
+        val w = 220
+        val h = 280
+        val px = IntArray(w * h)
+        val lum = IntArray(w * h)
+
+        for (y in 0 until h) {
+            for (x in 0 until w) {
+                val inShadow = x < 48 && y < 52
+                val r = if (inShadow) 130 else 232
+                val g = if (inShadow) 128 else 230
+                val b = if (inShadow) 124 else 226
+                px[y * w + x] = argb(r, g, b)
+                lum[y * w + x] = (77 * r + 150 * g + 29 * b) shr 8
+            }
+        }
+        // Printed table box inside the sheet at ~8.5% margin (inside seamBand 13%!)
+        val tx0 = 18
+        val tx1 = 200
+        val ty0 = 24
+        val ty1 = 252
+        for (y in ty0..ty1) {
+            px[y * w + tx0] = argb(26, 26, 26)
+            lum[y * w + tx0] = 26
+            px[y * w + tx1] = argb(26, 26, 26)
+            lum[y * w + tx1] = 26
+        }
+        for (x in tx0..tx1) {
+            px[ty0 * w + x] = argb(26, 26, 26)
+            lum[ty0 * w + x] = 26
+            px[ty1 * w + x] = argb(26, 26, 26)
+            lum[ty1 * w + x] = 26
+        }
+
+        val quad = VisionImageOptimizer.detectDocumentQuadFromArgb(px, lum, w, h)
+        assertEquals("Printed black table rules on a full-bleed white sheet must not trigger false quad crop", null, quad)
+    }
 }
