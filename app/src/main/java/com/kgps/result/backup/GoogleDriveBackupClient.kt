@@ -35,6 +35,7 @@ object GoogleDriveBackupClient {
     private const val DRIVE_FILE_SCOPE = "https://www.googleapis.com/auth/drive.file"
     private const val BACKUP_FOLDER_NAME = "Result Maker Backups"
     private const val SYNC_CHUNKS_FOLDER_NAME = "sync_chunks"
+    private const val STUDENT_PHOTOS_FOLDER_NAME = "student_photos"
     private const val DRIVE_FILES_API = "https://www.googleapis.com/drive/v3/files"
     private const val DRIVE_UPLOAD_API = "https://www.googleapis.com/upload/drive/v3/files"
 
@@ -111,6 +112,30 @@ object GoogleDriveBackupClient {
         }
     }
 
+    suspend fun ensureStudentPhotosFolder(accessToken: String): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val rootId = ensureBackupFolder(accessToken)
+            ensureSubfolderSync(accessToken, rootId, STUDENT_PHOTOS_FOLDER_NAME)
+        }
+    }
+
+    suspend fun findStudentPhotosFolder(accessToken: String): Result<String?> = withContext(Dispatchers.IO) {
+        runCatching {
+            val rootId = findFolderId(accessToken) ?: return@runCatching null
+            findSubfolderId(accessToken, rootId, STUDENT_PHOTOS_FOLDER_NAME)
+        }
+    }
+
+    suspend fun ensureSubfolder(
+        accessToken: String,
+        parentId: String,
+        name: String
+    ): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            ensureSubfolderSync(accessToken, parentId, name)
+        }
+    }
+
     suspend fun uploadJsonToFolder(
         accessToken: String,
         folderId: String,
@@ -119,6 +144,18 @@ object GoogleDriveBackupClient {
     ): Result<DriveBackupFile> = withContext(Dispatchers.IO) {
         runCatching {
             uploadJsonToFolderSync(accessToken, folderId, fileName, jsonContent)
+        }
+    }
+
+    suspend fun uploadBinaryFileToFolder(
+        accessToken: String,
+        folderId: String,
+        fileName: String,
+        mimeType: String,
+        bytes: ByteArray
+    ): Result<DriveBackupFile> = withContext(Dispatchers.IO) {
+        runCatching {
+            uploadBinaryToFolderSync(accessToken, folderId, fileName, mimeType, bytes)
         }
     }
 
@@ -205,6 +242,68 @@ object GoogleDriveBackupClient {
         }
     }
 
+    private fun uploadBinaryToFolderSync(
+        accessToken: String,
+        folderId: String,
+        fileName: String,
+        mimeType: String,
+        bytes: ByteArray
+    ): DriveBackupFile {
+        val existingId = findFileInFolder(accessToken, folderId, fileName)
+        val boundary = "====ResultMakerBinBoundary${System.currentTimeMillis()}===="
+        val metadata = JSONObject().apply {
+            put("name", fileName)
+            put("mimeType", mimeType)
+            if (existingId == null) {
+                put("parents", JSONArray().put(folderId))
+            }
+        }
+        val endpoint = if (existingId == null) {
+            "$DRIVE_UPLOAD_API?uploadType=multipart&fields=id,name,modifiedTime,size"
+        } else {
+            "$DRIVE_UPLOAD_API/$existingId?uploadType=multipart&fields=id,name,modifiedTime,size"
+        }
+        val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+            requestMethod = if (existingId == null) "POST" else "PATCH"
+            doOutput = true
+            connectTimeout = 20_000
+            readTimeout = 35_000
+            setRequestProperty("Authorization", "Bearer $accessToken")
+            setRequestProperty("Content-Type", "multipart/related; boundary=$boundary")
+        }
+        return try {
+            conn.outputStream.use { out ->
+                val header1 = buildString {
+                    append("--").append(boundary).append("\r\n")
+                    append("Content-Type: application/json; charset=UTF-8\r\n\r\n")
+                    append(metadata.toString())
+                    append("\r\n--").append(boundary).append("\r\n")
+                    append("Content-Type: ").append(mimeType).append("\r\n\r\n")
+                }.toByteArray(Charsets.UTF_8)
+                val footer = "\r\n--$boundary--\r\n".toByteArray(Charsets.UTF_8)
+                out.write(header1)
+                out.write(bytes)
+                out.write(footer)
+                out.flush()
+            }
+
+            val code = conn.responseCode
+            val body = readResponseBody(conn, code in 200..299)
+            if (code !in 200..299) {
+                throw IllegalStateException(formatDriveHttpError(code, body))
+            }
+            val obj = JSONObject(body)
+            DriveBackupFile(
+                id = obj.optString("id"),
+                name = obj.optString("name", fileName),
+                modifiedTime = obj.optString("modifiedTime"),
+                sizeBytes = obj.optString("size", bytes.size.toString()).toLongOrNull() ?: bytes.size.toLong()
+            )
+        } finally {
+            conn.disconnect()
+        }
+    }
+
     suspend fun listBackupFiles(accessToken: String): Result<List<DriveBackupFile>> = withContext(Dispatchers.IO) {
         runCatching {
             val folderId = findFolderId(accessToken) ?: return@runCatching emptyList()
@@ -271,6 +370,32 @@ object GoogleDriveBackupClient {
                 throw IllegalStateException(formatDriveHttpError(code, body))
             }
             body
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    suspend fun downloadBinaryFile(accessToken: String, fileId: String): Result<ByteArray> = withContext(Dispatchers.IO) {
+        runCatching {
+            downloadBinaryFileSync(accessToken, fileId)
+        }
+    }
+
+    private fun downloadBinaryFileSync(accessToken: String, fileId: String): ByteArray {
+        val endpoint = "$DRIVE_FILES_API/$fileId?alt=media"
+        val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 15_000
+            readTimeout = 30_000
+            setRequestProperty("Authorization", "Bearer $accessToken")
+        }
+        return try {
+            val code = conn.responseCode
+            if (code !in 200..299) {
+                val errBody = readResponseBody(conn, false)
+                throw IllegalStateException(formatDriveHttpError(code, errBody))
+            }
+            conn.inputStream.use { it.readBytes() }
         } finally {
             conn.disconnect()
         }

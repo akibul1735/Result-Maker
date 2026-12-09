@@ -2783,6 +2783,10 @@ private fun WorkspaceSettingsSection(
     val geminiTestSuccess by vm.geminiTestSuccess.collectAsStateWithLifecycle()
     val geminiUsageByModel by vm.geminiUsageByModel.collectAsStateWithLifecycle()
     val geminiScanDelaySec by vm.geminiScanDelaySec.collectAsStateWithLifecycle()
+    val photoArchiveOpen by vm.photoArchiveOpen.collectAsStateWithLifecycle()
+    val photoArchiveLoading by vm.photoArchiveLoading.collectAsStateWithLifecycle()
+    val photoArchiveError by vm.photoArchiveError.collectAsStateWithLifecycle()
+    val photoArchiveIndex by vm.photoArchiveIndex.collectAsStateWithLifecycle()
 
     SettingsScreen(
         students = students,
@@ -2837,6 +2841,18 @@ private fun WorkspaceSettingsSection(
         onSelectDriveSyncIdleDelaySec = vm::setDriveSyncIdleDelaySec,
         onSyncDriveNow = vm::syncDriveNow,
         onRestoreAllFromDrive = vm::restoreAllFromDriveNow,
+        photoArchiveOpen = photoArchiveOpen,
+        photoArchiveLoading = photoArchiveLoading,
+        photoArchiveError = photoArchiveError,
+        photoArchiveIndex = photoArchiveIndex,
+        onTogglePhotoSync = vm::togglePhotoSync,
+        onSyncPhotosNow = { vm.syncPhotosNow(enableOnSuccess = true) },
+        onImportPhotosFromDrive = vm::importPhotosFromDriveNow,
+        onOpenPhotoArchive = vm::openPhotoArchive,
+        onRefreshPhotoArchive = vm::refreshPhotoArchive,
+        onClosePhotoArchive = vm::closePhotoArchive,
+        onLoadPhotoArchiveThumbnail = vm::loadPhotoArchiveThumbnail,
+        onSaveArchivedPhotoToDevice = vm::saveArchivedPhotoToDevice,
         onToggleDriveAutoBackup = vm::toggleDriveAutoBackup,
         onToggleSecondaryDriveBackup = vm::toggleSecondaryDriveBackup,
         onSelectSecondaryDriveAccount = vm::setSecondaryDriveAccount,

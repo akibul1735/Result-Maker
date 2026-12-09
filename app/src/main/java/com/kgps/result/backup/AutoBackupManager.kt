@@ -14,7 +14,9 @@ import com.kgps.result.Repo
 import com.kgps.result.ReportBackupPrefs
 import com.kgps.result.Settings
 import com.kgps.result.Student
+import com.kgps.result.StudentPhotoStore
 import com.kgps.result.bn
+import com.kgps.result.classNameBn
 import com.kgps.result.cloud.SheetTemplateCache
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -408,6 +410,14 @@ data class AutoBackupStatus(
     val lastSecondaryDriveFileName: String = "",
     val lastSecondaryDriveError: String? = null,
 
+    // 2C. Dedicated Google Drive Student Photo Sub-Backup & Archive (separate from JSON/data sync)
+    val photoSyncEnabled: Boolean = true,
+    val photoSyncBusy: Boolean = false,
+    val photoImportBusy: Boolean = false,
+    val lastPhotoSyncMs: Long = 0L,
+    val lastPhotoSyncSummary: String = "",
+    val lastPhotoSyncError: String? = null,
+
     // 3. CSV / Excel Auto Backup
     val csvEnabled: Boolean = true,
     val csvFolderUri: String? = null,
@@ -437,6 +447,7 @@ class AutoBackupManager(
     private val csvMutex = Mutex()
     private val driveMutex = Mutex()
     private val secondaryDriveMutex = Mutex()
+    private val photoMutex = Mutex()
 
     private val _status = MutableStateFlow(loadInitialStatus())
     val status: StateFlow<AutoBackupStatus> = _status.asStateFlow()
@@ -504,6 +515,10 @@ class AutoBackupManager(
             secondaryDriveRetentionMode = secDriveRetentionMode,
             lastSecondaryDriveBackupMs = prefs.getLong(KEY_LAST_SEC_DRIVE_MS, 0L),
             lastSecondaryDriveFileName = prefs.getString(KEY_LAST_SEC_DRIVE_NAME, "").orEmpty(),
+
+            photoSyncEnabled = prefs.getBoolean(KEY_PHOTO_SYNC_ENABLED, true),
+            lastPhotoSyncMs = prefs.getLong(KEY_LAST_PHOTO_SYNC_MS, 0L),
+            lastPhotoSyncSummary = prefs.getString(KEY_LAST_PHOTO_SYNC_SUMMARY, "").orEmpty(),
 
             csvEnabled = prefs.getBoolean(KEY_CSV_ENABLED, true),
             csvFolderUri = csvFolderUri,
@@ -591,6 +606,16 @@ class AutoBackupManager(
 
     fun setRestoreGuardPending(pending: Boolean) {
         _status.update { it.copy(restoreGuardPending = pending) }
+    }
+
+    fun setPhotoSyncEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_PHOTO_SYNC_ENABLED, enabled).apply()
+        _status.update {
+            it.copy(
+                photoSyncEnabled = enabled,
+                lastPhotoSyncError = if (!enabled) null else it.lastPhotoSyncError
+            )
+        }
     }
 
     fun setDriveAutoBackupEnabled(enabled: Boolean) {
@@ -1145,6 +1170,293 @@ class AutoBackupManager(
         return result
     }
 
+    // ---------- Dedicated Student Photo Sub-Backup & Archive Sync ----------
+
+    private fun computePhotoRosterFingerprint(students: List<Student>, settings: Settings): String {
+        val yearKey = StudentPhotoDriveSyncManager.normalizeYearKey(settings.year)
+        val sb = StringBuilder()
+        sb.append(yearKey).append('|').append(settings.school.trim()).append('|')
+        students.sortedBy { it.id }.forEach { st ->
+            val hasLocal = StudentPhotoStore.hasPhoto(appContext, st.id)
+            sb.append(st.id).append(':')
+            sb.append(if (hasLocal) "1" else "0").append(':')
+            if (hasLocal) {
+                sb.append(st.cls).append(':')
+                    .append(classNameBn(st.cls, settings)).append(':')
+                    .append(st.roll).append(':')
+                    .append(st.name.trim())
+            }
+            sb.append(';')
+        }
+        return sha256(sb.toString())
+    }
+
+    suspend fun hasPendingPhotoRosterOrPromoChanges(
+        students: List<Student>,
+        settings: Settings
+    ): Boolean = withContext(Dispatchers.IO) {
+        val localCount = StudentPhotoStore.localPhotoSummary(appContext).count
+        val prevFp = prefs.getString(KEY_LAST_PHOTO_ROSTER_FP, "").orEmpty()
+        if (localCount == 0 && prevFp.isBlank()) return@withContext false
+        computePhotoRosterFingerprint(students, settings) != prevFp
+    }
+
+    suspend fun runPhotoSyncIfNeeded(
+        schoolCode: String,
+        students: List<Student>,
+        settings: Settings,
+        targetStudentId: String? = null,
+        explicitlyClearedStudentId: String? = null,
+        force: Boolean = false,
+        enableOnSuccess: Boolean = false
+    ): DriveAuthOutcome = photoMutex.withLock {
+        val st = _status.value
+        if (!force && (!st.photoSyncEnabled || st.restoreGuardPending)) {
+            return@withLock DriveAuthOutcome.Failed("disabled")
+        }
+        if (!force && targetStudentId == null && explicitlyClearedStudentId == null) {
+            val changed = hasPendingPhotoRosterOrPromoChanges(students, settings)
+            if (!changed) {
+                return@withLock DriveAuthOutcome.Authorized("unchanged")
+            }
+        }
+        _status.update { it.copy(photoSyncBusy = true, lastPhotoSyncError = null) }
+        try {
+            when (val auth = GoogleDriveBackupClient.authorizeDrive(appContext)) {
+                is DriveAuthOutcome.NeedsConsent -> auth
+                is DriveAuthOutcome.Failed -> {
+                    _status.update { it.copy(lastPhotoSyncError = auth.message) }
+                    auth
+                }
+                is DriveAuthOutcome.Authorized -> {
+                    val res = syncPhotosWithTokenLocked(
+                        accessToken = auth.accessToken,
+                        schoolCode = schoolCode,
+                        students = students,
+                        settings = settings,
+                        targetStudentId = targetStudentId,
+                        explicitlyClearedStudentId = explicitlyClearedStudentId,
+                        forceFullScan = force,
+                        enableOnSuccess = enableOnSuccess
+                    )
+                    if (res.isSuccess) auth else DriveAuthOutcome.Failed(
+                        res.exceptionOrNull()?.localizedMessage ?: "ছবি Drive সিঙ্ক ব্যর্থ হয়েছে"
+                    )
+                }
+            }
+        } finally {
+            withContext(NonCancellable) {
+                _status.update { it.copy(photoSyncBusy = false) }
+            }
+        }
+    }
+
+    suspend fun syncPhotosWithToken(
+        accessToken: String,
+        schoolCode: String,
+        students: List<Student>,
+        settings: Settings,
+        targetStudentId: String? = null,
+        explicitlyClearedStudentId: String? = null,
+        forceFullScan: Boolean = false,
+        enableOnSuccess: Boolean = false
+    ): Result<PhotoSyncOutcome> = photoMutex.withLock {
+        _status.update { it.copy(photoSyncBusy = true, lastPhotoSyncError = null) }
+        return@withLock try {
+            syncPhotosWithTokenLocked(
+                accessToken = accessToken,
+                schoolCode = schoolCode,
+                students = students,
+                settings = settings,
+                targetStudentId = targetStudentId,
+                explicitlyClearedStudentId = explicitlyClearedStudentId,
+                forceFullScan = forceFullScan,
+                enableOnSuccess = enableOnSuccess
+            )
+        } finally {
+            withContext(NonCancellable) {
+                _status.update { it.copy(photoSyncBusy = false) }
+            }
+        }
+    }
+
+    private suspend fun syncPhotosWithTokenLocked(
+        accessToken: String,
+        schoolCode: String,
+        students: List<Student>,
+        settings: Settings,
+        targetStudentId: String?,
+        explicitlyClearedStudentId: String?,
+        forceFullScan: Boolean,
+        enableOnSuccess: Boolean
+    ): Result<PhotoSyncOutcome> = withContext(Dispatchers.IO) {
+        val result = StudentPhotoDriveSyncManager.syncPhotos(
+            ctx = appContext,
+            userId = userId,
+            accessToken = accessToken,
+            schoolCode = schoolCode,
+            students = students,
+            settings = settings,
+            targetStudentId = targetStudentId,
+            explicitlyClearedStudentId = explicitlyClearedStudentId,
+            forceFullScan = forceFullScan
+        )
+        result.onSuccess { outcome ->
+            val nowMs = System.currentTimeMillis()
+            val rosterFp = if (targetStudentId == null && explicitlyClearedStudentId == null) {
+                computePhotoRosterFingerprint(students, settings)
+            } else null
+            withContext(NonCancellable) {
+                prefs.edit().apply {
+                    putLong(KEY_LAST_PHOTO_SYNC_MS, nowMs)
+                    putString(KEY_LAST_PHOTO_SYNC_SUMMARY, outcome.summaryBn)
+                    if (rosterFp != null) putString(KEY_LAST_PHOTO_ROSTER_FP, rosterFp)
+                    if (enableOnSuccess) putBoolean(KEY_PHOTO_SYNC_ENABLED, true)
+                }.apply()
+                _status.update { cur ->
+                    cur.copy(
+                        photoSyncEnabled = if (enableOnSuccess) true else cur.photoSyncEnabled,
+                        lastPhotoSyncMs = nowMs,
+                        lastPhotoSyncSummary = outcome.summaryBn,
+                        lastPhotoSyncError = null
+                    )
+                }
+            }
+        }.onFailure { err ->
+            withContext(NonCancellable) {
+                _status.update {
+                    it.copy(lastPhotoSyncError = err.localizedMessage ?: "ছবি Drive সিঙ্ক ব্যর্থ হয়েছে")
+                }
+            }
+        }
+        result
+    }
+
+    suspend fun importPhotosFromDriveIfNeeded(
+        students: List<Student>,
+        settings: Settings,
+        forceOverwrite: Boolean = false,
+        silent: Boolean = false
+    ): DriveAuthOutcome = photoMutex.withLock {
+        _status.update {
+            it.copy(
+                photoImportBusy = true,
+                lastPhotoSyncError = if (silent) it.lastPhotoSyncError else null
+            )
+        }
+        try {
+            when (val auth = GoogleDriveBackupClient.authorizeDrive(appContext)) {
+                is DriveAuthOutcome.NeedsConsent -> auth
+                is DriveAuthOutcome.Failed -> {
+                    if (!silent) {
+                        _status.update { it.copy(lastPhotoSyncError = auth.message) }
+                    }
+                    auth
+                }
+                is DriveAuthOutcome.Authorized -> {
+                    val res = importPhotosWithTokenLocked(
+                        accessToken = auth.accessToken,
+                        students = students,
+                        settings = settings,
+                        forceOverwrite = forceOverwrite,
+                        silent = silent
+                    )
+                    if (res.isSuccess) auth else DriveAuthOutcome.Failed(
+                        res.exceptionOrNull()?.localizedMessage ?: "Drive থেকে ছবি আনা যায়নি"
+                    )
+                }
+            }
+        } finally {
+            withContext(NonCancellable) {
+                _status.update { it.copy(photoImportBusy = false) }
+            }
+        }
+    }
+
+    suspend fun importPhotosWithToken(
+        accessToken: String,
+        students: List<Student>,
+        settings: Settings,
+        forceOverwrite: Boolean = false,
+        silent: Boolean = false
+    ): Result<PhotoImportOutcome> = photoMutex.withLock {
+        _status.update {
+            it.copy(
+                photoImportBusy = true,
+                lastPhotoSyncError = if (silent) it.lastPhotoSyncError else null
+            )
+        }
+        return@withLock try {
+            importPhotosWithTokenLocked(
+                accessToken = accessToken,
+                students = students,
+                settings = settings,
+                forceOverwrite = forceOverwrite,
+                silent = silent
+            )
+        } finally {
+            withContext(NonCancellable) {
+                _status.update { it.copy(photoImportBusy = false) }
+            }
+        }
+    }
+
+    private suspend fun importPhotosWithTokenLocked(
+        accessToken: String,
+        students: List<Student>,
+        settings: Settings,
+        forceOverwrite: Boolean,
+        silent: Boolean
+    ): Result<PhotoImportOutcome> = withContext(Dispatchers.IO) {
+        val result = StudentPhotoDriveSyncManager.importActiveStudentPhotosFromDrive(
+            ctx = appContext,
+            userId = userId,
+            accessToken = accessToken,
+            students = students,
+            settings = settings,
+            forceOverwrite = forceOverwrite
+        )
+        result.onSuccess { outcome ->
+            val nowMs = System.currentTimeMillis()
+            val summary = when {
+                outcome.downloadedCount > 0 ->
+                    "Drive থেকে ${bn(outcome.downloadedCount.toString())}টি ছবি ইমপোর্ট হয়েছে"
+                outcome.skippedAlreadyMatched > 0 ->
+                    "সব ছবি আগে থেকেই লোকালে রয়েছে (${bn(outcome.skippedAlreadyMatched.toString())}টি)"
+                else ->
+                    "Drive আর্কাইভে সক্রিয় শিক্ষার্থীর ছবি পাওয়া যায়নি"
+            }
+            val rosterFp = computePhotoRosterFingerprint(students, settings)
+            withContext(NonCancellable) {
+                if (!silent || outcome.downloadedCount > 0) {
+                    prefs.edit()
+                        .putLong(KEY_LAST_PHOTO_SYNC_MS, nowMs)
+                        .putString(KEY_LAST_PHOTO_SYNC_SUMMARY, summary)
+                        .putString(KEY_LAST_PHOTO_ROSTER_FP, rosterFp)
+                        .apply()
+                    _status.update {
+                        it.copy(
+                            lastPhotoSyncMs = nowMs,
+                            lastPhotoSyncSummary = summary,
+                            lastPhotoSyncError = null
+                        )
+                    }
+                } else {
+                    prefs.edit().putString(KEY_LAST_PHOTO_ROSTER_FP, rosterFp).apply()
+                }
+            }
+        }.onFailure { err ->
+            if (!silent) {
+                withContext(NonCancellable) {
+                    _status.update {
+                        it.copy(lastPhotoSyncError = err.localizedMessage ?: "Drive থেকে ছবি আনা যায়নি")
+                    }
+                }
+            }
+        }
+        result
+    }
+
     suspend fun runDriveBackupIfNeeded(
         schoolCode: String,
         students: List<Student>,
@@ -1580,6 +1892,11 @@ class AutoBackupManager(
         private const val KEY_LAST_SEC_DRIVE_MS = "last_sec_drive_ms"
         private const val KEY_LAST_SEC_DRIVE_SLOT_MS = "last_sec_drive_slot_ms"
         private const val KEY_LAST_SEC_DRIVE_NAME = "last_sec_drive_name"
+
+        private const val KEY_PHOTO_SYNC_ENABLED = "photo_sync_enabled"
+        private const val KEY_LAST_PHOTO_SYNC_MS = "last_photo_sync_ms"
+        private const val KEY_LAST_PHOTO_SYNC_SUMMARY = "last_photo_sync_summary"
+        private const val KEY_LAST_PHOTO_ROSTER_FP = "last_photo_roster_fp"
 
         private const val KEY_CSV_ENABLED = "csv_enabled"
         private const val KEY_CSV_FOLDER_URI = "csv_folder_uri"

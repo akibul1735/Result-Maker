@@ -10,28 +10,39 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import java.io.File
 import java.io.FileOutputStream
+import java.security.MessageDigest
 import kotlin.math.max
 import kotlin.math.roundToInt
 
 /**
  * শিক্ষার্থীর পাসপোর্ট/প্রোফাইল ছবির লোকাল স্টোরেজ ও হালকা ক্যাশ।
- * - প্রতিটি শিক্ষার্থীর ছবি `filesDir/student_photos/<safeId>.jpg` হিসেবে সর্বোচ্চ 512px এবং
- *   комপ্রেসড JPEG আকারে সংরক্ষিত থাকে (ডাটাবেস ডকুমেন্ট ভারী করে না)।
+ * - প্রতিটি শিক্ষার্থীর ছবি `filesDir/student_photos/<safeId>.jpg` হিসেবে সর্বোচ্চ 300px এবং
+ *   কম্প্রেসড JPEG (76% মান, ~10–18 KB) আকারে সংরক্ষিত থাকে।
+ * - ছবি তথ্য ব্যাকআপ (JSON/sync_chunks) থেকে সম্পূর্ণ আলাদা রাখা হয় এবং পৃথকভাবে Drive-এ সিঙ্ক হয়।
  */
 object StudentPhotoStore {
     private const val DIR_NAME = "student_photos"
-    private const val MAX_PORTRAIT_PX = 512
-    private const val JPEG_QUALITY = 86
+    private const val ARCHIVE_CACHE_DIR_NAME = "student_photo_archive_cache"
+    private const val MAX_PORTRAIT_PX = 300
+    private const val JPEG_QUALITY = 76
+    private const val MAX_ARCHIVE_CACHE_FILES = 80
 
     private val _photoVersion = MutableStateFlow(0)
     val photoVersion: StateFlow<Int> = _photoVersion.asStateFlow()
 
-    private val memoryCache = object : LruCache<String, Bitmap>(48) {}
+    private val memoryCache = object : LruCache<String, Bitmap>(64) {}
 
-    private fun safeFileName(studentId: String): String {
+    data class LocalPhotoSummary(
+        val count: Int = 0,
+        val totalBytes: Long = 0L
+    )
+
+    internal fun safeKey(studentId: String): String {
         val clean = studentId.trim().replace(Regex("[^A-Za-z0-9_-]"), "_")
-        return (clean.ifBlank { "unknown" }) + ".jpg"
+        return clean.ifBlank { "unknown" }
     }
+
+    private fun safeFileName(studentId: String): String = safeKey(studentId) + ".jpg"
 
     fun photoDir(ctx: Context): File =
         File(ctx.applicationContext.filesDir, DIR_NAME).apply {
@@ -46,6 +57,52 @@ object StudentPhotoStore {
         if (memoryCache.get(studentId) != null) return true
         val f = photoFile(ctx, studentId)
         return f.exists() && f.length() > 0L
+    }
+
+    fun readPhotoBytes(ctx: Context, studentId: String): ByteArray? {
+        if (studentId.isBlank()) return null
+        val f = photoFile(ctx, studentId)
+        if (!f.exists() || f.length() <= 0L) return null
+        return runCatching { f.readBytes() }.getOrNull()?.takeIf { it.isNotEmpty() }
+    }
+
+    fun writePhotoBytes(ctx: Context, studentId: String, bytes: ByteArray): Boolean {
+        if (studentId.isBlank() || bytes.isEmpty()) return false
+        return runCatching {
+            val target = photoFile(ctx, studentId)
+            val tmp = File(target.parentFile, "${target.name}.tmp")
+            tmp.writeBytes(bytes)
+            if (target.exists()) target.delete()
+            if (!tmp.renameTo(target)) {
+                tmp.copyTo(target, overwrite = true)
+                tmp.delete()
+            }
+            memoryCache.remove(studentId)
+            _photoVersion.update { it + 1 }
+            true
+        }.getOrDefault(false)
+    }
+
+    fun computeSha256(bytes: ByteArray): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
+        return digest.joinToString("") { "%02x".format(it) }
+    }
+
+    fun computeLocalPhotoHash(ctx: Context, studentId: String): String? {
+        val bytes = readPhotoBytes(ctx, studentId) ?: return null
+        return computeSha256(bytes)
+    }
+
+    fun localPhotoSummary(ctx: Context): LocalPhotoSummary {
+        val dir = File(ctx.applicationContext.filesDir, DIR_NAME)
+        if (!dir.exists() || !dir.isDirectory) return LocalPhotoSummary()
+        val files = dir.listFiles { f ->
+            f.isFile && f.name.endsWith(".jpg", ignoreCase = true) && f.length() > 0L
+        }.orEmpty()
+        return LocalPhotoSummary(
+            count = files.size,
+            totalBytes = files.sumOf { it.length() }
+        )
     }
 
     fun loadPhotoBitmap(ctx: Context, studentId: String): Bitmap? {
@@ -78,11 +135,12 @@ object StudentPhotoStore {
             }
             memoryCache.put(studentId, scaled)
             _photoVersion.update { it + 1 }
+            LocalDataChangeBus.emitStudentPhotoChanged(studentId = studentId, deleted = false)
             scaled
         }.getOrNull()
     }
 
-    fun deletePhoto(ctx: Context, studentId: String) {
+    fun deletePhoto(ctx: Context, studentId: String, notifyCloudSync: Boolean = true) {
         if (studentId.isBlank()) return
         memoryCache.remove(studentId)
         val deleted = runCatching {
@@ -91,6 +149,9 @@ object StudentPhotoStore {
         }.getOrDefault(false)
         if (deleted) {
             _photoVersion.update { it + 1 }
+            if (notifyCloudSync) {
+                LocalDataChangeBus.emitStudentPhotoChanged(studentId = studentId, deleted = true)
+            }
         }
     }
 
@@ -101,6 +162,33 @@ object StudentPhotoStore {
             dir.listFiles()?.forEach { it.delete() }
         }
         _photoVersion.update { it + 1 }
+    }
+
+    fun archiveCacheDir(ctx: Context): File =
+        File(ctx.applicationContext.cacheDir, ARCHIVE_CACHE_DIR_NAME).apply {
+            if (!exists()) mkdirs()
+        }
+
+    fun readArchiveCachedBytes(ctx: Context, sha256: String): ByteArray? {
+        val clean = sha256.trim().lowercase().replace(Regex("[^a-f0-9]"), "")
+        if (clean.isBlank()) return null
+        val file = File(archiveCacheDir(ctx), "$clean.jpg")
+        if (!file.exists() || file.length() <= 0L) return null
+        return runCatching { file.readBytes() }.getOrNull()?.takeIf { it.isNotEmpty() }
+    }
+
+    fun writeArchiveCachedBytes(ctx: Context, sha256: String, bytes: ByteArray) {
+        val clean = sha256.trim().lowercase().replace(Regex("[^a-f0-9]"), "")
+        if (clean.isBlank() || bytes.isEmpty()) return
+        runCatching {
+            val dir = archiveCacheDir(ctx)
+            val file = File(dir, "$clean.jpg")
+            file.writeBytes(bytes)
+            val all = dir.listFiles()?.sortedByDescending { it.lastModified() }.orEmpty()
+            if (all.size > MAX_ARCHIVE_CACHE_FILES) {
+                all.drop(MAX_ARCHIVE_CACHE_FILES).forEach { it.delete() }
+            }
+        }
     }
 
     private fun downscaleForPortrait(src: Bitmap, maxLongestSide: Int): Bitmap {

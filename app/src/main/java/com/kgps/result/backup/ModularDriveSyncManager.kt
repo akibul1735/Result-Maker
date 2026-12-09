@@ -6,6 +6,7 @@ import com.kgps.result.BlankSheetLocalStore
 import com.kgps.result.BlankSheetQrMeta
 import com.kgps.result.CustomClassDef
 import com.kgps.result.CustomFieldDef
+import com.kgps.result.CustomFormLocalStore
 import com.kgps.result.DEFAULT_DISTRICT
 import com.kgps.result.DEFAULT_FISCAL_YEAR_START_MONTH
 import com.kgps.result.DEFAULT_SETTINGS
@@ -101,6 +102,7 @@ object ModularDriveSyncManager {
     const val CHUNK_TOOL_SEAT = "tool_seat_plan.json"
     const val CHUNK_TOOL_TESTIMONIAL = "tool_testimonial.json"
     const val CHUNK_TOOL_BLANK = "tool_blank_sheet.json"
+    const val CHUNK_TOOL_CUSTOM_FORMS = "tool_custom_forms.json"
     const val CHUNK_TOOL_PREFS = "tool_prefs.json"
     const val CHUNK_ASSET_SIGNATURE = "asset_signature.json"
     const val CHUNK_ASSET_CUSTOM_LOGOS = "asset_custom_logos.json"
@@ -419,6 +421,7 @@ object ModularDriveSyncManager {
             put("schemaVersion", 1)
             put("reportPrefs", rpJson)
             put("appUiPrefs", Repo.exportAppUiPrefsJson(ctx))
+            put("toolUsage", DashboardToolUsageStore.exportAllJson(ctx))
             put("sheetTemplates", JSONArray().apply {
                 sheetTemplates.distinctBy { it.templateId.trim().uppercase() }.forEach { tmpl ->
                     put(SheetTemplateJson.serialize(tmpl))
@@ -480,13 +483,19 @@ object ModularDriveSyncManager {
             nowMs
         )
         list += makeChunk(
+            CHUNK_TOOL_CUSTOM_FORMS,
+            "tool_custom_forms",
+            CustomFormLocalStore.exportBackupJson(ctx).toString(),
+            nowMs
+        )
+        list += makeChunk(
             CHUNK_TOOL_PREFS,
             "tool_prefs",
             buildToolPrefsJson(ctx, reportPrefs, sheetTemplates),
             nowMs
         )
 
-        // 5. Binary assets ONLY if user actually added custom signature or custom testimonial logos
+        // 5. Binary assets ONLY if user actually added custom signature, testimonial logos, or hub signatures
         AdmitCardLocalStore.exportSignatureAssetJson(ctx)?.let { sigObj ->
             list += makeChunk(CHUNK_ASSET_SIGNATURE, "asset_signature", sigObj.toString(), nowMs)
         }
@@ -833,6 +842,9 @@ object ModularDriveSyncManager {
             }
             contentByName[CHUNK_TOOL_BLANK]?.let { raw ->
                 runCatching { BlankSheetLocalStore.importAllJson(ctx, JSONObject(raw), onlyIfNewer = false) }
+            }
+            contentByName[CHUNK_TOOL_CUSTOM_FORMS]?.let { raw ->
+                runCatching { CustomFormLocalStore.restoreFromBackupJson(ctx, JSONObject(raw)) }
             }
             contentByName[CHUNK_TOOL_PREFS]?.let { raw ->
                 runCatching {

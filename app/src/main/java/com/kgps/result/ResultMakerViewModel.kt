@@ -1,11 +1,16 @@
 package com.kgps.result
 
 import android.content.ContentResolver
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.IntentSender
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -53,8 +58,11 @@ import com.kgps.result.backup.DriveAuthOutcome
 import com.kgps.result.backup.DriveBackupFile
 import com.kgps.result.backup.GoogleDriveBackupClient
 import com.kgps.result.backup.ModularDriveSyncManager
+import com.kgps.result.backup.PhotoArchiveItem
+import com.kgps.result.backup.PhotoDriveIndex
 import com.kgps.result.backup.RemoteDriveBackupDiscovery
 import com.kgps.result.backup.RestoredSchoolSnapshot
+import com.kgps.result.backup.StudentPhotoDriveSyncManager
 import com.kgps.result.cloud.CloudSessionState
 import com.kgps.result.cloud.JoinRequestItem
 import com.kgps.result.cloud.LocalUserSchoolGateway
@@ -86,6 +94,7 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -258,6 +267,9 @@ class ResultMakerViewModel(
         data object UploadOnly : PendingDriveAction
         data object EnableAutoAndUpload : PendingDriveAction
         data object ModularSyncNow : PendingDriveAction
+        data object PhotoSyncNow : PendingDriveAction
+        data object PhotoImportFromDrive : PendingDriveAction
+        data object OpenPhotoArchive : PendingDriveAction
         data object CheckStartupRestore : PendingDriveAction
         data object RestoreAllFromDrive : PendingDriveAction
         data object ListFiles : PendingDriveAction
@@ -276,8 +288,10 @@ class ResultMakerViewModel(
     private val _pendingDriveAction = MutableStateFlow<PendingDriveAction?>(null)
     private var driveAutoBackupJob: Job? = null
     private var modularDriveSyncJob: Job? = null
+    private var photoRosterSyncJob: Job? = null
     private var modularSyncBaselineSchoolId: String? = null
     private var secondaryDriveAutoBackupJob: Job? = null
+    private val photoAutoImportAttemptedSchoolIds = mutableSetOf<String>()
 
     private val _pendingSecondaryDriveConsent = MutableStateFlow<IntentSender?>(null)
     val pendingSecondaryDriveConsent: StateFlow<IntentSender?> = _pendingSecondaryDriveConsent.asStateFlow()
@@ -291,6 +305,19 @@ class ResultMakerViewModel(
 
     private val _driveFilesLoading = MutableStateFlow(false)
     val driveFilesLoading: StateFlow<Boolean> = _driveFilesLoading.asStateFlow()
+
+    private var photoArchiveAccessToken: String? = null
+    private val _photoArchiveOpen = MutableStateFlow(false)
+    val photoArchiveOpen: StateFlow<Boolean> = _photoArchiveOpen.asStateFlow()
+
+    private val _photoArchiveLoading = MutableStateFlow(false)
+    val photoArchiveLoading: StateFlow<Boolean> = _photoArchiveLoading.asStateFlow()
+
+    private val _photoArchiveError = MutableStateFlow<String?>(null)
+    val photoArchiveError: StateFlow<String?> = _photoArchiveError.asStateFlow()
+
+    private val _photoArchiveIndex = MutableStateFlow<PhotoDriveIndex?>(null)
+    val photoArchiveIndex: StateFlow<PhotoDriveIndex?> = _photoArchiveIndex.asStateFlow()
 
     private fun unwrapFirestoreError(error: Throwable): FirebaseFirestoreException? =
         generateSequence(error) { it.cause }
@@ -825,6 +852,75 @@ class ResultMakerViewModel(
                                 sheetTemplates = sheetTemplateCache.getAll()
                             )
                         }
+                    }
+
+                    // Silent Drive Photo import on new device or promotion/archive index link reconcile
+                    val photoStatus = autoBackupManager.status.value
+                    if (!isLocalPreviewMode && photoStatus.photoSyncEnabled && !photoStatus.restoreGuardPending) {
+                        val localSummary = withContext(Dispatchers.IO) {
+                            StudentPhotoStore.localPhotoSummary(appContext)
+                        }
+                        if (studentList.isNotEmpty() && localSummary.count == 0 && photoAutoImportAttemptedSchoolIds.add(school.id)) {
+                            viewModelScope.launch {
+                                autoBackupManager.importPhotosFromDriveIfNeeded(
+                                    students = studentList,
+                                    settings = st,
+                                    silent = true
+                                )
+                            }
+                        } else if (autoBackupManager.hasPendingPhotoRosterOrPromoChanges(studentList, st)) {
+                            photoRosterSyncJob?.cancel()
+                            val targetSchoolCode = school.joinCode
+                            photoRosterSyncJob = viewModelScope.launch {
+                                delay(3_000L)
+                                val latestSchool = activeSchool.value ?: return@launch
+                                val latestStream = studentsAndMetaFlow.value
+                                if (latestStream.hadError || latestStream.loadedSchoolId != latestSchool.id) return@launch
+                                autoBackupManager.runPhotoSyncIfNeeded(
+                                    schoolCode = latestSchool.joinCode.ifBlank { targetSchoolCode },
+                                    students = latestStream.students,
+                                    settings = settings.value,
+                                    force = false
+                                )
+                            }
+                        }
+                    }
+                }
+        }
+
+        // Dedicated incremental single-photo Drive sync listener (1 photo changed -> sync ONLY that 1 photo)
+        viewModelScope.launch {
+            val dirtyPhotos = java.util.Collections.synchronizedMap(linkedMapOf<String, Boolean>())
+            LocalDataChangeBus.events
+                .mapNotNull { it as? LocalDataEvent.StudentPhotoChanged }
+                .onEach { evt ->
+                    dirtyPhotos[evt.studentId] = evt.deleted
+                }
+                .debounce(1_200L)
+                .collectLatest {
+                    val snapshot = synchronized(dirtyPhotos) {
+                        val copy = dirtyPhotos.toList()
+                        dirtyPhotos.clear()
+                        copy
+                    }
+                    if (snapshot.isEmpty()) return@collectLatest
+                    val school = activeSchool.value ?: return@collectLatest
+                    val streamState = studentsAndMetaFlow.value
+                    if (streamState.hadError || streamState.loadedSchoolId != school.id) return@collectLatest
+                    val curStatus = autoBackupManager.status.value
+                    if (isLocalPreviewMode || !curStatus.photoSyncEnabled || curStatus.restoreGuardPending) {
+                        return@collectLatest
+                    }
+                    val st = settings.value
+                    snapshot.forEach { (sid, wasDeleted) ->
+                        autoBackupManager.runPhotoSyncIfNeeded(
+                            schoolCode = school.joinCode,
+                            students = streamState.students,
+                            settings = st,
+                            targetStudentId = sid,
+                            explicitlyClearedStudentId = if (wasDeleted) sid else null,
+                            force = false
+                        )
                     }
                 }
         }
@@ -1950,7 +2046,8 @@ class ResultMakerViewModel(
         viewModelScope.launch {
             cloudRepo.deleteStudent(school.id, id)
                 .onSuccess {
-                    StudentPhotoStore.deletePhoto(appContext, id)
+                    // Delete only local cache without marking active-card clear; Drive keeps photo archived!
+                    StudentPhotoStore.deletePhoto(appContext, id, notifyCloudSync = false)
                     val label = target.name.ifBlank {
                         if (target.roll <= 0) "রোল বিহীন শিক্ষার্থী" else "রোল ${bn(target.roll.toString())}"
                     }
@@ -2430,6 +2527,7 @@ class ResultMakerViewModel(
             setBookletShowClassTeacherSignature(rp.bookletShowClassTeacherSignature)
         }
         notifySignaturesChanged()
+        _savedCustomForms.value = CustomFormLocalStore.loadRecords(appContext)
 
         val batchRes = cloudRepo.syncBatchStudents(school.id, prevList, snapshot.students, deleteRemoved = true)
         if (batchRes.isFailure) return batchRes
@@ -2470,6 +2568,13 @@ class ResultMakerViewModel(
                 )
                 applyRestoredSnapshot(snap)
                     .onSuccess {
+                        if (!isLocalPreviewMode && autoBackupManager.status.value.photoSyncEnabled) {
+                            autoBackupManager.importPhotosFromDriveIfNeeded(
+                                students = bundle.students,
+                                settings = bundle.settings,
+                                silent = true
+                            )
+                        }
                         val templateNote = if (bundle.sheetTemplates.isNotEmpty()) {
                             " ও ${bn(bundle.sheetTemplates.size.toString())}টি টেমপ্লেট"
                         } else ""
@@ -2743,7 +2848,15 @@ class ResultMakerViewModel(
         res.onSuccess { snapshot ->
             applyRestoredSnapshot(snapshot)
                 .onSuccess {
-                    showMessage("রিস্টোর সম্পন্ন (${snapshot.sourceLabel} · ${bn(snapshot.students.size.toString())} জন শিক্ষার্থী)")
+                    val photoOutcome = autoBackupManager.importPhotosWithToken(
+                        accessToken = accessToken,
+                        students = snapshot.students,
+                        settings = snapshot.settings,
+                        silent = true
+                    ).getOrNull()
+                    val downloadedPhotos = photoOutcome?.downloadedCount ?: 0
+                    val photoNote = if (downloadedPhotos > 0) " · ${bn(downloadedPhotos.toString())}টি ছবি" else ""
+                    showMessage("রিস্টোর সম্পন্ন (${snapshot.sourceLabel} · ${bn(snapshot.students.size.toString())} জন শিক্ষার্থী$photoNote)")
                 }
                 .onFailure { err ->
                     val msg = friendlyFirestoreErrorMessage(err)
@@ -3094,6 +3207,14 @@ class ResultMakerViewModel(
                     sheetTemplates = cachedTemplates
                 )
             }
+            if (autoBackupManager.status.value.photoSyncEnabled) {
+                autoBackupManager.runPhotoSyncIfNeeded(
+                    schoolCode = school.joinCode,
+                    students = students.value,
+                    settings = settings.value,
+                    force = true
+                )
+            }
             when (val driveRes = autoBackupManager.runDriveBackupIfNeeded(
                 schoolCode = school.joinCode,
                 students = students.value,
@@ -3107,7 +3228,7 @@ class ResultMakerViewModel(
                     val localOk = localRes.isSuccess
                     val csvOk = csvRes.isSuccess
                     val msg = when {
-                        localOk && csvOk -> "লোকাল, Google Drive (সিঙ্ক + পূর্ণ) ও CSV — সব ব্যাকআপ সম্পন্ন হয়েছে"
+                        localOk && csvOk -> "লোকাল, Google Drive (সিঙ্ক + ছবি + পূর্ণ) ও CSV — সব ব্যাকআপ সম্পন্ন হয়েছে"
                         else -> "Drive সম্পন্ন (লোকাল: ${if (localOk) "সফল" else "ত্রুটি"}, CSV: ${if (csvOk) "সফল" else "ত্রুটি"})"
                     }
                     showMessage(msg)
@@ -3127,6 +3248,207 @@ class ResultMakerViewModel(
                         showMessage(driveRes.message)
                     }
                 }
+            }
+        }
+    }
+
+    fun togglePhotoSync(enabled: Boolean) {
+        autoBackupManager.setPhotoSyncEnabled(enabled)
+        if (!enabled) {
+            photoRosterSyncJob?.cancel()
+            showMessage("Google Drive ছবি সাব-ব্যাকআপ বন্ধ করা হয়েছে")
+            return
+        }
+        syncPhotosNow(enableOnSuccess = true)
+    }
+
+    fun syncPhotosNow(enableOnSuccess: Boolean = true) {
+        val school = activeSchool.value ?: return
+        viewModelScope.launch {
+            when (val outcome = autoBackupManager.runPhotoSyncIfNeeded(
+                schoolCode = school.joinCode,
+                students = students.value,
+                settings = settings.value,
+                force = true,
+                enableOnSuccess = enableOnSuccess
+            )) {
+                is DriveAuthOutcome.Authorized -> {
+                    val summary = autoBackupManager.status.value.lastPhotoSyncSummary
+                    showMessage(summary.ifBlank { "শিক্ষার্থীর ছবি Drive-এ সিঙ্ক হয়েছে" })
+                }
+                is DriveAuthOutcome.NeedsConsent -> {
+                    _pendingDriveAction.value = PendingDriveAction.PhotoSyncNow
+                    _pendingDriveConsent.value = outcome.intentSender
+                }
+                is DriveAuthOutcome.Failed -> showMessage(outcome.message)
+            }
+        }
+    }
+
+    fun importPhotosFromDriveNow() {
+        viewModelScope.launch {
+            when (val outcome = autoBackupManager.importPhotosFromDriveIfNeeded(
+                students = students.value,
+                settings = settings.value,
+                forceOverwrite = false,
+                silent = false
+            )) {
+                is DriveAuthOutcome.Authorized -> {
+                    val summary = autoBackupManager.status.value.lastPhotoSyncSummary
+                    showMessage(summary.ifBlank { "Google Drive থেকে ছবি ইমপোর্ট সম্পন্ন হয়েছে" })
+                }
+                is DriveAuthOutcome.NeedsConsent -> {
+                    _pendingDriveAction.value = PendingDriveAction.PhotoImportFromDrive
+                    _pendingDriveConsent.value = outcome.intentSender
+                }
+                is DriveAuthOutcome.Failed -> showMessage(outcome.message)
+            }
+        }
+    }
+
+    fun openPhotoArchive() {
+        _photoArchiveOpen.value = true
+        refreshPhotoArchive()
+    }
+
+    fun closePhotoArchive() {
+        _photoArchiveOpen.value = false
+    }
+
+    fun refreshPhotoArchive() {
+        viewModelScope.launch {
+            _photoArchiveLoading.value = true
+            _photoArchiveError.value = null
+            try {
+                when (val auth = GoogleDriveBackupClient.authorizeDrive(appContext)) {
+                    is DriveAuthOutcome.Authorized -> {
+                        photoArchiveAccessToken = auth.accessToken
+                        fetchPhotoArchiveWithToken(auth.accessToken)
+                    }
+                    is DriveAuthOutcome.NeedsConsent -> {
+                        _pendingDriveAction.value = PendingDriveAction.OpenPhotoArchive
+                        _pendingDriveConsent.value = auth.intentSender
+                    }
+                    is DriveAuthOutcome.Failed -> {
+                        _photoArchiveError.value = auth.message
+                    }
+                }
+            } finally {
+                _photoArchiveLoading.value = false
+            }
+        }
+    }
+
+    private suspend fun fetchPhotoArchiveWithToken(accessToken: String) {
+        photoArchiveAccessToken = accessToken
+        val res = withContext(Dispatchers.IO) {
+            StudentPhotoDriveSyncManager.fetchDrivePhotoArchiveIndex(accessToken)
+        }
+        res.onSuccess { index ->
+            _photoArchiveIndex.value = index
+            if (index == null) {
+                _photoArchiveError.value = null
+            }
+        }.onFailure { err ->
+            _photoArchiveError.value = err.localizedMessage ?: "Drive ছবির আর্কাইভ লোড করা যায়নি"
+        }
+    }
+
+    suspend fun loadPhotoArchiveThumbnail(item: PhotoArchiveItem): Bitmap? = withContext(Dispatchers.IO) {
+        val localMatch = StudentPhotoStore.computeLocalPhotoHash(appContext, item.studentId)
+        val cachedBytes = when {
+            localMatch == item.sha256 -> StudentPhotoStore.readPhotoBytes(appContext, item.studentId)
+            else -> StudentPhotoStore.readArchiveCachedBytes(appContext, item.sha256)
+        }
+        if (cachedBytes != null) {
+            return@withContext runCatching {
+                BitmapFactory.decodeByteArray(cachedBytes, 0, cachedBytes.size)
+            }.getOrNull()
+        }
+        val token = photoArchiveAccessToken ?: when (val auth = GoogleDriveBackupClient.authorizeDrive(appContext)) {
+            is DriveAuthOutcome.Authorized -> auth.accessToken.also { photoArchiveAccessToken = it }
+            else -> null
+        } ?: return@withContext null
+
+        val bytes = StudentPhotoDriveSyncManager.loadArchiveThumbnailBytes(
+            ctx = appContext,
+            accessToken = token,
+            item = item
+        ).getOrNull() ?: return@withContext null
+
+        runCatching {
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        }.getOrNull()
+    }
+
+    fun saveArchivedPhotoToDevice(item: PhotoArchiveItem, applyToActiveStudent: Boolean) {
+        viewModelScope.launch {
+            val token = photoArchiveAccessToken ?: when (val auth = GoogleDriveBackupClient.authorizeDrive(appContext)) {
+                is DriveAuthOutcome.Authorized -> auth.accessToken.also { photoArchiveAccessToken = it }
+                is DriveAuthOutcome.NeedsConsent -> {
+                    _pendingDriveAction.value = PendingDriveAction.OpenPhotoArchive
+                    _pendingDriveConsent.value = auth.intentSender
+                    return@launch
+                }
+                is DriveAuthOutcome.Failed -> {
+                    showMessage(auth.message)
+                    return@launch
+                }
+            }
+            val bytes = withContext(Dispatchers.IO) {
+                StudentPhotoDriveSyncManager.loadArchiveThumbnailBytes(appContext, token, item).getOrNull()
+            }
+            if (bytes == null) {
+                showMessage("Drive থেকে ছবিটি ডাউনলোড করা যায়নি")
+                return@launch
+            }
+
+            if (applyToActiveStudent) {
+                val ok = withContext(Dispatchers.IO) {
+                    StudentPhotoStore.writePhotoBytes(appContext, item.studentId, bytes)
+                }
+                if (ok) {
+                    showMessage("${item.displayName}-এর ছবি লোকাল প্রোফাইলে প্রয়োগ করা হয়েছে")
+                } else {
+                    showMessage("ছবি প্রয়োগ করা যায়নি")
+                }
+                return@launch
+            }
+
+            val savedName = withContext(Dispatchers.IO) {
+                val safeName = item.asset.fileName.ifBlank {
+                    StudentPhotoDriveSyncManager.buildPhotoFileName(item.roll, item.displayName, item.studentId)
+                }
+                runCatching {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        val resolver = appContext.contentResolver
+                        val relPath = "${Environment.DIRECTORY_DOWNLOADS}/ResultMaker/Photos"
+                        val values = ContentValues().apply {
+                            put(MediaStore.MediaColumns.DISPLAY_NAME, safeName)
+                            put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg")
+                            put(MediaStore.MediaColumns.RELATIVE_PATH, relPath)
+                            put(MediaStore.MediaColumns.IS_PENDING, 1)
+                        }
+                        val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                        if (uri != null) {
+                            resolver.openOutputStream(uri)?.use { it.write(bytes) }
+                            values.clear()
+                            values.put(MediaStore.MediaColumns.IS_PENDING, 0)
+                            resolver.update(uri, values, null, null)
+                        }
+                    } else {
+                        val dir = java.io.File(appContext.filesDir, "downloaded_photos").apply {
+                            if (!exists()) mkdirs()
+                        }
+                        java.io.File(dir, safeName).writeBytes(bytes)
+                    }
+                    safeName
+                }.getOrNull()
+            }
+            if (savedName != null) {
+                showMessage("ডাউনলোড হয়েছে: Download/ResultMaker/Photos/$savedName")
+            } else {
+                showMessage("ছবিটি ডিভাইসে সেভ করা যায়নি")
             }
         }
     }
@@ -3185,6 +3507,41 @@ class ResultMakerViewModel(
                                     .onFailure { err ->
                                         showMessage(err.localizedMessage ?: "মডুলার সিঙ্ক ব্যর্থ")
                                     }
+                            }
+                            is PendingDriveAction.PhotoSyncNow -> {
+                                val school = activeSchool.value ?: return@launch
+                                autoBackupManager.syncPhotosWithToken(
+                                    accessToken = outcome.accessToken,
+                                    schoolCode = school.joinCode,
+                                    students = students.value,
+                                    settings = settings.value,
+                                    forceFullScan = true,
+                                    enableOnSuccess = true
+                                )
+                                    .onSuccess { res -> showMessage(res.summaryBn) }
+                                    .onFailure { err -> showMessage(err.localizedMessage ?: "ছবি Drive সিঙ্ক ব্যর্থ") }
+                            }
+                            is PendingDriveAction.PhotoImportFromDrive -> {
+                                autoBackupManager.importPhotosWithToken(
+                                    accessToken = outcome.accessToken,
+                                    students = students.value,
+                                    settings = settings.value,
+                                    forceOverwrite = false,
+                                    silent = false
+                                )
+                                    .onSuccess { res ->
+                                        val msg = autoBackupManager.status.value.lastPhotoSyncSummary
+                                        showMessage(msg.ifBlank { "${bn(res.downloadedCount.toString())}টি ছবি ইমপোর্ট হয়েছে" })
+                                    }
+                                    .onFailure { err -> showMessage(err.localizedMessage ?: "Drive থেকে ছবি আনা যায়নি") }
+                            }
+                            is PendingDriveAction.OpenPhotoArchive -> {
+                                _photoArchiveLoading.value = true
+                                try {
+                                    fetchPhotoArchiveWithToken(outcome.accessToken)
+                                } finally {
+                                    _photoArchiveLoading.value = false
+                                }
                             }
                             is PendingDriveAction.ListFiles -> {
                                 GoogleDriveBackupClient.listBackupFiles(outcome.accessToken)

@@ -16,12 +16,13 @@ enum class LocalDataArea {
     APP_UI_PREFS,
     TOOL_USAGE,
     SIGNATURES,
-    CUSTOM_FORMS;
+    CUSTOM_FORMS,
+    STUDENT_PHOTOS;
 
     val triggersAutoSync: Boolean
         get() = when (this) {
             MONTHLY_RETURN, SIGNATURES, TESTIMONIAL, ADMIT_CARD, CUSTOM_FORMS -> true
-            SEAT_PLAN, BLANK_SHEET, REPORT_PREFS, APP_UI_PREFS, TOOL_USAGE -> false
+            SEAT_PLAN, BLANK_SHEET, REPORT_PREFS, APP_UI_PREFS, TOOL_USAGE, STUDENT_PHOTOS -> false
         }
 }
 
@@ -29,6 +30,7 @@ sealed class LocalDataEvent {
     data class AreaChanged(val area: LocalDataArea) : LocalDataEvent()
     data class MonthlyReturnDeleted(val monthKey: String) : LocalDataEvent()
     data object MonthlyReturnResetAll : LocalDataEvent()
+    data class StudentPhotoChanged(val studentId: String, val deleted: Boolean = false) : LocalDataEvent()
 }
 
 /**
@@ -68,6 +70,12 @@ object LocalDataChangeBus {
     fun emitMonthlyReturnResetAll() {
         if (!isSuppressed()) {
             _events.tryEmit(LocalDataEvent.MonthlyReturnResetAll)
+        }
+    }
+
+    fun emitStudentPhotoChanged(studentId: String, deleted: Boolean = false) {
+        if (!isSuppressed() && studentId.isNotBlank()) {
+            _events.tryEmit(LocalDataEvent.StudentPhotoChanged(studentId = studentId, deleted = deleted))
         }
     }
 }

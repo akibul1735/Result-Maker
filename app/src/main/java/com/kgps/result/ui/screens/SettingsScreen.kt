@@ -143,6 +143,8 @@ import com.kgps.result.backup.BackupSystemKind
 import com.kgps.result.backup.CsvBackupFormat
 import com.kgps.result.backup.DriveBackupFile
 import com.kgps.result.backup.LocalBackupEntry
+import com.kgps.result.backup.PhotoArchiveItem
+import com.kgps.result.backup.PhotoDriveIndex
 import com.kgps.result.backup.TopSyncBadgeState
 import com.kgps.result.backup.XlsxExporter
 import com.kgps.result.backup.XlsxImporter
@@ -161,6 +163,7 @@ import com.kgps.result.ui.components.AddCustomClassDialog
 import com.kgps.result.ui.components.BiometricDeleteConfirmDialog
 import com.kgps.result.ui.components.DataResetDialog
 import com.kgps.result.ui.components.FloatingGroupStickyBar
+import com.kgps.result.ui.components.PhotoArchiveDialog
 import com.kgps.result.ui.components.TeacherPermissionsEditorDialog
 import com.kgps.result.ui.components.TrackedGroupBox
 import com.kgps.result.ui.components.TrackedGroupInfo
@@ -247,6 +250,18 @@ fun SettingsScreen(
     onSelectDriveSyncIdleDelaySec: (Int) -> Unit = {},
     onSyncDriveNow: () -> Unit = {},
     onRestoreAllFromDrive: () -> Unit = {},
+    photoArchiveOpen: Boolean = false,
+    photoArchiveLoading: Boolean = false,
+    photoArchiveError: String? = null,
+    photoArchiveIndex: PhotoDriveIndex? = null,
+    onTogglePhotoSync: (Boolean) -> Unit = {},
+    onSyncPhotosNow: () -> Unit = {},
+    onImportPhotosFromDrive: () -> Unit = {},
+    onOpenPhotoArchive: () -> Unit = {},
+    onRefreshPhotoArchive: () -> Unit = {},
+    onClosePhotoArchive: () -> Unit = {},
+    onLoadPhotoArchiveThumbnail: suspend (PhotoArchiveItem) -> android.graphics.Bitmap? = { null },
+    onSaveArchivedPhotoToDevice: (PhotoArchiveItem, Boolean) -> Unit = { _, _ -> },
     onToggleDriveAutoBackup: (Boolean) -> Unit,
     onToggleSecondaryDriveBackup: (Boolean) -> Unit = {},
     onSelectSecondaryDriveAccount: (String) -> Unit = {},
@@ -1714,6 +1729,10 @@ fun SettingsScreen(
                             onSelectDriveSyncIdleDelaySec = onSelectDriveSyncIdleDelaySec,
                             onSyncDriveNow = onSyncDriveNow,
                             onRestoreAllFromDrive = onRestoreAllFromDrive,
+                            onTogglePhotoSync = onTogglePhotoSync,
+                            onSyncPhotosNow = onSyncPhotosNow,
+                            onImportPhotosFromDrive = onImportPhotosFromDrive,
+                            onOpenPhotoArchive = onOpenPhotoArchive,
                             onBackupDriveNow = onBackupDriveNow,
                             onToggleSecondaryDriveBackup = onToggleSecondaryDriveBackup,
                             onPickSecondaryDriveEmail = {
@@ -2500,6 +2519,24 @@ fun SettingsScreen(
         ) {
             DatePicker(state = datePickerState)
         }
+    }
+
+    if (photoArchiveOpen) {
+        val activeIds = remember(students) { students.map { it.id }.toSet() }
+        PhotoArchiveDialog(
+            index = photoArchiveIndex,
+            loading = photoArchiveLoading,
+            error = photoArchiveError,
+            activeStudentIds = activeIds,
+            onRefresh = onRefreshPhotoArchive,
+            onSyncNow = {
+                onClosePhotoArchive()
+                onSyncPhotosNow()
+            },
+            loadThumbnail = onLoadPhotoArchiveThumbnail,
+            onSaveToDevice = onSaveArchivedPhotoToDevice,
+            onDismiss = onClosePhotoArchive
+        )
     }
 }
 

@@ -70,8 +70,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -80,7 +82,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kgps.result.CsvHeaderStyle
+import com.kgps.result.StudentPhotoStore
 import com.kgps.result.activeClassIds
 import com.kgps.result.ai.DiscoveredGeminiModel
 import com.kgps.result.ai.GeminiApiConfig
@@ -107,6 +111,7 @@ import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.minimumInteractiveComponentSize
 import com.kgps.result.ai.GeminiQuotaTracker
@@ -799,6 +804,10 @@ internal fun SettingsAutoBackupContent(
     onSelectDriveSyncIdleDelaySec: (Int) -> Unit = {},
     onSyncDriveNow: () -> Unit = {},
     onRestoreAllFromDrive: () -> Unit = {},
+    onTogglePhotoSync: (Boolean) -> Unit = {},
+    onSyncPhotosNow: () -> Unit = {},
+    onImportPhotosFromDrive: () -> Unit = {},
+    onOpenPhotoArchive: () -> Unit = {},
     onBackupDriveNow: () -> Unit,
     onToggleSecondaryDriveBackup: (Boolean) -> Unit = {},
     onPickSecondaryDriveEmail: () -> Unit = {},
@@ -819,7 +828,11 @@ internal fun SettingsAutoBackupContent(
     onUpdateBackupRetentionMode: (BackupSystemKind, BackupFileRetentionMode) -> Unit = { _, _ -> },
     formatTime: (Long) -> String
 ) {
-    val anyDriveBusy = backupStatus.driveBusy || backupStatus.driveSyncBusy || backupStatus.secondaryDriveBusy
+    val ctx = LocalContext.current
+    val photoVersion by StudentPhotoStore.photoVersion.collectAsStateWithLifecycle()
+    val localPhotoSummary = remember(photoVersion) { StudentPhotoStore.localPhotoSummary(ctx) }
+    val anyDriveBusy = backupStatus.driveBusy || backupStatus.driveSyncBusy ||
+        backupStatus.secondaryDriveBusy || backupStatus.photoSyncBusy || backupStatus.photoImportBusy
     val syncBadge = remember(backupStatus) { resolveTopSyncBadgeInfo(backupStatus) }
 
     Column(
@@ -905,10 +918,10 @@ internal fun SettingsAutoBackupContent(
             }
         }
 
-        // Card 1: Primary Google Drive Modular Incremental Sync (Idle-debounced chunks)
+        // Card 1: Primary Google Drive Modular Incremental Sync (Idle-debounced chunks, Data-only)
         AutoBackupTierCard(
             title = "প্রাইমারি Drive মডুলার সিঙ্ক",
-            subtitle = "প্রোফাইল, শ্রেণির শিক্ষার্থী, প্রান্তিকের নম্বর, রিটার্ন ও টুলসের পরিবর্তিত অংশ সিঙ্ক হয়",
+            subtitle = "প্রোফাইল, শ্রেণির শিক্ষার্থী, নম্বর, রিটার্ন, ফর্ম ও টুলসের পরিবর্তিত অংশ সিঙ্ক হয় (ছবি ছাড়া হালকা ব্যাকআপ)",
             tagText = "তাৎক্ষণিক সিঙ্ক",
             icon = Icons.Rounded.Sync,
             iconBgColor = TealSoft,
@@ -1067,6 +1080,143 @@ internal fun SettingsAutoBackupContent(
                     Spacer(Modifier.size(5.dp))
                     Text("Drive থেকে রিস্টোর", fontSize = 11.5.sp, maxLines = 1)
                 }
+            }
+        }
+
+        // Card 1B: Dedicated Google Drive Student Photo Sub-Backup & Archive (separate from JSON/data sync)
+        val localPhotoKb = ((localPhotoSummary.totalBytes.coerceAtLeast(0L) + 512L) / 1024L).coerceAtLeast(0L)
+        AutoBackupTierCard(
+            title = "শিক্ষার্থীর ছবি সাব-ব্যাকআপ (Google Drive)",
+            subtitle = "তথ্য ব্যাকআপ থেকে আলাদা: শিক্ষাবর্ষ/শ্রেণি অনুযায়ী ১ বার জমা থাকে, প্রমোশনে কপি হয় না — ১টি ছবি বদলালে শুধু সেটিই সিঙ্ক হয়",
+            tagText = "আলাদা ছবি সিঙ্ক",
+            icon = Icons.Rounded.PhotoLibrary,
+            iconBgColor = Color(0xFFE7F5EE),
+            iconTintColor = EmeraldGrade,
+            borderColor = EmeraldGrade.copy(alpha = 0.4f),
+            checked = backupStatus.photoSyncEnabled,
+            switchEnabled = !backupStatus.photoSyncBusy && !backupStatus.photoImportBusy,
+            switchTestTag = "settings_photo_sync_switch",
+            onCheckedChange = onTogglePhotoSync
+        ) {
+            Surface(
+                color = SlateBg,
+                border = BorderStroke(1.dp, SlateOutline),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = if (localPhotoSummary.count > 0) {
+                            "ফোনে সংরক্ষিত ছবি: ${bn(localPhotoSummary.count.toString())}টি (মোট ${bn(localPhotoKb.toString())} KB · প্রতিটি ৩০০px হালকা JPG)"
+                        } else {
+                            "এই ডিভাইসে এখনো কোনো শিক্ষার্থীর ছবি নেই (প্রয়োজনে নিচ থেকে Drive থেকে আনুন)"
+                        },
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = SlateText
+                    )
+                    Text(
+                        text = "Drive ফোল্ডার: Result Maker Backups/student_photos/<শিক্ষাবর্ষ>/<শ্রেণি>",
+                        fontSize = 10.sp,
+                        color = TealDark
+                    )
+                }
+            }
+
+            if (backupStatus.lastPhotoSyncMs > 0L || backupStatus.lastPhotoSyncSummary.isNotBlank()) {
+                Surface(
+                    color = TealSoft.copy(alpha = 0.55f),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    val timePart = if (backupStatus.lastPhotoSyncMs > 0L) "সর্বশেষ: ${formatTime(backupStatus.lastPhotoSyncMs)}" else ""
+                    val sumPart = backupStatus.lastPhotoSyncSummary
+                    val combinedText = listOf(timePart, sumPart).filter { it.isNotBlank() }.joinToString(" · ")
+                    Text(
+                        text = combinedText,
+                        fontSize = 11.sp,
+                        color = EmeraldGrade,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                    )
+                }
+            }
+
+            if (!backupStatus.lastPhotoSyncError.isNullOrBlank()) {
+                Surface(
+                    color = RoseBg,
+                    border = BorderStroke(1.dp, RoseDanger.copy(alpha = 0.25f)),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = backupStatus.lastPhotoSyncError,
+                        fontSize = 10.5.sp,
+                        color = RoseDanger,
+                        modifier = Modifier.padding(8.dp)
+                    )
+                }
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(
+                    onClick = onSyncPhotosNow,
+                    enabled = !backupStatus.photoSyncBusy && !backupStatus.photoImportBusy,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .testTag("settings_photo_sync_now_btn")
+                ) {
+                    Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.size(5.dp))
+                    Text(
+                        if (backupStatus.photoSyncBusy) "সিঙ্ক হচ্ছে..." else "এখনই সিঙ্ক",
+                        fontSize = 11.5.sp,
+                        maxLines = 1
+                    )
+                }
+                OutlinedButton(
+                    onClick = onImportPhotosFromDrive,
+                    enabled = !backupStatus.photoSyncBusy && !backupStatus.photoImportBusy,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .weight(1.1f)
+                        .heightIn(min = 48.dp)
+                        .testTag("settings_photo_import_btn")
+                ) {
+                    Icon(Icons.Rounded.CloudDownload, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.size(5.dp))
+                    Text(
+                        if (backupStatus.photoImportBusy) "আনা হচ্ছে..." else "Drive থেকে আনুন",
+                        fontSize = 11.5.sp,
+                        maxLines = 1
+                    )
+                }
+            }
+
+            OutlinedButton(
+                onClick = onOpenPhotoArchive,
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("settings_photo_archive_btn")
+            ) {
+                Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, modifier = Modifier.size(17.dp))
+                Spacer(Modifier.size(6.dp))
+                Text(
+                    text = "ছবির আর্কাইভ দেখুন (সব বছর, শ্রেণি ও প্রাক্তন)",
+                    fontSize = 11.5.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
 

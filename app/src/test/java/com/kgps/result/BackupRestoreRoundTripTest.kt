@@ -81,7 +81,30 @@ class BackupRestoreRoundTripTest {
                 ReportSummaryColumn.PERCENTAGE,
                 ReportSummaryColumn.MERIT_RANK
             ),
-            showCoverAddress = false
+            showCoverAddress = false,
+            reportDesign = ReportCardDesign.SINGLE_TERM_PORTRAIT,
+            singleTermReportTerm = 2,
+            singleTermEstablishedYear = "১৯৭২",
+            singleTermShowHeadmasterSignature = false,
+            singleTermShowClassTeacherSignature = true,
+            singleTermWatermarkConfig = SingleTermWatermarkConfig(
+                showWatermark = true,
+                alpha = 0.22f,
+                scale = 1.15f,
+                offsetXPt = 12f,
+                offsetYPt = -18f,
+                stretchX = 1.1f,
+                stretchY = 0.9f,
+                useCustomWatermark = true
+            ),
+            singleTermFontConfig = SingleTermFontConfig(
+                headerScale = 1.1f,
+                studentInfoScale = 0.95f,
+                tableScale = 1.05f,
+                footerScale = 0.9f
+            ),
+            bookletShowHeadmasterSignature = true,
+            bookletShowClassTeacherSignature = true
         )
         val template = BlankSheetQrMeta(
             version = 2,
@@ -100,13 +123,23 @@ class BackupRestoreRoundTripTest {
             totalPages = 2,
             refCode = "C6-MATH-T2"
         )
+        val customFormsRaw = """{"records":[{"id":"cf-1","cls":1,"term":2,"titleBn":"মাসিক পরীক্ষা","sheetKindName":"CUSTOM_FORM"}],"updatedAtMs":1700000001000}"""
 
         val json = Repo.toJson(
             list = students,
             st = settings,
             reportPrefs = reportPrefs,
-            sheetTemplates = listOf(template)
+            sheetTemplates = listOf(template),
+            monthlyReturnsJson = """{"fiscalYearStartMonth":7,"reports":[]}""",
+            admitCardJson = """{"updatedAtMs":1700000000100}""",
+            seatPlanJson = """{"updatedAtMs":1700000000200}""",
+            testimonialJson = """{"updatedAtMs":1700000000300}""",
+            blankSheetJson = """{"updatedAtMs":1700000000400}""",
+            appPrefsJson = """{"appFontId":"noto_sans"}""",
+            signatureHubJson = """{"updatedAtMs":1700000000500}""",
+            customFormsJson = customFormsRaw
         )
+        assertFalse(org.json.JSONObject(json).has("studentPhotos"))
         val restored = Repo.fromBackupJson(json)
 
         assertEquals(settings, restored.settings)
@@ -134,6 +167,15 @@ class BackupRestoreRoundTripTest {
         assertEquals(listOf("TB", "ACT", "WR"), rt.columnIds)
         assertEquals(BlankNumeralStyle.ENGLISH, rt.numeralStyle)
         assertEquals(mapOf(1 to "55", 2 to "62"), rt.workingDaysByTerm)
+
+        assertNotNull(restored.monthlyReturnsJson)
+        assertNotNull(restored.admitCardJson)
+        assertNotNull(restored.seatPlanJson)
+        assertNotNull(restored.testimonialJson)
+        assertNotNull(restored.blankSheetJson)
+        assertNotNull(restored.appPrefsJson)
+        assertNotNull(restored.signatureHubJson)
+        assertNotNull(restored.customFormsJson)
     }
 
     @Test
