@@ -78,13 +78,44 @@ class TeacherRemarkEngineTest {
 
         val profile = TeacherRemarkEngine.analyzeProfile(student, term = 1)
         assertEquals(ResultBand.EXCELLENT, profile.resultBand)
-        assertEquals(AttendanceBand.LOW, profile.attendanceBand)
+        assertEquals(AttendanceBand.CRITICAL, profile.attendanceBand)
 
         val top = TeacherRemarkEngine.bestRemark(student, term = 1)
         assertTrue(
-            "Top remark should mention attendance when attendance is low: ${top.text}",
-            top.text.contains("উপস্থিত")
+            "Top remark should mention attendance when attendance is critical: ${top.text}",
+            top.text.contains("উপস্থিতি") && top.text.contains("বিপজ্জনক")
         )
+    }
+
+    @Test
+    fun `attendance bands match 85 plus regular, 80-84 caution, 70-79 risky, under 70 critical`() {
+        fun attStudent(present: Int) = Student(
+            id = "att-$present",
+            cls = 3,
+            roll = 1,
+            name = "পরীক্ষার্থী",
+            x = mapOf("DAYS_1" to "100", "PRES_1" to present.toString())
+        )
+
+        assertEquals(AttendanceBand.REGULAR, TeacherRemarkEngine.analyzeProfile(attStudent(85), 1).attendanceBand)
+        assertEquals(AttendanceBand.CAUTION, TeacherRemarkEngine.analyzeProfile(attStudent(82), 1).attendanceBand)
+        assertEquals(AttendanceBand.RISKY, TeacherRemarkEngine.analyzeProfile(attStudent(75), 1).attendanceBand)
+        assertEquals(AttendanceBand.CRITICAL, TeacherRemarkEngine.analyzeProfile(attStudent(65), 1).attendanceBand)
+    }
+
+    @Test
+    fun `traits band maps ক to EXEMPLARY, খ to GOOD, and any গ to NEEDS_GUIDANCE`() {
+        fun traitStudent(act: String, disc: String, cond: String) = Student(
+            id = "tr-$act$disc$cond",
+            cls = 3,
+            roll = 1,
+            name = "পরীক্ষার্থী",
+            x = mapOf("ACT_1" to act, "DISC_1" to disc, "COND_1" to cond)
+        )
+
+        assertEquals(TraitsBand.EXEMPLARY, TeacherRemarkEngine.analyzeProfile(traitStudent("ক", "ক", "ক"), 1).traitsBand)
+        assertEquals(TraitsBand.GOOD, TeacherRemarkEngine.analyzeProfile(traitStudent("ক", "খ", "খ"), 1).traitsBand)
+        assertEquals(TraitsBand.NEEDS_GUIDANCE, TeacherRemarkEngine.analyzeProfile(traitStudent("ক", "ক", "গ"), 1).traitsBand)
     }
 
     @Test

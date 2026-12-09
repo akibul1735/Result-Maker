@@ -131,18 +131,19 @@ fun StudentRemarkContextSummary(
         ContextPillChip(resText, resBg, resFg)
 
         val (attText, attBg, attFg) = when (profile.attendanceBand) {
-            AttendanceBand.REGULAR -> Triple("উপস্থিতি: ${fmt(profile.attPct ?: 0.0)}%", TealSoft, EmeraldGrade)
-            AttendanceBand.MODERATE -> Triple("উপস্থিতি: ${fmt(profile.attPct ?: 0.0)}%", AmberBg, AmberNotice)
-            AttendanceBand.LOW -> Triple("উপস্থিতি কম: ${fmt(profile.attPct ?: 0.0)}%", RoseBg, RoseDanger)
+            AttendanceBand.REGULAR -> Triple("উপস্থিতি নিয়মিত: ${fmt(profile.attPct ?: 0.0)}%", TealSoft, EmeraldGrade)
+            AttendanceBand.CAUTION -> Triple("উপস্থিতি সতর্কতামূলক: ${fmt(profile.attPct ?: 0.0)}%", AmberBg, AmberNotice)
+            AttendanceBand.RISKY -> Triple("উপস্থিতি ঝুঁকিপূর্ণ: ${fmt(profile.attPct ?: 0.0)}%", RoseBg, RoseDanger)
+            AttendanceBand.CRITICAL -> Triple("উপস্থিতি বিপজ্জনক: ${fmt(profile.attPct ?: 0.0)}%", RoseBg, RoseDanger)
             AttendanceBand.UNKNOWN -> Triple("উপস্থিতি নেই", SlateSurfaceVariant, SlateMuted)
         }
         ContextPillChip(attText, attBg, attFg)
 
         val traitSummary = listOfNotNull(profile.act, profile.disc, profile.cond).joinToString("/")
         val (trText, trBg, trFg) = when (profile.traitsBand) {
-            TraitsBand.EXEMPLARY -> Triple("গুণাবলি: $traitSummary", TealSoft, EmeraldGrade)
-            TraitsBand.GOOD -> Triple("গুণাবলি: $traitSummary", TealSoft, TealDark)
-            TraitsBand.NEEDS_GUIDANCE -> Triple("গুণাবলি: $traitSummary", AmberBg, AmberNotice)
+            TraitsBand.EXEMPLARY -> Triple("গুণাবলি উত্তম: $traitSummary", TealSoft, EmeraldGrade)
+            TraitsBand.GOOD -> Triple("গুণাবলি সন্তোষজনক: $traitSummary", TealSoft, TealDark)
+            TraitsBand.NEEDS_GUIDANCE -> Triple("উন্নতি প্রয়োজন: $traitSummary", AmberBg, AmberNotice)
             TraitsBand.UNKNOWN -> Triple("গুণাবলি নেই", SlateSurfaceVariant, SlateMuted)
         }
         ContextPillChip(trText, trBg, trFg)

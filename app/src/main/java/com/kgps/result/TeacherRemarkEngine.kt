@@ -23,16 +23,17 @@ enum class ResultBand(val labelBn: String) {
 }
 
 enum class AttendanceBand(val labelBn: String) {
-    REGULAR("নিয়মিত"),
-    MODERATE("মোটামুটি"),
-    LOW("অনিয়মিত"),
+    REGULAR("নিয়মিত (৮৫%+)"),
+    CAUTION("সতর্কতামূলক (৮০-৮৪%)"),
+    RISKY("ঝুঁকিপূর্ণ (৭০-৭৯%)"),
+    CRITICAL("বিপজ্জনক স্তর (<৭০%)"),
     UNKNOWN("তথ্য নেই")
 }
 
 enum class TraitsBand(val labelBn: String) {
-    EXEMPLARY("অত্যন্ত প্রশংসনীয়"),
-    GOOD("ভালো"),
-    NEEDS_GUIDANCE("যত্ন প্রয়োজন"),
+    EXEMPLARY("উত্তম"),
+    GOOD("সন্তোষজনক"),
+    NEEDS_GUIDANCE("উন্নতি প্রয়োজন"),
     UNKNOWN("তথ্য নেই")
 }
 
@@ -120,40 +121,42 @@ object TeacherRemarkEngine {
             else -> ResultBand.NEEDS_SUPPORT
         }
 
-        fun subjectPriorityRank(key: String): Int = when (key) {
-            "BAN", "ENG", "MATH" -> 0
-            "PE", "ART" -> 2
+        val isLowerPrimary = syllabusTierForClass(student.cls, settings) <= 2
+
+        fun subjectPriorityRank(key: String): Int = when {
+            isLowerPrimary && key in setOf("BAN", "ENG", "MATH") -> 0
+            !isLowerPrimary && key in setOf("BAN", "ENG", "MATH", "SCI") -> 0
+            key in setOf("PE", "ART") -> 2
             else -> 1
         }
 
-        val coreSubPcts = subPcts.filter { (sub, _) -> sub.key !in setOf("PE", "ART") }
+        val coreKeys = if (isLowerPrimary) {
+            setOf("BAN", "ENG", "MATH")
+        } else {
+            setOf("BAN", "ENG", "MATH", "SCI", "BGW", "REL")
+        }
+        val coreSubPcts = subPcts.filter { (sub, _) -> sub.key in coreKeys }
             .ifEmpty { subPcts }
 
         val strongSubjects = coreSubPcts
-            .filter { (_, pct) -> pct >= 75.0 }
+            .filter { (_, pct) -> pct >= 80.0 }
             .sortedWith(
                 compareBy<Pair<Sub, Double>> { subjectPriorityRank(it.first.key) }
                     .thenByDescending { it.second }
             )
-            .take(2)
+            .take(4)
             .map { shortSubName(it.first) }
 
         val weakSubjects = coreSubPcts
-            .filter { (_, pct) -> pct < 55.0 }
+            .filter { (_, pct) -> pct < 40.0 }
+            .ifEmpty { subPcts.filter { (sub, pct) -> sub.key !in setOf("PE", "ART") && pct < 40.0 } }
+            .ifEmpty { coreSubPcts.filter { (_, pct) -> pct < 60.0 } }
             .sortedWith(
                 compareBy<Pair<Sub, Double>> { subjectPriorityRank(it.first.key) }
                     .thenBy { it.second }
             )
-            .take(2)
+            .take(4)
             .map { shortSubName(it.first) }
-            .ifEmpty {
-                val lowest = coreSubPcts.minWithOrNull(
-                    compareBy<Pair<Sub, Double>> { it.second }.thenBy { subjectPriorityRank(it.first.key) }
-                )
-                if (lowest != null && overallPct != null && lowest.second < overallPct - 10.0 && lowest.second < 72.0) {
-                    listOf(shortSubName(lowest.first))
-                } else emptyList()
-            }
 
         val prevDelta = if (safeTerm > 1 && overallPct != null) {
             val prevEntered = subs.filter { student.hasSub(it, safeTerm - 1) }
@@ -173,8 +176,9 @@ object TeacherRemarkEngine {
         val attendanceBand = when {
             attPct == null -> AttendanceBand.UNKNOWN
             attPct >= 85.0 -> AttendanceBand.REGULAR
-            attPct >= 65.0 -> AttendanceBand.MODERATE
-            else -> AttendanceBand.LOW
+            attPct >= 80.0 -> AttendanceBand.CAUTION
+            attPct >= 70.0 -> AttendanceBand.RISKY
+            else -> AttendanceBand.CRITICAL
         }
 
         val act = student.x["ACT_$safeTerm"]?.trim()?.takeIf { it in setOf("ক", "খ", "গ") }
@@ -185,7 +189,7 @@ object TeacherRemarkEngine {
         val traitsBand = when {
             traitValues.isEmpty() -> TraitsBand.UNKNOWN
             traitValues.any { it == "গ" } -> TraitsBand.NEEDS_GUIDANCE
-            traitValues.count { it == "ক" } >= 2 || (traitValues.size == 1 && traitValues.first() == "ক") -> TraitsBand.EXEMPLARY
+            traitValues.count { it == "ক" } >= traitValues.count { it == "খ" } && traitValues.any { it == "ক" } -> TraitsBand.EXEMPLARY
             else -> TraitsBand.GOOD
         }
 
@@ -273,30 +277,29 @@ object TeacherRemarkEngine {
             )
         }
 
-        val merged = (generated + curated)
-            .distinctBy { it.text.trim() }
+        val sorted = (generated + curated)
             .sortedWith(
                 compareByDescending<TeacherRemarkOption> { it.isTopPick }
                     .thenByDescending { it.matchScore }
                     .thenBy { it.category.ordinal }
             )
 
-        val topText = merged.firstOrNull()?.text
-        val marked = merged.mapIndexed { idx, opt ->
-            opt.copy(isTopPick = idx == 0 || opt.text == topText)
+        val scoped = if (category == RemarkCategory.ALL) {
+            sorted.distinctBy { it.text.trim() }
+        } else {
+            sorted.filter { it.category == category }.distinctBy { it.text.trim() }
         }
 
-        return if (category == RemarkCategory.ALL) {
-            marked
-        } else {
-            marked.filter { it.category == category }
+        val topText = scoped.firstOrNull()?.text
+        return scoped.mapIndexed { idx, opt ->
+            opt.copy(isTopPick = idx == 0 || opt.text == topText)
         }
     }
 
     private fun shortSubName(sub: Sub): String = when (sub.key) {
         "REL" -> "ধর্মশিক্ষা"
-        "SOC" -> "সামাজিক ও বিজ্ঞান"
-        "BGW" -> "বাংলাদেশ ও বিশ্বপরিচয়"
+        "SOC" -> "বিজ্ঞান"
+        "BGW" -> "বাওবি"
         "PE" -> "শারীরিক শিক্ষা"
         else -> sub.bn
     }
@@ -415,7 +418,7 @@ object TeacherRemarkEngine {
             idealResults = setOf(ResultBand.EXCELLENT),
             nearbyResults = setOf(ResultBand.GOOD),
             idealAttendance = setOf(AttendanceBand.REGULAR),
-            nearbyAttendance = setOf(AttendanceBand.MODERATE),
+            nearbyAttendance = setOf(AttendanceBand.CAUTION),
             idealTraits = setOf(TraitsBand.EXEMPLARY),
             nearbyTraits = setOf(TraitsBand.GOOD),
             bonusPriority = 3
@@ -429,7 +432,7 @@ object TeacherRemarkEngine {
                 idealResults = setOf(ResultBand.EXCELLENT, ResultBand.GOOD),
                 nearbyResults = setOf(ResultBand.AVERAGE),
                 idealAttendance = setOf(AttendanceBand.REGULAR),
-                nearbyAttendance = setOf(AttendanceBand.MODERATE),
+                nearbyAttendance = setOf(AttendanceBand.CAUTION),
                 idealTraits = setOf(TraitsBand.EXEMPLARY, TraitsBand.GOOD),
                 requiresStrongSub = true,
                 bonusPriority = 4
@@ -443,7 +446,7 @@ object TeacherRemarkEngine {
             idealResults = setOf(ResultBand.EXCELLENT),
             nearbyResults = setOf(ResultBand.GOOD),
             idealAttendance = setOf(AttendanceBand.REGULAR),
-            nearbyAttendance = setOf(AttendanceBand.MODERATE),
+            nearbyAttendance = setOf(AttendanceBand.CAUTION),
             idealTraits = setOf(TraitsBand.EXEMPLARY),
             nearbyTraits = setOf(TraitsBand.GOOD),
             bonusPriority = 2
@@ -454,7 +457,7 @@ object TeacherRemarkEngine {
             category = RemarkCategory.COMBINED,
             toneLabel = "প্রশংসা ও পরামর্শ",
             idealResults = setOf(ResultBand.EXCELLENT, ResultBand.GOOD),
-            idealAttendance = setOf(AttendanceBand.LOW, AttendanceBand.MODERATE),
+            idealAttendance = setOf(AttendanceBand.CAUTION, AttendanceBand.RISKY, AttendanceBand.CRITICAL),
             idealTraits = setOf(TraitsBand.EXEMPLARY, TraitsBand.GOOD),
             bonusPriority = 4
         )
@@ -464,7 +467,7 @@ object TeacherRemarkEngine {
             category = RemarkCategory.COMBINED,
             toneLabel = "গঠনমূলক পরামর্শ",
             idealResults = setOf(ResultBand.EXCELLENT, ResultBand.GOOD),
-            idealAttendance = setOf(AttendanceBand.REGULAR, AttendanceBand.MODERATE),
+            idealAttendance = setOf(AttendanceBand.REGULAR, AttendanceBand.CAUTION),
             idealTraits = setOf(TraitsBand.NEEDS_GUIDANCE),
             bonusPriority = 4
         )
@@ -476,7 +479,7 @@ object TeacherRemarkEngine {
             idealResults = setOf(ResultBand.GOOD),
             nearbyResults = setOf(ResultBand.EXCELLENT, ResultBand.AVERAGE),
             idealAttendance = setOf(AttendanceBand.REGULAR),
-            nearbyAttendance = setOf(AttendanceBand.MODERATE),
+            nearbyAttendance = setOf(AttendanceBand.CAUTION),
             idealTraits = setOf(TraitsBand.EXEMPLARY, TraitsBand.GOOD),
             bonusPriority = 3
         )
@@ -488,7 +491,7 @@ object TeacherRemarkEngine {
                 toneLabel = "বিষয়-নির্দেশিত",
                 idealResults = setOf(ResultBand.GOOD, ResultBand.AVERAGE),
                 nearbyResults = setOf(ResultBand.EXCELLENT),
-                idealAttendance = setOf(AttendanceBand.REGULAR, AttendanceBand.MODERATE),
+                idealAttendance = setOf(AttendanceBand.REGULAR, AttendanceBand.CAUTION),
                 idealTraits = setOf(TraitsBand.EXEMPLARY, TraitsBand.GOOD),
                 requiresStrongSub = true,
                 requiresWeakSub = true,
@@ -502,7 +505,7 @@ object TeacherRemarkEngine {
                 category = RemarkCategory.COMBINED,
                 toneLabel = "উৎসাহ ও পরামর্শ",
                 idealResults = setOf(ResultBand.GOOD, ResultBand.AVERAGE),
-                idealAttendance = setOf(AttendanceBand.REGULAR, AttendanceBand.MODERATE),
+                idealAttendance = setOf(AttendanceBand.REGULAR, AttendanceBand.CAUTION),
                 idealTraits = setOf(TraitsBand.EXEMPLARY, TraitsBand.GOOD),
                 requiresWeakSub = true,
                 bonusPriority = 4
@@ -515,7 +518,7 @@ object TeacherRemarkEngine {
             toneLabel = "সমন্বিত",
             idealResults = setOf(ResultBand.GOOD),
             nearbyResults = setOf(ResultBand.AVERAGE),
-            idealAttendance = setOf(AttendanceBand.MODERATE, AttendanceBand.LOW),
+            idealAttendance = setOf(AttendanceBand.CAUTION, AttendanceBand.RISKY, AttendanceBand.CRITICAL),
             idealTraits = setOf(TraitsBand.EXEMPLARY, TraitsBand.GOOD),
             bonusPriority = 3
         )
@@ -526,7 +529,7 @@ object TeacherRemarkEngine {
             toneLabel = "উৎসাহমূলক",
             idealResults = setOf(ResultBand.AVERAGE),
             nearbyResults = setOf(ResultBand.GOOD, ResultBand.NEEDS_SUPPORT),
-            idealAttendance = setOf(AttendanceBand.REGULAR, AttendanceBand.MODERATE),
+            idealAttendance = setOf(AttendanceBand.REGULAR, AttendanceBand.CAUTION),
             idealTraits = setOf(TraitsBand.EXEMPLARY, TraitsBand.GOOD),
             bonusPriority = 4
         )
@@ -536,7 +539,8 @@ object TeacherRemarkEngine {
             category = RemarkCategory.COMBINED,
             toneLabel = "সতর্ক ও পরামর্শমূলক",
             idealResults = setOf(ResultBand.AVERAGE, ResultBand.NEEDS_SUPPORT),
-            idealAttendance = setOf(AttendanceBand.LOW, AttendanceBand.MODERATE),
+            idealAttendance = setOf(AttendanceBand.RISKY, AttendanceBand.CRITICAL),
+            nearbyAttendance = setOf(AttendanceBand.CAUTION),
             idealTraits = setOf(TraitsBand.GOOD, TraitsBand.EXEMPLARY, TraitsBand.NEEDS_GUIDANCE),
             bonusPriority = 4
         )
@@ -546,7 +550,7 @@ object TeacherRemarkEngine {
             category = RemarkCategory.COMBINED,
             toneLabel = "উপদেশমূলক",
             idealResults = setOf(ResultBand.AVERAGE, ResultBand.GOOD),
-            idealAttendance = setOf(AttendanceBand.REGULAR, AttendanceBand.MODERATE),
+            idealAttendance = setOf(AttendanceBand.REGULAR, AttendanceBand.CAUTION),
             idealTraits = setOf(TraitsBand.NEEDS_GUIDANCE),
             bonusPriority = 4
         )
@@ -557,7 +561,7 @@ object TeacherRemarkEngine {
             toneLabel = "সহানুভূতিশীল পরামর্শ",
             idealResults = setOf(ResultBand.NEEDS_SUPPORT),
             nearbyResults = setOf(ResultBand.AVERAGE),
-            idealAttendance = setOf(AttendanceBand.REGULAR, AttendanceBand.MODERATE),
+            idealAttendance = setOf(AttendanceBand.REGULAR, AttendanceBand.CAUTION),
             idealTraits = setOf(TraitsBand.EXEMPLARY, TraitsBand.GOOD),
             bonusPriority = 4
         )
@@ -568,8 +572,8 @@ object TeacherRemarkEngine {
             toneLabel = "সতর্কতামূলক",
             idealResults = setOf(ResultBand.NEEDS_SUPPORT),
             nearbyResults = setOf(ResultBand.AVERAGE),
-            idealAttendance = setOf(AttendanceBand.LOW),
-            nearbyAttendance = setOf(AttendanceBand.MODERATE),
+            idealAttendance = setOf(AttendanceBand.RISKY, AttendanceBand.CRITICAL),
+            nearbyAttendance = setOf(AttendanceBand.CAUTION),
             idealTraits = setOf(TraitsBand.GOOD, TraitsBand.NEEDS_GUIDANCE),
             bonusPriority = 5
         )
@@ -593,7 +597,7 @@ object TeacherRemarkEngine {
             idealResults = setOf(ResultBand.EXCELLENT),
             nearbyResults = setOf(ResultBand.GOOD),
             idealAttendance = setOf(AttendanceBand.REGULAR),
-            nearbyAttendance = setOf(AttendanceBand.MODERATE),
+            nearbyAttendance = setOf(AttendanceBand.CAUTION),
             idealTraits = setOf(TraitsBand.EXEMPLARY, TraitsBand.GOOD),
             preferredTerms = setOf(3),
             bonusPriority = 5
@@ -605,7 +609,7 @@ object TeacherRemarkEngine {
             toneLabel = "চূড়ান্ত উত্তীর্ণ (উত্তম)",
             idealResults = setOf(ResultBand.GOOD),
             nearbyResults = setOf(ResultBand.EXCELLENT),
-            idealAttendance = setOf(AttendanceBand.REGULAR, AttendanceBand.MODERATE),
+            idealAttendance = setOf(AttendanceBand.REGULAR, AttendanceBand.CAUTION),
             idealTraits = setOf(TraitsBand.EXEMPLARY, TraitsBand.GOOD),
             preferredTerms = setOf(3),
             bonusPriority = 4
@@ -734,56 +738,43 @@ object TeacherRemarkEngine {
         )
 
         // ============================================================
-        // C. ATTENDANCE (উপস্থিতি ও নিয়মানুবর্তিতা)
+        // C. ATTENDANCE (৮৫%+ নিয়মিত, ৮০-৮৪% সতর্কতামূলক, ৭০-৭৯% ঝুঁকিপূর্ণ, <৭০% বিপজ্জনক স্তর)
         // ============================================================
         list += CandidateTemplate(
             id = "att_reg_1",
-            text = "বিদ্যালয়ে নিয়মিত ও সময়মতো উপস্থিতি অত্যন্ত প্রশংসনীয়। এই নিষ্ঠা পড়াশোনা ও সার্বিক বিকাশে সহায়ক হয়েছে।",
+            text = "উপস্থিতি নিয়মিত। শ্রেণি-কার্যক্রমে ধারাবাহিক অংশগ্রহণ পড়াশোনায় সহায়ক হয়েছে।",
             category = RemarkCategory.ATTENDANCE,
-            toneLabel = "নিয়মিত উপস্থিতি",
+            toneLabel = "নিয়মিত (৮৫%+)",
             idealAttendance = setOf(AttendanceBand.REGULAR),
-            nearbyAttendance = setOf(AttendanceBand.MODERATE),
-            bonusPriority = 1
-        )
-        list += CandidateTemplate(
-            id = "att_reg_2",
-            text = "প্রায় শতভাগ উপস্থিতি ও শ্রেণি-কার্যক্রমে ধারাবাহিক অংশগ্রহণ প্রশংসার যোগ্য। নিয়মানুবর্তিতার এ ধারা অব্যাহত থাকুক।",
-            category = RemarkCategory.ATTENDANCE,
-            toneLabel = "উপস্থিতি প্রশংসা",
-            idealAttendance = setOf(AttendanceBand.REGULAR)
-        )
-        list += CandidateTemplate(
-            id = "att_mod_1",
-            text = "উপস্থিতি মোটামুটি ভালো, তবে মাঝে মাঝে অনুপস্থিতির কারণে পাঠের ধারাবাহিকতা ব্যাহত হয়। নিয়মিত উপস্থিত থাকার পরামর্শ রইল।",
-            category = RemarkCategory.ATTENDANCE,
-            toneLabel = "উপস্থিতি উন্নতি",
-            idealAttendance = setOf(AttendanceBand.MODERATE),
-            nearbyAttendance = setOf(AttendanceBand.REGULAR, AttendanceBand.LOW),
-            bonusPriority = 1
-        )
-        list += CandidateTemplate(
-            id = "att_mod_2",
-            text = "অল্প কয়েকদিনের অনুপস্থিতি ছাড়া বিদ্যালয়ে নিয়মিত ছিল। শতভাগ উপস্থিতি নিশ্চিত করতে পারলে আরও ভালো করবে।",
-            category = RemarkCategory.ATTENDANCE,
-            toneLabel = "সহজ পরামর্শ",
-            idealAttendance = setOf(AttendanceBand.MODERATE, AttendanceBand.REGULAR)
-        )
-        list += CandidateTemplate(
-            id = "att_low_1",
-            text = "বিদ্যালয়ে অনুপস্থিতির হার বেশি। নিয়মিত শ্রেণিতে উপস্থিতি নিশ্চিত করতে অভিভাবকের বিশেষ দৃষ্টি ও সহযোগিতা একান্ত কাম্য।",
-            category = RemarkCategory.ATTENDANCE,
-            toneLabel = "অনিয়মিত উপস্থিতি",
-            idealAttendance = setOf(AttendanceBand.LOW),
-            nearbyAttendance = setOf(AttendanceBand.MODERATE),
+            nearbyAttendance = setOf(AttendanceBand.CAUTION),
             bonusPriority = 2
         )
         list += CandidateTemplate(
-            id = "att_low_2",
-            text = "নিয়মিত বিদ্যালয়ে না আসার ফলে গুরুত্বপূর্ণ পাঠ বাদ পড়ছে। প্রতি কার্যদিবসে উপস্থিতি নিশ্চিত করা অত্যন্ত জরুরি।",
+            id = "att_caution_1",
+            text = "উপস্থিতি সতর্কতামূলক (৮০-৮৪%)। নিয়মিত বিদ্যালয়ে উপস্থিত থাকলে আরও ভালো করবে।",
             category = RemarkCategory.ATTENDANCE,
-            toneLabel = "উপস্থিতি তাগিদ",
-            idealAttendance = setOf(AttendanceBand.LOW),
-            nearbyAttendance = setOf(AttendanceBand.MODERATE)
+            toneLabel = "সতর্কতামূলক (৮০-৮৪%)",
+            idealAttendance = setOf(AttendanceBand.CAUTION),
+            nearbyAttendance = setOf(AttendanceBand.REGULAR, AttendanceBand.RISKY),
+            bonusPriority = 3
+        )
+        list += CandidateTemplate(
+            id = "att_risky_1",
+            text = "উপস্থিতি ঝুঁকিপূর্ণ (৭০-৭৯%)। পাঠের ধারাবাহিকতা রক্ষায় নিয়মিত উপস্থিত থাকা জরুরি।",
+            category = RemarkCategory.ATTENDANCE,
+            toneLabel = "ঝুঁকিপূর্ণ (৭০-৭৯%)",
+            idealAttendance = setOf(AttendanceBand.RISKY),
+            nearbyAttendance = setOf(AttendanceBand.CAUTION, AttendanceBand.CRITICAL),
+            bonusPriority = 3
+        )
+        list += CandidateTemplate(
+            id = "att_critical_1",
+            text = "উপস্থিতি বিপজ্জনক স্তরে। নিয়মিত উপস্থিতি নিশ্চিত করতে অভিভাবকের জরুরি দৃষ্টি কাম্য।",
+            category = RemarkCategory.ATTENDANCE,
+            toneLabel = "বিপজ্জনক স্তর (<৭০%)",
+            idealAttendance = setOf(AttendanceBand.CRITICAL),
+            nearbyAttendance = setOf(AttendanceBand.RISKY),
+            bonusPriority = 4
         )
 
         // ============================================================
@@ -925,7 +916,7 @@ object TeacherRemarkEngine {
             category = RemarkCategory.ENCOURAGEMENT,
             toneLabel = "সংক্ষিপ্ত ও প্রাঞ্জল",
             idealResults = setOf(ResultBand.EXCELLENT, ResultBand.GOOD),
-            idealAttendance = setOf(AttendanceBand.REGULAR, AttendanceBand.MODERATE),
+            idealAttendance = setOf(AttendanceBand.REGULAR, AttendanceBand.CAUTION),
             idealTraits = setOf(TraitsBand.EXEMPLARY, TraitsBand.GOOD)
         )
         list += CandidateTemplate(
@@ -942,7 +933,7 @@ object TeacherRemarkEngine {
             category = RemarkCategory.ENCOURAGEMENT,
             toneLabel = "সংক্ষিপ্ত পরামর্শ",
             idealResults = setOf(ResultBand.NEEDS_SUPPORT, ResultBand.AVERAGE),
-            idealAttendance = setOf(AttendanceBand.LOW, AttendanceBand.MODERATE)
+            idealAttendance = setOf(AttendanceBand.RISKY, AttendanceBand.CRITICAL, AttendanceBand.CAUTION)
         )
 
         return list

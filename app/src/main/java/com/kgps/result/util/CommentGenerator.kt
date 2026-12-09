@@ -10,6 +10,7 @@ import com.kgps.result.fromBn
 import com.kgps.result.hasSub
 import com.kgps.result.mk
 import com.kgps.result.subs
+import com.kgps.result.syllabusTierForClass
 import com.kgps.result.total
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -57,6 +58,8 @@ data class SubjectEval(
 
 data class DetailedTermAnalysis(
     val term: Int,
+    val isLowerPrimary: Boolean,
+    val evaluatedCoreSubs: List<Sub>,
     val seed: Int,
     val subjectEvals: List<SubjectEval>,
     val enteredCount: Int,
@@ -97,14 +100,37 @@ object CommentGenerator {
 
     private val WHITESPACE_REGEX = Regex("\\s+")
 
-    // Core primary subjects (বাংলা, ইংরেজি, গণিত) always receive highest pedagogical priority
-    private val CORE_PRIMARY_KEYS = setOf("BAN", "ENG", "MATH")
+    // ১ম-২য় শ্রেণির মূল ৩ বিষয় (১০০ নম্বর)
+    private val LOWER_PRIMARY_CORE_KEYS = setOf("BAN", "ENG", "MATH")
+    // ৩য়-৫ম শ্রেণির শীর্ষ অগ্রাধিকার ৪ বিষয় ও অন্যান্য ২ মূল বিষয় (বাওবি, ধর্ম)
+    private val UPPER_PRIMARY_PRIORITY_KEYS = setOf("BAN", "ENG", "MATH", "SCI")
+    private val UPPER_PRIMARY_OTHER_CORE_KEYS = setOf("BGW", "REL")
+    private val UPPER_PRIMARY_ALL_CORE_KEYS = UPPER_PRIMARY_PRIORITY_KEYS + UPPER_PRIMARY_OTHER_CORE_KEYS
     private val NON_SUMMATIVE_CO_KEYS = setOf("PE", "ART")
 
-    private fun subjectPriorityRank(key: String): Int = when (key) {
-        in CORE_PRIMARY_KEYS -> 0
-        in NON_SUMMATIVE_CO_KEYS -> 2
+    private fun priorityKeysFor(isLowerPrimary: Boolean): Set<String> =
+        if (isLowerPrimary) LOWER_PRIMARY_CORE_KEYS else UPPER_PRIMARY_PRIORITY_KEYS
+
+    private fun allCoreKeysFor(isLowerPrimary: Boolean): Set<String> =
+        if (isLowerPrimary) LOWER_PRIMARY_CORE_KEYS else UPPER_PRIMARY_ALL_CORE_KEYS
+
+    private fun subjectPriorityRank(key: String, isLowerPrimary: Boolean): Int = when {
+        key in priorityKeysFor(isLowerPrimary) -> 0
+        key in NON_SUMMATIVE_CO_KEYS -> 2
         else -> 1
+    }
+
+    private fun subjectCanonicalOrder(key: String): Int = when (key) {
+        "BAN" -> 0
+        "ENG" -> 1
+        "MATH" -> 2
+        "SCI" -> 3
+        "SOC" -> 4
+        "BGW" -> 5
+        "REL" -> 6
+        "PE" -> 7
+        "ART" -> 8
+        else -> 9
     }
 
     // Gender-neutrality guard words (never emitted by generator)
@@ -118,8 +144,8 @@ object CommentGenerator {
 
     fun shortSubName(sub: Sub): String = when (sub.key) {
         "REL" -> "ধর্মশিক্ষা"
-        "SOC" -> "সামাজিক ও বিজ্ঞান"
-        "BGW" -> "বাংলাদেশ ও বিশ্বপরিচয়"
+        "SOC" -> "বিজ্ঞান"
+        "BGW" -> "বাওবি"
         "PE" -> "শারীরিক শিক্ষা"
         else -> sub.bn
     }
@@ -132,10 +158,39 @@ object CommentGenerator {
         else -> sub.bn
     }
 
+    private fun toLocative(name: String): String = when (name) {
+        "বাংলা" -> "বাংলায়"
+        "ইংরেজি" -> "ইংরেজিতে"
+        "গণিত" -> "গণিতে"
+        "বিজ্ঞান" -> "বিজ্ঞানে"
+        "ধর্মশিক্ষা" -> "ধর্মশিক্ষায়"
+        "ধর্ম" -> "ধর্মে"
+        "বাওবি" -> "বাওবি-তে"
+        "শারীরিক শিক্ষা" -> "শারীরিক শিক্ষায়"
+        "স্বাস্থ্য" -> "স্বাস্থ্যে"
+        "শিল্পকলা" -> "শিল্পকলায়"
+        "সক্রিয়তা" -> "সক্রিয়তায়"
+        "শৃঙ্খলা" -> "শৃঙ্খলায়"
+        "আচরণ" -> "আচরণে"
+        else -> when {
+            name.endsWith("া") -> "${name}য়"
+            name.endsWith("ি") || name.endsWith("ী") || name.endsWith("ু") || name.endsWith("ূ") -> "${name}তে"
+            else -> "${name}-এ"
+        }
+    }
+
     private fun joinNames(names: List<String>): String = when (names.size) {
         0 -> ""
         1 -> names[0]
-        else -> "${names[0]} ও ${names[1]}"
+        2 -> "${names[0]} ও ${names[1]}"
+        else -> "${names.dropLast(1).joinToString(", ")} ও ${names.last()}"
+    }
+
+    private fun joinLocativeNames(names: List<String>): String = when (names.size) {
+        0 -> ""
+        1 -> toLocative(names[0])
+        2 -> "${names[0]} ও ${toLocative(names[1])}"
+        else -> "${names.dropLast(1).joinToString(", ")} ও ${toLocative(names.last())}"
     }
 
     private fun gradeBandOf(avgPct: Double): CommentGradeBand = when {
@@ -237,27 +292,33 @@ object CommentGenerator {
 
         val gradeBand = averagePercent?.let(::gradeBandOf)
 
-        // Prioritize primary core subjects (বাংলা, ইংরেজি, গণিত) -> other academic -> PE/ART
+        val isLowerPrimary = syllabusTierForClass(student.cls, settings) <= 2
+
+        // Prioritize class-specific core subjects -> secondary academic -> PE/ART
         val rankedForStrong = subjectEvals
             .filter { it.percent >= 80.0 }
             .sortedWith(
-                compareBy<SubjectEval> { subjectPriorityRank(it.sub.key) }
+                compareBy<SubjectEval> { subjectPriorityRank(it.sub.key, isLowerPrimary) }
                     .thenByDescending { it.percent }
+                    .thenBy { subjectCanonicalOrder(it.sub.key) }
             )
         val rankedForWeak = subjectEvals
-            .filter { it.percent < 50.0 }
+            .filter { it.percent < 40.0 }
+            .ifEmpty { subjectEvals.filter { it.percent < 60.0 } }
             .sortedWith(
-                compareBy<SubjectEval> { subjectPriorityRank(it.sub.key) }
+                compareBy<SubjectEval> { subjectPriorityRank(it.sub.key, isLowerPrimary) }
                     .thenBy { it.percent }
+                    .thenBy { subjectCanonicalOrder(it.sub.key) }
             )
         val borderlineSubjects = subjectEvals
-            .filter { it.percent >= 50.0 && it.percent < 65.0 }
+            .filter { it.percent >= 40.0 && it.percent < 60.0 }
             .sortedWith(
-                compareBy<SubjectEval> { subjectPriorityRank(it.sub.key) }
+                compareBy<SubjectEval> { subjectPriorityRank(it.sub.key, isLowerPrimary) }
                     .thenBy { it.percent }
+                    .thenBy { subjectCanonicalOrder(it.sub.key) }
             )
 
-        val allWeak = subjectEvals.isNotEmpty() && subjectEvals.all { it.percent < 50.0 }
+        val allWeak = subjectEvals.isNotEmpty() && subjectEvals.all { it.percent < 40.0 }
 
         val days = student.x["DAYS_$safeTerm"]?.let { fromBn(it).toIntOrNull() }?.takeIf { it > 0 }
         val present = student.x["PRES_$safeTerm"]?.let { fromBn(it).toIntOrNull() }?.takeIf { it >= 0 }
@@ -274,8 +335,23 @@ object CommentGenerator {
         val langVals = subjectEvals.mapNotNull { it.langPercent }
         val ctVals = subjectEvals.mapNotNull { it.ctPercent }
 
+        val priorityKeys = priorityKeysFor(isLowerPrimary)
+        val evaluatedCoreSubs = allSubs
+            .filter { it.key in priorityKeys }
+            .sortedBy { subjectCanonicalOrder(it.key) }
+            .ifEmpty {
+                allSubs
+                    .sortedWith(
+                        compareBy<Sub> { subjectPriorityRank(it.key, isLowerPrimary) }
+                            .thenBy { subjectCanonicalOrder(it.key) }
+                    )
+                    .take(4)
+            }
+
         return DetailedTermAnalysis(
             term = safeTerm,
+            isLowerPrimary = isLowerPrimary,
+            evaluatedCoreSubs = evaluatedCoreSubs,
             seed = (student.roll * 31 + safeTerm * 7).coerceAtLeast(1),
             subjectEvals = subjectEvals,
             enteredCount = subjectEvals.size,
@@ -308,15 +384,9 @@ object CommentGenerator {
         )
     }
 
-    private fun pickVariant(seed: Int, offset: Int, options: List<String>): String {
-        if (options.isEmpty()) return ""
-        val idx = abs(seed + offset) % options.size
-        return options[idx]
-    }
-
     /**
-     * Generates the primary structured 5-part Bengali comment (<= 30 words),
-     * independently per student and per term, using roll number as a deterministic seed.
+     * Generates the primary structured concise Bengali comment (<= 30 words),
+     * independently per student and per term.
      * Returns null if there is no entered data for the term.
      */
     fun generateComment(
@@ -329,298 +399,269 @@ object CommentGenerator {
     ): String? {
         val a = analyze(student, term, previousTermAvg, rules, settings)
         if (!a.hasAnyData) return null
-        return composeFivePartComment(a, variantOffset = variantOffset, allowStrongEvenForOtiUttom = false)
+        return composeFivePartComment(a, variantOffset = variantOffset)
     }
 
-    private data class SentenceSlot(
-        val key: String,
-        val text: String,
-        val droppableOrder: Int // lower drops first; Int.MAX_VALUE = never drop
-    )
+    private fun buildSubjectSummarySentence(
+        a: DetailedTermAnalysis,
+        useUltraShortNames: Boolean = false,
+        maxBands: Int = 3
+    ): String {
+        if (!a.hasMarks || a.subjectEvals.isEmpty()) return ""
+        val nameFn: (SubjectEval) -> String = { if (useUltraShortNames) it.ultraShortName else it.shortName }
+
+        // Check if all entered subjects fall in the exact same band
+        val allBands = a.subjectEvals.map { gradeBandOf(it.percent) }.distinct()
+        if (allBands.size == 1 && a.subjectEvals.size >= 3) {
+            return when (allBands.first()) {
+                CommentGradeBand.OTI_UTTOM -> "সকল বিষয়ে অতি উত্তম করেছে।"
+                CommentGradeBand.UTTOM -> "সকল বিষয়ে উত্তম করেছে।"
+                CommentGradeBand.SONTOSHJONOK -> "সকল বিষয়ে সন্তোষজনক করেছে।"
+                CommentGradeBand.SOHAYOTA_PROYOJON -> "সকল বিষয়ে সহায়তা প্রয়োজন।"
+            }
+        }
+
+        val priorityKeys = priorityKeysFor(a.isLowerPrimary)
+        val allCoreKeys = allCoreKeysFor(a.isLowerPrimary)
+        val coreEntered = a.subjectEvals
+            .filter { it.sub.key in allCoreKeys }
+            .sortedBy { subjectCanonicalOrder(it.sub.key) }
+
+        // Classes 3-5: if all entered core subjects (>= 4 of 6) share one band and no non-core is critical
+        if (!a.isLowerPrimary && coreEntered.size >= 4) {
+            val coreBands = coreEntered.map { gradeBandOf(it.percent) }.distinct()
+            val hasCriticalNonCore = a.subjectEvals.any { it.sub.key !in allCoreKeys && it.percent < 40.0 }
+            if (coreBands.size == 1 && !hasCriticalNonCore) {
+                return when (coreBands.first()) {
+                    CommentGradeBand.OTI_UTTOM -> "সকল মূল বিষয়ে অতি উত্তম করেছে।"
+                    CommentGradeBand.UTTOM -> "সকল মূল বিষয়ে উত্তম করেছে।"
+                    CommentGradeBand.SONTOSHJONOK -> "সকল মূল বিষয়ে সন্তোষজনক করেছে।"
+                    CommentGradeBand.SOHAYOTA_PROYOJON -> "সকল মূল বিষয়ে সহায়তা প্রয়োজন।"
+                }
+            }
+        }
+
+        // Option A:
+        // - Classes 1-2: focus on BAN, ENG, MATH (plus any 50-mark subject if critical <40%)
+        // - Classes 3-5: prioritize BAN, ENG, MATH, SCI + include BGW/REL exceptions (<40%, standout dip, or standout strength)
+        val priorityEntered = a.subjectEvals
+            .filter { it.sub.key in priorityKeys }
+            .sortedBy { subjectCanonicalOrder(it.sub.key) }
+
+        val otherAcademic = a.subjectEvals
+            .filter { it.sub.key !in priorityKeys && it.sub.key !in NON_SUMMATIVE_CO_KEYS }
+            .sortedBy { subjectCanonicalOrder(it.sub.key) }
+
+        val criticalOtherAcademic = otherAcademic
+            .filter { it.percent < 40.0 }
+            .sortedBy { it.percent }
+
+        val exceptionSubjects: List<SubjectEval> = when {
+            a.isLowerPrimary -> {
+                val secondaryCritical = a.subjectEvals
+                    .filter { it.sub.key !in priorityKeys && it.percent < 40.0 }
+                    .sortedWith(compareBy<SubjectEval> { subjectPriorityRank(it.sub.key, true) }.thenBy { it.percent })
+                if (priorityEntered.none { it.percent < 40.0 }) secondaryCritical.take(1) else emptyList()
+            }
+            else -> {
+                if (criticalOtherAcademic.isNotEmpty()) {
+                    // Always include BGW / REL when <40% (সহায়তা প্রয়োজন)
+                    criticalOtherAcademic
+                } else {
+                    val prioAvg = if (priorityEntered.isNotEmpty()) priorityEntered.map { it.percent }.average() else 0.0
+                    val standoutDip = otherAcademic
+                        .filter {
+                            (it.percent < 60.0 && priorityEntered.none { p -> p.percent < 60.0 }) ||
+                                (priorityEntered.isNotEmpty() && prioAvg - it.percent >= 15.0)
+                        }
+                        .minByOrNull { it.percent }
+                    val standoutHigh = if (priorityEntered.none { it.percent >= 80.0 }) {
+                        otherAcademic.filter { it.percent >= 80.0 }.maxByOrNull { it.percent }
+                    } else null
+                    val coCritical = if (coreEntered.none { it.percent < 40.0 }) {
+                        a.subjectEvals.filter { it.sub.key in NON_SUMMATIVE_CO_KEYS && it.percent < 40.0 }.minByOrNull { it.percent }
+                    } else null
+                    listOfNotNull(standoutDip ?: standoutHigh ?: coCritical).take(1)
+                }
+            }
+        }
+
+        val focusSubs = when {
+            priorityEntered.isNotEmpty() -> (priorityEntered + exceptionSubjects).distinctBy { it.sub.key }
+            else -> {
+                a.subjectEvals
+                    .sortedWith(
+                        compareBy<SubjectEval> { subjectPriorityRank(it.sub.key, a.isLowerPrimary) }
+                            .thenBy { subjectCanonicalOrder(it.sub.key) }
+                    )
+                    .take(4)
+            }
+        }
+
+        val byBand = focusSubs.groupBy { gradeBandOf(it.percent) }
+        val nonEmptyBands = byBand.keys
+        if (nonEmptyBands.isEmpty()) return ""
+
+        // Order of importance when trimming to maxBands:
+        // 1) সহায়তা প্রয়োজন (<40) 2) অতি উত্তম (80+) 3) সন্তোষজনক (40-59) 4) উত্তম (60-79)
+        val importanceOrder = listOf(
+            CommentGradeBand.SOHAYOTA_PROYOJON,
+            CommentGradeBand.OTI_UTTOM,
+            CommentGradeBand.SONTOSHJONOK,
+            CommentGradeBand.UTTOM
+        )
+        val selectedBands = importanceOrder.filter { it in nonEmptyBands }.take(maxBands)
+
+        // Present selected bands from highest performance to needs-support for natural Bengali reading
+        val displayOrder = listOf(
+            CommentGradeBand.OTI_UTTOM,
+            CommentGradeBand.UTTOM,
+            CommentGradeBand.SONTOSHJONOK,
+            CommentGradeBand.SOHAYOTA_PROYOJON
+        ).filter { it in selectedBands }
+
+        val clauses = displayOrder.mapIndexed { idx, band ->
+            val subs = byBand[band].orEmpty().sortedBy { subjectCanonicalOrder(it.sub.key) }
+            val subNames = subs.map(nameFn)
+            val locativeStr = joinLocativeNames(subNames)
+            val isSingleBand = displayOrder.size == 1
+            val isLast = idx == displayOrder.lastIndex
+            when (band) {
+                CommentGradeBand.OTI_UTTOM -> {
+                    if (isSingleBand || isLast) "$locativeStr অতি উত্তম করেছে" else "$locativeStr অতি উত্তম"
+                }
+                CommentGradeBand.UTTOM -> {
+                    if (isSingleBand || isLast) "$locativeStr উত্তম করেছে" else "$locativeStr উত্তম"
+                }
+                CommentGradeBand.SONTOSHJONOK -> {
+                    if (isSingleBand) "$locativeStr সন্তোষজনক করেছে" else "$locativeStr সন্তোষজনক"
+                }
+                CommentGradeBand.SOHAYOTA_PROYOJON -> "$locativeStr সহায়তা প্রয়োজন"
+            }
+        }
+
+        val joined = when (clauses.size) {
+            0 -> ""
+            1 -> clauses[0]
+            2 -> "${clauses[0]} ও ${clauses[1]}"
+            else -> "${clauses.dropLast(1).joinToString(", ")} ও ${clauses.last()}"
+        }
+        return if (joined.isNotBlank()) "$joined।" else ""
+    }
+
+    private fun buildAttendanceSentence(attPct: Double?): String {
+        val att = attPct ?: return ""
+        return when {
+            att >= 85.0 -> "উপস্থিতি নিয়মিত।"
+            att >= 80.0 -> "উপস্থিতি সতর্কতামূলক।"
+            att >= 70.0 -> "উপস্থিতি ঝুঁকিপূর্ণ।"
+            else -> "উপস্থিতি বিপজ্জনক স্তরে।"
+        }
+    }
+
+    private fun buildTraitSentence(
+        a: DetailedTermAnalysis,
+        preferAverage: Boolean = false,
+        compact: Boolean = false
+    ): String {
+        if (!a.hasTraits) return ""
+        val traitPairs = listOfNotNull(
+            a.actRating?.let { "সক্রিয়তা" to it },
+            a.discRating?.let { "শৃঙ্খলা" to it },
+            a.condRating?.let { "আচরণ" to it }
+        )
+        if (traitPairs.isEmpty()) return ""
+
+        val goodNames = traitPairs.filter { it.second == "ক" }.map { it.first }
+        val satNames = traitPairs.filter { it.second == "খ" }.map { it.first }
+        val weakNames = traitPairs.filter { it.second == "গ" }.map { it.first }
+
+        if (preferAverage) {
+            val scores = traitPairs.map {
+                when (it.second) {
+                    "ক" -> 3.0
+                    "খ" -> 2.0
+                    else -> 1.0
+                }
+            }
+            val avg = scores.average()
+            return when {
+                weakNames.size == traitPairs.size || avg < 1.7 -> "গুণাবলিতে উন্নতি প্রয়োজন।"
+                avg >= 2.5 -> "গুণাবলি উত্তম।"
+                else -> "গুণাবলি সন্তোষজনক।"
+            }
+        }
+
+        // Highlight both good/satisfactory and weak traits concisely
+        return when {
+            weakNames.size == traitPairs.size -> "গুণাবলিতে উন্নতি প্রয়োজন।"
+            weakNames.isNotEmpty() && goodNames.isNotEmpty() && !compact ->
+                "${joinNames(goodNames)} উত্তম, তবে ${joinLocativeNames(weakNames)} উন্নতি প্রয়োজন।"
+            weakNames.isNotEmpty() && satNames.isNotEmpty() && !compact ->
+                "${joinNames(satNames)} সন্তোষজনক, তবে ${joinLocativeNames(weakNames)} উন্নতি প্রয়োজন।"
+            weakNames.isNotEmpty() ->
+                "${joinLocativeNames(weakNames)} উন্নতি প্রয়োজন।"
+            goodNames.size == traitPairs.size -> "গুণাবলি উত্তম।"
+            satNames.size == traitPairs.size -> "গুণাবলি সন্তোষজনক।"
+            goodNames.isNotEmpty() && satNames.isNotEmpty() ->
+                if (compact) {
+                    if (goodNames.size >= satNames.size) "গুণাবলি উত্তম।" else "গুণাবলি সন্তোষজনক।"
+                } else {
+                    "${joinNames(goodNames)} উত্তম ও ${joinNames(satNames)} সন্তোষজনক।"
+                }
+            goodNames.isNotEmpty() -> "গুণাবলি উত্তম।"
+            else -> "গুণাবলি সন্তোষজনক।"
+        }
+    }
 
     private fun composeFivePartComment(
         a: DetailedTermAnalysis,
         variantOffset: Int = 0,
-        allowStrongEvenForOtiUttom: Boolean = false,
         useUltraShortNames: Boolean = false
     ): String {
-        val seed = a.seed + variantOffset * 13
-        val slots = mutableListOf<SentenceSlot>()
+        val preferAverageTraits = variantOffset == 1
+        val compactMode = variantOffset == 2
 
-        // (1) Overall one-liner (never drop if present)
-        val overallSentence = when (a.gradeBand) {
-            CommentGradeBand.OTI_UTTOM -> pickVariant(
-                seed, 0, listOf(
-                    "সার্বিক ফলাফল অত্যন্ত প্রশংসনীয়।",
-                    "সার্বিক ফলাফল অতি উত্তম হয়েছে।",
-                    "মূল্যায়নে অসাধারণ কৃতিত্ব দেখিয়েছে।"
-                )
-            )
-            CommentGradeBand.UTTOM -> pickVariant(
-                seed, 1, listOf(
-                    "সার্বিক ফলাফল ভালো।",
-                    "মূল্যায়নের ফলাফল বেশ ভালো।",
-                    "সার্বিক ফলাফল উত্তম হয়েছে।"
-                )
-            )
-            CommentGradeBand.SONTOSHJONOK -> pickVariant(
-                seed, 2, listOf(
-                    "ফলাফল সন্তোষজনক।",
-                    "সার্বিক ফলাফল মোটামুটি সন্তোষজনক।",
-                    "ফলাফল সাধারণ মানের হয়েছে।"
-                )
-            )
-            CommentGradeBand.SOHAYOTA_PROYOJON -> pickVariant(
-                seed, 3, listOf(
-                    "শিখন অর্জন আশানুরূপ নয়।",
-                    "সার্বিক ফলাফলে বিশেষ সহায়তা প্রয়োজন।",
-                    "মূল্যায়নে কাঙ্ক্ষিত মান অর্জিত হয়নি।"
-                )
-            )
-            null -> ""
-        }
-        if (overallSentence.isNotEmpty()) {
-            slots += SentenceSlot("overall", overallSentence, Int.MAX_VALUE)
-        }
+        val subjectPart = buildSubjectSummarySentence(
+            a = a,
+            useUltraShortNames = useUltraShortNames,
+            maxBands = if (compactMode) 2 else 3
+        )
+        val traitPart = buildTraitSentence(
+            a = a,
+            preferAverage = preferAverageTraits,
+            compact = compactMode
+        )
+        val attPart = buildAttendanceSentence(a.attendancePercent)
 
-        // (2) Subject highlights (strong skipped if overall is already অতি উত্তম unless explicitly requested)
-        val nameFn: (SubjectEval) -> String = { if (useUltraShortNames) it.ultraShortName else it.shortName }
-        val showStrong = a.strongSubjects.isNotEmpty() &&
-            (allowStrongEvenForOtiUttom || a.gradeBand != CommentGradeBand.OTI_UTTOM)
-        val strongStr = joinNames(a.strongSubjects.map(nameFn))
-        val weakStr = joinNames(a.weakSubjects.map(nameFn))
+        val parts = listOfNotNull(
+            subjectPart.takeIf { it.isNotBlank() },
+            traitPart.takeIf { it.isNotBlank() },
+            attPart.takeIf { it.isNotBlank() }
+        )
+        if (parts.isEmpty()) return ""
 
-        when {
-            a.allSubjectsWeak && a.hasMarks -> {
-                val txt = pickVariant(
-                    seed, 4, listOf(
-                        "সব বিষয়ে সহায়তা প্রয়োজন।",
-                        "সকল বিষয়ে নিবিড় যত্ন প্রয়োজন।"
-                    )
-                )
-                slots += SentenceSlot("weak_all", txt, Int.MAX_VALUE)
-            }
-            showStrong && a.weakSubjects.isNotEmpty() -> {
-                val combinedTxt = pickVariant(
-                    seed, 5, listOf(
-                        "$strongStr বিষয়ে ভালো করেছে, তবে $weakStr বিষয়ে উন্নতি প্রয়োজন।",
-                        "$strongStr-এ দক্ষতা থাকলেও $weakStr বিষয়ে চর্চা বাড়ানো জরুরি।"
-                    )
-                )
-                // Contains critical weak subject warning so treat paired as protected unless overflow requires splitting
-                slots += SentenceSlot("sub_paired", combinedTxt, 100)
-            }
-            showStrong -> {
-                val txt = pickVariant(
-                    seed, 6, listOf(
-                        "$strongStr বিষয়ে বিশেষ দক্ষতা দেখিয়েছে।",
-                        "$strongStr বিষয়ে ভালো পারদর্শিতা রয়েছে।"
-                    )
-                )
-                slots += SentenceSlot("strong", txt, 3) // drop 3rd
-            }
-            a.weakSubjects.isNotEmpty() -> {
-                val txt = pickVariant(
-                    seed, 7, listOf(
-                        "$weakStr বিষয়ে উন্নতি প্রয়োজন।",
-                        "বিশেষ করে $weakStr বিষয়ে সহায়তা প্রয়োজন।"
-                    )
-                )
-                slots += SentenceSlot("weak", txt, Int.MAX_VALUE)
-            }
-            a.borderlineSubjects.isNotEmpty() &&
-                (a.gradeBand == CommentGradeBand.SONTOSHJONOK ||
-                    (a.gradeBand == CommentGradeBand.UTTOM && a.borderlineSubjects.any { it.sub.key in CORE_PRIMARY_KEYS && it.percent < 60.0 })) -> {
-                val targetBorder = a.borderlineSubjects.firstOrNull { it.sub.key in CORE_PRIMARY_KEYS && it.percent < 60.0 }
-                    ?: a.borderlineSubjects.first()
-                val bName = nameFn(targetBorder)
-                slots += SentenceSlot("borderline", "$bName বিষয়ে আরও চর্চা প্রয়োজন।", 5)
-            }
-        }
+        val joined = parts.joinToString(" ").trim()
+        if (countWords(joined) <= MAX_WORDS) return joined
 
-        // (3) Attendance
-        a.attendancePercent?.let { att ->
-            when {
-                att >= 90.0 -> {
-                    val txt = pickVariant(
-                        seed, 8, listOf(
-                            "উপস্থিতি নিয়মিত ও প্রশংসনীয়।",
-                            "বিদ্যালয়ে নিয়মিত উপস্থিত ছিল।",
-                            "উপস্থিতির হার অত্যন্ত প্রশংসনীয়।"
-                        )
-                    )
-                    slots += SentenceSlot("att_good", txt, 2) // drop 2nd
-                }
-                att >= 75.0 -> {
-                    val txt = pickVariant(
-                        seed, 9, listOf(
-                            "উপস্থিতি মোটামুটি ভালো।",
-                            "শ্রেণিতে উপস্থিতি মোটামুটি নিয়মিত।"
-                        )
-                    )
-                    slots += SentenceSlot("att_mod", txt, 2) // drop 2nd
-                }
-                else -> {
-                    val txt = pickVariant(
-                        seed, 10, listOf(
-                            "উপস্থিতি অনিয়মিত।",
-                            "বিদ্যালয়ে উপস্থিতি বেশ কম।"
-                        )
-                    )
-                    slots += SentenceSlot("att_poor", txt, Int.MAX_VALUE)
-                }
-            }
-        }
+        // Fallback 1: compact traits + ultra-short subject names
+        val compactSubjects = buildSubjectSummarySentence(a, useUltraShortNames = true, maxBands = 2)
+        val compactTraits = buildTraitSentence(a, preferAverage = preferAverageTraits, compact = true)
+        val compactParts = listOfNotNull(
+            compactSubjects.takeIf { it.isNotBlank() },
+            compactTraits.takeIf { it.isNotBlank() },
+            attPart.takeIf { it.isNotBlank() }
+        ).joinToString(" ").trim()
+        if (countWords(compactParts) <= MAX_WORDS) return compactParts
 
-        // (4) গুণাবলি (সক্রিয়তা, শৃঙ্খলা, আচরণ)
-        if (a.hasTraits) {
-            val traitPairs = listOfNotNull(
-                a.actRating?.let { "সক্রিয়তা" to it },
-                a.discRating?.let { "শৃঙ্খলা" to it },
-                a.condRating?.let { "আচরণ" to it }
-            )
-            val weakTraitNames = traitPairs.filter { it.second == "গ" }.map { it.first }
-            val topTraitNames = traitPairs.filter { it.second == "ক" }.map { it.first }
-
-            when {
-                weakTraitNames.isNotEmpty() -> {
-                    val txt = when (weakTraitNames.size) {
-                        1 -> "${weakTraitNames[0]}-এ উন্নতি প্রয়োজন।"
-                        2 -> "${weakTraitNames[0]} ও ${weakTraitNames[1]}-এ উন্নতি প্রয়োজন।"
-                        else -> "সক্রিয়তা, শৃঙ্খলা ও আচরণে উন্নতি প্রয়োজন।"
-                    }
-                    slots += SentenceSlot("traits_weak", txt, Int.MAX_VALUE)
-                }
-                traitPairs.size == 3 && topTraitNames.size == 3 -> {
-                    val txt = pickVariant(
-                        seed, 11, listOf(
-                            "সক্রিয়তা, শৃঙ্খলা ও আচরণে আদর্শ।",
-                            "সকল গুণাবলিতে প্রশংসনীয় মান দেখিয়েছে।"
-                        )
-                    )
-                    slots += SentenceSlot("traits_pos", txt, 1) // drop 1st
-                }
-                topTraitNames.isNotEmpty() -> {
-                    val label = if (topTraitNames.size == 1) topTraitNames[0] else "${topTraitNames[0]} ও ${topTraitNames[1]}"
-                    val txt = "$label গুণে প্রশংসনীয়।"
-                    slots += SentenceSlot("traits_pos", txt, 1) // drop 1st
-                }
-                else -> {
-                    slots += SentenceSlot("traits_pos", "গুণাবলিতে সন্তোষজনক।", 1) // drop 1st
-                }
-            }
-        }
-
-        // Optional trend note (if >=5 improvement and won't duplicate guidance)
-        val significantImprovement = (a.termDelta ?: 0.0) >= 5.0
-        val significantDecline = (a.termDelta ?: 0.0) <= -5.0
-
-        val weakCoreKeys = a.weakSubjects.filter { it.sub.key in CORE_PRIMARY_KEYS }.map { it.sub.key }.toSet()
-
-        // (5) Guidance (always last, short, never drop)
-        val guidanceSentence = when {
-            (a.attendancePercent ?: 100.0) < 75.0 && a.weakSubjects.isNotEmpty() -> pickVariant(
-                seed, 12, listOf(
-                    "নিয়মিত উপস্থিত থেকে দুর্বল বিষয়ে চর্চা বাড়াতে হবে।",
-                    "নিয়মিত বিদ্যালয়ে উপস্থিত ও অনুশীলন জরুরি।"
-                )
-            )
-            (a.attendancePercent ?: 100.0) < 75.0 -> pickVariant(
-                seed, 13, listOf(
-                    "নিয়মিত বিদ্যালয়ে উপস্থিত থাকতে হবে।",
-                    "শ্রেণিতে নিয়মিত উপস্থিত থাকা জরুরি।"
-                )
-            )
-            a.gradeBand == CommentGradeBand.SOHAYOTA_PROYOJON && weakCoreKeys.isNotEmpty() -> pickVariant(
-                seed, 14, listOf(
-                    "বাংলা, ইংরেজি ও গণিতে নিবিড় তদারকি কাম্য।",
-                    "মৌলিক পাঠ-গণিতে অভিভাবকের সহযোগিতা কাম্য।"
-                )
-            )
-            a.gradeBand == CommentGradeBand.SOHAYOTA_PROYOJON -> pickVariant(
-                seed, 14, listOf(
-                    "অভিভাবকের সহযোগিতা ও তদারকি কাম্য।",
-                    "বাড়িতে পড়ার নিবিড় তদারকি ও সহায়তা প্রয়োজন।"
-                )
-            )
-            significantImprovement -> pickVariant(
-                seed, 15, listOf(
-                    "এই অগ্রগতি ধরে রাখতে হবে।",
-                    "উন্নতির এই ধারাবাহিকতা বজায় থাকুক।"
-                )
-            )
-            significantDecline -> pickVariant(
-                seed, 16, listOf(
-                    "মনোযোগ বাড়িয়ে চর্চা জোরদার করতে হবে।",
-                    "পূর্বের মান ফেরাতে নিয়মিত চর্চা দরকার।"
-                )
-            )
-            weakCoreKeys.contains("MATH") && (weakCoreKeys.contains("BAN") || weakCoreKeys.contains("ENG")) -> pickVariant(
-                seed, 17, listOf(
-                    "পঠন-লিখন ও মৌলিক হিসাব প্রতিদিন অনুশীলন করতে হবে।",
-                    "বাংলা-ইংরেজি পঠন ও গণিত চর্চা বাড়াতে হবে।"
-                )
-            )
-            weakCoreKeys.contains("MATH") -> pickVariant(
-                seed, 17, listOf(
-                    "গণিতের মৌলিক হিসাব প্রতিদিন অনুশীলন করতে হবে।",
-                    "মৌলিক অঙ্ক ও নামতা চর্চা আরও বাড়াতে হবে।"
-                )
-            )
-            weakCoreKeys.isNotEmpty() -> pickVariant(
-                seed, 17, listOf(
-                    "পঠন, বানান ও লেখার চর্চা প্রতিদিন করতে হবে।",
-                    "মৌলিক পঠন ও লেখার অনুশীলন বাড়াতে হবে।"
-                )
-            )
-            a.weakSubjects.isNotEmpty() -> pickVariant(
-                seed, 17, listOf(
-                    "দুর্বল বিষয়ে প্রতিদিন অনুশীলন করতে হবে।",
-                    "দুর্বল বিষয়ে চর্চা আরও বাড়াতে হবে।"
-                )
-            )
-            a.gradeBand in setOf(CommentGradeBand.OTI_UTTOM, CommentGradeBand.UTTOM) -> pickVariant(
-                seed, 18, listOf(
-                    "এই ধারাবাহিকতা বজায় রাখতে হবে।",
-                    "ধারাবাহিকতা বজায় রেখে এগিয়ে চলুক।"
-                )
-            )
-            else -> pickVariant(
-                seed, 19, listOf(
-                    "নিয়মিত অনুশীলন আরও বাড়াতে হবে।",
-                    "প্রতিদিন মনোযোগসহ অনুশীলন করতে হবে।"
-                )
-            )
-        }
-        slots += SentenceSlot("guidance", guidanceSentence, Int.MAX_VALUE)
-
-        // Assemble and enforce 30-word hard limit by priority drop order:
-        // (1) positive গুণাবলি -> (2) good attendance -> (3) strong subjects -> (4) trend
-        val working = slots.toMutableList()
-        while (countWords(working.joinToString(" ") { it.text }) > MAX_WORDS) {
-            val candidateToDrop = working
-                .filter { it.droppableOrder < Int.MAX_VALUE }
-                .minByOrNull { it.droppableOrder }
-                ?: break
-            if (candidateToDrop.key == "sub_paired" && a.weakSubjects.isNotEmpty()) {
-                // Convert paired strong+weak into concise weak-only rather than losing weak warning!
-                val idx = working.indexOf(candidateToDrop)
-                working[idx] = SentenceSlot("weak", "$weakStr বিষয়ে উন্নতি প্রয়োজন।", Int.MAX_VALUE)
-            } else {
-                working.remove(candidateToDrop)
-            }
-        }
-
-        val result = working.joinToString(" ") { it.text }.trim()
-        if (countWords(result) > MAX_WORDS && !useUltraShortNames) {
-            return composeFivePartComment(
-                a = a,
-                variantOffset = variantOffset,
-                allowStrongEvenForOtiUttom = allowStrongEvenForOtiUttom,
-                useUltraShortNames = true
-            )
-        }
-        return clampToMaxWords(result)
+        // Fallback 2: averaged traits label to preserve every dimension within 30 words
+        val avgTraits = buildTraitSentence(a, preferAverage = true, compact = true)
+        val minimalParts = listOfNotNull(
+            compactSubjects.takeIf { it.isNotBlank() },
+            avgTraits.takeIf { it.isNotBlank() },
+            attPart.takeIf { it.isNotBlank() }
+        ).joinToString(" ").trim()
+        return clampToMaxWords(minimalParts)
     }
 
     private fun clampToMaxWords(text: String): String {
@@ -680,32 +721,21 @@ object CommentGenerator {
         }
 
         // ------------------------------------------------------------------
-        // 1. COMBINED SYNTHESES (Multiple Roll-Seeded & Tone Variants)
+        // 1. COMBINED SYNTHESES (Subject-wise + Good/Weak or Avg Traits + 4-tier Attendance)
         // ------------------------------------------------------------------
         if (a.hasAnyData) {
             (0..2).forEach { v ->
-                val text = composeFivePartComment(a, variantOffset = v, allowStrongEvenForOtiUttom = false)
+                val text = composeFivePartComment(a, variantOffset = v)
                 addOpt(
                     id = "gen_comb_var_$v",
                     rawText = text,
                     cat = CommentCategory.COMBINED,
                     tone = when (v) {
                         0 -> "সেরা অটো বিশ্লেষণ"
-                        1 -> "সমন্বিত (ভিন্ন শৈলী)"
+                        1 -> "গড় গুণাবলিসহ সমন্বিত"
                         else -> "সমন্বিত (সংক্ষিপ্ত)"
                     },
                     score = 98 - v * 2
-                )
-            }
-
-            if (a.gradeBand == CommentGradeBand.OTI_UTTOM && a.strongSubjects.isNotEmpty()) {
-                val withSub = composeFivePartComment(a, variantOffset = 0, allowStrongEvenForOtiUttom = true)
-                addOpt(
-                    id = "gen_comb_with_strong",
-                    rawText = withSub,
-                    cat = CommentCategory.COMBINED,
-                    tone = "বিষয় উল্লেখসহ শীর্ষ",
-                    score = 96
                 )
             }
         }
@@ -741,65 +771,56 @@ object CommentGenerator {
         // 2. GRANULAR SUBJECT-BY-SUBJECT & COMPONENT ANALYSIS (বিষয় খুঁটিনাটি)
         // ------------------------------------------------------------------
         val orderedSubs = a.subjectEvals.sortedWith(
-            compareBy<SubjectEval> { subjectPriorityRank(it.sub.key) }
+            compareBy<SubjectEval> { subjectPriorityRank(it.sub.key, a.isLowerPrimary) }
                 .thenByDescending { it.percent < 50.0 }
                 .thenByDescending { it.percent }
         )
 
+        val activeCoreKeys = allCoreKeysFor(a.isLowerPrimary)
         orderedSubs.forEach { se ->
             val name = se.shortName
+            val locName = toLocative(name)
             val pRound = se.percent.roundToInt()
-            val coreBoost = if (se.sub.key in CORE_PRIMARY_KEYS) 4 else 0
-            // Subject-specific pedagogical detail lines
+            val coreBoost = if (se.sub.key in activeCoreKeys) 6 else 0
+            // Subject-specific concise tier lines (80-100 অতি উত্তম, 60-79 উত্তম, 40-59 সন্তোষজনক, <40 সহায়তা প্রয়োজন)
             when {
-                se.percent >= 85.0 -> {
-                    val detail = subjectStrengthPhrase(se)
+                se.percent >= 80.0 -> {
                     addOpt(
                         "gen_sub_top_${se.sub.key}",
-                        "$detail। সার্বিকভাবে পাঠ্যবিষয়ে আগ্রহ ও পরিশ্রম প্রশংসনীয়; এই দক্ষতা ধরে রাখতে হবে।",
+                        "$locName অতি উত্তম করেছে (${bn(pRound.toString())}%); এই ধারাবাহিকতা ধরে রাখতে হবে।",
                         CommentCategory.SUBJECT_ANALYSIS,
-                        "$name (${bn(pRound.toString())}%)",
-                        (if (se == a.topSubject) 91 else 84) + coreBoost
+                        "$name · অতি উত্তম",
+                        (if (se == a.topSubject) 92 else 86) + coreBoost
                     )
                 }
-                se.percent in 60.0..79.9 -> {
+                se.percent >= 60.0 -> {
                     val growthHint = subjectActionPhrase(se)
                     addOpt(
                         "gen_sub_mid_${se.sub.key}",
-                        "$name বিষয়ে অর্জন ভালো (${bn(pRound.toString())}%); $growthHint আরও চর্চা করলে অতি উত্তম মান অর্জন সম্ভব।",
+                        "$locName উত্তম করেছে (${bn(pRound.toString())}%); $growthHint চর্চা বাড়ালে অতি উত্তম হবে।",
                         CommentCategory.SUBJECT_ANALYSIS,
-                        "$name বিশ্লেষণ",
-                        80 + coreBoost
+                        "$name · উত্তম",
+                        83 + coreBoost
                     )
                 }
-                se.percent < 40.0 -> {
-                    val weakAction = subjectActionPhrase(se)
-                    addOpt(
-                        "gen_sub_pass_risk_${se.sub.key}",
-                        "$name বিষয়ে পাশ মান (৪০%) অর্জনে $weakAction নিবিড় অনুশীলন ও নিয়মিত তদারকি একান্ত জরুরি।",
-                        CommentCategory.SUBJECT_ANALYSIS,
-                        "$name পাশ মান সতর্কতা",
-                        92 + coreBoost
-                    )
-                }
-                se.percent < 50.0 -> {
-                    val weakAction = subjectActionPhrase(se)
-                    addOpt(
-                        "gen_sub_weak_${se.sub.key}",
-                        "$name বিষয়ে ফলাফল দুর্বল। $weakAction ও প্রতিদিন নিয়মিত অনুশীলন করা অত্যন্ত জরুরি।",
-                        CommentCategory.SUBJECT_ANALYSIS,
-                        "$name উন্নতি দরকার",
-                        90 + coreBoost
-                    )
-                }
-                se.percent in 50.0..59.9 -> {
+                se.percent >= 40.0 -> {
                     val nudge = subjectActionPhrase(se)
                     addOpt(
                         "gen_sub_border_${se.sub.key}",
-                        "$name বিষয়ে মোটামুটি মান অর্জিত হয়েছে। $nudge বাড়ালে ফলাফল দ্রুত উত্তম পর্যায়ে পৌঁছাবে।",
+                        "$locName সন্তোষজনক করেছে (${bn(pRound.toString())}%); $nudge অনুশীলন বাড়ালে আরও ভালো করবে।",
                         CommentCategory.SUBJECT_ANALYSIS,
-                        "$name তাগিদ",
-                        84 + coreBoost
+                        "$name · সন্তোষজনক",
+                        86 + coreBoost
+                    )
+                }
+                else -> {
+                    val weakAction = subjectActionPhrase(se)
+                    addOpt(
+                        "gen_sub_pass_risk_${se.sub.key}",
+                        "$locName সহায়তা প্রয়োজন (${bn(pRound.toString())}%); $weakAction নিবিড় চর্চা জরুরি।",
+                        CommentCategory.SUBJECT_ANALYSIS,
+                        "$name · সহায়তা প্রয়োজন",
+                        92 + coreBoost
                     )
                 }
             }
@@ -904,57 +925,88 @@ object CommentGenerator {
                     CommentCategory.SUBJECT_ANALYSIS, "বিষয়গত ভারসাম্য", 88
                 )
             } else if (a.gradeBand in setOf(CommentGradeBand.OTI_UTTOM, CommentGradeBand.UTTOM)) {
+                val balancedLead = a.subjectEvals
+                    .sortedWith(
+                        compareBy<SubjectEval> { subjectPriorityRank(it.sub.key, a.isLowerPrimary) }
+                            .thenBy { subjectCanonicalOrder(it.sub.key) }
+                    )
+                    .take(2)
+                    .map { it.shortName }
+                val leadText = if (balancedLead.isNotEmpty()) "${joinNames(balancedLead)}সহ " else ""
                 addOpt(
                     "gen_sub_balanced",
-                    "বাংলা, গণিতসহ প্রায় সব বিষয়েই সুষম ও ধারাবাহিক দক্ষতা রয়েছে। সামগ্রিক প্রস্তুতি সন্তোষজনক ও আশাব্যঞ্জক।",
+                    "${leadText}সকল বিষয়েই সুষম ও ধারাবাহিক দক্ষতা রয়েছে। সামগ্রিক প্রস্তুতি সন্তোষজনক ও আশাব্যঞ্জক।",
                     CommentCategory.SUBJECT_ANALYSIS, "সকল বিষয়ে ভারসাম্য", 84
                 )
             }
         }
 
-        // Core primary trio diagnostics (বাংলা, ইংরেজি ও গণিত)
-        val coreEvals = a.subjectEvals.filter { it.sub.key in CORE_PRIMARY_KEYS }
-        val nonCoreEvals = a.subjectEvals.filter { it.sub.key !in CORE_PRIMARY_KEYS }
-        if (coreEvals.isNotEmpty()) {
-            val strongCore = coreEvals.filter { it.percent >= 80.0 }.map { it.shortName }
-            val lagCore = coreEvals.filter { it.percent < 60.0 }.sortedBy { it.percent }.map { it.shortName }
+        // Class-specific & settings-evaluated core subjects diagnostics:
+        val priorityKeys = priorityKeysFor(a.isLowerPrimary)
+        val coreSubjectNames = a.evaluatedCoreSubs.map { shortSubName(it) }
+        val coreSubjectLocative = if (coreSubjectNames.isNotEmpty()) {
+            joinLocativeNames(coreSubjectNames)
+        } else {
+            "মূল বিষয়ে"
+        }
+        val coreGroupLabel = "মূল ${bn(coreSubjectNames.size.coerceAtLeast(1).toString())} বিষয়"
+        val coreComboTone = if (coreSubjectNames.isNotEmpty()) {
+            coreSubjectNames.joinToString("-")
+        } else {
+            "মূল বিষয় সমন্বয়"
+        }
+
+        val priorityEvals = a.subjectEvals.filter { it.sub.key in priorityKeys }
+        val nonPriorityEvals = a.subjectEvals.filter { it.sub.key !in priorityKeys }
+        if (priorityEvals.isNotEmpty()) {
+            val strongCore = priorityEvals.filter { it.percent >= 80.0 }.map { it.shortName }
+            val supportCore = priorityEvals.filter { it.percent < 40.0 }.sortedBy { it.percent }.map { it.shortName }
+            val satCore = priorityEvals.filter { it.percent in 40.0..59.9 }.sortedBy { it.percent }.map { it.shortName }
             when {
-                coreEvals.size >= 2 && strongCore.size == coreEvals.size -> addOpt(
+                priorityEvals.size >= 2 && strongCore.size == priorityEvals.size -> addOpt(
                     "gen_core3_all_strong",
-                    "বাংলা, ইংরেজি ও গণিত—প্রাথমিকের মূল বিষয়গুলোতে দৃঢ় ভিত্তি তৈরি হয়েছে। পঠন, লিখন ও হিসাব দক্ষতা অত্যন্ত প্রশংসনীয়।",
-                    CommentCategory.SUBJECT_ANALYSIS, "মূল ৩ বিষয় (শক্তিশালী)", 94
+                    "${joinLocativeNames(strongCore)} অতি উত্তম করেছে। মৌলিক পঠন, লিখন ও যুক্তিতে দৃঢ় ভিত্তি তৈরি হয়েছে।",
+                    CommentCategory.SUBJECT_ANALYSIS, "$coreGroupLabel (অতি উত্তম)", 94
                 )
-                strongCore.isNotEmpty() && lagCore.isNotEmpty() -> addOpt(
+                strongCore.isNotEmpty() && supportCore.isNotEmpty() -> addOpt(
                     "gen_core3_mixed",
-                    "${joinNames(strongCore)}-এ ভালো দক্ষতা থাকলেও ${joinNames(lagCore)} বিষয়ে পঠন-লিখন ও মৌলিক চর্চা জোরদার করা জরুরি।",
+                    "${joinLocativeNames(strongCore)} অতি উত্তম করেছে, তবে ${joinLocativeNames(supportCore)} নিবিড় সহায়তা প্রয়োজন।",
                     CommentCategory.SUBJECT_ANALYSIS, "মূল বিষয় সমন্বয়", 93
                 )
-                lagCore.isNotEmpty() -> addOpt(
+                supportCore.isNotEmpty() -> addOpt(
                     "gen_core3_needs_focus",
-                    "মূল বিষয় ${joinNames(lagCore)}-এ ভিত্তি মজবুত করতে প্রতিদিন বাংলা-ইংরেজি পাঠ ও মৌলিক গণিত অনুশীলন করা আবশ্যক।",
+                    "মূল বিষয় ${joinLocativeNames(supportCore)} সহায়তা প্রয়োজন; প্রতিদিন মৌলিক চর্চা ও তদারকি আবশ্যক।",
                     CommentCategory.SUBJECT_ANALYSIS, "মূল বিষয়ে গুরুত্ব", 93
                 )
+                satCore.isNotEmpty() -> addOpt(
+                    "gen_core3_sat",
+                    "${joinLocativeNames(satCore)} সন্তোষজনক করেছে; নিয়মিত অনুশীলন করলে আরও ভালো করবে।",
+                    CommentCategory.SUBJECT_ANALYSIS, "মূল বিষয় সন্তোষজনক", 90
+                )
             }
-            if (nonCoreEvals.isNotEmpty() && coreEvals.map { it.percent }.average() + 10.0 <= nonCoreEvals.map { it.percent }.average()) {
+            if (nonPriorityEvals.isNotEmpty() && priorityEvals.map { it.percent }.average() + 10.0 <= nonPriorityEvals.map { it.percent }.average()) {
+                val prioLoc = joinLocativeNames(priorityEvals.sortedBy { subjectCanonicalOrder(it.sub.key) }.map { it.shortName })
                 addOpt(
                     "gen_core_vs_noncore",
-                    "সহপাঠ ও অন্যান্য বিষয়ে ভালো করলেও বাংলা, ইংরেজি ও গণিতের মৌলিক দক্ষতা বাড়াতে প্রতিদিন বাড়তি সময় দেওয়া জরুরি।",
+                    "অন্যান্য বিষয়ে ভালো করলেও $prioLoc বাড়তি সময় দেওয়া জরুরি।",
                     CommentCategory.SUBJECT_ANALYSIS, "মূল বনাম অন্যান্য বিষয়", 91
                 )
             }
         }
 
-        // Paired core-skills observations (always useful alternatives)
-        addOpt(
-            "gen_sub_ban_eng_math_combo",
-            when (a.gradeBand) {
-                CommentGradeBand.OTI_UTTOM -> "বাংলা, ইংরেজি ও গণিতে মৌলিক পঠন, লিখন ও যুক্তিতে দৃঢ় ভিত্তি তৈরি হয়েছে। সৃজনশীল চর্চায় আরও এগিয়ে যাবে।"
-                CommentGradeBand.UTTOM -> "বাংলা, ইংরেজি ও গণিতের ভিত্তি ভালো। শুদ্ধ বানান, রিডিং ও দ্রুত হিসাবের চর্চা বাড়ালে শীর্ষ মান অর্জন করবে।"
-                CommentGradeBand.SONTOSHJONOK -> "বাংলা, ইংরেজি পঠনদক্ষতা ও গণিতের মৌলিক হিসাব অনুশীলনে প্রতিদিন সময় দেওয়া দরকার। সহজ ধাপে চর্চায় দ্রুত উন্নতি করবে।"
-                else -> "বাংলা বর্ণ-বানান, সহজ ইংরেজি ও প্রাথমিক গণনায় নিবিড় সহায়তা প্রয়োজন। অভিভাবক ও শিক্ষকের যৌথ তদারকি কাম্য।"
-            },
-            CommentCategory.SUBJECT_ANALYSIS, "বাংলা-ইংরেজি-গণিত ভিত্তি", 88
-        )
+        // Paired core skills observations (only when marks exist for evaluated subjects)
+        if (a.hasMarks && coreSubjectNames.isNotEmpty()) {
+            addOpt(
+                "gen_sub_ban_eng_math_combo",
+                when (a.gradeBand) {
+                    CommentGradeBand.OTI_UTTOM -> "$coreSubjectLocative মৌলিক দক্ষতা অতি উত্তম। সৃজনশীল চর্চায় আরও এগিয়ে যাবে।"
+                    CommentGradeBand.UTTOM -> "$coreSubjectLocative উত্তম ভিত্তি তৈরি হয়েছে। নিয়মিত চর্চায় অতি উত্তম হবে।"
+                    CommentGradeBand.SONTOSHJONOK -> "$coreSubjectLocative সন্তোষজনক; প্রতিদিন সহজ অনুশীলনে আরও উন্নতি করবে।"
+                    else -> "$coreSubjectLocative সহায়তা প্রয়োজন। অভিভাবক ও শিক্ষকের যৌথ তদারকি কাম্য।"
+                },
+                CommentCategory.SUBJECT_ANALYSIS, coreComboTone, 88
+            )
+        }
 
         // ------------------------------------------------------------------
         // 3. ACADEMIC & PROGRESS (ফলাফল ও প্রগতি)
@@ -999,32 +1051,33 @@ object CommentGenerator {
         }
 
         // ------------------------------------------------------------------
-        // 4. ATTENDANCE (উপস্থিতি ও নিয়মানুবর্তিতা)
+        // 4. ATTENDANCE (৮৫%+ নিয়মিত, ৮০-৮৪% সতর্কতামূলক, ৭০-৭৯% ঝুঁকিপূর্ণ, <৭০% বিপজ্জনক স্তর)
         // ------------------------------------------------------------------
         a.attendancePercent?.let { att ->
             val attBn = bn(att.roundToInt().toString())
             val absent = ((a.workingDays ?: 0) - (a.presentDays ?: 0)).coerceAtLeast(0)
             when {
-                att >= 90.0 -> {
-                    addOpt("gen_att_reg_1", "$attBn% উপস্থিতি নিয়ে অত্যন্ত নিয়মিত ও সময়ানুবর্তী। শ্রেণি-কার্যক্রমে ধারাবাহিক উপস্থিতি ভালো ফলাফলে সহায়তা করেছে।", CommentCategory.ATTENDANCE, "নিয়মিত উপস্থিতি", 90)
-                    addOpt("gen_att_reg_2", "বিদ্যালয়ে প্রায় শতভাগ উপস্থিতি ও সময়ের প্রতি নিষ্ঠা প্রশংসনীয়। নিয়মানুবর্তিতার এই চর্চা অব্যাহত থাকুক।", CommentCategory.ATTENDANCE, "সময়ানুবর্তিতা", 85)
+                att >= 85.0 -> {
+                    addOpt("gen_att_reg_1", "উপস্থিতি নিয়মিত ($attBn%)। শ্রেণি-কার্যক্রমে নিয়মিত অংশগ্রহণ প্রশংসনীয়।", CommentCategory.ATTENDANCE, "নিয়মিত (৮৫%+)", 92)
+                    addOpt("gen_att_reg_2", "বিদ্যালয়ে নিয়মিত ও সময়মতো উপস্থিত ছিল; এই ধারা অব্যাহত থাকুক।", CommentCategory.ATTENDANCE, "সময়ানুবর্তিতা", 86)
                 }
-                att >= 75.0 -> {
-                    addOpt("gen_att_mod_1", "উপস্থিতি মোটামুটি ভালো ($attBn%), তবে ${bn(absent.toString())} দিন অনুপস্থিত ছিল। শতভাগ উপস্থিত থাকলে আরও ভালো করবে।", CommentCategory.ATTENDANCE, "উপস্থিতি উন্নতি", 88)
-                    if (att < 85.0) {
-                        addOpt("gen_att_below_85", "উপস্থিতি $attBn%; পরবর্তী শ্রেণিতে উত্তীর্ণের ন্যূনতম ৮৫% মানদণ্ড পূরণে বিদ্যালয়ে নিয়মিত উপস্থিত থাকা জরুরি।", CommentCategory.ATTENDANCE, "৮৫% উপস্থিতি শর্ত", 89)
-                    }
-                    addOpt("gen_att_mod_2", "মাঝে মাঝে অনুপস্থিতির কারণে পাঠের ধারাবাহিকতা ব্যাহত হয়েছে। প্রতি কার্যদিবসে বিদ্যালয়ে আসা জরুরি।", CommentCategory.ATTENDANCE, "নিয়মিত থাকার পরামর্শ", 84)
+                att >= 80.0 -> {
+                    addOpt("gen_att_caution_1", "উপস্থিতি সতর্কতামূলক ($attBn%, অনুপস্থিত ${bn(absent.toString())} দিন); নিয়মিত উপস্থিত থাকলে আরও ভালো করবে।", CommentCategory.ATTENDANCE, "সতর্কতামূলক (৮০-৮৪%)", 92)
+                    addOpt("gen_att_caution_2", "উপস্থিতি ৮৫%-এর নিচে; শ্রেণিতে নিয়মিত উপস্থিত থাকা জরুরি।", CommentCategory.ATTENDANCE, "৮৫% মানদণ্ড", 88)
+                }
+                att >= 70.0 -> {
+                    addOpt("gen_att_risky_1", "উপস্থিতি ঝুঁকিপূর্ণ ($attBn%, অনুপস্থিত ${bn(absent.toString())} দিন); পাঠের ধারাবাহিকতা রক্ষায় নিয়মিত আসা জরুরি।", CommentCategory.ATTENDANCE, "ঝুঁকিপূর্ণ (৭০-৭৯%)", 93)
+                    addOpt("gen_att_risky_2", "উপস্থিতি ঝুঁকিপূর্ণ স্তরে রয়েছে; অভিভাবকের বিশেষ দৃষ্টি ও নিয়মিত উপস্থিতি কাম্য।", CommentCategory.ATTENDANCE, "উপস্থিতি তাগিদ", 89)
                 }
                 else -> {
-                    addOpt("gen_att_low_1", "উপস্থিতি মাত্র $attBn% যা অত্যন্ত কম। পাঠের ধারাবাহিকতা রক্ষায় অভিভাবকের বিশেষ উদ্যোগে নিয়মিত উপস্থিতি কাম্য।", CommentCategory.ATTENDANCE, "অনিয়মিত উপস্থিতি", 93)
-                    addOpt("gen_att_low_2", "অতিরিক্ত অনুপস্থিতির (${bn(absent.toString())} দিন) কারণে শিখন ঘাটতি তৈরি হয়েছে। নিয়মিত বিদ্যালয়ে উপস্থিত থাকা আবশ্যক।", CommentCategory.ATTENDANCE, "উপস্থিতি তাগিদ", 90)
+                    addOpt("gen_att_critical_1", "উপস্থিতি বিপজ্জনক স্তরে ($attBn%, অনুপস্থিত ${bn(absent.toString())} দিন); জরুরি ভিত্তিতে নিয়মিত উপস্থিতি নিশ্চিত করা আবশ্যক।", CommentCategory.ATTENDANCE, "বিপজ্জনক স্তর (<৭০%)", 94)
+                    addOpt("gen_att_critical_2", "অতিরিক্ত অনুপস্থিতির কারণে পাঠ্যবিষয়ে ঘাটতি তৈরি হয়েছে; প্রতিদিন বিদ্যালয়ে উপস্থিতি একান্ত জরুরি।", CommentCategory.ATTENDANCE, "জরুরি সতর্কতা", 90)
                 }
             }
         }
 
         // ------------------------------------------------------------------
-        // 5. TRAITS & CHARACTER (গুণাবলি: সক্রিয়তা, শৃঙ্খলা, আচরণ)
+        // 5. TRAITS & CHARACTER (ক = উত্তম, খ = সন্তোষজনক, গ = উন্নতি প্রয়োজন; গড় + ভালো/দুর্বল দিক)
         // ------------------------------------------------------------------
         if (a.hasTraits) {
             val weakNames = listOfNotNull(
@@ -1037,31 +1090,36 @@ object CommentGenerator {
                 if (a.discRating == "ক") "শৃঙ্খলা" else null,
                 if (a.condRating == "ক") "আচরণ" else null
             )
-            val moderateNames = listOfNotNull(
+            val satNames = listOfNotNull(
                 if (a.actRating == "খ") "সক্রিয়তা" else null,
                 if (a.discRating == "খ") "শৃঙ্খলা" else null,
                 if (a.condRating == "খ") "আচরণ" else null
             )
 
+            // Good + Weak side breakdown option
+            val detailTraitText = buildTraitSentence(a, preferAverage = false, compact = false)
+            if (detailTraitText.isNotBlank()) {
+                addOpt("gen_tr_detail", detailTraitText, CommentCategory.TRAITS, "ভালো ও দুর্বল দিক", 92)
+            }
+            // Averaged trait summary option
+            val avgTraitText = buildTraitSentence(a, preferAverage = true, compact = true)
+            if (avgTraitText.isNotBlank() && avgTraitText != detailTraitText) {
+                addOpt("gen_tr_avg", avgTraitText, CommentCategory.TRAITS, "গড় গুণাবলি", 90)
+            }
+
             when {
                 weakNames.isNotEmpty() -> {
-                    val weakLbl = weakNames.joinToString(" ও ")
-                    addOpt("gen_tr_weak_1", "শ্রেণিকক্ষে $weakLbl-এ বিশেষ উন্নতি প্রয়োজন। শিক্ষকের নির্দেশনা অনুসরণ ও ভালো অভ্যাসের চর্চা বাড়াতে হবে।", CommentCategory.TRAITS, "গুণাবলি নির্দেশনা", 91)
-                    if (goodNames.isNotEmpty()) {
-                        addOpt("gen_tr_mixed", "${goodNames.joinToString(" ও ")} প্রশংসনীয় হলেও $weakLbl-এ আরেকটু যত্নবান হলে সার্বিকভাবে আরও উজ্জ্বল করবে।", CommentCategory.TRAITS, "মিশ্র মূল্যায়ন", 89)
-                    }
+                    val weakLbl = joinLocativeNames(weakNames)
+                    addOpt("gen_tr_weak_1", "$weakLbl উন্নতি প্রয়োজন; শিক্ষকের নির্দেশনা ও ভালো অভ্যাসের চর্চা বাড়াতে হবে।", CommentCategory.TRAITS, "গুণাবলি নির্দেশনা", 89)
                 }
                 goodNames.size == 3 -> {
-                    addOpt("gen_tr_all_k_1", "সক্রিয়তা, শৃঙ্খলা ও আচরণে আদর্শ শিক্ষার্থী। সহপাঠীদের প্রতি সহযোগিতাপূর্ণ মনোভাব সবার জন্য অনুকরণীয়।", CommentCategory.TRAITS, "আদর্শ গুণাবলি", 91)
-                    addOpt("gen_tr_all_k_2", "ভদ্র, বিনয়ী ও দলগত কাজে অত্যন্ত প্রাণবন্ত। পরিচ্ছন্নতা ও নিয়ম-শৃঙ্খলার চর্চা অত্যন্ত প্রশংসনীয়।", CommentCategory.TRAITS, "ব্যবহারিক উৎকর্ষ", 86)
+                    addOpt("gen_tr_all_k_1", "সক্রিয়তা, শৃঙ্খলা ও আচরণে উত্তম। সহপাঠীদের প্রতি সহযোগিতামূলক মনোভাব প্রশংসনীয়।", CommentCategory.TRAITS, "উত্তম গুণাবলি", 91)
                 }
-                goodNames.isNotEmpty() -> {
-                    val gLbl = goodNames.joinToString(" ও ")
-                    val modHint = if (moderateNames.isNotEmpty()) " এবং ${moderateNames.joinToString(" ও ")}-এ আরও সক্রিয়তা" else ""
-                    addOpt("gen_tr_some_k", "$gLbl গুণে প্রশংসনীয়$modHint কাম্য। শ্রেণিকাজে স্বতঃস্ফূর্ত অংশগ্রহণ আরও বাড়াতে উৎসাহিত করা হলো।", CommentCategory.TRAITS, "গুণাবলি প্রশংসা", 88)
+                goodNames.isNotEmpty() && satNames.isNotEmpty() -> {
+                    addOpt("gen_tr_some_k", "${joinNames(goodNames)} উত্তম এবং ${joinNames(satNames)} সন্তোষজনক।", CommentCategory.TRAITS, "গুণাবলি বিশ্লেষণ", 88)
                 }
                 else -> {
-                    addOpt("gen_tr_sat_1", "গুণাবলিতে সন্তোষজনক; ভদ্র ও শান্ত স্বভাবের। দলগত আলোচনা ও সহপাঠক্রমিক কাজে আরও সক্রিয় হলে চমৎকার করবে।", CommentCategory.TRAITS, "সক্রিয়তা উৎসাহ", 85)
+                    addOpt("gen_tr_sat_1", "গুণাবলিতে সন্তোষজনক; শ্রেণি কার্যক্রমে আরও সক্রিয় হলে চমৎকার করবে।", CommentCategory.TRAITS, "সন্তোষজনক", 86)
                 }
             }
         }
@@ -1075,19 +1133,7 @@ object CommentGenerator {
         addOpt("gen_enc_4", "বিদ্যালয়ের পাঠ ঘরে নিয়মিত পুনরাবৃত্তি করলে আত্মবিশ্বাস বাড়বে এবং আগামী প্রান্তিকে আরও ভালো অর্জন করবে।", CommentCategory.ENCOURAGEMENT, "আত্মবিশ্বাস বৃদ্ধি", 78)
         addOpt("gen_enc_5", "মনোবল দৃঢ় রেখে নিয়মিত চর্চা চালিয়ে গেলে এবং অভিভাবকের সার্বক্ষণিক উৎসাহ পেলে অবশ্যই কাঙ্ক্ষিত মান অর্জন করবে।", CommentCategory.ENCOURAGEMENT, "অভিভাবক-সহযোগিতা", 79)
 
-        return out.distinctBy { it.text }
-    }
-
-    private fun subjectStrengthPhrase(se: SubjectEval): String = when (se.sub.key) {
-        "BAN" -> "বাংলায় পঠন, বানান ও বোধগম্যতায় চমৎকার দক্ষতা দেখিয়েছে"
-        "ENG" -> "ইংরেজি পঠন ও শব্দভাণ্ডারে প্রশংসনীয় দক্ষতা অর্জন করেছে"
-        "MATH" -> "গণিতের হিসাব ও সমস্যা সমাধানে প্রখর দক্ষতা দেখিয়েছে"
-        "SCI", "SOC" -> "বিজ্ঞানের মূল ধারণা ও পর্যবেক্ষণে চমৎকার আগ্রহ দেখিয়েছে"
-        "BGW" -> "বাংলাদেশ ও বিশ্বপরিচয়ের পাঠ্যজ্ঞান ও অনুধাবনে দক্ষতা দেখিয়েছে"
-        "REL" -> "${se.shortName} বিষয়ে সুন্দর জ্ঞান ও নৈতিক বোধ প্রদর্শন করেছে"
-        "PE" -> "শারীরিক শিক্ষা ও স্বাস্থ্যসচেতনতায় সক্রিয় অংশগ্রহণ দেখিয়েছে"
-        "ART" -> "শিল্পকলায় সৃজনশীলতা ও নান্দনিক রুচির পরিচয় দিয়েছে"
-        else -> "${se.shortName} বিষয়ে বিশেষ পারদর্শিতা দেখিয়েছে"
+        return out.distinctBy { it.category to it.text }
     }
 
     private fun subjectActionPhrase(se: SubjectEval): String = when (se.sub.key) {

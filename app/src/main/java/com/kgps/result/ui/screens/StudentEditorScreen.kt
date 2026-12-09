@@ -203,7 +203,7 @@ fun StudentEditorScreen(
     var expandedSubKey by remember { mutableStateOf<String?>(null) }
     var expandedTraitsTerm by remember { mutableStateOf<Int?>(null) }
 
-    LaunchedEffect(s.m, s.x, permissions.canEditAttendance, manuallyLockedTerms) {
+    LaunchedEffect(s.m, s.x, permissions.canEditAttendance, manuallyLockedTerms, settings.resultRules) {
         if (!permissions.canEditAttendance) return@LaunchedEffect
         var updatedX: MutableMap<String, String>? = null
         var updatedAuto: MutableMap<Int, String>? = null
