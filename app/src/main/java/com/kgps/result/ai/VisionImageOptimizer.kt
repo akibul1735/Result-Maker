@@ -124,10 +124,11 @@ data class PreparedVisionImage(
 object VisionImageOptimizer {
 
     private const val TARGET_MAX_LONGEST_PX = 2048
-    private const val FALLBACK_MAX_LONGEST_PX = 1600
-    private const val SOFT_MAX_BYTES = 450_000
-    private const val HARD_MAX_BYTES = 650_000
-    private const val RESCALE_TRIGGER_BYTES = 750_000
+    private const val UPLOAD_MAX_LONGEST_PX = 1536
+    private const val UPLOAD_FALLBACK_MAX_LONGEST_PX = 1280
+    private const val UPLOAD_SOFT_MAX_BYTES = 240_000
+    private const val UPLOAD_HARD_MAX_BYTES = 320_000
+    private const val UPLOAD_RESCALE_TRIGGER_BYTES = 360_000
 
     /**
      * গ্যালারি, ফটো-পিকার বা ক্যামেরা URI থেকে নিরাপদে Bitmap ডিকোড করে:
@@ -2248,7 +2249,7 @@ object VisionImageOptimizer {
                 filterMode = filterMode
             )
         }
-        var working = scaleDownIfNeeded(src, TARGET_MAX_LONGEST_PX)
+        var working = scaleDownIfNeeded(src, UPLOAD_MAX_LONGEST_PX)
         if (filterMode != VisionFilterMode.ORIGINAL) {
             val filtered = enhanceDocumentBitmap(
                 src = working,
@@ -2260,25 +2261,29 @@ object VisionImageOptimizer {
             working = filtered
         }
 
-        var usedQuality = 88
+        var usedQuality = 78
         var jpegBytes = compressJpeg(working, usedQuality)
 
-        if (jpegBytes.size > SOFT_MAX_BYTES) {
-            usedQuality = 84
+        if (jpegBytes.size > UPLOAD_SOFT_MAX_BYTES) {
+            usedQuality = 72
             jpegBytes = compressJpeg(working, usedQuality)
         }
-        if (jpegBytes.size > HARD_MAX_BYTES) {
-            usedQuality = 80
+        if (jpegBytes.size > UPLOAD_HARD_MAX_BYTES) {
+            usedQuality = 66
             jpegBytes = compressJpeg(working, usedQuality)
         }
-        if (jpegBytes.size > RESCALE_TRIGGER_BYTES) {
-            val rescaled = scaleDownIfNeeded(working, FALLBACK_MAX_LONGEST_PX)
+        if (jpegBytes.size > UPLOAD_RESCALE_TRIGGER_BYTES) {
+            val rescaled = scaleDownIfNeeded(working, UPLOAD_FALLBACK_MAX_LONGEST_PX)
             if (working !== src && working !== rescaled && !working.isRecycled) {
                 working.recycle()
             }
             working = rescaled
-            usedQuality = 84
+            usedQuality = 74
             jpegBytes = compressJpeg(working, usedQuality)
+            if (jpegBytes.size > UPLOAD_HARD_MAX_BYTES) {
+                usedQuality = 66
+                jpegBytes = compressJpeg(working, usedQuality)
+            }
         }
 
         val shaHex = if (encodeBase64) {
