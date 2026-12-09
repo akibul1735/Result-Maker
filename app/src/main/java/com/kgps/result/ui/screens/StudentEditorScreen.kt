@@ -22,6 +22,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
+import androidx.compose.material.icons.rounded.AddAPhoto
 import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ContactPhone
@@ -35,6 +36,7 @@ import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -72,6 +74,7 @@ import com.kgps.result.ResultRulesEngine
 import com.kgps.result.Settings
 import com.kgps.result.Student
 import com.kgps.result.StudentAuditHelper
+import com.kgps.result.StudentProfileHelper
 import com.kgps.result.TeacherRemarkEngine
 import com.kgps.result.X_KEY_ADMISSION_DATE
 import com.kgps.result.X_KEY_SPECIAL_NEEDS
@@ -92,6 +95,7 @@ import com.kgps.result.hasTerm
 import com.kgps.result.isAbsentXKey
 import com.kgps.result.isCompAbsent
 import com.kgps.result.isSpecialNeeds
+import com.kgps.result.isStudentProfileXKey
 import com.kgps.result.isSubFullyAbsent
 import com.kgps.result.isSystemAuditXKey
 import com.kgps.result.mk
@@ -100,6 +104,8 @@ import com.kgps.result.termNameBn
 import com.kgps.result.total
 import com.kgps.result.ui.components.BiometricDeleteConfirmDialog
 import com.kgps.result.ui.components.InlineTeacherRemarkSection
+import com.kgps.result.ui.components.StudentPhotoAvatar
+import com.kgps.result.ui.components.StudentPhotoManagerDialog
 import com.kgps.result.ui.components.TreeBranchItem
 import com.kgps.result.ui.components.TreeGroupCard
 import com.kgps.result.ui.theme.AmberBg
@@ -184,6 +190,7 @@ fun StudentEditorScreen(
     }
     var tab by remember(initialStudent.id) { mutableStateOf(defaultTab) }
     var askDelete by remember { mutableStateOf(false) }
+    var showPhotoDialog by remember(initialStudent.id) { mutableStateOf(false) }
 
     val canEditAnything = permissions.canManageStudents ||
         permissions.canEditAttendance ||
@@ -364,6 +371,54 @@ fun StudentEditorScreen(
                         ) {
                             TreeBranchItem(isLast = true) {
                                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Surface(
+                                        color = TealSoft.copy(alpha = 0.45f),
+                                        border = BorderStroke(1.dp, TealContainer),
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            StudentPhotoAvatar(
+                                                studentId = s.id,
+                                                studentName = s.name,
+                                                size = 56.dp,
+                                                cornerRadius = 12.dp,
+                                                onClick = { showPhotoDialog = true },
+                                                modifier = Modifier.testTag("editor_student_photo_avatar")
+                                            )
+                                            Column(Modifier.weight(1f)) {
+                                                Text(
+                                                    text = "শিক্ষার্থীর ছবি",
+                                                    fontSize = 12.5.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = SlateText
+                                                )
+                                                Text(
+                                                    text = "ক্যামেরা বা গ্যালারি থেকে পাসপোর্ট ছবি যোগ/পরিবর্তন করুন",
+                                                    fontSize = 10.5.sp,
+                                                    color = SlateMuted
+                                                )
+                                            }
+                                            if (canEditProfile) {
+                                                OutlinedButton(
+                                                    onClick = { showPhotoDialog = true },
+                                                    shape = RoundedCornerShape(8.dp),
+                                                    border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.55f)),
+                                                    modifier = Modifier.testTag("editor_change_photo_btn")
+                                                ) {
+                                                    Icon(Icons.Rounded.AddAPhoto, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(16.dp))
+                                                    Spacer(Modifier.size(4.dp))
+                                                    Text("ছবি", fontSize = 11.5.sp, color = TealPrimary, fontWeight = FontWeight.SemiBold)
+                                                }
+                                            }
+                                        }
+                                    }
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         Box(Modifier.weight(1.7f)) {
                                             EditorTextField("শিক্ষার্থীর নাম", s.name, enabled = canEditProfile) {
@@ -381,6 +436,13 @@ fun StudentEditorScreen(
                                                 s = s.copy(roll = if (s.cls <= 0) 0 else parsed.coerceIn(0, 9999))
                                             }
                                         }
+                                    }
+                                    EditorTextField(
+                                        label = "জন্মতারিখ (যেমন: ১৫/০৩/২০১৯)",
+                                        value = StudentProfileHelper.resolveDob(s, settings),
+                                        enabled = canEditProfile
+                                    ) {
+                                        s = StudentProfileHelper.withDob(s, settings, it)
                                     }
                                     Text("শ্রেণি", style = MaterialTheme.typography.labelMedium, color = SlateMuted)
                                     Row(
@@ -499,9 +561,19 @@ fun StudentEditorScreen(
                             }
                         }
 
+                        val guardianSummary = buildString {
+                            val f = StudentProfileHelper.resolveFatherName(s, settings)
+                            val m = StudentProfileHelper.resolveMotherName(s, settings)
+                            if (f.isNotBlank()) append("পিতা: $f")
+                            if (m.isNotBlank()) {
+                                if (isNotEmpty()) append(" · ")
+                                append("মাতা: $m")
+                            }
+                            if (isEmpty()) append("পিতা, মাতা, মোবাইল ও ইমেইল")
+                        }
                         TreeGroupCard(
-                            title = "অভিভাবক ও যোগাযোগ",
-                            subtitle = s.guardian.ifBlank { "অভিভাবকের নাম ও মোবাইল নম্বর" },
+                            title = "পিতা-মাতা ও যোগাযোগ",
+                            subtitle = guardianSummary,
                             badgeText = s.mobile.takeIf { it.isNotBlank() },
                             icon = Icons.Rounded.ContactPhone,
                             expanded = infoExpandedGroup == "guardian",
@@ -511,7 +583,21 @@ fun StudentEditorScreen(
                             TreeBranchItem(isLast = true) {
                                 Column {
                                     EditorTextField("পিতা / অভিভাবকের নাম", s.guardian, enabled = canEditProfile) { s = s.copy(guardian = it) }
+                                    EditorTextField(
+                                        label = "মাতার নাম",
+                                        value = StudentProfileHelper.resolveMotherName(s, settings),
+                                        enabled = canEditProfile
+                                    ) {
+                                        s = StudentProfileHelper.withMotherName(s, settings, it)
+                                    }
                                     EditorTextField("মোবাইল নম্বর", s.mobile, number = true, enabled = canEditProfile) { s = s.copy(mobile = it) }
+                                    EditorTextField(
+                                        label = "ইমেইল (ঐচ্ছিক)",
+                                        value = StudentProfileHelper.resolveEmail(s, settings),
+                                        enabled = canEditProfile
+                                    ) {
+                                        s = StudentProfileHelper.withEmail(s, settings, it)
+                                    }
                                 }
                             }
                         }
@@ -524,6 +610,7 @@ fun StudentEditorScreen(
                                     k !in registeredCustomKeys &&
                                     k !in textKeySet &&
                                     k != X_KEY_SPECIAL_NEEDS &&
+                                    !isStudentProfileXKey(k) &&
                                     !isSystemAuditXKey(k) &&
                                     !isAbsentXKey(k)
                             }
@@ -1012,6 +1099,16 @@ fun StudentEditorScreen(
                 }
             }
         }
+    }
+
+    if (showPhotoDialog) {
+        StudentPhotoManagerDialog(
+            studentId = s.id,
+            studentName = s.name,
+            canEditPhoto = permissions.canManageStudents,
+            onDismiss = { showPhotoDialog = false },
+            onMessage = onShowMessage
+        )
     }
 
     if (askDelete) {

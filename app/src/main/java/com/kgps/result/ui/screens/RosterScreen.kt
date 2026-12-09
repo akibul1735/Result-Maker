@@ -40,11 +40,13 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Badge
+import androidx.compose.material.icons.rounded.Cake
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.EditNote
+import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.FormatListNumbered
 import androidx.compose.material.icons.rounded.Info
@@ -52,6 +54,7 @@ import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PersonOutline
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Search
@@ -82,6 +85,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -94,6 +98,7 @@ import com.kgps.result.ResultRulesEngine
 import com.kgps.result.Settings
 import com.kgps.result.Student
 import com.kgps.result.StudentAuditHelper
+import com.kgps.result.StudentProfileHelper
 import com.kgps.result.activeClassIds
 import com.kgps.result.bn
 import com.kgps.result.classNameBn
@@ -110,8 +115,16 @@ import com.kgps.result.termNameBn
 import com.kgps.result.total
 import com.kgps.result.ui.components.BiometricDeleteConfirmDialog
 import com.kgps.result.ui.components.FloatingGroupStickyBar
+import com.kgps.result.ui.components.ReligionEmblemBadge
+import com.kgps.result.ui.components.SpecialNeedsBadge
+import com.kgps.result.ui.components.StudentPhotoAvatar
+import com.kgps.result.ui.components.StudentPhotoManagerDialog
 import com.kgps.result.ui.components.TreeBranchItem
 import com.kgps.result.ui.components.TreeGroupCard
+import com.kgps.result.ui.components.WhatsAppBubbleIcon
+import com.kgps.result.ui.components.launchStudentDial
+import com.kgps.result.ui.components.launchStudentEmail
+import com.kgps.result.ui.components.launchStudentWhatsApp
 import com.kgps.result.ui.theme.AmberBg
 import com.kgps.result.ui.theme.AmberNotice
 import com.kgps.result.ui.theme.EmeraldGrade
@@ -151,7 +164,8 @@ fun RosterScreen(
     onOpenBirthCertScan: (() -> Unit)? = null,
     onOpenCsvImport: (() -> Unit)? = null,
     onOpenBasicImport: (() -> Unit)? = null,
-    onBatchEdit: (() -> Unit)? = null
+    onBatchEdit: (() -> Unit)? = null,
+    onShowMessage: (String) -> Unit = {}
 ) {
     val availableClassIds = remember(settings.customClasses) { activeClassIds(settings) }
     val visibleClasses = remember(permissions, availableClassIds) {
@@ -170,6 +184,7 @@ fun RosterScreen(
     }
     var expandedStudentIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var pendingDeleteStudent by remember { mutableStateOf<Student?>(null) }
+    var photoTargetStudent by remember { mutableStateOf<Student?>(null) }
     var rollManagerTargetClass by remember { mutableStateOf<Int?>(null) }
 
     val listState = rememberLazyListState()
@@ -185,15 +200,19 @@ fun RosterScreen(
                 .sortedWith(compareBy<Student> { it.roll <= 0 }.thenBy { it.roll }.thenBy { it.name })
         }
     }
-    val matchingByClass = remember(studentsByClass, q, qDigits) {
+    val matchingByClass = remember(studentsByClass, settings, q, qDigits) {
         studentsByClass.mapValues { (_, list) ->
             if (q.isEmpty()) list
             else list.filter {
                 val rollStr = if (it.roll <= 0) "" else it.roll.toString()
+                val prof = StudentProfileHelper.resolveProfile(it, settings)
                 it.name.lowercase().contains(q) ||
                     (qDigits.isNotEmpty() && rollStr.isNotEmpty() && rollStr.contains(qDigits)) ||
                     (rollStr.isNotEmpty() && bn(rollStr).contains(q)) ||
-                    it.guardian.lowercase().contains(q) ||
+                    prof.fatherName.lowercase().contains(q) ||
+                    prof.motherName.lowercase().contains(q) ||
+                    prof.dob.lowercase().contains(q) ||
+                    prof.email.lowercase().contains(q) ||
                     it.mobile.lowercase().contains(q) ||
                     it.village.lowercase().contains(q)
             }
@@ -560,11 +579,13 @@ fun RosterScreen(
                                                 expandedStudentIds + s.id
                                             }
                                         },
+                                        onOpenPhoto = { photoTargetStudent = s },
                                         onOpenEditor = { onOpenStudent(s) },
                                         onPreview = onPreviewStudent?.let { cb -> { cb(s) } },
                                         onRequestDelete = onDeleteStudent?.let {
                                             { pendingDeleteStudent = s }
-                                        }
+                                        },
+                                        onShowMessage = onShowMessage
                                     )
                                 }
                             }
@@ -638,6 +659,17 @@ fun RosterScreen(
             }
         )
     }
+
+    photoTargetStudent?.let { target ->
+        val canEditPhoto = permissions.canManageStudents && permissions.canAccessClass(target.cls)
+        StudentPhotoManagerDialog(
+            studentId = target.id,
+            studentName = target.name,
+            canEditPhoto = canEditPhoto,
+            onDismiss = { photoTargetStudent = null },
+            onMessage = onShowMessage
+        )
+    }
 }
 
 @Composable
@@ -650,13 +682,19 @@ private fun StudentDeckCard(
     canManage: Boolean,
     canExportPdf: Boolean,
     onToggleExpand: () -> Unit,
+    onOpenPhoto: () -> Unit,
     onOpenEditor: () -> Unit,
     onPreview: (() -> Unit)?,
-    onRequestDelete: (() -> Unit)?
+    onRequestDelete: (() -> Unit)?,
+    onShowMessage: (String) -> Unit
 ) {
+    val context = LocalContext.current
     val eval = ranked?.eval
     val hasData = eval?.hasAnyData == true
     val hasFail = eval != null && eval.hasAnyData && !eval.allSubjectsPassed
+    val profile = remember(student, settings) {
+        StudentProfileHelper.resolveProfile(student, settings)
+    }
     val accentColor = when {
         !hasData -> SlateOutline
         !eval!!.isPromoted || hasFail -> RoseDanger
@@ -714,79 +752,85 @@ private fun StudentDeckCard(
                     .padding(horizontal = 10.dp, vertical = 9.dp),
                 verticalArrangement = Arrangement.spacedBy(7.dp)
             ) {
-                // 1. Upfront Header: Roll badge + Name + Religion + Grade/Merit pill
+                // 1. Profile Header: Photo + Name + Grade/Result Pill + Roll/Religion/Special/Merit + DOB
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.spacedBy(9.dp)
                 ) {
-                    Surface(
-                        color = if (hasData) TealContainer else SlateSurfaceVariant,
-                        shape = RoundedCornerShape(8.dp)
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Text(
-                                text = if (student.roll <= 0) "রোলহীন" else "রোল",
-                                fontSize = 8.5.sp,
-                                color = if (hasData) TealDark else SlateMuted,
-                                fontWeight = FontWeight.Medium
-                            )
-                            Text(
-                                text = if (student.roll <= 0) "—" else bn(student.roll.toString().padStart(2, '0')),
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 13.5.sp,
-                                color = if (hasData) TealDark else SlateText
-                            )
-                        }
-                    }
+                    StudentPhotoAvatar(
+                        studentId = student.id,
+                        studentName = student.name,
+                        size = 56.dp,
+                        cornerRadius = 11.dp,
+                        onClick = onOpenPhoto,
+                        modifier = Modifier.testTag("student_card_photo_${student.id}")
+                    )
 
                     Column(
                         modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Text(
-                            text = student.name.ifBlank { "(নাম নেই)" },
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 14.sp,
-                            color = SlateText,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
                         Row(
+                            modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
+                            Text(
+                                text = student.name.ifBlank { "(নাম নেই)" },
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.5.sp,
+                                color = SlateText,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+
+                            Surface(
+                                color = gradeBg,
+                                border = BorderStroke(0.8.dp, gradeFg.copy(alpha = 0.35f)),
+                                shape = RoundedCornerShape(7.dp)
+                            ) {
+                                Text(
+                                    text = if (hasData) {
+                                        "${eval!!.grade} · ${fmt(eval.pct)}%"
+                                    } else {
+                                        "নম্বর নেই"
+                                    },
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = gradeFg,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+                                    maxLines = 1
+                                )
+                            }
+                        }
+
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Surface(
+                                color = if (hasData) TealContainer else SlateSurfaceVariant,
+                                shape = RoundedCornerShape(6.dp)
+                            ) {
+                                Text(
+                                    text = if (student.roll <= 0) "রোলহীন" else "রোল ${bn(student.roll.toString().padStart(2, '0'))}",
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (hasData) TealDark else SlateText,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
+
                             if (student.religion.isNotBlank()) {
-                                Surface(
-                                    color = Color.White,
-                                    border = BorderStroke(0.8.dp, SlateOutline),
-                                    shape = RoundedCornerShape(5.dp)
-                                ) {
-                                    Text(
-                                        text = student.religion,
-                                        fontSize = 9.5.sp,
-                                        color = SlateMuted,
-                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
-                                    )
-                                }
+                                ReligionEmblemBadge(religion = student.religion, compact = true)
                             }
-                            if (student.isSpecialNeeds && settings.resultRules.specialNeedsRuleEnabled) {
-                                Surface(
-                                    color = AmberBg,
-                                    shape = RoundedCornerShape(5.dp)
-                                ) {
-                                    Text(
-                                        text = "বিশেষ",
-                                        fontSize = 9.5.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = AmberNotice,
-                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
-                                    )
-                                }
+
+                            if (student.isSpecialNeeds) {
+                                SpecialNeedsBadge(compact = true)
                             }
+
                             if (ranked != null && ranked.rank > 0) {
                                 val rankText = if (ranked.isJointRank) {
                                     "যৌথ ${ordinalBn(ranked.rank)}"
@@ -795,167 +839,192 @@ private fun StudentDeckCard(
                                 }
                                 Surface(
                                     color = TealSoft,
-                                    shape = RoundedCornerShape(5.dp)
+                                    shape = RoundedCornerShape(6.dp)
                                 ) {
                                     Text(
                                         text = rankText,
                                         fontSize = 9.5.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = TealDark,
-                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
                                     )
                                 }
                             }
                         }
-                    }
 
-                    // Grade + Percentage badge upfront
-                    Surface(
-                        color = gradeBg,
-                        border = BorderStroke(0.8.dp, gradeFg.copy(alpha = 0.35f)),
-                        shape = RoundedCornerShape(8.dp)
-                    ) {
-                        Text(
-                            text = if (hasData) {
-                                "${eval!!.grade} · ${fmt(eval.pct)}%"
-                            } else {
-                                "নম্বর নেই"
-                            },
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = gradeFg,
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
-                            maxLines = 1
-                        )
-                    }
-                }
-
-                // 2. Upfront Essential Deck Strip (Result, Attendance, Guardian/Mobile)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    DeckMetricChip(
-                        label = "গড় ও ফলাফল",
-                        value = if (hasData) {
-                            "${fmt(eval!!.obtainedAvgTotal)}/${fmt(eval.maxTotal)}"
-                        } else {
-                            "—"
-                        },
-                        status = when {
-                            !hasData -> "তথ্য বাকি"
-                            eval!!.failedSubjectKeys.isNotEmpty() -> "${bn(eval.failedSubjectKeys.size.toString())}টি ফেল"
-                            eval.isPromoted -> "উত্তীর্ণ"
-                            else -> "পর্যালোচনা"
-                        },
-                        statusColor = when {
-                            !hasData -> SlateMuted
-                            eval!!.failedSubjectKeys.isNotEmpty() -> RoseDanger
-                            eval.isPromoted -> EmeraldGrade
-                            else -> AmberNotice
-                        },
-                        modifier = Modifier.weight(1f)
-                    )
-
-                    val attPct = eval?.attendancePct
-                    DeckMetricChip(
-                        label = "উপস্থিতি",
-                        value = if (attPct != null) "${fmt(attPct)}%" else "—",
-                        status = if (eval != null && eval.activeTerms.isNotEmpty()) {
-                            "${bn(eval.activeTerms.size.toString())} প্রান্তিক"
-                        } else {
-                            "কোনো প্রান্তিক নেই"
-                        },
-                        statusColor = if (attPct != null && attPct < settings.resultRules.minAttendancePct && settings.resultRules.attendanceRuleEnabled) {
-                            AmberNotice
-                        } else {
-                            SlateMuted
-                        },
-                        modifier = Modifier.weight(0.85f)
-                    )
-                }
-
-                // 3. Upfront Guardian, Mobile & Location summary line
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(1.dp)
-                    ) {
-                        val guardianLabel = student.guardian.ifBlank { "অভিভাবকের নাম নেই" }
-                        val mobileLabel = student.mobile.takeIf { it.isNotBlank() }
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Text(
-                                text = "অভি: $guardianLabel",
-                                fontSize = 11.sp,
-                                color = SlateText,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false)
+                            Icon(
+                                imageVector = Icons.Rounded.Cake,
+                                contentDescription = "জন্মতারিখ",
+                                tint = SlateMuted,
+                                modifier = Modifier.size(12.dp)
                             )
-                            if (mobileLabel != null) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Call,
-                                    contentDescription = null,
-                                    tint = TealPrimary,
-                                    modifier = Modifier.size(11.dp)
-                                )
-                                Text(
-                                    text = bn(mobileLabel),
-                                    fontSize = 11.sp,
-                                    color = TealDark,
-                                    fontWeight = FontWeight.Medium,
-                                    maxLines = 1
-                                )
-                            }
-                        }
-                        val addr = listOf(student.village, student.union, student.upazila)
-                            .filter { it.isNotBlank() }
-                            .joinToString(", ")
-                        if (addr.isNotBlank()) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(3.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.LocationOn,
-                                    contentDescription = null,
-                                    tint = SlateMuted,
-                                    modifier = Modifier.size(11.dp)
-                                )
-                                Text(
-                                    text = addr,
-                                    fontSize = 10.5.sp,
-                                    color = SlateMuted,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
+                            Text(
+                                text = "জন্ম: ${if (profile.dob.isNotBlank()) bn(profile.dob) else "—"}",
+                                fontSize = 11.sp,
+                                color = if (profile.dob.isNotBlank()) SlateText else SlateMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
+                }
 
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                // 2. Compact 2-Column Info Box (Father, Mother, Village, Mobile, Email)
+                Surface(
+                    color = Color.White,
+                    border = BorderStroke(0.8.dp, SlateOutline),
+                    shape = RoundedCornerShape(9.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Text(
-                            text = if (expanded) "সংক্ষিপ্ত" else "বিস্তারিত",
-                            fontSize = 10.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = TealPrimary
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            CardInfoFieldItem(
+                                icon = Icons.Rounded.Person,
+                                label = "পিতা",
+                                value = profile.fatherName.ifBlank { "—" },
+                                iconTint = TealPrimary,
+                                modifier = Modifier.weight(1f)
+                            )
+                            CardInfoFieldItem(
+                                icon = Icons.Rounded.PersonOutline,
+                                label = "মাতা",
+                                value = profile.motherName.ifBlank { "—" },
+                                iconTint = IndigoOffice,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            CardInfoFieldItem(
+                                icon = Icons.Rounded.LocationOn,
+                                label = "গ্রাম",
+                                value = profile.village.ifBlank { "—" },
+                                iconTint = SlateMuted,
+                                modifier = Modifier.weight(1f)
+                            )
+                            CardInfoFieldItem(
+                                icon = Icons.Rounded.Call,
+                                label = "মোবাইল",
+                                value = if (profile.mobile.isNotBlank()) bn(profile.mobile) else "—",
+                                iconTint = if (profile.mobile.isNotBlank()) TealDark else SlateMuted,
+                                valueColor = if (profile.mobile.isNotBlank()) TealDark else SlateMuted,
+                                valueBold = profile.mobile.isNotBlank(),
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        if (profile.email.isNotBlank()) {
+                            CardInfoFieldItem(
+                                icon = Icons.Rounded.Email,
+                                label = "ইমেইল",
+                                value = profile.email,
+                                iconTint = SkyInfo,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
+                }
+
+                // 3. Direct Action Row: Call, Email, WhatsApp (All Info), Details Toggle
+                val shareMessage = remember(student, settings, eval, ranked) {
+                    StudentProfileHelper.buildStudentShareMessage(student, settings, eval, ranked)
+                }
+                val hasPhone = StudentProfileHelper.normalizeDialNumber(profile.mobile).isNotBlank()
+                val clsShort = if (student.cls <= 0) "অনির্ধারিত" else "${classShortBn(student.cls, settings)} শ্রেণি"
+                val emailSubject = "${student.name.ifBlank { "শিক্ষার্থী" }} ($clsShort) - শিক্ষার্থীর তথ্য"
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    DeckQuickActionTile(
+                        label = "কল",
+                        bg = if (hasPhone) TealSoft else SlateSurfaceVariant,
+                        borderColor = if (hasPhone) TealPrimary.copy(alpha = 0.35f) else SlateOutline,
+                        fgColor = if (hasPhone) TealDark else SlateMuted,
+                        testTag = "student_card_call_${student.id}",
+                        onClick = { launchStudentDial(context, profile.mobile, onShowMessage) },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Call,
+                            contentDescription = "কল করুন",
+                            tint = if (hasPhone) TealDark else SlateMuted,
+                            modifier = Modifier.size(16.dp)
                         )
+                    }
+
+                    DeckQuickActionTile(
+                        label = "ইমেইল",
+                        bg = SkySoft,
+                        borderColor = SkyInfo.copy(alpha = 0.35f),
+                        fgColor = SkyInfo,
+                        testTag = "student_card_email_${student.id}",
+                        onClick = {
+                            launchStudentEmail(
+                                context = context,
+                                email = profile.email,
+                                subject = emailSubject,
+                                body = shareMessage,
+                                onFeedback = onShowMessage
+                            )
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Email,
+                            contentDescription = "ইমেইল পাঠান",
+                            tint = SkyInfo,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+
+                    DeckQuickActionTile(
+                        label = "WhatsApp",
+                        bg = EmeraldSoft,
+                        borderColor = EmeraldGrade.copy(alpha = 0.40f),
+                        fgColor = EmeraldGrade,
+                        testTag = "student_card_whatsapp_${student.id}",
+                        onClick = {
+                            launchStudentWhatsApp(
+                                context = context,
+                                mobile = profile.mobile,
+                                message = shareMessage,
+                                onFeedback = onShowMessage
+                            )
+                        },
+                        modifier = Modifier.weight(1.1f)
+                    ) {
+                        WhatsAppBubbleIcon(tint = EmeraldGrade, size = 16.dp)
+                    }
+
+                    DeckQuickActionTile(
+                        label = if (expanded) "সংক্ষিপ্ত" else "বিস্তারিত",
+                        bg = if (expanded) TealPrimary else Color.White,
+                        borderColor = if (expanded) TealPrimary else TealPrimary.copy(alpha = 0.45f),
+                        fgColor = if (expanded) Color.White else TealPrimary,
+                        testTag = "student_card_details_${student.id}",
+                        onClick = onToggleExpand,
+                        modifier = Modifier.weight(1f)
+                    ) {
                         Icon(
                             imageVector = Icons.Rounded.KeyboardArrowDown,
                             contentDescription = if (expanded) "বিস্তারিত বন্ধ করুন" else "বিস্তারিত দেখুন",
-                            tint = TealPrimary,
+                            tint = if (expanded) Color.White else TealPrimary,
                             modifier = Modifier
-                                .size(18.dp)
+                                .size(17.dp)
                                 .rotate(chevronRotation)
                         )
                     }
@@ -985,50 +1054,73 @@ private fun StudentDeckCard(
 }
 
 @Composable
-private fun DeckMetricChip(
+private fun CardInfoFieldItem(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String,
     value: String,
-    status: String,
-    statusColor: Color,
+    iconTint: Color,
+    valueColor: Color = SlateText,
+    valueBold: Boolean = false,
     modifier: Modifier = Modifier
 ) {
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = iconTint,
+            modifier = Modifier.size(12.dp)
+        )
+        Text(
+            text = "$label: $value",
+            fontSize = 11.sp,
+            fontWeight = if (valueBold) FontWeight.SemiBold else FontWeight.Normal,
+            color = valueColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun DeckQuickActionTile(
+    label: String,
+    bg: Color,
+    borderColor: Color,
+    fgColor: Color,
+    testTag: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    iconContent: @Composable () -> Unit
+) {
     Surface(
-        color = Color.White,
-        border = BorderStroke(0.8.dp, SlateOutline),
-        shape = RoundedCornerShape(8.dp),
+        onClick = onClick,
+        color = bg,
+        border = BorderStroke(0.9.dp, borderColor),
+        shape = RoundedCornerShape(9.dp),
         modifier = modifier
+            .heightIn(min = 48.dp)
+            .testTag(testTag)
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
-            verticalArrangement = Arrangement.spacedBy(1.dp)
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp, vertical = 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
+            iconContent()
             Text(
                 text = label,
-                fontSize = 9.5.sp,
-                color = SlateMuted,
-                maxLines = 1
+                fontSize = 10.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = fgColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = value,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = SlateText,
-                    maxLines = 1
-                )
-                Text(
-                    text = status,
-                    fontSize = 9.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = statusColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
         }
     }
 }

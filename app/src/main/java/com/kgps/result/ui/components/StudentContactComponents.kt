@@ -1,0 +1,670 @@
+package com.kgps.result.ui.components
+
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AccessibilityNew
+import androidx.compose.material.icons.rounded.CameraAlt
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.kgps.result.StudentPhotoStore
+import com.kgps.result.StudentProfileHelper
+import com.kgps.result.ai.VisionFilterMode
+import com.kgps.result.ai.VisionImageOptimizer
+import com.kgps.result.ui.theme.AmberBg
+import com.kgps.result.ui.theme.AmberBorder
+import com.kgps.result.ui.theme.AmberNotice
+import com.kgps.result.ui.theme.EmeraldGrade
+import com.kgps.result.ui.theme.EmeraldSoft
+import com.kgps.result.ui.theme.IndigoOffice
+import com.kgps.result.ui.theme.IndigoSoft
+import com.kgps.result.ui.theme.RoseDanger
+import com.kgps.result.ui.theme.SkyInfo
+import com.kgps.result.ui.theme.SkySoft
+import com.kgps.result.ui.theme.SlateMuted
+import com.kgps.result.ui.theme.SlateOutline
+import com.kgps.result.ui.theme.SlateSurfaceVariant
+import com.kgps.result.ui.theme.SlateText
+import com.kgps.result.ui.theme.TealContainer
+import com.kgps.result.ui.theme.TealDark
+import com.kgps.result.ui.theme.TealPrimary
+import com.kgps.result.ui.theme.TealSoft
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlin.math.cos
+import kotlin.math.sin
+
+// ---------- Contact & Share Intent Launchers ----------
+
+fun launchStudentDial(
+    context: Context,
+    mobile: String,
+    onFeedback: (String) -> Unit
+) {
+    val clean = StudentProfileHelper.normalizeDialNumber(mobile)
+    if (clean.isBlank()) {
+        onFeedback("এই শিক্ষার্থীর মোবাইল নম্বর সংরক্ষিত নেই")
+        return
+    }
+    val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$clean")).apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    runCatching { context.startActivity(intent) }.onFailure {
+        onFeedback("ফোন ডায়ালার অ্যাপ খোলা যায়নি")
+    }
+}
+
+fun launchStudentEmail(
+    context: Context,
+    email: String,
+    subject: String,
+    body: String,
+    onFeedback: (String) -> Unit
+) {
+    val cleanEmail = email.trim()
+    val mailtoIntent = Intent(Intent.ACTION_SENDTO).apply {
+        data = Uri.parse(
+            if (cleanEmail.isNotBlank()) "mailto:${Uri.encode(cleanEmail)}" else "mailto:"
+        )
+        putExtra(Intent.EXTRA_SUBJECT, subject)
+        putExtra(Intent.EXTRA_TEXT, body)
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    val startedMailto = runCatching {
+        context.startActivity(mailtoIntent)
+        true
+    }.getOrDefault(false)
+
+    if (!startedMailto) {
+        val fallback = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            if (cleanEmail.isNotBlank()) {
+                putExtra(Intent.EXTRA_EMAIL, arrayOf(cleanEmail))
+            }
+            putExtra(Intent.EXTRA_SUBJECT, subject)
+            putExtra(Intent.EXTRA_TEXT, body)
+        }
+        val chooser = Intent.createChooser(fallback, "ইমেইল পাঠান").apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching { context.startActivity(chooser) }.onFailure {
+            onFeedback("ইমেইল অ্যাপ পাওয়া যায়নি")
+        }
+    }
+}
+
+fun launchStudentWhatsApp(
+    context: Context,
+    mobile: String,
+    message: String,
+    onFeedback: (String) -> Unit
+) {
+    val waPhone = StudentProfileHelper.normalizeWhatsAppNumber(mobile)
+    if (waPhone.isNotBlank()) {
+        val waUri = Uri.parse("https://api.whatsapp.com/send?phone=$waPhone&text=${Uri.encode(message)}")
+        for (pkg in listOf("com.whatsapp", "com.whatsapp.w4b")) {
+            val targeted = Intent(Intent.ACTION_VIEW, waUri).apply {
+                setPackage(pkg)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            if (runCatching { context.startActivity(targeted); true }.getOrDefault(false)) {
+                return
+            }
+        }
+        val browserOrApp = Intent(Intent.ACTION_VIEW, waUri).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        if (runCatching { context.startActivity(browserOrApp); true }.getOrDefault(false)) {
+            return
+        }
+    }
+
+    for (pkg in listOf("com.whatsapp", "com.whatsapp.w4b")) {
+        val directSend = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, message)
+            setPackage(pkg)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        if (runCatching { context.startActivity(directSend); true }.getOrDefault(false)) {
+            return
+        }
+    }
+
+    val genericShare = Intent.createChooser(
+        Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, message)
+        },
+        "WhatsApp / বার্তা পাঠান"
+    ).apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    runCatching { context.startActivity(genericShare) }.onFailure {
+        onFeedback("WhatsApp বা শেয়ার অ্যাপ খোলা যায়নি")
+    }
+}
+
+// ---------- Religion & Special Needs Visual Badges ----------
+
+@Composable
+fun ReligionEmblemBadge(
+    religion: String,
+    modifier: Modifier = Modifier,
+    compact: Boolean = false
+) {
+    val clean = religion.trim().ifBlank { "ইসলাম" }
+    val (bg, border, fg, shortLabel) = when {
+        clean.contains("ইসলাম") -> listOf(EmeraldSoft, EmeraldGrade.copy(alpha = 0.35f), EmeraldGrade, "ইসলাম")
+        clean.contains("হিন্দু") -> listOf(AmberBg, AmberBorder, AmberNotice, "হিন্দু")
+        clean.contains("বৌদ্ধ") -> listOf(IndigoSoft, IndigoOffice.copy(alpha = 0.35f), IndigoOffice, "বৌদ্ধ")
+        clean.contains("খ্রীষ্ট") || clean.contains("খ্রিস্ট") -> listOf(SkySoft, SkyInfo.copy(alpha = 0.35f), SkyInfo, "খ্রীষ্ট")
+        else -> listOf(SlateSurfaceVariant, SlateOutline, SlateMuted, clean)
+    }
+    val bgColor = bg as Color
+    val borderColor = border as Color
+    val fgColor = fg as Color
+    val label = shortLabel as String
+
+    Surface(
+        color = bgColor,
+        border = BorderStroke(0.8.dp, borderColor),
+        shape = RoundedCornerShape(6.dp),
+        modifier = modifier
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = if (compact) 5.dp else 6.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            ReligionVectorIcon(religion = clean, tint = fgColor, size = 12.dp)
+            Text(
+                text = label,
+                fontSize = 9.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = fgColor,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+private fun ReligionVectorIcon(
+    religion: String,
+    tint: Color,
+    size: Dp
+) {
+    Canvas(modifier = Modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val cx = w / 2f
+        val cy = h / 2f
+        val stroke = (w * 0.12f).coerceAtLeast(1.2f)
+        when {
+            religion.contains("ইসলাম") -> {
+                // Crescent arc + small star dot
+                val outerR = w * 0.40f
+                drawCircle(color = tint, radius = outerR, center = Offset(cx - w * 0.05f, cy))
+                drawCircle(
+                    color = Color(0xFFEAF7EF),
+                    radius = outerR * 0.78f,
+                    center = Offset(cx + w * 0.13f, cy - h * 0.04f)
+                )
+                drawCircle(
+                    color = tint,
+                    radius = w * 0.11f,
+                    center = Offset(cx + w * 0.25f, cy - h * 0.08f)
+                )
+            }
+            religion.contains("হিন্দু") -> {
+                // Simple sacred temple / lotus crest + tilak dot
+                val roof = Path().apply {
+                    moveTo(cx, h * 0.12f)
+                    lineTo(w * 0.84f, h * 0.56f)
+                    lineTo(w * 0.16f, h * 0.56f)
+                    close()
+                }
+                drawPath(roof, color = tint, style = Stroke(width = stroke, cap = StrokeCap.Round))
+                drawLine(
+                    color = tint,
+                    start = Offset(w * 0.22f, h * 0.78f),
+                    end = Offset(w * 0.78f, h * 0.78f),
+                    strokeWidth = stroke,
+                    cap = StrokeCap.Round
+                )
+                drawCircle(color = tint, radius = w * 0.09f, center = Offset(cx, h * 0.42f))
+            }
+            religion.contains("বৌদ্ধ") -> {
+                // Dharma wheel (circle + 8 spokes)
+                val r = w * 0.38f
+                drawCircle(color = tint, radius = r, center = Offset(cx, cy), style = Stroke(width = stroke))
+                for (i in 0 until 8) {
+                    val rad = Math.toRadians(i * 45.0)
+                    drawLine(
+                        color = tint,
+                        start = Offset(cx, cy),
+                        end = Offset(
+                            cx + (r * cos(rad)).toFloat(),
+                            cy + (r * sin(rad)).toFloat()
+                        ),
+                        strokeWidth = stroke * 0.75f
+                    )
+                }
+                drawCircle(color = tint, radius = w * 0.10f, center = Offset(cx, cy))
+            }
+            religion.contains("খ্রীষ্ট") || religion.contains("খ্রিস্ট") -> {
+                // Latin cross
+                drawLine(
+                    color = tint,
+                    start = Offset(cx, h * 0.12f),
+                    end = Offset(cx, h * 0.88f),
+                    strokeWidth = stroke * 1.15f,
+                    cap = StrokeCap.Round
+                )
+                drawLine(
+                    color = tint,
+                    start = Offset(w * 0.22f, h * 0.36f),
+                    end = Offset(w * 0.78f, h * 0.36f),
+                    strokeWidth = stroke * 1.15f,
+                    cap = StrokeCap.Round
+                )
+            }
+            else -> {
+                drawCircle(color = tint, radius = w * 0.32f, center = Offset(cx, cy), style = Stroke(width = stroke))
+            }
+        }
+    }
+}
+
+@Composable
+fun WhatsAppBubbleIcon(
+    tint: Color,
+    size: Dp = 17.dp,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val cx = w * 0.50f
+        val cy = h * 0.47f
+        val r = w * 0.37f
+        val stroke = (w * 0.11f).coerceAtLeast(1.4f)
+
+        drawCircle(
+            color = tint,
+            radius = r,
+            center = Offset(cx, cy),
+            style = Stroke(width = stroke)
+        )
+        // Speech tail bottom-left
+        val tail = Path().apply {
+            moveTo(cx - r * 0.65f, cy + r * 0.55f)
+            lineTo(w * 0.12f, h * 0.88f)
+            lineTo(cx - r * 0.15f, cy + r * 0.86f)
+        }
+        drawPath(tail, color = tint, style = Stroke(width = stroke, cap = StrokeCap.Round))
+        // Small handset curve inside bubble
+        val phone = Path().apply {
+            moveTo(cx - r * 0.32f, cy - r * 0.25f)
+            quadraticTo(cx - r * 0.18f, cy + r * 0.25f, cx + r * 0.32f, cy + r * 0.30f)
+        }
+        drawPath(phone, color = tint, style = Stroke(width = stroke * 1.1f, cap = StrokeCap.Round))
+    }
+}
+
+@Composable
+fun SpecialNeedsBadge(
+    modifier: Modifier = Modifier,
+    compact: Boolean = false
+) {
+    Surface(
+        color = AmberBg,
+        border = BorderStroke(0.8.dp, AmberBorder),
+        shape = RoundedCornerShape(6.dp),
+        modifier = modifier
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = if (compact) 5.dp else 6.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.AccessibilityNew,
+                contentDescription = "বিশেষ চাহিদাসম্পন্ন শিক্ষার্থী",
+                tint = AmberNotice,
+                modifier = Modifier.size(12.dp)
+            )
+            Text(
+                text = "বিশেষ",
+                fontSize = 9.5.sp,
+                fontWeight = FontWeight.Bold,
+                color = AmberNotice,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+// ---------- Student Avatar & Photo Manager Dialog ----------
+
+@Composable
+fun StudentPhotoAvatar(
+    studentId: String,
+    studentName: String,
+    size: Dp = 54.dp,
+    cornerRadius: Dp = 10.dp,
+    onClick: (() -> Unit)? = null,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val photoVersion by StudentPhotoStore.photoVersion.collectAsStateWithLifecycle()
+    val bitmap = remember(studentId, photoVersion) {
+        StudentPhotoStore.loadPhotoBitmap(context, studentId)
+    }
+    val initial = remember(studentName) {
+        val clean = studentName.trim()
+        if (clean.isEmpty()) "?" else clean.take(1)
+    }
+
+    val shape = RoundedCornerShape(cornerRadius)
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(shape)
+            .background(if (bitmap != null) SlateSurfaceVariant else TealContainer)
+            .border(1.dp, if (bitmap != null) TealPrimary.copy(alpha = 0.35f) else SlateOutline, shape)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
+        contentAlignment = Alignment.Center
+    ) {
+        if (bitmap != null) {
+            Image(
+                bitmap = bitmap.asImageBitmap(),
+                contentDescription = "${studentName.ifBlank { "শিক্ষার্থী" }}-এর ছবি",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            Text(
+                text = initial,
+                fontSize = (size.value * 0.40f).sp,
+                fontWeight = FontWeight.Bold,
+                color = TealDark
+            )
+        }
+    }
+}
+
+@Composable
+fun StudentPhotoManagerDialog(
+    studentId: String,
+    studentName: String,
+    canEditPhoto: Boolean,
+    onDismiss: () -> Unit,
+    onMessage: (String) -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val photoVersion by StudentPhotoStore.photoVersion.collectAsStateWithLifecycle()
+    val currentBitmap = remember(studentId, photoVersion) {
+        StudentPhotoStore.loadPhotoBitmap(context, studentId)
+    }
+
+    var showCameraDialog by remember { mutableStateOf(false) }
+    var pendingCropBitmap by remember { mutableStateOf<Bitmap?>(null) }
+
+    val loadUriForCrop: (Uri) -> Unit = { uri ->
+        scope.launch {
+            val decoded = withContext(Dispatchers.IO) {
+                VisionImageOptimizer.decodeUriBitmap(context, uri, maxLongestSide = 1600)
+            }
+            if (decoded != null) {
+                pendingCropBitmap = decoded
+            } else {
+                onMessage("ছবি পড়া যায়নি — অন্য ছবি নির্বাচন করুন")
+            }
+        }
+    }
+
+    val galleryPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) loadUriForCrop(uri)
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = studentName.ifBlank { "শিক্ষার্থীর ছবি" },
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = SlateText
+                    )
+                    Text(
+                        text = if (currentBitmap != null) "প্রোফাইল ছবি" else "এখনো কোনো ছবি যুক্ত করা হয়নি",
+                        fontSize = 11.5.sp,
+                        color = SlateMuted
+                    )
+                }
+                IconButton(onClick = onDismiss) {
+                    Icon(Icons.Rounded.Close, contentDescription = "বন্ধ করুন")
+                }
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(180.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(if (currentBitmap != null) SlateSurfaceVariant else TealSoft)
+                        .border(1.2.dp, TealPrimary.copy(alpha = 0.4f), RoundedCornerShape(16.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (currentBitmap != null) {
+                        Image(
+                            bitmap = currentBitmap.asImageBitmap(),
+                            contentDescription = "${studentName.ifBlank { "শিক্ষার্থী" }}-এর ছবি",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(64.dp)
+                                    .clip(CircleShape)
+                                    .background(TealContainer),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = studentName.trim().take(1).ifEmpty { "?" },
+                                    fontSize = 26.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = TealDark
+                                )
+                            }
+                            Text("ছবি নেই", fontSize = 12.sp, color = SlateMuted)
+                        }
+                    }
+                }
+
+                if (canEditPhoto) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = { showCameraDialog = true },
+                            colors = ButtonDefaults.buttonColors(containerColor = TealPrimary),
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("student_photo_camera_btn")
+                        ) {
+                            Icon(Icons.Rounded.CameraAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("ক্যামেরা", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                galleryPicker.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.6f)),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("student_photo_gallery_btn")
+                        ) {
+                            Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("গ্যালারি", fontSize = 12.5.sp, color = TealPrimary, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+
+                    if (currentBitmap != null) {
+                        TextButton(
+                            onClick = {
+                                StudentPhotoStore.deletePhoto(context, studentId)
+                                onMessage("শিক্ষার্থীর ছবি মুছে ফেলা হয়েছে")
+                            },
+                            modifier = Modifier.testTag("student_photo_remove_btn")
+                        ) {
+                            Icon(Icons.Rounded.DeleteOutline, contentDescription = null, tint = RoseDanger, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("ছবি সরান", fontSize = 12.sp, color = RoseDanger)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("ঠিক আছে")
+            }
+        }
+    )
+
+    if (showCameraDialog) {
+        BatchDocumentCameraDialog(
+            maxPhotos = 1,
+            initialMode = CameraCaptureMode.SINGLE,
+            onPhotosCaptured = { uris ->
+                showCameraDialog = false
+                uris.firstOrNull()?.let { loadUriForCrop(it) }
+            },
+            onDismiss = { showCameraDialog = false }
+        )
+    }
+
+    pendingCropBitmap?.let { rawBmp ->
+        ImageCropDialog(
+            bitmap = rawBmp,
+            canRestoreOriginal = false,
+            initialFilterMode = VisionFilterMode.ORIGINAL,
+            autoDetectOnOpen = false,
+            titleOverride = "শিক্ষার্থীর ছবি ক্রপ ও সাজান",
+            onRestoreOriginal = {},
+            onApplyQuadEdit = { rotate90Steps, straightenDeg, cropQuad, filterMode ->
+                val transformed = VisionImageOptimizer.transformQuadBitmap(
+                    src = rawBmp,
+                    rotate90Steps = rotate90Steps,
+                    straightenDegrees = straightenDeg,
+                    cropQuad = cropQuad
+                )
+                val finalBmp = if (filterMode.isEnhanced) {
+                    VisionImageOptimizer.enhanceDocumentBitmap(transformed, filterMode)
+                } else {
+                    transformed
+                }
+                val saved = StudentPhotoStore.savePhotoBitmap(context, studentId, finalBmp)
+                if (saved != null) {
+                    onMessage("শিক্ষার্থীর ছবি সংরক্ষিত হয়েছে")
+                } else {
+                    onMessage("ছবি সংরক্ষণ করা যায়নি")
+                }
+                pendingCropBitmap = null
+            },
+            onDismiss = { pendingCropBitmap = null }
+        )
+    }
+}

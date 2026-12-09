@@ -1950,6 +1950,7 @@ class ResultMakerViewModel(
         viewModelScope.launch {
             cloudRepo.deleteStudent(school.id, id)
                 .onSuccess {
+                    StudentPhotoStore.deletePhoto(appContext, id)
                     val label = target.name.ifBlank {
                         if (target.roll <= 0) "রোল বিহীন শিক্ষার্থী" else "রোল ${bn(target.roll.toString())}"
                     }

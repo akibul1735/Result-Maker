@@ -1431,7 +1431,8 @@ fun ResultMakerWorkspace(
                                     onOpenBirthCertScan = vm::openBirthCertScanner,
                                     onOpenCsvImport = { vm.openCsvImport("") },
                                     onOpenBasicImport = { vm.openBasicStudentImport("") },
-                                    onBatchEdit = { vm.openBatchEdit(cls) }
+                                    onBatchEdit = { vm.openBatchEdit(cls) },
+                                    onShowMessage = vm::showMessage
                                 )
 
                                 NavSection.SHEET -> BulkSheetScreen(
