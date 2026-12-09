@@ -24,6 +24,43 @@ enum class FailIndicatorStyle(
     }
 }
 
+enum class RollOrderSequence(
+    val id: String,
+    val labelBn: String,
+    val shortLabelBn: String,
+    val descriptionBn: String
+) {
+    MERIT_REPEATER_NEW(
+        id = "MERIT_REPEATER_NEW",
+        labelBn = "নতুন মেধাক্রম → রিপিটার → নতুন ভর্তি",
+        shortLabelBn = "মেধাক্রম → রিপিটার → নতুন",
+        descriptionBn = "প্রথমে পূর্বের শ্রেণি থেকে উত্তীর্ণরা নতুন মেধাক্রম অনুযায়ী রোল পাবে, এরপর রিপিটার ও শেষে নতুন ভর্তি।"
+    ),
+    REPEATER_MERIT_NEW(
+        id = "REPEATER_MERIT_NEW",
+        labelBn = "রিপিটার → নতুন মেধাক্রম → নতুন ভর্তি",
+        shortLabelBn = "রিপিটার → মেধাক্রম → নতুন",
+        descriptionBn = "প্রথমে রিপিটাররা আগের রোল অনুযায়ী শুরুতে থাকবে, এরপর উত্তীর্ণদের মেধাক্রম ও শেষে নতুন ভর্তি।"
+    ),
+    PREV_ROLL_REPEATER_NEW(
+        id = "PREV_ROLL_REPEATER_NEW",
+        labelBn = "আগের রোল → রিপিটার → নতুন ভর্তি",
+        shortLabelBn = "আগের রোল → রিপিটার → নতুন",
+        descriptionBn = "প্রথমে উত্তীর্ণরা আগের রোল অনুযায়ী বসবে, এরপর রিপিটার ও শেষে নতুন ভর্তি যুক্ত হবে।"
+    ),
+    REPEATER_PREV_ROLL_NEW(
+        id = "REPEATER_PREV_ROLL_NEW",
+        labelBn = "রিপিটার → আগের রোল → নতুন ভর্তি",
+        shortLabelBn = "রিপিটার → আগের রোল → নতুন",
+        descriptionBn = "প্রথমে রিপিটাররা আগের রোল অনুযায়ী, এরপর উত্তীর্ণরা আগের রোল অনুযায়ী ও শেষে নতুন ভর্তি।"
+    );
+
+    companion object {
+        fun fromId(raw: String?): RollOrderSequence =
+            entries.firstOrNull { it.id == raw?.trim() } ?: MERIT_REPEATER_NEW
+    }
+}
+
 data class OfficialGuidelineItem(
     val id: String,
     val sectionLabelBn: String,
@@ -156,7 +193,10 @@ data class ResultEvaluationRules(
     val ageBaseDate: String = "",
 
     // কোন সরকারি নির্দেশনা কার্ডে "এই শর্ত এপ্লাই হবে না" টিক দেওয়া আছে
-    val ignoredGuidelineIds: Set<String> = emptySet()
+    val ignoredGuidelineIds: Set<String> = emptySet(),
+
+    // প্রমোশন ও ভর্তির সময় নতুন শ্রেণিতে রোল সাজানোর ক্রম
+    val rollOrderSequence: RollOrderSequence = RollOrderSequence.MERIT_REPEATER_NEW
 ) {
     fun isGuidelineIgnored(id: String): Boolean = id in ignoredGuidelineIds
 
@@ -202,7 +242,8 @@ data class ResultEvaluationRules(
         "customLowerCoreKeys" to customLowerCoreKeys.sorted(),
         "customUpperCoreKeys" to customUpperCoreKeys.sorted(),
         "ageBaseDate" to ageBaseDate.trim(),
-        "ignoredGuidelineIds" to ignoredGuidelineIds.sorted()
+        "ignoredGuidelineIds" to ignoredGuidelineIds.sorted(),
+        "rollOrderSequence" to rollOrderSequence.id
     )
 
     fun toJsonObject(): JSONObject = JSONObject().apply {
@@ -234,6 +275,7 @@ data class ResultEvaluationRules(
         put("customUpperCoreKeys", JSONArray(customUpperCoreKeys.sorted()))
         put("ageBaseDate", ageBaseDate.trim())
         put("ignoredGuidelineIds", JSONArray(ignoredGuidelineIds.sorted()))
+        put("rollOrderSequence", rollOrderSequence.id)
     }
 
     companion object {
@@ -282,7 +324,8 @@ data class ResultEvaluationRules(
                 customLowerCoreKeys = keySet("customLowerCoreKeys", DEFAULT_CORE_LOWER_SUBJECTS),
                 customUpperCoreKeys = keySet("customUpperCoreKeys", DEFAULT_CORE_UPPER_SUBJECTS),
                 ageBaseDate = (map["ageBaseDate"] as? String)?.trim().orEmpty(),
-                ignoredGuidelineIds = ignored
+                ignoredGuidelineIds = ignored,
+                rollOrderSequence = RollOrderSequence.fromId(map["rollOrderSequence"] as? String)
             )
         }
 
@@ -333,7 +376,8 @@ data class ResultEvaluationRules(
                 customLowerCoreKeys = readSet("customLowerCoreKeys", DEFAULT_CORE_LOWER_SUBJECTS),
                 customUpperCoreKeys = readSet("customUpperCoreKeys", DEFAULT_CORE_UPPER_SUBJECTS),
                 ageBaseDate = obj.optString("ageBaseDate", "").trim(),
-                ignoredGuidelineIds = ignored
+                ignoredGuidelineIds = ignored,
+                rollOrderSequence = RollOrderSequence.fromId(obj.optString("rollOrderSequence", ""))
             )
         }
     }

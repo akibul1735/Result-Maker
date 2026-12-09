@@ -38,6 +38,7 @@ import androidx.compose.material.icons.automirrored.rounded.ExitToApp
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.AdminPanelSettings
+import androidx.compose.material.icons.rounded.Archive
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.Badge
@@ -51,7 +52,10 @@ import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.FontDownload
 import androidx.compose.material.icons.rounded.Gavel
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.PersonRemove
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.Refresh
@@ -64,6 +68,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
@@ -119,7 +124,9 @@ import com.kgps.result.DEFAULT_FISCAL_YEAR_START_MONTH
 import com.kgps.result.DPE_LOGO_LIST
 import com.kgps.result.ENGLISH_APP_FONT_LIST
 import com.kgps.result.ENGLISH_PDF_FONT_LIST
+import com.kgps.result.AcademicYearEngine
 import com.kgps.result.MonthlyReturnLocalStore
+import com.kgps.result.MultiYearWorkspaceState
 import com.kgps.result.PdfGen
 import com.kgps.result.RETURN_MONTH_NAMES_BN
 import com.kgps.result.Repo
@@ -169,10 +176,12 @@ import com.kgps.result.ui.components.TrackedGroupBox
 import com.kgps.result.ui.components.TrackedGroupInfo
 import com.kgps.result.ui.components.TreeBranchItem
 import com.kgps.result.ui.components.TreeGroupCard
+import com.kgps.result.ui.components.TwoTierArchiveYearConfirmDialog
 import com.kgps.result.ui.theme.AmberBg
 import com.kgps.result.ui.theme.AmberBorder
 import com.kgps.result.ui.theme.AmberNotice
 import com.kgps.result.ui.theme.EmeraldGrade
+import com.kgps.result.ui.theme.EmeraldSoft
 import com.kgps.result.ui.theme.RoseBg
 import com.kgps.result.ui.theme.RoseDanger
 import com.kgps.result.ui.theme.SlateBg
@@ -225,6 +234,14 @@ fun SettingsScreen(
     onUpdateResultRules: (com.kgps.result.ResultEvaluationRules) -> Unit = { next ->
         onUpdateSettings(settings.copy(resultRules = next))
     },
+    multiYearState: MultiYearWorkspaceState = MultiYearWorkspaceState(),
+    isViewingArchivedYear: Boolean = false,
+    isYearEditLocked: Boolean = false,
+    onSelectAcademicYear: (String) -> Unit = {},
+    onSwitchOrCreateActiveYear: (String, Boolean) -> Unit = { _, _ -> },
+    onOpenPromotionWizard: () -> Unit = {},
+    onRequestUnlockYear: () -> Unit = {},
+    onRelockYear: () -> Unit = {},
     onAddCustomField: (String) -> Boolean,
     onRemoveCustomField: (String) -> Unit,
     onAddCustomClass: (String, String, Int) -> Boolean = { _, _, _ -> false },
@@ -343,6 +360,8 @@ fun SettingsScreen(
     var pendingCsvTemplateCls by remember { mutableStateOf(1) }
     var fiscalStartMonth by remember { mutableIntStateOf(MonthlyReturnLocalStore.loadFiscalYearStartMonth(ctx)) }
     var showAgeBaseDatePicker by remember { mutableStateOf(false) }
+    var showSwitchYearSetupDialog by remember { mutableStateOf(false) }
+    var pendingArchiveSwitchRequest by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
 
     val secondaryDriveAccountLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -720,15 +739,7 @@ fun SettingsScreen(
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth().testTag("settings_address_input")
                         )
-                        OutlinedTextField(
-                            value = s.year,
-                            onValueChange = { if (isAdmin) s = s.copy(year = it) },
-                            enabled = isAdmin,
-                            label = { Text("শিক্ষাবর্ষ") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth().testTag("settings_year_input")
-                        )
-                        if (isAdmin && (s.school != settings.school || s.schoolAddress != settings.schoolAddress || s.year != settings.year)) {
+                        if (isAdmin && (s.school != settings.school || s.schoolAddress != settings.schoolAddress)) {
                             Button(
                                 onClick = {
                                     onUpdateSettings(s)
@@ -740,6 +751,20 @@ fun SettingsScreen(
                                 Text("বিদ্যালয়ের তথ্য সংরক্ষণ করুন")
                             }
                         }
+
+                        Spacer(Modifier.height(2.dp))
+                        SettingsAcademicYearCard(
+                            viewedYear = s.year,
+                            multiYearState = multiYearState,
+                            isAdmin = isAdmin,
+                            isViewingArchivedYear = isViewingArchivedYear,
+                            isYearEditLocked = isYearEditLocked,
+                            onSelectAcademicYear = onSelectAcademicYear,
+                            onRequestUnlockYear = onRequestUnlockYear,
+                            onRelockYear = onRelockYear,
+                            onOpenSwitchYearSetup = { showSwitchYearSetupDialog = true },
+                            onOpenPromotionWizard = onOpenPromotionWizard
+                        )
 
                         Spacer(Modifier.height(4.dp))
                         val effectiveAgeBaseDate = remember(s) {
@@ -2536,6 +2561,33 @@ fun SettingsScreen(
             loadThumbnail = onLoadPhotoArchiveThumbnail,
             onSaveToDevice = onSaveArchivedPhotoToDevice,
             onDismiss = onClosePhotoArchive
+        )
+    }
+
+    if (showSwitchYearSetupDialog) {
+        val sourceActiveYear = multiYearState.currentAcademicYear.ifBlank { s.year }.ifBlank { "২০২৬" }
+        SwitchActiveAcademicYearSetupDialog(
+            sourceActiveYear = sourceActiveYear,
+            multiYearState = multiYearState,
+            onDismiss = { showSwitchYearSetupDialog = false },
+            onProceedToConfirmArchive = { targetNewYear, carryStudents ->
+                showSwitchYearSetupDialog = false
+                pendingArchiveSwitchRequest = targetNewYear to carryStudents
+            }
+        )
+    }
+
+    pendingArchiveSwitchRequest?.let { (targetNewYear, carryStudents) ->
+        val sourceActiveYear = multiYearState.currentAcademicYear.ifBlank { s.year }.ifBlank { "২০২৬" }
+        TwoTierArchiveYearConfirmDialog(
+            sourceYearToArchive = sourceActiveYear,
+            targetNewActiveYear = targetNewYear,
+            carryStudents = carryStudents,
+            onDismiss = { pendingArchiveSwitchRequest = null },
+            onConfirmedArchiveAndSwitch = {
+                pendingArchiveSwitchRequest = null
+                onSwitchOrCreateActiveYear(targetNewYear, carryStudents)
+            }
         )
     }
 }

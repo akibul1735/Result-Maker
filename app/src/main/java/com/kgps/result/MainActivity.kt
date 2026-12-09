@@ -71,6 +71,7 @@ import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.GridOn
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.People
 import androidx.compose.material.icons.rounded.PersonAdd
@@ -111,6 +112,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -131,6 +133,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.credentials.CredentialManager
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
@@ -152,6 +157,8 @@ import com.kgps.result.cloud.authStateFlow
 import com.kgps.result.cloud.onGoogleSignInClicked
 import com.kgps.result.cloud.signOutFromGoogle
 import com.kgps.result.ui.components.SummaryTableConfigCard
+import com.kgps.result.ui.components.TwoTierYearUnlockDialog
+import com.kgps.result.ui.screens.AcademicYearPromotionDialog
 import com.kgps.result.ui.screens.AdmitCardPdfScreen
 import com.kgps.result.ui.screens.AiAssistantScreen
 import com.kgps.result.ui.screens.AuthScreen
@@ -462,6 +469,19 @@ private fun AuthenticatedWorkspaceHost(
     onSelectAppEnglishFont: (String) -> Unit,
     onSignOut: () -> Unit
 ) {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, vm) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP || event == Lifecycle.Event.ON_DESTROY) {
+                vm.relockArchivedYears()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
     val snackbarMessage by vm.snackbarMessage.collectAsStateWithLifecycle()
     val snackbarCanUndo by vm.snackbarCanUndo.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -799,6 +819,16 @@ fun ResultMakerWorkspace(
     val bookletShowClassTeacherSignature by vm.bookletShowClassTeacherSignature.collectAsStateWithLifecycle()
     val signatureVersion by vm.signatureVersion.collectAsStateWithLifecycle()
     val settingsFocusRequest by vm.settingsFocusRequest.collectAsStateWithLifecycle()
+    val multiYearState by vm.multiYearState.collectAsStateWithLifecycle()
+    val currentAcademicYear by vm.currentAcademicYear.collectAsStateWithLifecycle()
+    val selectedAcademicYear by vm.selectedAcademicYear.collectAsStateWithLifecycle()
+    val isViewingArchivedYear by vm.isViewingArchivedYear.collectAsStateWithLifecycle()
+    val isYearEditLocked by vm.isYearEditLocked.collectAsStateWithLifecycle()
+    val isArchivedYearUnlocked by vm.isArchivedYearUnlocked.collectAsStateWithLifecycle()
+    val pendingUnlockYearPrompt by vm.pendingUnlockYearPrompt.collectAsStateWithLifecycle()
+    val promotionWizardOpen by vm.promotionWizardOpen.collectAsStateWithLifecycle()
+    val allLeaversAcrossYears by vm.allLeaversAcrossYears.collectAsStateWithLifecycle()
+    val hasPromotionHistoryInYear by vm.hasPromotionHistoryInYear.collectAsStateWithLifecycle()
 
     val workspaceScope = rememberCoroutineScope()
     var askSignOut by remember { mutableStateOf(false) }
@@ -1130,6 +1160,12 @@ fun ResultMakerWorkspace(
                         isLocalPreviewMode = vm.isLocalPreviewMode,
                         pendingRequestCount = joinRequests.size,
                         backupStatus = backupStatus,
+                        viewedYear = selectedAcademicYear,
+                        isViewingArchivedYear = isViewingArchivedYear,
+                        isYearEditLocked = isYearEditLocked,
+                        isArchivedYearUnlocked = isArchivedYearUnlocked,
+                        onRequestUnlockYear = vm::requestUnlockArchivedYear,
+                        onRelockYear = vm::relockArchivedYears,
                         secondaryTitle = secondaryTitle,
                         secondaryBackTag = when {
                             isBlankSheet -> "blank_sheet_back_btn"
@@ -1413,6 +1449,14 @@ fun ResultMakerWorkspace(
                                     permissions = permissions,
                                     syncMeta = syncMeta,
                                     hasOverlayFab = permissions.canManageStudents,
+                                    viewedYear = selectedAcademicYear,
+                                    isViewingArchivedYear = isViewingArchivedYear,
+                                    isYearEditLocked = isYearEditLocked,
+                                    isArchivedYearUnlocked = isArchivedYearUnlocked,
+                                    hasPromotionHistoryInYear = hasPromotionHistoryInYear,
+                                    allLeaversAcrossYears = allLeaversAcrossYears,
+                                    onRequestUnlockYear = vm::requestUnlockArchivedYear,
+                                    onRelockYear = vm::relockArchivedYears,
                                     onSelectClass = vm::selectClass,
                                     onOpenStudent = { vm.openEditor(it, NavSection.ROSTER) },
                                     onNewStudentInClass = { targetCls ->
@@ -1422,6 +1466,8 @@ fun ResultMakerWorkspace(
                                     onDeleteStudent = vm::deleteStudent,
                                     onPreviewStudent = { vm.openStudio(it.id) },
                                     onSaveClassRolls = vm::saveClassRollAssignments,
+                                    onMarkStudentLeaver = vm::markStudentAsLeaver,
+                                    onRestoreLeaver = vm::restoreLeaverToActiveClass,
                                     onOpenBirthCertScan = vm::openBirthCertScanner,
                                     onOpenCsvImport = { vm.openCsvImport("") },
                                     onOpenBasicImport = { vm.openBasicStudentImport("") },
@@ -1591,6 +1637,19 @@ fun ResultMakerWorkspace(
                         ) {
                             val editorStudent = activeEdit ?: lastEditingStudent
                             if (editorStudent != null) {
+                                val effectiveEditorPermissions = remember(permissions, isYearEditLocked) {
+                                    if (!isYearEditLocked) permissions
+                                    else TeacherPermissions(
+                                        allClasses = permissions.allClasses,
+                                        allowedClasses = permissions.allowedClasses,
+                                        allSubjects = false,
+                                        allowedSubjects = emptyList(),
+                                        canViewOtherSubjects = true,
+                                        canManageStudents = false,
+                                        canEditAttendance = false,
+                                        canExportPdf = permissions.canExportPdf
+                                    )
+                                }
                                 Surface(
                                     color = SlateBg,
                                     modifier = Modifier.fillMaxSize()
@@ -1598,10 +1657,12 @@ fun ResultMakerWorkspace(
                                     StudentEditorScreen(
                                         initialStudent = editorStudent,
                                         settings = settings,
-                                        permissions = permissions,
+                                        permissions = effectiveEditorPermissions,
                                         syncMeta = syncMeta[editorStudent.id],
                                         draftingRemarkTerm = draftingTerm,
                                         isGeminiConfigured = isGeminiConfigured,
+                                        readOnlyLockBannerYear = if (isYearEditLocked) selectedAcademicYear else null,
+                                        onRequestUnlock = if (isYearEditLocked) vm::requestUnlockArchivedYear else null,
                                         onAddCustomField = vm::addCustomField,
                                         onUpsertStudent = vm::upsertStudent,
                                         onDeleteStudent = vm::deleteStudent,
@@ -1891,6 +1952,24 @@ fun ResultMakerWorkspace(
             confirmButton = {}
         )
     }
+
+    pendingUnlockYearPrompt?.let { lockedYear ->
+        TwoTierYearUnlockDialog(
+            targetYear = lockedYear,
+            onDismiss = vm::dismissUnlockArchivedYear,
+            onUnlocked = vm::confirmUnlockArchivedYear
+        )
+    }
+
+    if (promotionWizardOpen) {
+        AcademicYearPromotionDialog(
+            sourceYear = currentAcademicYear,
+            students = students,
+            settings = settings,
+            onDismiss = vm::closePromotionWizard,
+            onCommitPromotion = vm::commitPromotionToNewYear
+        )
+    }
 }
 
 @Composable
@@ -1901,6 +1980,12 @@ private fun ResultMakerTopBar(
     isLocalPreviewMode: Boolean,
     pendingRequestCount: Int,
     backupStatus: AutoBackupStatus,
+    viewedYear: String,
+    isViewingArchivedYear: Boolean,
+    isYearEditLocked: Boolean,
+    isArchivedYearUnlocked: Boolean,
+    onRequestUnlockYear: () -> Unit,
+    onRelockYear: () -> Unit,
     secondaryTitle: String?,
     secondaryBackTag: String,
     onBackFromSecondary: () -> Unit,
@@ -1996,6 +2081,54 @@ private fun ResultMakerTopBar(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.testTag("top_bar_title")
                         )
+                        val yrBg = when {
+                            isViewingArchivedYear && isYearEditLocked -> AmberBg
+                            isArchivedYearUnlocked -> RoseBg
+                            else -> TealSoft
+                        }
+                        val yrBorder = when {
+                            isViewingArchivedYear && isYearEditLocked -> AmberBorder
+                            isArchivedYearUnlocked -> RoseDanger.copy(alpha = 0.45f)
+                            else -> TealContainer
+                        }
+                        val yrFg = when {
+                            isViewingArchivedYear && isYearEditLocked -> AmberNotice
+                            isArchivedYearUnlocked -> RoseDanger
+                            else -> TealDark
+                        }
+                        Surface(
+                            onClick = {
+                                if (isViewingArchivedYear) {
+                                    if (isYearEditLocked) onRequestUnlockYear() else onRelockYear()
+                                }
+                            },
+                            color = yrBg,
+                            border = BorderStroke(1.dp, yrBorder),
+                            shape = RoundedCornerShape(50),
+                            modifier = Modifier.testTag("top_bar_year_badge")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                if (isViewingArchivedYear) {
+                                    Icon(
+                                        imageVector = if (isYearEditLocked) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
+                                        contentDescription = if (isYearEditLocked) "লকড শিক্ষাবর্ষ" else "আনলক করা শিক্ষাবর্ষ",
+                                        tint = yrFg,
+                                        modifier = Modifier.size(9.5.dp)
+                                    )
+                                }
+                                Text(
+                                    text = if (isArchivedYearUnlocked) "${bn(viewedYear)} · লক" else bn(viewedYear),
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = yrFg,
+                                    maxLines = 1
+                                )
+                            }
+                        }
                         if (isLocalPreviewMode) {
                             Surface(
                                 color = TealSoft,
@@ -2802,6 +2935,9 @@ private fun WorkspaceSettingsSection(
     val photoArchiveLoading by vm.photoArchiveLoading.collectAsStateWithLifecycle()
     val photoArchiveError by vm.photoArchiveError.collectAsStateWithLifecycle()
     val photoArchiveIndex by vm.photoArchiveIndex.collectAsStateWithLifecycle()
+    val multiYearState by vm.multiYearState.collectAsStateWithLifecycle()
+    val isViewingArchivedYear by vm.isViewingArchivedYear.collectAsStateWithLifecycle()
+    val isYearEditLocked by vm.isYearEditLocked.collectAsStateWithLifecycle()
 
     SettingsScreen(
         students = students,
@@ -2831,6 +2967,14 @@ private fun WorkspaceSettingsSection(
         onSelectAppEnglishFont = onSelectAppEnglishFont,
         onUpdateSettings = vm::updateSettings,
         onUpdateResultRules = vm::updateResultRules,
+        multiYearState = multiYearState,
+        isViewingArchivedYear = isViewingArchivedYear,
+        isYearEditLocked = isYearEditLocked,
+        onSelectAcademicYear = vm::selectAcademicYearForView,
+        onSwitchOrCreateActiveYear = vm::switchOrCreateActiveYearFromSettings,
+        onOpenPromotionWizard = vm::openPromotionWizard,
+        onRequestUnlockYear = vm::requestUnlockArchivedYear,
+        onRelockYear = vm::relockArchivedYears,
         onAddCustomField = vm::addCustomField,
         onRemoveCustomField = vm::removeCustomField,
         onAddCustomClass = vm::addCustomClass,

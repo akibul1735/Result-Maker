@@ -1,10 +1,14 @@
 package com.kgps.result.cloud
 
+import com.kgps.result.AcademicYearSession
+import com.kgps.result.ArchivedStudentRecord
 import com.kgps.result.BlankSheetQrMeta
+import com.kgps.result.MultiYearWorkspaceState
 import com.kgps.result.ResultEvaluationRules
 import com.kgps.result.Settings
 import com.kgps.result.Student
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 
 interface SchoolDataGateway {
     suspend fun ensureUserProfile(): Result<UserCloudProfile>
@@ -103,6 +107,46 @@ interface SchoolDataGateway {
         schoolId: String,
         limitCount: Long = 200L
     ): Result<List<BlankSheetQrMeta>>
+
+    fun observeAcademicSessions(schoolId: String): Flow<MultiYearWorkspaceState> =
+        flowOf(MultiYearWorkspaceState())
+
+    suspend fun selectAcademicYear(schoolId: String, year: String): Result<Unit> =
+        Result.success(Unit)
+
+    suspend fun switchOrCreateActiveYear(
+        schoolId: String,
+        nextYear: String,
+        carryStudents: Boolean,
+        settings: Settings
+    ): Result<Unit> = Result.success(Unit)
+
+    suspend fun commitPromotionToNewYear(
+        schoolId: String,
+        archivedSourceSession: AcademicYearSession,
+        newActiveSession: AcademicYearSession
+    ): Result<Unit> = Result.success(Unit)
+
+    suspend fun recordStudentLeaver(
+        schoolId: String,
+        year: String,
+        leaver: ArchivedStudentRecord,
+        removeFromActive: Boolean = true
+    ): Result<Unit> = Result.success(Unit)
+
+    suspend fun restoreLeaverToActiveClass(
+        schoolId: String,
+        exitYear: String,
+        studentId: String,
+        targetCls: Int,
+        targetRoll: Int
+    ): Result<Unit> = Result.success(Unit)
+
+    suspend fun restoreMultiYearSessions(
+        schoolId: String,
+        currentAcademicYear: String,
+        sessions: List<AcademicYearSession>
+    ): Result<Unit> = Result.success(Unit)
 
     suspend fun flushPendingSaves() {}
 }

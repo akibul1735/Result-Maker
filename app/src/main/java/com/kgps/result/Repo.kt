@@ -69,7 +69,9 @@ data class BackupBundle(
     val blankSheetJson: String? = null,
     val appPrefsJson: String? = null,
     val signatureHubJson: String? = null,
-    val customFormsJson: String? = null
+    val customFormsJson: String? = null,
+    val currentAcademicYear: String = "",
+    val academicSessions: List<AcademicYearSession> = emptyList()
 )
 
 object Repo {
@@ -97,7 +99,115 @@ object Repo {
         }
     }
 
+    fun studentToJsonObject(s: Student): JSONObject = JSONObject().apply {
+        put("id", s.id); put("cls", s.cls); put("roll", s.roll); put("name", s.name)
+        put("guardian", s.guardian); put("village", s.village); put("union", s.union); put("post", s.post)
+        put("upazila", s.upazila.ifBlank { DEFAULT_UPAZILA })
+        put("district", s.district.ifBlank { DEFAULT_DISTRICT }); put("mobile", s.mobile); put("religion", s.religion)
+        put("m", JSONObject().also { j -> s.m.forEach { (k, v) -> if (v.isFinite()) j.put(k, v) } })
+        put("x", JSONObject().also { j -> s.x.forEach { (k, v) -> j.put(k, v) } })
+    }
+
+    fun studentFromJsonObject(j: JSONObject?, fallbackRoll: Int = 1): Student? {
+        if (j == null) return null
+        val mj = j.optJSONObject("m")
+        val xj = j.optJSONObject("x")
+        val xMap = xj?.keys()?.asSequence()?.associateWith { xj.optString(it) } ?: emptyMap()
+        val unionVal = j.optString("union").ifBlank { xMap["UNION"].orEmpty() }
+        val idVal = j.optString("id").trim().ifBlank { UUID.randomUUID().toString() }
+        val marks = mj?.keys()?.asSequence()?.mapNotNull { k ->
+            val d = mj.optDouble(k, Double.NaN)
+            if (d.isFinite()) k to d else null
+        }?.toMap() ?: emptyMap()
+        return Student(
+            id = idVal,
+            cls = j.optInt("cls", 1).coerceIn(0, 20),
+            roll = j.optInt("roll", fallbackRoll).coerceIn(0, 9999),
+            name = j.optString("name"),
+            guardian = j.optString("guardian"),
+            village = j.optString("village"),
+            union = unionVal,
+            post = j.optString("post"),
+            upazila = j.optString("upazila").ifBlank { DEFAULT_UPAZILA },
+            district = j.optString("district").ifBlank { DEFAULT_DISTRICT },
+            mobile = j.optString("mobile"),
+            religion = j.optString("religion", "ইসলাম").ifBlank { "ইসলাম" },
+            m = marks,
+            x = xMap - "UNION"
+        )
+    }
+
+    fun settingsToJsonObject(st: Settings): JSONObject = JSONObject().apply {
+        put("school", st.school)
+        put("schoolAddress", st.schoolAddress)
+        put("year", st.year)
+        put("teachers", JSONObject().also { j -> st.teachers.forEach { (k, v) -> j.put(k.toString(), v) } })
+        put("teacherMobiles", JSONObject().also { j -> st.teacherMobiles.forEach { (k, v) -> j.put(k.toString(), v) } })
+        put("pdfFont", st.pdfFont)
+        put("pdfEnglishFont", st.pdfEnglishFont)
+        put("dpeLogo", st.dpeLogo)
+        put("resultRules", st.resultRules.toJsonObject())
+        put("customFields", JSONArray().also { arr ->
+            st.customFields.forEach { cf ->
+                arr.put(JSONObject().apply { put("key", cf.key); put("label", cf.label) })
+            }
+        })
+        put("customClasses", JSONArray().also { arr ->
+            st.customClasses.forEach { cc ->
+                arr.put(JSONObject().apply {
+                    put("id", cc.id)
+                    put("nameBn", cc.nameBn)
+                    put("shortBn", cc.shortBn)
+                    put("syllabusTier", cc.syllabusTier)
+                })
+            }
+        })
+    }
+
+    fun settingsFromJsonObject(o: JSONObject?): Settings {
+        if (o == null) return DEFAULT_SETTINGS
+        val rawLogo = o.optString("dpeLogo", "simple")
+        val cfArr = o.optJSONArray("customFields")
+        val customFields = if (cfArr != null) {
+            (0 until cfArr.length()).mapNotNull { idx ->
+                val obj = cfArr.optJSONObject(idx) ?: return@mapNotNull null
+                val k = obj.optString("key")
+                val l = obj.optString("label")
+                if (k.isNotBlank() && l.isNotBlank()) CustomFieldDef(k, l) else null
+            }
+        } else emptyList()
+        val ccArr = o.optJSONArray("customClasses")
+        val customClasses = if (ccArr != null) {
+            (0 until ccArr.length()).mapNotNull { idx ->
+                val obj = ccArr.optJSONObject(idx) ?: return@mapNotNull null
+                val id = obj.optInt("id", -1).takeIf { it in 6..20 } ?: return@mapNotNull null
+                val nameBn = obj.optString("nameBn").trim().takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                val shortBn = obj.optString("shortBn").trim().ifBlank { defaultShortClassLabel(nameBn, id) }
+                val tier = obj.optInt("syllabusTier", 3).let { if (it <= 2) 1 else 3 }
+                CustomClassDef(id, nameBn, shortBn, tier)
+            }.distinctBy { it.id }.sortedBy { it.id }
+        } else emptyList()
+        val decodedFonts = decodePdfFontPair(
+            rawPdfFont = o.optString("pdfFont"),
+            explicitEnglishFont = o.optString("pdfEnglishFont").takeIf { it.isNotBlank() }
+        )
+        return Settings(
+            school = o.optString("school"),
+            schoolAddress = o.optString("schoolAddress"),
+            year = o.optString("year", "২০২৬").ifBlank { "২০২৬" },
+            teachers = intMap(o.optJSONObject("teachers")),
+            teacherMobiles = intMap(o.optJSONObject("teacherMobiles")),
+            pdfFont = decodedFonts.bengaliFontId,
+            pdfEnglishFont = decodedFonts.englishFontId,
+            dpeLogo = if (rawLogo == "color") "color" else "simple",
+            customFields = customFields,
+            customClasses = customClasses,
+            resultRules = ResultEvaluationRules.fromJsonObject(o.optJSONObject("resultRules"))
+        )
+    }
+
     // ---------- JSON (ব্যাকআপ/রিস্টোর) ----------
+    @JvmOverloads
     fun toJson(
         list: List<Student>,
         st: Settings,
@@ -110,7 +220,9 @@ object Repo {
         blankSheetJson: String? = null,
         appPrefsJson: String? = null,
         signatureHubJson: String? = null,
-        customFormsJson: String? = null
+        customFormsJson: String? = null,
+        currentAcademicYear: String = "",
+        academicSessions: List<AcademicYearSession> = emptyList()
     ): String {
         val hasV3Sections = listOf(
             monthlyReturnsJson,
@@ -121,33 +233,17 @@ object Repo {
             appPrefsJson,
             signatureHubJson,
             customFormsJson
-        ).any { !it.isNullOrBlank() }
-        val o = JSONObject()
+        ).any { !it.isNullOrBlank() } || academicSessions.isNotEmpty()
+        val o = settingsToJsonObject(st)
         o.put("version", if (hasV3Sections) 3 else 2)
-        o.put("school", st.school)
-        o.put("schoolAddress", st.schoolAddress)
-        o.put("year", st.year)
-        o.put("teachers", JSONObject().also { j -> st.teachers.forEach { (k, v) -> j.put(k.toString(), v) } })
-        o.put("teacherMobiles", JSONObject().also { j -> st.teacherMobiles.forEach { (k, v) -> j.put(k.toString(), v) } })
-        o.put("pdfFont", st.pdfFont)
-        o.put("pdfEnglishFont", st.pdfEnglishFont)
-        o.put("dpeLogo", st.dpeLogo)
-        o.put("resultRules", st.resultRules.toJsonObject())
-        o.put("customFields", JSONArray().also { arr ->
-            st.customFields.forEach { cf ->
-                arr.put(JSONObject().apply { put("key", cf.key); put("label", cf.label) })
-            }
-        })
-        o.put("customClasses", JSONArray().also { arr ->
-            st.customClasses.forEach { cc ->
-                arr.put(JSONObject().apply {
-                    put("id", cc.id)
-                    put("nameBn", cc.nameBn)
-                    put("shortBn", cc.shortBn)
-                    put("syllabusTier", cc.syllabusTier)
-                })
-            }
-        })
+        if (currentAcademicYear.isNotBlank()) {
+            o.put("currentAcademicYear", currentAcademicYear.trim())
+        }
+        if (academicSessions.isNotEmpty()) {
+            o.put("academicSessions", JSONArray().also { arr ->
+                academicSessions.forEach { sess -> arr.put(sess.toJsonObject()) }
+            })
+        }
         if (reportPrefs != null) {
             o.put("reportPrefs", reportBackupPrefsToJson(reportPrefs))
         }
@@ -183,27 +279,21 @@ object Repo {
             runCatching { o.put("customForms", JSONObject(raw)) }
         }
         val a = JSONArray()
-        list.forEach { s ->
-            a.put(JSONObject().apply {
-                put("id", s.id); put("cls", s.cls); put("roll", s.roll); put("name", s.name)
-                put("guardian", s.guardian); put("village", s.village); put("union", s.union); put("post", s.post)
-                put("upazila", s.upazila.ifBlank { DEFAULT_UPAZILA })
-                put("district", s.district.ifBlank { DEFAULT_DISTRICT }); put("mobile", s.mobile); put("religion", s.religion)
-                put("m", JSONObject().also { j -> s.m.forEach { (k, v) -> if (v.isFinite()) j.put(k, v) } })
-                put("x", JSONObject().also { j -> s.x.forEach { (k, v) -> j.put(k, v) } })
-            })
-        }
+        list.forEach { s -> a.put(studentToJsonObject(s)) }
         o.put("students", a)
         return o.toString()
     }
 
+    @JvmOverloads
     fun toFullJson(
         ctx: Context,
         list: List<Student>,
         st: Settings,
         reportPrefs: ReportBackupPrefs? = loadReportBackupPrefs(ctx),
         sheetTemplates: List<BlankSheetQrMeta> = emptyList(),
-        includeBinaryAssets: Boolean = true
+        includeBinaryAssets: Boolean = true,
+        currentAcademicYear: String = "",
+        academicSessions: List<AcademicYearSession> = emptyList()
     ): String {
         val monthlyJson = runCatching { MonthlyReturnLocalStore.exportBackupJson(ctx).toString() }.getOrNull()
         val admitJson = runCatching { AdmitCardLocalStore.exportAllJson(ctx, includeSignatureBase64 = includeBinaryAssets).toString() }.getOrNull()
@@ -235,7 +325,9 @@ object Repo {
             blankSheetJson = blankJson,
             appPrefsJson = appPrefsJson,
             signatureHubJson = signatureHubJson,
-            customFormsJson = customFormsJson
+            customFormsJson = customFormsJson,
+            currentAcademicYear = currentAcademicYear,
+            academicSessions = academicSessions
         )
     }
 
@@ -244,44 +336,7 @@ object Repo {
 
     fun fromBackupJson(txt: String): BackupBundle {
         val o = JSONObject(txt)
-        val rawLogo = o.optString("dpeLogo", "simple")
-        val cfArr = o.optJSONArray("customFields")
-        val customFields = if (cfArr != null) {
-            (0 until cfArr.length()).mapNotNull { idx ->
-                val obj = cfArr.optJSONObject(idx) ?: return@mapNotNull null
-                val k = obj.optString("key")
-                val l = obj.optString("label")
-                if (k.isNotBlank() && l.isNotBlank()) CustomFieldDef(k, l) else null
-            }
-        } else emptyList()
-        val ccArr = o.optJSONArray("customClasses")
-        val customClasses = if (ccArr != null) {
-            (0 until ccArr.length()).mapNotNull { idx ->
-                val obj = ccArr.optJSONObject(idx) ?: return@mapNotNull null
-                val id = obj.optInt("id", -1).takeIf { it in 6..20 } ?: return@mapNotNull null
-                val nameBn = obj.optString("nameBn").trim().takeIf { it.isNotBlank() } ?: return@mapNotNull null
-                val shortBn = obj.optString("shortBn").trim().ifBlank { defaultShortClassLabel(nameBn, id) }
-                val tier = obj.optInt("syllabusTier", 3).let { if (it <= 2) 1 else 3 }
-                CustomClassDef(id, nameBn, shortBn, tier)
-            }.distinctBy { it.id }.sortedBy { it.id }
-        } else emptyList()
-        val decodedFonts = decodePdfFontPair(
-            rawPdfFont = o.optString("pdfFont"),
-            explicitEnglishFont = o.optString("pdfEnglishFont").takeIf { it.isNotBlank() }
-        )
-        val st = Settings(
-            school = o.optString("school"),
-            schoolAddress = o.optString("schoolAddress"),
-            year = o.optString("year", "২০২৬").ifBlank { "২০২৬" },
-            teachers = intMap(o.optJSONObject("teachers")),
-            teacherMobiles = intMap(o.optJSONObject("teacherMobiles")),
-            pdfFont = decodedFonts.bengaliFontId,
-            pdfEnglishFont = decodedFonts.englishFontId,
-            dpeLogo = if (rawLogo == "color") "color" else "simple",
-            customFields = customFields,
-            customClasses = customClasses,
-            resultRules = ResultEvaluationRules.fromJsonObject(o.optJSONObject("resultRules"))
-        )
+        val st = settingsFromJsonObject(o)
         val rpObj = o.optJSONObject("reportPrefs")
         val reportPrefs = if (rpObj != null) {
             ReportBackupPrefs(
@@ -311,37 +366,23 @@ object Repo {
         val a = o.optJSONArray("students") ?: JSONArray()
         val usedIds = mutableSetOf<String>()
         val list = (0 until a.length()).mapNotNull { i ->
-            val j = a.optJSONObject(i) ?: return@mapNotNull null
-            val mj = j.optJSONObject("m")
-            val xj = j.optJSONObject("x")
-            val xMap = xj?.keys()?.asSequence()?.associateWith { xj.optString(it) } ?: emptyMap()
-            val unionVal = j.optString("union").ifBlank { xMap["UNION"].orEmpty() }
-            var idVal = j.optString("id").trim().ifBlank { UUID.randomUUID().toString() }
-            if (!usedIds.add(idVal)) {
-                idVal = UUID.randomUUID().toString()
-                usedIds.add(idVal)
+            val parsed = studentFromJsonObject(a.optJSONObject(i), fallbackRoll = i + 1) ?: return@mapNotNull null
+            if (usedIds.add(parsed.id)) {
+                parsed
+            } else {
+                val freshId = UUID.randomUUID().toString()
+                usedIds.add(freshId)
+                parsed.copy(id = freshId)
             }
-            val marks = mj?.keys()?.asSequence()?.mapNotNull { k ->
-                val d = mj.optDouble(k, Double.NaN)
-                if (d.isFinite()) k to d else null
-            }?.toMap() ?: emptyMap()
-            Student(
-                id = idVal,
-                cls = j.optInt("cls", 1).coerceIn(0, 20),
-                roll = j.optInt("roll", i + 1).coerceIn(0, 9999),
-                name = j.optString("name"),
-                guardian = j.optString("guardian"),
-                village = j.optString("village"),
-                union = unionVal,
-                post = j.optString("post"),
-                upazila = j.optString("upazila").ifBlank { DEFAULT_UPAZILA },
-                district = j.optString("district").ifBlank { DEFAULT_DISTRICT },
-                mobile = j.optString("mobile"),
-                religion = j.optString("religion", "ইসলাম").ifBlank { "ইসলাম" },
-                m = marks,
-                x = xMap - "UNION"
-            )
         }
+        val sessArr = o.optJSONArray("academicSessions")
+        val academicSessions = if (sessArr != null) {
+            (0 until sessArr.length()).mapNotNull { idx ->
+                AcademicYearSession.fromJsonObject(sessArr.optJSONObject(idx))
+            }
+        } else emptyList()
+        val currentAcademicYear = o.optString("currentAcademicYear", "").trim().ifBlank { st.year }
+
         return BackupBundle(
             students = list,
             settings = st,
@@ -354,7 +395,9 @@ object Repo {
             blankSheetJson = o.optJSONObject("blankSheet")?.toString(),
             appPrefsJson = o.optJSONObject("appPrefs")?.toString(),
             signatureHubJson = o.optJSONObject("signatureHub")?.toString(),
-            customFormsJson = o.optJSONObject("customForms")?.toString()
+            customFormsJson = o.optJSONObject("customForms")?.toString(),
+            currentAcademicYear = currentAcademicYear,
+            academicSessions = academicSessions
         )
     }
 
@@ -362,14 +405,37 @@ object Repo {
         fromBackupJson(txt).let { it.students to it.settings }
 
     private fun file(ctx: Context) = File(ctx.filesDir, "data.json")
+
+    fun loadBundle(ctx: Context): BackupBundle? =
+        try {
+            if (file(ctx).exists()) fromBackupJson(file(ctx).readText(Charsets.UTF_8)) else null
+        } catch (_: Exception) {
+            null
+        }
+
     fun load(ctx: Context): Pair<List<Student>, Settings> =
         try { if (file(ctx).exists()) fromJson(file(ctx).readText()) else SAMPLE_STUDENTS to DEFAULT_SETTINGS }
         catch (e: Exception) { SAMPLE_STUDENTS to DEFAULT_SETTINGS }
 
-    fun save(ctx: Context, list: List<Student>, st: Settings) {
+    @JvmOverloads
+    fun save(
+        ctx: Context,
+        list: List<Student>,
+        st: Settings,
+        currentAcademicYear: String = "",
+        academicSessions: List<AcademicYearSession> = emptyList()
+    ) {
         val target = file(ctx)
         val tmp = File(ctx.filesDir, "data.json.tmp")
-        tmp.writeText(toJson(list, st), Charsets.UTF_8)
+        tmp.writeText(
+            toJson(
+                list = list,
+                st = st,
+                currentAcademicYear = currentAcademicYear,
+                academicSessions = academicSessions
+            ),
+            Charsets.UTF_8
+        )
         if (!tmp.renameTo(target)) {
             tmp.copyTo(target, overwrite = true)
             tmp.delete()

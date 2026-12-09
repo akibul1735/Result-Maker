@@ -1,6 +1,7 @@
 package com.kgps.result.backup
 
 import android.content.Context
+import com.kgps.result.AcademicYearSession
 import com.kgps.result.AdmitCardLocalStore
 import com.kgps.result.BlankSheetLocalStore
 import com.kgps.result.BlankSheetQrMeta
@@ -80,7 +81,9 @@ data class RestoredSchoolSnapshot(
     val settings: Settings,
     val reportPrefs: ReportBackupPrefs?,
     val sheetTemplates: List<BlankSheetQrMeta>,
-    val sourceLabel: String
+    val sourceLabel: String,
+    val currentAcademicYear: String = "",
+    val academicSessions: List<AcademicYearSession> = emptyList()
 )
 
 data class ModularSyncOutcome(
@@ -97,6 +100,7 @@ object ModularDriveSyncManager {
 
     const val MANIFEST_FILE = "manifest.json"
     const val CHUNK_SCHOOL_PROFILE = "school_profile.json"
+    const val CHUNK_ACADEMIC_SESSIONS = "academic_sessions.json"
     const val CHUNK_RETURN_META = "return_meta.json"
     const val CHUNK_TOOL_ADMIT = "tool_admit_card.json"
     const val CHUNK_TOOL_SEAT = "tool_seat_plan.json"
@@ -430,18 +434,49 @@ object ModularDriveSyncManager {
         }.toString()
     }
 
+    fun buildAcademicSessionsJson(
+        currentAcademicYear: String,
+        academicSessions: List<AcademicYearSession>
+    ): String = JSONObject().apply {
+        put("schemaVersion", 1)
+        put("currentAcademicYear", currentAcademicYear.trim())
+        put("sessions", JSONArray().apply {
+            academicSessions.forEach { put(it.toJsonObject()) }
+        })
+    }.toString()
+
+    fun parseAcademicSessionsJson(raw: String): Pair<String, List<AcademicYearSession>>? = runCatching {
+        val obj = JSONObject(raw)
+        val cur = obj.optString("currentAcademicYear", "").trim()
+        val arr = obj.optJSONArray("sessions") ?: JSONArray()
+        val sessions = (0 until arr.length()).mapNotNull { idx ->
+            AcademicYearSession.fromJsonObject(arr.optJSONObject(idx))
+        }
+        cur to sessions
+    }.getOrNull()
+
     fun buildAllLocalChunks(
         ctx: Context,
         students: List<Student>,
         settings: Settings,
         reportPrefs: ReportBackupPrefs = Repo.loadReportBackupPrefs(ctx),
-        sheetTemplates: List<BlankSheetQrMeta> = SheetTemplateCache(ctx).getAll()
+        sheetTemplates: List<BlankSheetQrMeta> = SheetTemplateCache(ctx).getAll(),
+        currentAcademicYear: String = settings.year,
+        academicSessions: List<AcademicYearSession> = emptyList()
     ): List<ModularChunkPayload> {
         val nowMs = System.currentTimeMillis()
         val list = mutableListOf<ModularChunkPayload>()
 
         // 1. School profile (includes dpeLogo id, customFields, customClasses, resultRules)
         list += makeChunk(CHUNK_SCHOOL_PROFILE, "school_profile", buildSchoolProfileJson(settings), nowMs)
+        if (academicSessions.size > 1 || academicSessions.any { it.archivedLeavers.isNotEmpty() }) {
+            list += makeChunk(
+                CHUNK_ACADEMIC_SESSIONS,
+                "academic_sessions",
+                buildAcademicSessionsJson(currentAcademicYear, academicSessions),
+                nowMs
+            )
+        }
 
         // 2. Per-class students + per-class-per-term marks
         list += buildStudentRosterChunks(students, settings)
@@ -607,7 +642,9 @@ object ModularDriveSyncManager {
         students: List<Student>,
         settings: Settings,
         reportPrefs: ReportBackupPrefs = Repo.loadReportBackupPrefs(ctx),
-        sheetTemplates: List<BlankSheetQrMeta> = SheetTemplateCache(ctx).getAll()
+        sheetTemplates: List<BlankSheetQrMeta> = SheetTemplateCache(ctx).getAll(),
+        currentAcademicYear: String = settings.year,
+        academicSessions: List<AcademicYearSession> = emptyList()
     ): Boolean {
         val localHashes = loadSyncedHashes(ctx, userId)
         if (localHashes[MANIFEST_FILE].isNullOrBlank()) return true
@@ -616,7 +653,9 @@ object ModularDriveSyncManager {
             students = students,
             settings = settings,
             reportPrefs = reportPrefs,
-            sheetTemplates = sheetTemplates
+            sheetTemplates = sheetTemplates,
+            currentAcademicYear = currentAcademicYear,
+            academicSessions = academicSessions
         )
         if (payloads.isEmpty()) return false
         return payloads.any { localHashes[it.fileName] != it.hash }
@@ -631,14 +670,18 @@ object ModularDriveSyncManager {
         settings: Settings,
         reportPrefs: ReportBackupPrefs = Repo.loadReportBackupPrefs(ctx),
         sheetTemplates: List<BlankSheetQrMeta> = SheetTemplateCache(ctx).getAll(),
-        forceAll: Boolean = false
+        forceAll: Boolean = false,
+        currentAcademicYear: String = settings.year,
+        academicSessions: List<AcademicYearSession> = emptyList()
     ): Result<ModularSyncOutcome> = runCatching {
         val payloads = buildAllLocalChunks(
             ctx = ctx,
             students = students,
             settings = settings,
             reportPrefs = reportPrefs,
-            sheetTemplates = sheetTemplates
+            sheetTemplates = sheetTemplates,
+            currentAcademicYear = currentAcademicYear,
+            academicSessions = academicSessions
         )
         val localHashes = loadSyncedHashes(ctx, userId).toMutableMap()
         if (!forceAll &&
@@ -787,7 +830,9 @@ object ModularDriveSyncManager {
             settings = bundle.settings,
             reportPrefs = bundle.reportPrefs,
             sheetTemplates = bundle.sheetTemplates,
-            sourceLabel = "Google Drive পূর্ণ ব্যাকআপ (${targetFull.name})"
+            sourceLabel = "Google Drive পূর্ণ ব্যাকআপ (${targetFull.name})",
+            currentAcademicYear = bundle.currentAcademicYear,
+            academicSessions = bundle.academicSessions
         )
     }
 
@@ -800,6 +845,7 @@ object ModularDriveSyncManager {
         val settings = contentByName[CHUNK_SCHOOL_PROFILE]?.let { raw ->
             runCatching { parseSchoolProfileJson(raw) }.getOrNull()
         } ?: DEFAULT_SETTINGS
+        val parsedSessionsPair = contentByName[CHUNK_ACADEMIC_SESSIONS]?.let(::parseAcademicSessionsJson)
 
         val rosterJsons = contentByName.entries
             .filter { it.key.startsWith("students_c") && it.key.endsWith(".json") }
@@ -894,7 +940,9 @@ object ModularDriveSyncManager {
             settings = settings,
             reportPrefs = restoredReportPrefs,
             sheetTemplates = restoredTemplates,
-            sourceLabel = "Google Drive মডুলার সিঙ্ক (${contentByName.size}টি অংশ)"
+            sourceLabel = "Google Drive মডুলার সিঙ্ক (${contentByName.size}টি অংশ)",
+            currentAcademicYear = parsedSessionsPair?.first.orEmpty().ifBlank { settings.year },
+            academicSessions = parsedSessionsPair?.second.orEmpty()
         )
     }
 

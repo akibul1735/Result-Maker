@@ -40,6 +40,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ExitToApp
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.Cake
@@ -56,19 +57,25 @@ import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PersonOutline
 import androidx.compose.material.icons.rounded.QrCodeScanner
+import androidx.compose.material.icons.rounded.Restore
+import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -103,6 +110,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.kgps.result.ArchivedStudentRecord
+import com.kgps.result.LeaverCategory
+import com.kgps.result.PROMO_STATUS_NEW
+import com.kgps.result.PROMO_STATUS_PROMOTED
+import com.kgps.result.PROMO_STATUS_REPEATER
 import com.kgps.result.RankedStudentResult
 import com.kgps.result.ResultRulesEngine
 import com.kgps.result.Settings
@@ -110,6 +122,10 @@ import com.kgps.result.Student
 import com.kgps.result.StudentAuditHelper
 import com.kgps.result.StudentProfileDisplay
 import com.kgps.result.StudentProfileHelper
+import com.kgps.result.X_KEY_PROMO_PREV_CLS
+import com.kgps.result.X_KEY_PROMO_PREV_ROLL
+import com.kgps.result.X_KEY_PROMO_PREV_YEAR
+import com.kgps.result.X_KEY_PROMO_STATUS
 import com.kgps.result.activeClassIds
 import com.kgps.result.bn
 import com.kgps.result.classNameBn
@@ -135,6 +151,7 @@ import com.kgps.result.ui.components.launchStudentDial
 import com.kgps.result.ui.components.launchStudentEmail
 import com.kgps.result.ui.components.launchStudentWhatsApp
 import com.kgps.result.ui.theme.AmberBg
+import com.kgps.result.ui.theme.AmberBorder
 import com.kgps.result.ui.theme.AmberNotice
 import com.kgps.result.ui.theme.EmeraldGrade
 import com.kgps.result.ui.theme.EmeraldSoft
@@ -153,6 +170,8 @@ import com.kgps.result.ui.theme.TealContainer
 import com.kgps.result.ui.theme.TealDark
 import com.kgps.result.ui.theme.TealPrimary
 import com.kgps.result.ui.theme.TealSoft
+import com.kgps.result.ui.theme.appFilterChipBorder
+import com.kgps.result.ui.theme.appFilterChipColors
 import kotlinx.coroutines.launch
 
 @Composable
@@ -163,12 +182,22 @@ fun RosterScreen(
     permissions: TeacherPermissions,
     syncMeta: Map<String, StudentSyncMeta> = emptyMap(),
     hasOverlayFab: Boolean = false,
+    viewedYear: String = settings.year,
+    isViewingArchivedYear: Boolean = false,
+    isYearEditLocked: Boolean = false,
+    isArchivedYearUnlocked: Boolean = false,
+    hasPromotionHistoryInYear: Boolean = false,
+    allLeaversAcrossYears: List<ArchivedStudentRecord> = emptyList(),
+    onRequestUnlockYear: () -> Unit = {},
+    onRelockYear: () -> Unit = {},
     onSelectClass: (Int) -> Unit,
     onOpenStudent: (Student) -> Unit,
     onNewStudentInClass: (Int) -> Unit,
     onDeleteStudent: ((String) -> Unit)? = null,
     onPreviewStudent: ((Student) -> Unit)? = null,
     onSaveClassRolls: ((Int, Map<String, Int>, () -> Unit) -> Unit)? = null,
+    onMarkStudentLeaver: ((Student, String) -> Unit)? = null,
+    onRestoreLeaver: ((ArchivedStudentRecord, Int) -> Unit)? = null,
     onOpenBirthCertScan: (() -> Unit)? = null,
     onOpenCsvImport: (() -> Unit)? = null,
     onOpenBasicImport: (() -> Unit)? = null,
@@ -192,15 +221,41 @@ fun RosterScreen(
     }
     var expandedStudentIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var pendingDeleteStudent by remember { mutableStateOf<Student?>(null) }
+    var pendingLeaverStudent by remember { mutableStateOf<Student?>(null) }
+    var pendingRestoreLeaver by remember { mutableStateOf<ArchivedStudentRecord?>(null) }
     var photoTargetStudent by remember { mutableStateOf<Student?>(null) }
     var rollManagerTargetClass by remember { mutableStateOf<Int?>(null) }
     var toolsMenuExpanded by remember { mutableStateOf(false) }
+    var showAlumniSection by remember { mutableStateOf(false) }
+    var showTransferredSection by remember { mutableStateOf(false) }
 
     val listState = rememberLazyListState()
     val coroutineScope = rememberCoroutineScope()
 
     val q = query.trim().lowercase()
     val qDigits = fromBn(q)
+    val alumniLeavers = remember(allLeaversAcrossYears, q, qDigits) {
+        allLeaversAcrossYears.filter { rec ->
+            rec.category == LeaverCategory.ALUMNI && (
+                q.isEmpty() ||
+                    rec.student.name.lowercase().contains(q) ||
+                    rec.student.mobile.lowercase().contains(q) ||
+                    rec.exitYear.lowercase().contains(q) ||
+                    (qDigits.isNotEmpty() && rec.finalRoll.toString().contains(qDigits))
+                )
+        }
+    }
+    val transferredLeavers = remember(allLeaversAcrossYears, q, qDigits) {
+        allLeaversAcrossYears.filter { rec ->
+            rec.category == LeaverCategory.TRANSFERRED && (
+                q.isEmpty() ||
+                    rec.student.name.lowercase().contains(q) ||
+                    rec.student.mobile.lowercase().contains(q) ||
+                    rec.exitYear.lowercase().contains(q) ||
+                    (qDigits.isNotEmpty() && rec.finalRoll.toString().contains(qDigits))
+                )
+        }
+    }
 
     var showBottomClassBar by remember { mutableStateOf(true) }
     LaunchedEffect(listState) {
@@ -382,6 +437,80 @@ fun RosterScreen(
                 return@Column
             }
 
+            if (isViewingArchivedYear) {
+                Surface(
+                    color = if (isYearEditLocked) AmberBg else RoseBg,
+                    border = BorderStroke(
+                        1.dp,
+                        if (isYearEditLocked) AmberBorder else RoseDanger.copy(alpha = 0.45f)
+                    ),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 6.dp)
+                        .testTag("roster_archived_year_banner")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (isYearEditLocked) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
+                            contentDescription = "শিক্ষাবর্ষ নিরাপত্তা অবস্থা",
+                            tint = if (isYearEditLocked) AmberNotice else RoseDanger,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (isYearEditLocked) {
+                                    "${bn(viewedYear)} শিক্ষাবর্ষ (লকড · শুধু পঠনযোগ্য)"
+                                } else {
+                                    "${bn(viewedYear)} সাময়িকভাবে আনলক রয়েছে"
+                                },
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (isYearEditLocked) AmberNotice else RoseDanger
+                            )
+                            Text(
+                                text = if (isYearEditLocked) {
+                                    "সম্পাদনা করতে ২-স্তরের ফিঙ্গারপ্রিন্ট ও কোড দিয়ে আনলক করুন।"
+                                } else {
+                                    "কাজ শেষে লক করুন — অ্যাপ ছাড়লে স্বয়ংক্রিয়ভাবে লক হবে।"
+                                },
+                                fontSize = 10.sp,
+                                color = SlateMuted
+                            )
+                        }
+                        if (isYearEditLocked) {
+                            OutlinedButton(
+                                onClick = onRequestUnlockYear,
+                                border = BorderStroke(1.dp, AmberNotice),
+                                contentPadding = PaddingValues(horizontal = 9.dp, vertical = 4.dp),
+                                modifier = Modifier
+                                    .heightIn(min = 40.dp)
+                                    .testTag("roster_unlock_year_btn")
+                            ) {
+                                Text("আনলক", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = AmberNotice)
+                            }
+                        } else if (isArchivedYearUnlocked) {
+                            Button(
+                                onClick = onRelockYear,
+                                colors = ButtonDefaults.buttonColors(containerColor = RoseDanger),
+                                contentPadding = PaddingValues(horizontal = 9.dp, vertical = 4.dp),
+                                modifier = Modifier
+                                    .heightIn(min = 40.dp)
+                                    .testTag("roster_relock_year_btn")
+                            ) {
+                                Text("লক করুন", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+            }
+
             // Search bar + right-side Tools button
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -417,7 +546,10 @@ fun RosterScreen(
                 if (hasTools) {
                     Box {
                         OutlinedButton(
-                            onClick = { toolsMenuExpanded = true },
+                            onClick = {
+                                if (isYearEditLocked) onRequestUnlockYear()
+                                else toolsMenuExpanded = true
+                            },
                             shape = RoundedCornerShape(12.dp),
                             contentPadding = PaddingValues(horizontal = 11.dp, vertical = 8.dp),
                             border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.55f)),
@@ -567,7 +699,10 @@ fun RosterScreen(
                                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
                                         OutlinedButton(
-                                            onClick = { onNewStudentInClass(c) },
+                                            onClick = {
+                                                if (isYearEditLocked) onRequestUnlockYear()
+                                                else onNewStudentInClass(c)
+                                            },
                                             modifier = Modifier
                                                 .weight(1f)
                                                 .heightIn(min = 48.dp)
@@ -589,7 +724,10 @@ fun RosterScreen(
                                         }
                                         if (entry.canShowRollBtn) {
                                             OutlinedButton(
-                                                onClick = { rollManagerTargetClass = c },
+                                                onClick = {
+                                                    if (isYearEditLocked) onRequestUnlockYear()
+                                                    else rollManagerTargetClass = c
+                                                },
                                                 modifier = Modifier
                                                     .weight(1f)
                                                     .heightIn(min = 48.dp)
@@ -702,8 +840,9 @@ fun RosterScreen(
                                                 syncMeta = syncMeta[s.id],
                                                 ranked = entry.ranked,
                                                 expanded = isDeckExpanded,
-                                                canManage = permissions.canManageStudents && permissions.canAccessClass(s.cls),
+                                                canManage = permissions.canManageStudents && permissions.canAccessClass(s.cls) && !isYearEditLocked,
                                                 canExportPdf = permissions.canExportPdf,
+                                                showPromoStatusPill = hasPromotionHistoryInYear || s.x.containsKey(X_KEY_PROMO_STATUS),
                                                 onToggleExpand = {
                                                     expandedStudentIds = if (isDeckExpanded) {
                                                         expandedStudentIds - s.id
@@ -714,6 +853,9 @@ fun RosterScreen(
                                                 onOpenPhoto = { photoTargetStudent = s },
                                                 onOpenEditor = { onOpenStudent(s) },
                                                 onPreview = onPreviewStudent?.let { cb -> { cb(s) } },
+                                                onRequestMarkLeaver = if (onMarkStudentLeaver != null) {
+                                                    { pendingLeaverStudent = s }
+                                                } else null,
                                                 onRequestDelete = onDeleteStudent?.let {
                                                     { pendingDeleteStudent = s }
                                                 },
@@ -725,6 +867,68 @@ fun RosterScreen(
                                 if (entry.isLast) {
                                     Spacer(Modifier.height(8.dp))
                                 }
+                            }
+                        }
+                    }
+
+                    if (alumniLeavers.isNotEmpty()) {
+                        val alumniExpanded = if (q.isNotEmpty()) true else showAlumniSection
+                        item(key = "leaver_alumni_header", contentType = "leaver_header") {
+                            LeaverArchiveHeaderCard(
+                                title = "প্রাক্তন শিক্ষার্থীরা (৫ম সমাপ্ত)",
+                                count = alumniLeavers.size,
+                                expanded = alumniExpanded,
+                                accentBg = IndigoSoft,
+                                accentFg = IndigoOffice,
+                                testTag = "roster_alumni_header",
+                                onToggle = { showAlumniSection = !showAlumniSection }
+                            )
+                            Spacer(Modifier.height(if (alumniExpanded) 6.dp else 8.dp))
+                        }
+                        if (alumniExpanded) {
+                            items(
+                                items = alumniLeavers,
+                                key = { "alumni_${it.student.id}_${it.exitYear}" },
+                                contentType = { "leaver_card" }
+                            ) { rec ->
+                                ArchivedLeaverCard(
+                                    record = rec,
+                                    settings = settings,
+                                    canRestore = permissions.canManageStudents && !isYearEditLocked && onRestoreLeaver != null,
+                                    onRestoreClick = { pendingRestoreLeaver = rec }
+                                )
+                                Spacer(Modifier.height(6.dp))
+                            }
+                        }
+                    }
+
+                    if (transferredLeavers.isNotEmpty()) {
+                        val transferredExpanded = if (q.isNotEmpty()) true else showTransferredSection
+                        item(key = "leaver_transferred_header", contentType = "leaver_header") {
+                            LeaverArchiveHeaderCard(
+                                title = "অন্যত্র / বিদ্যালয় ত্যাগ",
+                                count = transferredLeavers.size,
+                                expanded = transferredExpanded,
+                                accentBg = AmberBg,
+                                accentFg = AmberNotice,
+                                testTag = "roster_transferred_header",
+                                onToggle = { showTransferredSection = !showTransferredSection }
+                            )
+                            Spacer(Modifier.height(if (transferredExpanded) 6.dp else 8.dp))
+                        }
+                        if (transferredExpanded) {
+                            items(
+                                items = transferredLeavers,
+                                key = { "transferred_${it.student.id}_${it.exitYear}" },
+                                contentType = { "leaver_card" }
+                            ) { rec ->
+                                ArchivedLeaverCard(
+                                    record = rec,
+                                    settings = settings,
+                                    canRestore = permissions.canManageStudents && !isYearEditLocked && onRestoreLeaver != null,
+                                    onRestoreClick = { pendingRestoreLeaver = rec }
+                                )
+                                Spacer(Modifier.height(6.dp))
                             }
                         }
                     }
@@ -846,6 +1050,7 @@ fun RosterScreen(
             classStudents = classStudents,
             settings = settings,
             syncMeta = syncMeta,
+            requireFingerprintConfirmation = hasPromotionHistoryInYear,
             onDismiss = { rollManagerTargetClass = null },
             onSave = { draftRolls, onDone ->
                 if (onSaveClassRolls != null) {
@@ -857,8 +1062,114 @@ fun RosterScreen(
         )
     }
 
+    pendingLeaverStudent?.let { target ->
+        val isAlumniExit = target.cls == 5
+        val categoryLabel = if (isAlumniExit) "প্রাক্তন (৫ম শ্রেণি সমাপ্ত)" else "অন্যত্র (বিদ্যালয় ত্যাগ)"
+        var exitNote by remember(target.id) { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { pendingLeaverStudent = null },
+            title = {
+                Text(
+                    text = if (isAlumniExit) "প্রাক্তন তালিকায় স্থানান্তর" else "অন্যত্র / বিদায় তালিকাভুক্ত করুন",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 15.5.sp
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "${target.name.ifBlank { "শিক্ষার্থী" }} (${if (target.cls <= 0) "অনির্ধারিত" else classNameBn(target.cls, settings)}, রোল ${bn(target.roll.toString())})-কে '$categoryLabel' তালিকায় সরানো হবে।",
+                        fontSize = 12.sp,
+                        color = SlateText
+                    )
+                    OutlinedTextField(
+                        value = exitNote,
+                        onValueChange = { exitNote = it },
+                        label = { Text("মন্তব্য / কারণ (ঐচ্ছিক)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("roster_leaver_note_input")
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val targetStudent = target
+                        val note = exitNote.trim()
+                        pendingLeaverStudent = null
+                        onMarkStudentLeaver?.invoke(targetStudent, note)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = if (isAlumniExit) IndigoOffice else AmberNotice),
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("roster_confirm_leaver_btn")
+                ) {
+                    Text(if (isAlumniExit) "প্রাক্তন করুন" else "অন্যত্র তালিকাভুক্ত করুন")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingLeaverStudent = null }) { Text("বাতিল") }
+            }
+        )
+    }
+
+    pendingRestoreLeaver?.let { record ->
+        val allowedClasses = remember(visibleClasses) { visibleClasses.ifEmpty { activeClassIds(settings) } }
+        var restoreTargetCls by remember(record.student.id) {
+            mutableStateOf(
+                if (record.sourceCls in allowedClasses) record.sourceCls
+                else allowedClasses.firstOrNull() ?: 1
+            )
+        }
+        AlertDialog(
+            onDismissRequest = { pendingRestoreLeaver = null },
+            title = {
+                Text("শিক্ষার্থীকে শ্রেণিতে ফিরিয়ে আনুন", fontWeight = FontWeight.Bold, fontSize = 15.5.sp)
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "${record.student.name.ifBlank { "শিক্ষার্থী" }} (${record.category.labelBn}, ${bn(record.exitYear)}) কোন শ্রেণিতে ফিরে যাবে তা বাছাই করুন:",
+                        fontSize = 12.sp,
+                        color = SlateText
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        allowedClasses.forEach { c ->
+                            val selected = restoreTargetCls == c
+                            FilterChip(
+                                selected = selected,
+                                onClick = { restoreTargetCls = c },
+                                label = { Text(classShortBn(c, settings), fontSize = 11.sp) },
+                                colors = appFilterChipColors(),
+                                border = appFilterChipBorder(selected)
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val rec = record
+                        val target = restoreTargetCls
+                        pendingRestoreLeaver = null
+                        onRestoreLeaver?.invoke(rec, target)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = TealPrimary),
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("roster_confirm_restore_leaver_btn")
+                ) {
+                    Text("শ্রেণিতে ফিরিয়ে নিন")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingRestoreLeaver = null }) { Text("বাতিল") }
+            }
+        )
+    }
+
     photoTargetStudent?.let { target ->
-        val canEditPhoto = permissions.canManageStudents && permissions.canAccessClass(target.cls)
+        val canEditPhoto = permissions.canManageStudents && permissions.canAccessClass(target.cls) && !isYearEditLocked
         StudentPhotoManagerDialog(
             studentId = target.id,
             studentName = target.name,
@@ -878,10 +1189,12 @@ private fun StudentDeckCard(
     expanded: Boolean,
     canManage: Boolean,
     canExportPdf: Boolean,
+    showPromoStatusPill: Boolean = false,
     onToggleExpand: () -> Unit,
     onOpenPhoto: () -> Unit,
     onOpenEditor: () -> Unit,
     onPreview: (() -> Unit)?,
+    onRequestMarkLeaver: (() -> Unit)? = null,
     onRequestDelete: (() -> Unit)?,
     onShowMessage: (String) -> Unit
 ) {
@@ -1064,6 +1377,30 @@ private fun StudentDeckCard(
                                         color = TealDark,
                                         modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
                                     )
+                                }
+                            }
+
+                            if (showPromoStatusPill) {
+                                val promoStatus = student.x[X_KEY_PROMO_STATUS]?.trim()?.uppercase().orEmpty()
+                                val pillSpec = when (promoStatus) {
+                                    PROMO_STATUS_PROMOTED -> Triple("উত্তীর্ণ", EmeraldSoft, EmeraldGrade)
+                                    PROMO_STATUS_REPEATER -> Triple("রিপিটার", AmberBg, AmberNotice)
+                                    PROMO_STATUS_NEW -> Triple("নতুন", SkySoft, SkyInfo)
+                                    else -> null
+                                }
+                                pillSpec?.let { (label, bg, fg) ->
+                                    Surface(
+                                        color = bg,
+                                        shape = RoundedCornerShape(6.dp)
+                                    ) {
+                                        Text(
+                                            text = label,
+                                            fontSize = 9.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = fg,
+                                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1260,6 +1597,7 @@ private fun StudentDeckCard(
                         canExportPdf = canExportPdf,
                         onOpenEditor = onOpenEditor,
                         onPreview = onPreview,
+                        onRequestMarkLeaver = onRequestMarkLeaver,
                         onRequestDelete = onRequestDelete
                     )
                 }
@@ -1335,6 +1673,7 @@ private fun StudentDeckExpandedDetail(
     canExportPdf: Boolean,
     onOpenEditor: () -> Unit,
     onPreview: (() -> Unit)?,
+    onRequestMarkLeaver: (() -> Unit)? = null,
     onRequestDelete: (() -> Unit)?
 ) {
     val subjects = remember(student.cls, student.religion, settings.customClasses) {
@@ -1634,55 +1973,230 @@ private fun StudentDeckExpandedDetail(
         }
 
         // Action Row
-        Row(
+        Column(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Button(
-                onClick = onOpenEditor,
-                colors = ButtonDefaults.buttonColors(containerColor = TealPrimary),
-                shape = RoundedCornerShape(8.dp),
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 48.dp)
-                    .testTag("roster_deck_edit_${student.id}")
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(5.dp))
-                Text("সম্পাদনা / পূর্ণ তথ্য", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-            }
-
-            if (canExportPdf && onPreview != null) {
-                OutlinedButton(
-                    onClick = onPreview,
+                Button(
+                    onClick = onOpenEditor,
+                    colors = ButtonDefaults.buttonColors(containerColor = TealPrimary),
                     shape = RoundedCornerShape(8.dp),
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                    border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.5f)),
                     modifier = Modifier
+                        .weight(1f)
                         .heightIn(min = 48.dp)
-                        .testTag("roster_deck_preview_${student.id}")
+                        .testTag("roster_deck_edit_${student.id}")
                 ) {
-                    Icon(Icons.Rounded.Visibility, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("প্রিভিউ", fontSize = 11.5.sp, color = TealPrimary, fontWeight = FontWeight.SemiBold)
+                    Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(5.dp))
+                    Text(
+                        text = if (canManage) "সম্পাদনা / পূর্ণ তথ্য" else "পূর্ণ তথ্য দেখুন",
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1
+                    )
+                }
+
+                if (canExportPdf && onPreview != null) {
+                    OutlinedButton(
+                        onClick = onPreview,
+                        shape = RoundedCornerShape(8.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                        border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.5f)),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("roster_deck_preview_${student.id}")
+                    ) {
+                        Icon(Icons.Rounded.Visibility, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("প্রিভিউ", fontSize = 11.5.sp, color = TealPrimary, fontWeight = FontWeight.SemiBold)
+                    }
                 }
             }
 
-            if (canManage && onRequestDelete != null) {
-                OutlinedButton(
-                    onClick = onRequestDelete,
-                    shape = RoundedCornerShape(8.dp),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                    border = BorderStroke(1.dp, RoseDanger.copy(alpha = 0.55f)),
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .testTag("roster_deck_delete_${student.id}")
+            if (canManage && (onRequestMarkLeaver != null || onRequestDelete != null)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Rounded.DeleteOutline, contentDescription = null, tint = RoseDanger, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("মুছুন", fontSize = 11.5.sp, color = RoseDanger, fontWeight = FontWeight.SemiBold)
+                    if (onRequestMarkLeaver != null) {
+                        val isFifth = student.cls == 5
+                        OutlinedButton(
+                            onClick = onRequestMarkLeaver,
+                            shape = RoundedCornerShape(8.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                            border = BorderStroke(
+                                1.dp,
+                                (if (isFifth) IndigoOffice else AmberNotice).copy(alpha = 0.55f)
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("roster_deck_leaver_${student.id}")
+                        ) {
+                            Icon(
+                                imageVector = if (isFifth) Icons.Rounded.School else Icons.AutoMirrored.Rounded.ExitToApp,
+                                contentDescription = null,
+                                tint = if (isFifth) IndigoOffice else AmberNotice,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = if (isFifth) "প্রাক্তন করুন" else "অন্যত্র / বিদায়",
+                                fontSize = 11.5.sp,
+                                color = if (isFifth) IndigoOffice else AmberNotice,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1
+                            )
+                        }
+                    }
+
+                    if (onRequestDelete != null) {
+                        OutlinedButton(
+                            onClick = onRequestDelete,
+                            shape = RoundedCornerShape(8.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                            border = BorderStroke(1.dp, RoseDanger.copy(alpha = 0.55f)),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("roster_deck_delete_${student.id}")
+                        ) {
+                            Icon(Icons.Rounded.DeleteOutline, contentDescription = null, tint = RoseDanger, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("মুছুন", fontSize = 11.5.sp, color = RoseDanger, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LeaverArchiveHeaderCard(
+    title: String,
+    count: Int,
+    expanded: Boolean,
+    accentBg: Color,
+    accentFg: Color,
+    testTag: String,
+    onToggle: () -> Unit
+) {
+    Surface(
+        onClick = onToggle,
+        color = accentBg,
+        border = BorderStroke(1.dp, accentFg.copy(alpha = 0.35f)),
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag(testTag)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(Icons.Rounded.School, contentDescription = null, tint = accentFg, modifier = Modifier.size(18.dp))
+            Text(
+                text = title,
+                fontWeight = FontWeight.Bold,
+                fontSize = 13.sp,
+                color = accentFg,
+                modifier = Modifier.weight(1f)
+            )
+            Surface(
+                color = Color.White,
+                shape = RoundedCornerShape(8.dp)
+            ) {
+                Text(
+                    text = "${bn(count.toString())} জন",
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = accentFg,
+                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                )
+            }
+            Icon(
+                imageVector = if (expanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                contentDescription = if (expanded) "গুটিয়ে নিন" else "বিস্তারিত দেখুন",
+                tint = accentFg,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun ArchivedLeaverCard(
+    record: ArchivedStudentRecord,
+    settings: Settings,
+    canRestore: Boolean,
+    onRestoreClick: () -> Unit
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, SlateOutline),
+        shape = RoundedCornerShape(10.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("roster_leaver_card_${record.student.id}")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(9.dp)
+        ) {
+            StudentPhotoAvatar(
+                studentId = record.student.id,
+                studentName = record.student.name,
+                size = 42.dp,
+                cornerRadius = 9.dp
+            )
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = record.student.name.ifBlank { "(নাম নেই)" },
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.sp,
+                    color = SlateText,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "${record.category.labelBn} · শিক্ষাবর্ষ ${bn(record.exitYear)} · ${if (record.sourceCls <= 0) "অনির্ধারিত" else classShortBn(record.sourceCls, settings)} (রোল ${bn(record.finalRoll.toString())})",
+                    fontSize = 10.5.sp,
+                    color = SlateMuted
+                )
+                if (record.note.isNotBlank()) {
+                    Text(
+                        text = "মন্তব্য: ${record.note}",
+                        fontSize = 10.5.sp,
+                        color = TealDark
+                    )
+                }
+            }
+            if (canRestore) {
+                OutlinedButton(
+                    onClick = onRestoreClick,
+                    shape = RoundedCornerShape(8.dp),
+                    contentPadding = PaddingValues(horizontal = 9.dp, vertical = 5.dp),
+                    modifier = Modifier
+                        .heightIn(min = 44.dp)
+                        .testTag("roster_restore_leaver_${record.student.id}")
+                ) {
+                    Icon(Icons.Rounded.Restore, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(15.dp))
+                    Spacer(Modifier.width(3.dp))
+                    Text("ফিরিয়ে নিন", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = TealDark)
                 }
             }
         }

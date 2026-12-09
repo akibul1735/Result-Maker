@@ -134,6 +134,8 @@ fun StudentEditorScreen(
     syncMeta: StudentSyncMeta? = null,
     draftingRemarkTerm: Int?,
     isGeminiConfigured: Boolean,
+    readOnlyLockBannerYear: String? = null,
+    onRequestUnlock: (() -> Unit)? = null,
     onAddCustomField: (String) -> Boolean,
     onUpsertStudent: (Student) -> Unit,
     onDeleteStudent: (String) -> Unit,
@@ -326,6 +328,46 @@ fun StudentEditorScreen(
                         modifier = Modifier.size(48.dp).testTag("editor_delete_btn")
                     ) {
                         Icon(Icons.Rounded.Delete, contentDescription = "শিক্ষার্থী মুছুন", tint = RoseDanger)
+                    }
+                }
+            }
+        }
+
+        if (!readOnlyLockBannerYear.isNullOrBlank()) {
+            Surface(
+                color = AmberBg,
+                border = BorderStroke(1.dp, AmberBorder),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("editor_archived_lock_banner")
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Lock,
+                        contentDescription = "লক করা শিক্ষাবর্ষ",
+                        tint = AmberNotice,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = "${bn(readOnlyLockBannerYear)} শিক্ষাবর্ষ লকড (শুধু পঠনযোগ্য)",
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = AmberNotice,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (onRequestUnlock != null) {
+                        TextButton(
+                            onClick = onRequestUnlock,
+                            modifier = Modifier.testTag("editor_unlock_year_btn")
+                        ) {
+                            Text("আনলক করুন", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
             }

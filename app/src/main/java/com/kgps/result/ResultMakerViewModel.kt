@@ -465,6 +465,122 @@ class ResultMakerViewModel(
         st
     }.stateIn(viewModelScope, SharingStarted.Eagerly, DEFAULT_SETTINGS)
 
+    val multiYearState: StateFlow<MultiYearWorkspaceState> = combine(
+        activeSchool.map { it?.id }.distinctUntilChanged(),
+        _cloudRetryTrigger
+    ) { schoolId, _ -> schoolId }
+        .flatMapLatest { schoolId ->
+            if (schoolId.isNullOrBlank()) {
+                flowOf(MultiYearWorkspaceState())
+            } else {
+                cloudRepo.observeAcademicSessions(schoolId)
+                    .catch { emit(MultiYearWorkspaceState()) }
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, MultiYearWorkspaceState())
+
+    val currentAcademicYear: StateFlow<String> = combine(
+        multiYearState,
+        settings
+    ) { state, st ->
+        if (state.sessions.isEmpty()) st.year.ifBlank { "২০২৬" }
+        else state.currentAcademicYear.ifBlank { st.year.ifBlank { "২০২৬" } }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, "২০২৬")
+
+    val selectedAcademicYear: StateFlow<String> = combine(
+        multiYearState,
+        settings
+    ) { state, st ->
+        if (state.sessions.isEmpty()) st.year.ifBlank { "২০২৬" }
+        else state.selectedAcademicYear.ifBlank {
+            state.currentAcademicYear.ifBlank { st.year.ifBlank { "২০২৬" } }
+        }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, "২০২৬")
+
+    val availableAcademicYears: StateFlow<List<String>> = combine(
+        multiYearState,
+        currentAcademicYear,
+        selectedAcademicYear
+    ) { state, cur, sel ->
+        val ordered = mutableListOf<String>()
+        val seenKeys = mutableSetOf<String>()
+        fun addIfUnique(y: String) {
+            val clean = y.trim()
+            if (clean.isEmpty()) return
+            val key = AcademicYearEngine.canonicalYearKey(clean).lowercase()
+            if (key.isNotEmpty() && seenKeys.add(key)) {
+                ordered.add(clean)
+            }
+        }
+        addIfUnique(cur)
+        state.sessions
+            .sortedByDescending {
+                AcademicYearEngine.canonicalYearKey(it.year).filter { c -> c.isDigit() }.toIntOrNull() ?: 0
+            }
+            .forEach { addIfUnique(it.year) }
+        addIfUnique(sel)
+        ordered
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, listOf("২০২৬"))
+
+    val isViewingArchivedYear: StateFlow<Boolean> = combine(
+        selectedAcademicYear,
+        currentAcademicYear
+    ) { selected, current ->
+        !AcademicYearEngine.isSameYear(selected, current)
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    private val _unlockedArchivedYears = MutableStateFlow<Set<String>>(emptySet())
+
+    val isArchivedYearUnlocked: StateFlow<Boolean> = combine(
+        selectedAcademicYear,
+        isViewingArchivedYear,
+        _unlockedArchivedYears
+    ) { selected, isArchived, unlockedKeys ->
+        isArchived && AcademicYearEngine.canonicalYearKey(selected).lowercase() in unlockedKeys
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    val isYearEditLocked: StateFlow<Boolean> = combine(
+        isViewingArchivedYear,
+        isArchivedYearUnlocked
+    ) { isArchived, isUnlocked ->
+        isArchived && !isUnlocked
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    private val _pendingUnlockYearPrompt = MutableStateFlow<String?>(null)
+    val pendingUnlockYearPrompt: StateFlow<String?> = _pendingUnlockYearPrompt.asStateFlow()
+
+    private val _promotionWizardOpen = MutableStateFlow(false)
+    val promotionWizardOpen: StateFlow<Boolean> = _promotionWizardOpen.asStateFlow()
+
+    val selectedYearLeavers: StateFlow<List<ArchivedStudentRecord>> = combine(
+        multiYearState,
+        selectedAcademicYear
+    ) { state, selected ->
+        state.sessions
+            .firstOrNull { AcademicYearEngine.isSameYear(it.year, selected) }
+            ?.archivedLeavers
+            .orEmpty()
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val allLeaversAcrossYears: StateFlow<List<ArchivedStudentRecord>> = multiYearState
+        .map { state ->
+            state.sessions
+                .flatMap { it.archivedLeavers }
+                .distinctBy { "${it.student.id}|${AcademicYearEngine.canonicalYearKey(it.exitYear)}" }
+                .sortedWith(
+                    compareByDescending<ArchivedStudentRecord> {
+                        AcademicYearEngine.canonicalYearKey(it.exitYear).filter { c -> c.isDigit() }.toIntOrNull() ?: 0
+                    }.thenByDescending { it.recordedAtMs }
+                        .thenBy { it.finalRoll }
+                        .thenBy { it.student.name }
+                )
+        }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val hasPromotionHistoryInYear: StateFlow<Boolean> = students
+        .map { list -> list.any { it.x.containsKey(X_KEY_PROMO_STATUS) } }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
     val joinRequests: StateFlow<List<JoinRequestItem>> =
         activeSchool
             .map { school ->
@@ -791,7 +907,9 @@ class ResultMakerViewModel(
                         settings = st,
                         force = false,
                         reportPrefs = reportBackupPrefs,
-                        sheetTemplates = cachedTemplates
+                        sheetTemplates = cachedTemplates,
+                        currentAcademicYear = multiYearState.value.currentAcademicYear.ifBlank { st.year },
+                        academicSessions = multiYearState.value.sessions
                     )
 
                     autoBackupManager.runCsvBackupIfNeeded(
@@ -819,14 +937,18 @@ class ResultMakerViewModel(
                             val latestSchool = activeSchool.value ?: return@launch
                             val latestStream = studentsAndMetaFlow.value
                             if (latestStream.hadError || latestStream.loadedSchoolId != latestSchool.id) return@launch
+                            val latestSt = settings.value
+                            val latestMulti = multiYearState.value
                             autoBackupManager.runDriveBackupIfNeeded(
                                 schoolCode = latestSchool.joinCode.ifBlank { targetSchoolCode },
                                 students = latestStream.students,
-                                settings = settings.value,
+                                settings = latestSt,
                                 force = false,
                                 enableAutoOnSuccess = false,
                                 reportPrefs = Repo.loadReportBackupPrefs(appContext),
-                                sheetTemplates = sheetTemplateCache.getAll()
+                                sheetTemplates = sheetTemplateCache.getAll(),
+                                currentAcademicYear = latestMulti.currentAcademicYear.ifBlank { latestSt.year },
+                                academicSessions = latestMulti.sessions
                             )
                         }
                     }
@@ -843,14 +965,18 @@ class ResultMakerViewModel(
                             val latestSchool = activeSchool.value ?: return@launch
                             val latestStream = studentsAndMetaFlow.value
                             if (latestStream.hadError || latestStream.loadedSchoolId != latestSchool.id) return@launch
+                            val latestSt = settings.value
+                            val latestMulti = multiYearState.value
                             autoBackupManager.runSecondaryDriveBackupIfNeeded(
                                 schoolCode = latestSchool.joinCode.ifBlank { targetSchoolCode },
                                 students = latestStream.students,
-                                settings = settings.value,
+                                settings = latestSt,
                                 force = false,
                                 enableAutoOnSuccess = false,
                                 reportPrefs = Repo.loadReportBackupPrefs(appContext),
-                                sheetTemplates = sheetTemplateCache.getAll()
+                                sheetTemplates = sheetTemplateCache.getAll(),
+                                currentAcademicYear = latestMulti.currentAcademicYear.ifBlank { latestSt.year },
+                                academicSessions = latestMulti.sessions
                             )
                         }
                     }
@@ -970,7 +1096,9 @@ class ResultMakerViewModel(
                         settings = st,
                         force = false,
                         reportPrefs = reportBackupPrefs,
-                        sheetTemplates = cachedTemplates
+                        sheetTemplates = cachedTemplates,
+                        currentAcademicYear = multiYearState.value.currentAcademicYear.ifBlank { st.year },
+                        academicSessions = multiYearState.value.sessions
                     )
                     scheduleModularDriveSyncAfterIdle(
                         alreadySettledMs = 1_800L,
@@ -992,6 +1120,8 @@ class ResultMakerViewModel(
 
                 val reportBackupPrefs = Repo.loadReportBackupPrefs(appContext)
                 val cachedTemplates = sheetTemplateCache.getAll()
+                val multiSnap = multiYearState.value
+                val activeYearStr = multiSnap.currentAcademicYear.ifBlank { st.year }
 
                 autoBackupManager.runLocalBackupIfNeeded(
                     schoolId = school.id,
@@ -1000,7 +1130,9 @@ class ResultMakerViewModel(
                     settings = st,
                     force = false,
                     reportPrefs = reportBackupPrefs,
-                    sheetTemplates = cachedTemplates
+                    sheetTemplates = cachedTemplates,
+                    currentAcademicYear = activeYearStr,
+                    academicSessions = multiSnap.sessions
                 )
                 autoBackupManager.runCsvBackupIfNeeded(
                     schoolId = school.id,
@@ -1019,7 +1151,9 @@ class ResultMakerViewModel(
                             force = false,
                             enableAutoOnSuccess = false,
                             reportPrefs = reportBackupPrefs,
-                            sheetTemplates = cachedTemplates
+                            sheetTemplates = cachedTemplates,
+                            currentAcademicYear = activeYearStr,
+                            academicSessions = multiSnap.sessions
                         )
                     }
                     if (curStatus.secondaryDriveEnabled && curStatus.secondaryDriveEmail.isNotBlank()) {
@@ -1030,7 +1164,9 @@ class ResultMakerViewModel(
                             force = false,
                             enableAutoOnSuccess = false,
                             reportPrefs = reportBackupPrefs,
-                            sheetTemplates = cachedTemplates
+                            sheetTemplates = cachedTemplates,
+                            currentAcademicYear = activeYearStr,
+                            academicSessions = multiSnap.sessions
                         )
                     }
                 }
@@ -1049,6 +1185,7 @@ class ResultMakerViewModel(
     }
 
     fun prepareForSignOut() {
+        relockArchivedYears()
         _isSigningOut.value = true
         _suppressedSchoolId.value = activeSchool.value?.id
         kotlinx.coroutines.CoroutineScope(Dispatchers.IO + kotlinx.coroutines.NonCancellable).launch {
@@ -1085,6 +1222,7 @@ class ResultMakerViewModel(
     }
 
     fun selectSchool(schoolId: String) {
+        relockArchivedYears()
         _selectedSchoolOverrideId.value = schoolId
         _editingStudent.value = null
         _studioStudentId.value = null
@@ -1382,7 +1520,244 @@ class ResultMakerViewModel(
         _editingStudent.value = student
     }
 
+    // ---------- Academic Year Sessions, Two-Tier Security Lock, Promotion & Leavers ----------
+
+    fun requestUnlockArchivedYear() {
+        if (!isViewingArchivedYear.value) return
+        _pendingUnlockYearPrompt.value = selectedAcademicYear.value
+    }
+
+    fun dismissUnlockArchivedYear() {
+        _pendingUnlockYearPrompt.value = null
+    }
+
+    fun confirmUnlockArchivedYear(year: String) {
+        val key = AcademicYearEngine.canonicalYearKey(year).lowercase()
+        if (key.isEmpty()) return
+        _unlockedArchivedYears.update { it + key }
+        _pendingUnlockYearPrompt.value = null
+        showMessage("${bn(year)} শিক্ষাবর্ষ সাময়িকভাবে আনলক হয়েছে (অ্যাপ ছাড়লে বা লক করলে আবার সুরক্ষিত হবে)")
+    }
+
+    fun relockArchivedYears() {
+        if (_unlockedArchivedYears.value.isNotEmpty() || _pendingUnlockYearPrompt.value != null) {
+            _unlockedArchivedYears.value = emptySet()
+            _pendingUnlockYearPrompt.value = null
+        }
+    }
+
+    private fun ensureYearUnlockedForEdit(): Boolean {
+        if (!isYearEditLocked.value) return true
+        val yr = selectedAcademicYear.value
+        _pendingUnlockYearPrompt.value = yr
+        showMessage("${bn(yr)} শিক্ষাবর্ষ লক করা — এডিট করতে ২-স্তরের নিরাপত্তা আনলক করুন")
+        return false
+    }
+
+    fun selectAcademicYearForView(year: String) {
+        val school = activeSchool.value ?: return
+        val clean = year.trim()
+        if (clean.isEmpty()) return
+        relockArchivedYears()
+        _editingStudent.value = null
+        viewModelScope.launch {
+            cloudRepo.selectAcademicYear(school.id, clean)
+                .onSuccess {
+                    if (AcademicYearEngine.isSameYear(clean, currentAcademicYear.value)) {
+                        showMessage("${bn(clean)} সক্রিয় শিক্ষাবর্ষে ফিরে গেছেন")
+                    } else {
+                        showMessage("${bn(clean)} শিক্ষাবর্ষ দেখছেন (পঠনযোগ্য ও লক মোড)")
+                    }
+                }
+                .onFailure { e ->
+                    showMessage(friendlyFirestoreErrorMessage(e))
+                }
+        }
+    }
+
+    fun switchOrCreateActiveYearFromSettings(nextYear: String, carryStudents: Boolean) {
+        val school = activeSchool.value ?: return
+        if (!school.isAdmin(currentUserId)) {
+            showMessage("শিক্ষাবর্ষ পরিবর্তনের অনুমতি শুধুমাত্র অ্যাডমিনের")
+            return
+        }
+        val clean = nextYear.trim()
+        if (AcademicYearEngine.canonicalYearKey(clean).isEmpty()) {
+            showMessage("সঠিক শিক্ষাবর্ষ লিখুন (যেমন: ২০২৭)")
+            return
+        }
+        relockArchivedYears()
+        _editingStudent.value = null
+        viewModelScope.launch {
+            cloudRepo.switchOrCreateActiveYear(
+                schoolId = school.id,
+                nextYear = clean,
+                carryStudents = carryStudents,
+                settings = settings.value
+            ).onSuccess {
+                showMessage("সক্রিয় শিক্ষাবর্ষ ${bn(clean)}-এ পরিবর্তিত হয়েছে")
+            }.onFailure { e ->
+                showMessage(friendlyFirestoreErrorMessage(e))
+            }
+        }
+    }
+
+    fun openPromotionWizard() {
+        val school = activeSchool.value ?: return
+        if (!school.isAdmin(currentUserId)) {
+            showMessage("১-ক্লিক প্রমোশন পরিচালনার অনুমতি শুধুমাত্র অ্যাডমিনের")
+            return
+        }
+        if (isViewingArchivedYear.value) {
+            showMessage("প্রমোশন শুধুমাত্র বর্তমান সক্রিয় শিক্ষাবর্ষ (${bn(currentAcademicYear.value)}) থেকে করা যায়")
+            return
+        }
+        _promotionWizardOpen.value = true
+    }
+
+    fun closePromotionWizard() {
+        _promotionWizardOpen.value = false
+    }
+
+    fun buildPromotionDraft(
+        mode: PromotionPresetMode,
+        rollSequence: RollOrderSequence
+    ): List<PromotionDraftRow> {
+        return AcademicYearEngine.buildPromotionDraft(
+            students = students.value,
+            settings = settings.value,
+            mode = mode,
+            rollOrderSequence = rollSequence
+        )
+    }
+
+    fun commitPromotionToNewYear(
+        targetYear: String,
+        draftRows: List<PromotionDraftRow>,
+        rollSequence: RollOrderSequence
+    ) {
+        val school = activeSchool.value ?: return
+        if (!school.isAdmin(currentUserId)) {
+            showMessage("প্রমোশন সম্পন্ন করার অনুমতি শুধুমাত্র অ্যাডমিনের")
+            return
+        }
+        val cleanTarget = targetYear.trim()
+        if (AcademicYearEngine.canonicalYearKey(cleanTarget).isEmpty()) {
+            showMessage("নতুন শিক্ষাবর্ষ লিখুন")
+            return
+        }
+        val sourceYear = currentAcademicYear.value.ifBlank { settings.value.year }
+        if (AcademicYearEngine.isSameYear(cleanTarget, sourceYear)) {
+            showMessage("নতুন শিক্ষাবর্ষ বর্তমান শিক্ষাবর্ষ (${bn(sourceYear)}) থেকে ভিন্ন হতে হবে")
+            return
+        }
+        val curSettings = settings.value
+        val updatedSettings = if (curSettings.resultRules.rollOrderSequence != rollSequence) {
+            curSettings.copy(resultRules = curSettings.resultRules.copy(rollOrderSequence = rollSequence))
+        } else {
+            curSettings
+        }
+        val existingSourceSession = multiYearState.value.sessions
+            .firstOrNull { AcademicYearEngine.isSameYear(it.year, sourceYear) }
+        val sourceSession = AcademicYearSession(
+            year = sourceYear,
+            students = students.value,
+            settings = updatedSettings.copy(year = sourceYear),
+            archivedLeavers = existingSourceSession?.archivedLeavers.orEmpty(),
+            promotedFromYear = existingSourceSession?.promotedFromYear.orEmpty(),
+            updatedAtMs = existingSourceSession?.updatedAtMs ?: 0L
+        )
+        val result = AcademicYearEngine.executePromotionPlan(
+            sourceSession = sourceSession,
+            targetYearRaw = cleanTarget,
+            draftRows = draftRows,
+            rollOrderSequence = rollSequence
+        )
+        relockArchivedYears()
+        _promotionWizardOpen.value = false
+        _editingStudent.value = null
+        viewModelScope.launch {
+            cloudRepo.commitPromotionToNewYear(
+                schoolId = school.id,
+                archivedSourceSession = result.archivedSourceSession,
+                newActiveSession = result.newActiveSession
+            ).onSuccess {
+                val summaryMsg = buildString {
+                    append("${bn(cleanTarget)} প্রমোশন সম্পন্ন: ")
+                    append("উত্তীর্ণ ${bn(result.promotedCount.toString())}")
+                    if (result.repeaterCount > 0) append(", রিপিটার ${bn(result.repeaterCount.toString())}")
+                    if (result.alumniCount > 0) append(", প্রাক্তন ${bn(result.alumniCount.toString())}")
+                    if (result.transferredCount > 0) append(", অন্যত্র ${bn(result.transferredCount.toString())}")
+                }
+                showMessage(summaryMsg)
+            }.onFailure { e ->
+                showMessage(friendlyFirestoreErrorMessage(e))
+            }
+        }
+    }
+
+    fun markStudentAsLeaver(student: Student, note: String = "") {
+        if (!ensureYearUnlockedForEdit()) return
+        val school = activeSchool.value ?: return
+        val perm = school.permissionsFor(currentUserId)
+        if (!perm.canManageStudents || !perm.canAccessClass(student.cls)) {
+            showMessage("শিক্ষার্থীকে বিদায়/স্থানান্তর তালিকাভুক্ত করার অনুমতি আপনার নেই")
+            return
+        }
+        val yearLabel = selectedAcademicYear.value
+        val category = AcademicYearEngine.resolveLeaverCategoryForExit(student.cls)
+        val record = ArchivedStudentRecord(
+            student = student,
+            category = category,
+            sourceCls = student.cls,
+            finalRoll = student.roll,
+            exitYear = yearLabel,
+            note = note.trim(),
+            recordedAtMs = System.currentTimeMillis()
+        )
+        if (_studioStudentId.value == student.id) _studioStudentId.value = null
+        viewModelScope.launch {
+            cloudRepo.recordStudentLeaver(
+                schoolId = school.id,
+                year = yearLabel,
+                leaver = record,
+                removeFromActive = true
+            ).onSuccess {
+                showMessage("${student.name.ifBlank { "শিক্ষার্থী" }}-কে '${category.labelBn}' তালিকায় স্থানান্তর করা হয়েছে")
+            }.onFailure { e ->
+                showMessage(friendlyFirestoreErrorMessage(e))
+            }
+        }
+    }
+
+    fun restoreLeaverToActiveClass(record: ArchivedStudentRecord, targetCls: Int) {
+        if (!ensureYearUnlockedForEdit()) return
+        val school = activeSchool.value ?: return
+        val perm = school.permissionsFor(currentUserId)
+        if (!perm.canManageStudents || !perm.canAccessClass(targetCls)) {
+            showMessage("শিক্ষার্থীকে শ্রেণিতে ফিরিয়ে আনার অনুমতি আপনার নেই")
+            return
+        }
+        val nextRoll = AcademicYearEngine.nextNewAdmissionRoll(
+            students.value.filter { it.cls == targetCls }
+        )
+        viewModelScope.launch {
+            cloudRepo.restoreLeaverToActiveClass(
+                schoolId = school.id,
+                exitYear = record.exitYear,
+                studentId = record.student.id,
+                targetCls = targetCls,
+                targetRoll = nextRoll
+            ).onSuccess {
+                showMessage("${record.student.name.ifBlank { "শিক্ষার্থী" }}-কে ${classNameBn(targetCls, settings.value)} (রোল ${bn(nextRoll.toString())})-এ ফিরিয়ে নেওয়া হয়েছে")
+            }.onFailure { e ->
+                showMessage(friendlyFirestoreErrorMessage(e))
+            }
+        }
+    }
+
     fun openNewStudentEditor(returnTo: NavSection = _currentSection.value) {
+        if (!ensureYearUnlockedForEdit()) return
         val perm = activePermissions.value
         if (!perm.canManageStudents) {
             showMessage("নতুন শিক্ষার্থী যোগ করার অনুমতি আপনার নেই")
@@ -1396,10 +1771,13 @@ class ResultMakerViewModel(
         val nextRoll = if (cls <= 0) {
             0
         } else {
-            (students.value.filter { it.cls == cls }.maxOfOrNull { it.roll } ?: 0) + 1
+            AcademicYearEngine.nextNewAdmissionRoll(students.value.filter { it.cls == cls })
+        }
+        val fresh = createEmptyStudent(cls, nextRoll).let { st ->
+            st.copy(x = st.x + (X_KEY_PROMO_STATUS to PROMO_STATUS_NEW))
         }
         _editReturnSection.value = returnTo
-        _editingStudent.value = createEmptyStudent(cls, nextRoll)
+        _editingStudent.value = fresh
     }
 
     fun closeEditor() {
@@ -1483,6 +1861,7 @@ class ResultMakerViewModel(
         updatedStudents: List<Student>,
         nextSettings: Settings
     ) {
+        if (!ensureYearUnlockedForEdit()) return
         val school = activeSchool.value ?: return
         val perm = school.permissionsFor(currentUserId)
         if (!perm.canManageStudents) {
@@ -1639,6 +2018,7 @@ class ResultMakerViewModel(
     }
 
     fun openCsvImport(initialText: String = "") {
+        if (!ensureYearUnlockedForEdit()) return
         if (!activePermissions.value.canManageStudents) {
             showMessage("CSV ইমপোর্টের অনুমতি শুধুমাত্র অনুমোদিত শিক্ষক বা অ্যাডমিনের")
             return
@@ -1651,6 +2031,7 @@ class ResultMakerViewModel(
     }
 
     fun openBasicStudentImport(initialText: String = "") {
+        if (!ensureYearUnlockedForEdit()) return
         if (!activePermissions.value.canManageStudents) {
             showMessage("শিক্ষার্থীর বেসিক ডেটা ইমপোর্টের অনুমতি শুধুমাত্র অনুমোদিত শিক্ষক বা অ্যাডমিনের")
             return
@@ -1663,6 +2044,7 @@ class ResultMakerViewModel(
     }
 
     fun openBatchEdit(initialCls: Int? = null) {
+        if (!ensureYearUnlockedForEdit()) return
         if (!activePermissions.value.canManageStudents) {
             showMessage("শিক্ষার্থীদের তথ্য ব্যাচ পরিবর্তনের অনুমতি আপনার নেই")
             return
@@ -1676,6 +2058,7 @@ class ResultMakerViewModel(
     }
 
     fun batchUpdateStudents(studentIds: Set<String>, patch: BatchStudentUpdatePatch) {
+        if (!ensureYearUnlockedForEdit()) return
         val school = activeSchool.value ?: return
         val perm = school.permissionsFor(currentUserId)
         if (!perm.canManageStudents) {
@@ -1748,6 +2131,7 @@ class ResultMakerViewModel(
     }
 
     fun undoLastBatchCommit() {
+        if (!ensureYearUnlockedForEdit()) return
         val snapshot = pendingUndoSnapshot ?: return
         pendingUndoSnapshot = null
         _snackbarCanUndo.value = false
@@ -1862,10 +2246,16 @@ class ResultMakerViewModel(
     }
 
     fun upsertStudent(student: Student) {
+        if (!ensureYearUnlockedForEdit()) return
         val school = activeSchool.value ?: return
         val existing = students.value.find { it.id == student.id }
+        val candidate = if (existing == null && !student.x.containsKey(X_KEY_PROMO_STATUS)) {
+            student.copy(x = student.x + (X_KEY_PROMO_STATUS to PROMO_STATUS_NEW))
+        } else {
+            student
+        }
         val perm = school.permissionsFor(currentUserId)
-        val safeStudent = sanitizeStudentForPermissions(student, existing, perm)
+        val safeStudent = sanitizeStudentForPermissions(candidate, existing, perm)
         if (safeStudent == null) {
             showMessage("এই শিক্ষার্থীর তথ্য পরিবর্তন করার অনুমতি আপনার নেই")
             return
@@ -1878,6 +2268,7 @@ class ResultMakerViewModel(
     }
 
     fun patchStudentField(studentId: String, fieldPath: String, value: Any?) {
+        if (!ensureYearUnlockedForEdit()) return
         val school = activeSchool.value ?: return
         val perm = school.permissionsFor(currentUserId)
         val target = students.value.find { it.id == studentId } ?: return
@@ -1917,6 +2308,7 @@ class ResultMakerViewModel(
         xKeys: Set<String>,
         value: String?
     ) {
+        if (!ensureYearUnlockedForEdit()) return
         val school = activeSchool.value ?: return
         val perm = school.permissionsFor(currentUserId)
         if (!perm.canEditAttendance) {
@@ -1957,6 +2349,7 @@ class ResultMakerViewModel(
         workingDays: Int?,
         presentDays: Int?
     ) {
+        if (!ensureYearUnlockedForEdit()) return
         val school = activeSchool.value ?: return
         val perm = school.permissionsFor(currentUserId)
         if (!perm.canEditAttendance) {
@@ -2011,6 +2404,7 @@ class ResultMakerViewModel(
         term: Int,
         remarksByStudentId: Map<String, String?>
     ) {
+        if (!ensureYearUnlockedForEdit()) return
         val school = activeSchool.value ?: return
         val perm = school.permissionsFor(currentUserId)
         if (!perm.canEditAttendance) {
@@ -2039,6 +2433,7 @@ class ResultMakerViewModel(
     }
 
     fun deleteStudent(id: String) {
+        if (!ensureYearUnlockedForEdit()) return
         val school = activeSchool.value ?: return
         val target = students.value.find { it.id == id } ?: return
         val perm = school.permissionsFor(currentUserId)
@@ -2120,6 +2515,8 @@ class ResultMakerViewModel(
             return
         }
 
+        if (!ensureYearUnlockedForEdit()) return
+
         val school = activeSchool.value
         if (school == null) {
             showMessage("আগে একটি বিদ্যালয় তৈরি বা নির্বাচন করুন")
@@ -2143,14 +2540,18 @@ class ResultMakerViewModel(
             _localSchoolAddressOverride.value = null
             Repo.saveSchoolAddressOverride(appContext, null)
         }
+        // Educative safety: academic year cannot be mutated directly via general settings save;
+        // it must go through Settings Archive/Switch confirmation or 1-click Promotion.
+        val safeNewSettings = newSettings.copy(year = currentSettings.year)
         viewModelScope.launch {
-            cloudRepo.updateSchoolSettings(school, newSettings).onFailure { e ->
+            cloudRepo.updateSchoolSettings(school, safeNewSettings).onFailure { e ->
                 showMessage(friendlyFirestoreErrorMessage(e))
             }
         }
     }
 
     fun updateResultRules(nextRules: ResultEvaluationRules) {
+        if (!ensureYearUnlockedForEdit()) return
         val school = activeSchool.value
         if (school == null) {
             showMessage("আগে একটি বিদ্যালয় তৈরি বা নির্বাচন করুন")
@@ -2184,6 +2585,7 @@ class ResultMakerViewModel(
             setShowCoverAddressInReport(true)
         }
         if (school != null && school.isAdmin(currentUserId)) {
+            if (!ensureYearUnlockedForEdit()) return
             _localSchoolAddressOverride.value = null
             Repo.saveSchoolAddressOverride(appContext, null)
             val base = school.settings
@@ -2204,6 +2606,7 @@ class ResultMakerViewModel(
     }
 
     fun addCustomField(label: String): Boolean {
+        if (!ensureYearUnlockedForEdit()) return false
         val school = activeSchool.value ?: return false
         if (!school.isAdmin(currentUserId)) {
             showMessage("নতুন কাস্টম ফিল্ড যোগ করার অনুমতি শুধুমাত্র অ্যাডমিনের")
@@ -2223,6 +2626,7 @@ class ResultMakerViewModel(
     }
 
     fun removeCustomField(key: String) {
+        if (!ensureYearUnlockedForEdit()) return
         val school = activeSchool.value ?: return
         if (!school.isAdmin(currentUserId)) {
             showMessage("কাস্টম ফিল্ড মুছার অনুমতি শুধুমাত্র অ্যাডমিনের")
@@ -2243,6 +2647,7 @@ class ResultMakerViewModel(
         shortBn: String = "",
         syllabusTier: Int = 3
     ): Boolean {
+        if (!ensureYearUnlockedForEdit()) return false
         val school = activeSchool.value ?: return false
         if (!school.isAdmin(currentUserId)) {
             showMessage("নতুন শ্রেণি যোগ করার অনুমতি শুধুমাত্র অ্যাডমিনের")
@@ -2285,6 +2690,7 @@ class ResultMakerViewModel(
     }
 
     fun removeCustomClass(classId: Int) {
+        if (!ensureYearUnlockedForEdit()) return
         val school = activeSchool.value ?: return
         if (!school.isAdmin(currentUserId)) {
             showMessage("শ্রেণি মুছে ফেলার অনুমতি শুধুমাত্র অ্যাডমিনের")
@@ -2312,6 +2718,7 @@ class ResultMakerViewModel(
     }
 
     fun applyCsvImport(summary: Repo.CsvImportSummary) {
+        if (!ensureYearUnlockedForEdit()) return
         val school = activeSchool.value ?: return
         val perm = school.permissionsFor(currentUserId)
         if (!perm.canManageStudents) {
@@ -2394,7 +2801,9 @@ class ResultMakerViewModel(
         st = settings.value,
         reportPrefs = Repo.loadReportBackupPrefs(appContext),
         sheetTemplates = sheetTemplateCache.getAll(),
-        includeBinaryAssets = true
+        includeBinaryAssets = true,
+        currentAcademicYear = multiYearState.value.currentAcademicYear.ifBlank { settings.value.year },
+        academicSessions = multiYearState.value.sessions
     )
 
     private fun restoreCheckPrefs() = appContext.getSharedPreferences(
@@ -2503,6 +2912,15 @@ class ResultMakerViewModel(
     private suspend fun applyRestoredSnapshot(snapshot: RestoredSchoolSnapshot): Result<Unit> {
         val school = activeSchool.value ?: return Result.failure(IllegalStateException("সক্রিয় বিদ্যালয় পাওয়া যায়নি"))
         val prevList = students.value
+        relockArchivedYears()
+        if (snapshot.academicSessions.isNotEmpty()) {
+            val targetCurrentYear = snapshot.currentAcademicYear.ifBlank { snapshot.settings.year }
+            cloudRepo.restoreMultiYearSessions(
+                schoolId = school.id,
+                currentAcademicYear = targetCurrentYear,
+                sessions = snapshot.academicSessions
+            ).onFailure { return Result.failure(it) }
+        }
         val settingsRes = cloudRepo.updateSchoolSettings(school, snapshot.settings)
         if (settingsRes.isFailure) return settingsRes
 
@@ -2568,6 +2986,8 @@ class ResultMakerViewModel(
                     settings = bundle.settings,
                     reportPrefs = bundle.reportPrefs,
                     sheetTemplates = bundle.sheetTemplates,
+                    currentAcademicYear = bundle.currentAcademicYear,
+                    academicSessions = bundle.academicSessions,
                     sourceLabel = "JSON ব্যাকআপ"
                 )
                 applyRestoredSnapshot(snap)
@@ -2582,7 +3002,10 @@ class ResultMakerViewModel(
                         val templateNote = if (bundle.sheetTemplates.isNotEmpty()) {
                             " ও ${bn(bundle.sheetTemplates.size.toString())}টি টেমপ্লেট"
                         } else ""
-                        showMessage("ব্যাকআপ রিস্টোর হয়েছে (${bn(bundle.students.size.toString())} জন শিক্ষার্থী$templateNote)")
+                        val sessionNote = if (bundle.academicSessions.size > 1) {
+                            " · ${bn(bundle.academicSessions.size.toString())}টি শিক্ষাবর্ষ"
+                        } else ""
+                        showMessage("ব্যাকআপ রিস্টোর হয়েছে (${bn(bundle.students.size.toString())} জন শিক্ষার্থী$templateNote$sessionNote)")
                     }
                     .onFailure { e ->
                         showMessage(friendlyFirestoreErrorMessage(e))
@@ -2594,6 +3017,7 @@ class ResultMakerViewModel(
     }
 
     fun resetSampleData() {
+        if (!ensureYearUnlockedForEdit()) return
         val school = activeSchool.value ?: return
         if (!school.isAdmin(currentUserId)) {
             showMessage("নমুনা ডাটা রিসেট শুধুমাত্র অ্যাডমিন করতে পারবেন")
@@ -2614,6 +3038,7 @@ class ResultMakerViewModel(
     }
 
     fun clearAllStudents() {
+        if (!ensureYearUnlockedForEdit()) return
         val school = activeSchool.value ?: return
         if (!school.isAdmin(currentUserId)) {
             showMessage("সকল শিক্ষার্থী মুছে ফেলার অনুমতি শুধুমাত্র অ্যাডমিনের")
@@ -2629,6 +3054,7 @@ class ResultMakerViewModel(
     }
 
     fun executeDataReset(request: DataResetRequest) {
+        if (!ensureYearUnlockedForEdit()) return
         val school = activeSchool.value ?: return
         if (!school.isAdmin(currentUserId)) {
             showMessage("ডাটা রিসেটের অনুমতি শুধুমাত্র বিদ্যালয়ের অ্যাডমিনের")
@@ -2701,13 +3127,17 @@ class ResultMakerViewModel(
         autoBackupManager.setLocalAutoBackupEnabled(enabled)
         if (enabled) {
             val school = activeSchool.value ?: return
+            val st = settings.value
+            val multiSnap = multiYearState.value
             viewModelScope.launch {
                 autoBackupManager.runLocalBackupIfNeeded(
                     schoolId = school.id,
                     schoolCode = school.joinCode,
                     students = students.value,
-                    settings = settings.value,
-                    force = true
+                    settings = st,
+                    force = true,
+                    currentAcademicYear = multiSnap.currentAcademicYear.ifBlank { st.year },
+                    academicSessions = multiSnap.sessions
                 )
             }
             showMessage("লোকাল অটো ব্যাকআপ চালু হয়েছে")
@@ -2719,13 +3149,17 @@ class ResultMakerViewModel(
     fun setLocalBackupFolder(uri: Uri?) {
         autoBackupManager.setLocalFolderUri(uri)
         val school = activeSchool.value ?: return
+        val st = settings.value
+        val multiSnap = multiYearState.value
         viewModelScope.launch {
             autoBackupManager.runLocalBackupIfNeeded(
                 schoolId = school.id,
                 schoolCode = school.joinCode,
                 students = students.value,
-                settings = settings.value,
-                force = true
+                settings = st,
+                force = true,
+                currentAcademicYear = multiSnap.currentAcademicYear.ifBlank { st.year },
+                academicSessions = multiSnap.sessions
             ).onSuccess {
                 showMessage("নির্বাচিত ফোল্ডারে লোকাল ব্যাকআপ সংরক্ষিত হয়েছে")
             }.onFailure { e ->
@@ -2759,14 +3193,18 @@ class ResultMakerViewModel(
                 val latestSchool = activeSchool.value ?: return@launch
                 val latestStream = studentsAndMetaFlow.value
                 if (latestStream.hadError || latestStream.loadedSchoolId != latestSchool.id) return@launch
+                val latestSt = settings.value
+                val latestMulti = multiYearState.value
                 autoBackupManager.runModularDriveSyncIfNeeded(
                     schoolCode = latestSchool.joinCode,
                     students = latestStream.students,
-                    settings = settings.value,
+                    settings = latestSt,
                     force = false,
                     enableOnSuccess = false,
                     reportPrefs = Repo.loadReportBackupPrefs(appContext),
-                    sheetTemplates = sheetTemplateCache.getAll()
+                    sheetTemplates = sheetTemplateCache.getAll(),
+                    currentAcademicYear = latestMulti.currentAcademicYear.ifBlank { latestSt.year },
+                    academicSessions = latestMulti.sessions
                 )
             } finally {
                 autoBackupManager.setDriveSyncPending(false)
@@ -2801,15 +3239,19 @@ class ResultMakerViewModel(
         val school = activeSchool.value ?: return
         modularDriveSyncJob?.cancel()
         autoBackupManager.setDriveSyncPending(false)
+        val st = settings.value
+        val multiSnap = multiYearState.value
         viewModelScope.launch {
             when (val outcome = autoBackupManager.runModularDriveSyncIfNeeded(
                 schoolCode = school.joinCode,
                 students = students.value,
-                settings = settings.value,
+                settings = st,
                 force = true,
                 enableOnSuccess = true,
                 reportPrefs = Repo.loadReportBackupPrefs(appContext),
-                sheetTemplates = sheetTemplateCache.getAll()
+                sheetTemplates = sheetTemplateCache.getAll(),
+                currentAcademicYear = multiSnap.currentAcademicYear.ifBlank { st.year },
+                academicSessions = multiSnap.sessions
             )) {
                 is DriveAuthOutcome.Authorized -> showMessage("Google Drive মডুলার সিঙ্ক সম্পন্ন হয়েছে")
                 is DriveAuthOutcome.NeedsConsent -> {
@@ -2908,15 +3350,19 @@ class ResultMakerViewModel(
             showMessage("আগে একটি সেকেন্ডারি Gmail ঠিকানা নির্বাচন করুন")
             return
         }
+        val st = settings.value
+        val multiSnap = multiYearState.value
         viewModelScope.launch {
             when (val outcome = autoBackupManager.runSecondaryDriveBackupIfNeeded(
                 schoolCode = school.joinCode,
                 students = students.value,
-                settings = settings.value,
+                settings = st,
                 force = true,
                 enableAutoOnSuccess = enableOnSuccess,
                 reportPrefs = Repo.loadReportBackupPrefs(appContext),
-                sheetTemplates = sheetTemplateCache.getAll()
+                sheetTemplates = sheetTemplateCache.getAll(),
+                currentAcademicYear = multiSnap.currentAcademicYear.ifBlank { st.year },
+                academicSessions = multiSnap.sessions
             )) {
                 is DriveAuthOutcome.Authorized -> showMessage("সেকেন্ডারি Gmail-এ পূর্ণ ব্যাকআপ সম্পন্ন হয়েছে")
                 is DriveAuthOutcome.NeedsConsent -> {
@@ -2973,15 +3419,19 @@ class ResultMakerViewModel(
             return
         }
         val school = activeSchool.value ?: return
+        val st = settings.value
+        val multiSnap = multiYearState.value
         viewModelScope.launch {
             when (val outcome = autoBackupManager.runDriveBackupIfNeeded(
                 schoolCode = school.joinCode,
                 students = students.value,
-                settings = settings.value,
+                settings = st,
                 force = true,
                 enableAutoOnSuccess = true,
                 reportPrefs = Repo.loadReportBackupPrefs(appContext),
-                sheetTemplates = sheetTemplateCache.getAll()
+                sheetTemplates = sheetTemplateCache.getAll(),
+                currentAcademicYear = multiSnap.currentAcademicYear.ifBlank { st.year },
+                academicSessions = multiSnap.sessions
             )) {
                 is DriveAuthOutcome.Authorized -> {
                     autoBackupManager.setDriveAutoBackupEnabled(true)
@@ -3106,13 +3556,17 @@ class ResultMakerViewModel(
 
     fun backupLocalNow() {
         val school = activeSchool.value ?: return
+        val st = settings.value
+        val multiSnap = multiYearState.value
         viewModelScope.launch {
             autoBackupManager.runLocalBackupIfNeeded(
                 schoolId = school.id,
                 schoolCode = school.joinCode,
                 students = students.value,
-                settings = settings.value,
-                force = true
+                settings = st,
+                force = true,
+                currentAcademicYear = multiSnap.currentAcademicYear.ifBlank { st.year },
+                academicSessions = multiSnap.sessions
             ).onSuccess {
                 showMessage("লোকাল JSON ব্যাকআপ সম্পন্ন হয়েছে")
             }.onFailure { e ->
@@ -3123,15 +3577,19 @@ class ResultMakerViewModel(
 
     fun backupDriveNow() {
         val school = activeSchool.value ?: return
+        val st = settings.value
+        val multiSnap = multiYearState.value
         viewModelScope.launch {
             when (val driveRes = autoBackupManager.runDriveBackupIfNeeded(
                 schoolCode = school.joinCode,
                 students = students.value,
-                settings = settings.value,
+                settings = st,
                 force = true,
                 enableAutoOnSuccess = false,
                 reportPrefs = Repo.loadReportBackupPrefs(appContext),
-                sheetTemplates = sheetTemplateCache.getAll()
+                sheetTemplates = sheetTemplateCache.getAll(),
+                currentAcademicYear = multiSnap.currentAcademicYear.ifBlank { st.year },
+                academicSessions = multiSnap.sessions
             )) {
                 is DriveAuthOutcome.Authorized -> showMessage("Google Drive পূর্ণ ব্যাকআপ সম্পন্ন হয়েছে")
                 is DriveAuthOutcome.NeedsConsent -> {
@@ -3168,6 +3626,9 @@ class ResultMakerViewModel(
 
     fun backupNowAll() {
         val school = activeSchool.value ?: return
+        val st = settings.value
+        val multiSnap = multiYearState.value
+        val activeYearStr = multiSnap.currentAcademicYear.ifBlank { st.year }
         viewModelScope.launch {
             val (reportBackupPrefs, cachedTemplates) = withContext(Dispatchers.IO) {
                 cloudRepo.flushPendingSaves()
@@ -3177,27 +3638,31 @@ class ResultMakerViewModel(
                 schoolId = school.id,
                 schoolCode = school.joinCode,
                 students = students.value,
-                settings = settings.value,
+                settings = st,
                 force = true,
                 reportPrefs = reportBackupPrefs,
-                sheetTemplates = cachedTemplates
+                sheetTemplates = cachedTemplates,
+                currentAcademicYear = activeYearStr,
+                academicSessions = multiSnap.sessions
             )
             val csvRes = autoBackupManager.runCsvBackupIfNeeded(
                 schoolId = school.id,
                 schoolCode = school.joinCode,
                 students = students.value,
-                settings = settings.value,
+                settings = st,
                 force = true
             )
             if (autoBackupManager.status.value.driveSyncEnabled) {
                 autoBackupManager.runModularDriveSyncIfNeeded(
                     schoolCode = school.joinCode,
                     students = students.value,
-                    settings = settings.value,
+                    settings = st,
                     force = true,
                     enableOnSuccess = false,
                     reportPrefs = reportBackupPrefs,
-                    sheetTemplates = cachedTemplates
+                    sheetTemplates = cachedTemplates,
+                    currentAcademicYear = activeYearStr,
+                    academicSessions = multiSnap.sessions
                 )
             }
             if (autoBackupManager.status.value.secondaryDriveEnabled &&
@@ -3206,29 +3671,33 @@ class ResultMakerViewModel(
                 autoBackupManager.runSecondaryDriveBackupIfNeeded(
                     schoolCode = school.joinCode,
                     students = students.value,
-                    settings = settings.value,
+                    settings = st,
                     force = true,
                     enableAutoOnSuccess = false,
                     reportPrefs = reportBackupPrefs,
-                    sheetTemplates = cachedTemplates
+                    sheetTemplates = cachedTemplates,
+                    currentAcademicYear = activeYearStr,
+                    academicSessions = multiSnap.sessions
                 )
             }
             if (autoBackupManager.status.value.photoSyncEnabled) {
                 autoBackupManager.runPhotoSyncIfNeeded(
                     schoolCode = school.joinCode,
                     students = students.value,
-                    settings = settings.value,
+                    settings = st,
                     force = true
                 )
             }
             when (val driveRes = autoBackupManager.runDriveBackupIfNeeded(
                 schoolCode = school.joinCode,
                 students = students.value,
-                settings = settings.value,
+                settings = st,
                 force = true,
                 enableAutoOnSuccess = false,
                 reportPrefs = reportBackupPrefs,
-                sheetTemplates = cachedTemplates
+                sheetTemplates = cachedTemplates,
+                currentAcademicYear = activeYearStr,
+                academicSessions = multiSnap.sessions
             )) {
                 is DriveAuthOutcome.Authorized -> {
                     val localOk = localRes.isSuccess
@@ -3497,15 +3966,19 @@ class ResultMakerViewModel(
                             }
                             is PendingDriveAction.ModularSyncNow -> {
                                 val school = activeSchool.value ?: return@launch
+                                val st = settings.value
+                                val multiSnap = multiYearState.value
                                 autoBackupManager.syncModularWithToken(
                                     accessToken = outcome.accessToken,
                                     schoolCode = school.joinCode,
                                     students = students.value,
-                                    settings = settings.value,
+                                    settings = st,
                                     reportPrefs = Repo.loadReportBackupPrefs(appContext),
                                     sheetTemplates = sheetTemplateCache.getAll(),
                                     enableOnSuccess = true,
-                                    forceAll = true
+                                    forceAll = true,
+                                    currentAcademicYear = multiSnap.currentAcademicYear.ifBlank { st.year },
+                                    academicSessions = multiSnap.sessions
                                 )
                                     .onSuccess { res ->
                                         showMessage("Google Drive মডুলার সিঙ্ক সম্পন্ন (${bn(res.uploadedFiles.size.toString())}টি আপলোড)")
@@ -5595,6 +6068,7 @@ class ResultMakerViewModel(
     }
 
     fun syncCustomFormToResultCard(recordId: String) {
+        if (!ensureYearUnlockedForEdit()) return
         val record = CustomFormLocalStore.loadRecords(appContext).find { it.id == recordId } ?: run {
             showMessage("সংরক্ষিত ফর্মটি খুঁজে পাওয়া যায়নি")
             return
@@ -5678,6 +6152,7 @@ class ResultMakerViewModel(
     }
 
     fun commitScannedClassSheet(alsoSyncToResultCard: Boolean = false) {
+        if (!ensureYearUnlockedForEdit()) return
         val sheet = _aiState.value.classSheetResult ?: return
         val school = activeSchool.value ?: return
         if (_aiState.value.savingClassSheet) return
@@ -6155,9 +6630,12 @@ class ResultMakerViewModel(
         val perm = activePermissions.value
         val cls = (ext.student.cls ?: _selectedClass.value).coerceIn(1, 20)
         val roll = ext.student.roll?.takeIf { it > 0 }
-            ?: ((students.value.filter { it.cls == cls }.maxOfOrNull { it.roll } ?: 0) + 1)
+            ?: AcademicYearEngine.nextNewAdmissionRoll(students.value.filter { it.cls == cls })
 
         val existing = students.value.find { it.cls == cls && it.roll == roll }
+        if (!ensureYearUnlockedForEdit()) {
+            return existing ?: createEmptyStudent(cls, roll)
+        }
         if (!perm.canAccessClass(cls)) {
             showMessage("এই শ্রেণিতে (${classNameBn(cls, settings.value)}) নম্বর বা তথ্য সংরক্ষণের অনুমতি আপনার নেই")
             return existing ?: createEmptyStudent(cls, roll)
@@ -6441,6 +6919,7 @@ class ResultMakerViewModel(
     // ---------- Birth Registration Certificate Scanner ----------
 
     fun openBirthCertScanner() {
+        if (!ensureYearUnlockedForEdit()) return
         if (!activePermissions.value.canManageStudents) {
             showMessage("নতুন শিক্ষার্থী যোগ বা স্ক্যান করার অনুমতি আপনার নেই")
             return
@@ -6848,6 +7327,7 @@ class ResultMakerViewModel(
         updateExistingStudentId: String?,
         onSaved: () -> Unit = {}
     ) {
+        if (!ensureYearUnlockedForEdit()) return
         val school = activeSchool.value ?: return
         val perm = school.permissionsFor(currentUserId)
         if (!perm.canManageStudents) {
@@ -6884,7 +7364,12 @@ class ResultMakerViewModel(
             settings = settings.value,
             isAdmin = school.isAdmin(currentUserId)
         )
-        val safeStudent = sanitizeStudentForPermissions(plan.student, existingTarget, perm)
+        val candidateStudent = if (existingTarget == null && !plan.student.x.containsKey(X_KEY_PROMO_STATUS)) {
+            plan.student.copy(x = plan.student.x + (X_KEY_PROMO_STATUS to PROMO_STATUS_NEW))
+        } else {
+            plan.student
+        }
+        val safeStudent = sanitizeStudentForPermissions(candidateStudent, existingTarget, perm)
         if (safeStudent == null) {
             showMessage("এই শ্রেণিতে শিক্ষার্থী সংরক্ষণের অনুমতি আপনার নেই")
             return
@@ -6926,6 +7411,10 @@ class ResultMakerViewModel(
         draftRolls: Map<String, Int>,
         onComplete: () -> Unit = {}
     ) {
+        if (!ensureYearUnlockedForEdit()) {
+            onComplete()
+            return
+        }
         val school = activeSchool.value ?: run {
             onComplete()
             return

@@ -2,10 +2,14 @@ package com.kgps.result.cloud
 
 import android.content.Context
 import com.google.firebase.Timestamp
+import com.kgps.result.AcademicYearEngine
+import com.kgps.result.AcademicYearSession
+import com.kgps.result.ArchivedStudentRecord
 import com.kgps.result.BlankSheetQrMeta
 import com.kgps.result.DEFAULT_DISTRICT
 import com.kgps.result.DEFAULT_SETTINGS
 import com.kgps.result.DEFAULT_UPAZILA
+import com.kgps.result.MultiYearWorkspaceState
 import com.kgps.result.Repo
 import com.kgps.result.ResultEvaluationRules
 import com.kgps.result.SAMPLE_STUDENTS
@@ -24,6 +28,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -67,6 +72,7 @@ class LocalUserSchoolGateway(
         val activeSettings: Settings,
         val schools: List<SchoolWorkspace>,
         val studentsBySchool: Map<String, List<Student>>,
+        val multiYearBySchool: Map<String, MultiYearWorkspaceState>,
         val markInitialized: Boolean
     )
 
@@ -80,14 +86,16 @@ class LocalUserSchoolGateway(
     private val schoolsFlow = MutableStateFlow<List<SchoolWorkspace>>(emptyList())
     private val studentsBySchoolFlow = MutableStateFlow<Map<String, List<Student>>>(emptyMap())
     private val metaByStudentFlow = MutableStateFlow<Map<String, StudentSyncMeta>>(emptyMap())
+    private val multiYearBySchoolFlow = MutableStateFlow<Map<String, MultiYearWorkspaceState>>(emptyMap())
 
     init {
         val loadedFromWorkspace = loadWorkspaceFileLocked()
         if (loadedFromWorkspace != null) {
             isBlankSeedInstall = false
-            val (activeId, schools, studentsMap) = loadedFromWorkspace
+            val (activeId, schools, studentsMap, multiYearMap) = loadedFromWorkspace
             schoolsFlow.value = schools
             studentsBySchoolFlow.value = studentsMap
+            multiYearBySchoolFlow.value = multiYearMap
             profileFlow.value = UserCloudProfile(
                 id = userId,
                 uid = userId,
@@ -98,25 +106,32 @@ class LocalUserSchoolGateway(
             rebuildMetaFromStudents(studentsMap[activeId].orEmpty())
             val activeSettings = schools.find { it.id == activeId }?.settings ?: DEFAULT_SETTINGS
             val activeStudents = studentsMap[activeId].orEmpty()
+            val activeMulti = multiYearMap[activeId]
             ioScope.launch {
                 persistMutex.withLock {
-                    Repo.save(appContext, activeStudents, activeSettings)
+                    Repo.save(
+                        appContext,
+                        activeStudents,
+                        activeSettings,
+                        activeMulti?.currentAcademicYear.orEmpty(),
+                        activeMulti?.sessions.orEmpty()
+                    )
                 }
             }
         } else {
             val dataFileExists = File(appContext.filesDir, "data.json").exists()
-            val legacyPair = if (dataFileExists) Repo.load(appContext) else null
-            val hasCustomLegacyData = legacyPair != null &&
-                !(legacyPair.first == SAMPLE_STUDENTS && legacyPair.second == DEFAULT_SETTINGS)
+            val legacyBundle = if (dataFileExists) Repo.loadBundle(appContext) else null
+            val hasCustomLegacyData = legacyBundle != null &&
+                !(legacyBundle.students == SAMPLE_STUDENTS && legacyBundle.settings == DEFAULT_SETTINGS)
             val alreadyInitialized = prefs.getBoolean(KEY_USER_INITIALIZED, false)
 
             isBlankSeedInstall = !alreadyInitialized && !hasCustomLegacyData
 
             val seedStudents: List<Student>
             val seedSettings: Settings
-            if (legacyPair != null && (legacyPair.first.isNotEmpty() || legacyPair.second != DEFAULT_SETTINGS)) {
-                seedStudents = legacyPair.first
-                seedSettings = legacyPair.second
+            if (legacyBundle != null && (legacyBundle.students.isNotEmpty() || legacyBundle.settings != DEFAULT_SETTINGS)) {
+                seedStudents = legacyBundle.students
+                seedSettings = legacyBundle.settings
             } else {
                 seedStudents = SAMPLE_STUDENTS
                 seedSettings = DEFAULT_SETTINGS
@@ -129,6 +144,19 @@ class LocalUserSchoolGateway(
                 settings = seedSettings
             )
             val sorted = seedStudents.sortedWith(compareBy({ it.cls }, { it.roll }))
+            val (curYear, normSessions) = AcademicYearEngine.normalizeSessions(
+                sessions = legacyBundle?.academicSessions.orEmpty(),
+                fallbackStudents = sorted,
+                fallbackSettings = seedSettings,
+                preferredCurrentYear = legacyBundle?.currentAcademicYear.orEmpty()
+            )
+            multiYearBySchoolFlow.value = mapOf(
+                defaultSchoolId to MultiYearWorkspaceState(
+                    currentAcademicYear = curYear,
+                    selectedAcademicYear = curYear,
+                    sessions = normSessions
+                )
+            )
             schoolsFlow.value = listOf(workspace)
             studentsBySchoolFlow.value = mapOf(defaultSchoolId to sorted)
             profileFlow.value = UserCloudProfile(
@@ -186,7 +214,14 @@ class LocalUserSchoolGateway(
         }
     }
 
-    private fun loadWorkspaceFileLocked(): Triple<String, List<SchoolWorkspace>, Map<String, List<Student>>>? {
+    private data class LoadedWorkspaceData(
+        val activeId: String,
+        val schools: List<SchoolWorkspace>,
+        val studentsMap: Map<String, List<Student>>,
+        val multiYearMap: Map<String, MultiYearWorkspaceState>
+    )
+
+    private fun loadWorkspaceFileLocked(): LoadedWorkspaceData? {
         if (!workspaceFile.exists()) return null
         return try {
             val root = JSONObject(workspaceFile.readText(Charsets.UTF_8))
@@ -194,6 +229,7 @@ class LocalUserSchoolGateway(
             if (arr.length() == 0) return null
             val schools = mutableListOf<SchoolWorkspace>()
             val studentsMap = linkedMapOf<String, List<Student>>()
+            val multiYearMap = linkedMapOf<String, MultiYearWorkspaceState>()
             for (i in 0 until arr.length()) {
                 val item = arr.optJSONObject(i) ?: continue
                 val sid = item.optString("id").trim()
@@ -204,27 +240,57 @@ class LocalUserSchoolGateway(
                 val bundle = if (payloadRaw.isNotBlank()) Repo.fromBackupJson(payloadRaw) else null
                 val settings = bundle?.settings ?: DEFAULT_SETTINGS
                 val students = (bundle?.students ?: emptyList()).sortedWith(compareBy({ it.cls }, { it.roll }))
-                schools += makeWorkspace(sid, joinCode, approvalRequired, settings)
-                studentsMap[sid] = students
+                val (curYear, normSessions) = AcademicYearEngine.normalizeSessions(
+                    sessions = bundle?.academicSessions.orEmpty(),
+                    fallbackStudents = students,
+                    fallbackSettings = settings,
+                    preferredCurrentYear = bundle?.currentAcademicYear.orEmpty()
+                )
+                val activeSess = normSessions.firstOrNull {
+                    AcademicYearEngine.isSameYear(it.year, curYear)
+                } ?: normSessions.first()
+                schools += makeWorkspace(sid, joinCode, approvalRequired, activeSess.settings)
+                studentsMap[sid] = activeSess.students.sortedWith(compareBy({ it.cls }, { it.roll }))
+                multiYearMap[sid] = MultiYearWorkspaceState(
+                    currentAcademicYear = curYear,
+                    selectedAcademicYear = curYear,
+                    sessions = normSessions
+                )
             }
             if (schools.isEmpty()) return null
             val rawActive = root.optString("activeSchoolId")
             val activeId = schools.find { it.id == rawActive }?.id ?: schools.first().id
-            Triple(activeId, schools, studentsMap)
+            LoadedWorkspaceData(activeId, schools, studentsMap, multiYearMap)
         } catch (_: Exception) {
             null
         }
     }
 
+    private fun syncActiveSessionSnapshotLocked(schoolId: String) {
+        val activeSettings = schoolsFlow.value.find { it.id == schoolId }?.settings ?: DEFAULT_SETTINGS
+        val activeStudents = studentsBySchoolFlow.value[schoolId].orEmpty()
+        val prevMulti = multiYearBySchoolFlow.value[schoolId] ?: MultiYearWorkspaceState(
+            currentAcademicYear = activeSettings.year.ifBlank { "২০২৬" },
+            selectedAcademicYear = activeSettings.year.ifBlank { "২০২৬" }
+        )
+        val synced = AcademicYearEngine.syncSelectedSessionSnapshot(prevMulti, activeStudents, activeSettings)
+        multiYearBySchoolFlow.value = multiYearBySchoolFlow.value + (schoolId to synced)
+    }
+
     private fun enqueuePersistLocked(
         activeSchoolId: String,
         markInitialized: Boolean = true,
-        debounceMs: Long = 350L
+        debounceMs: Long = 350L,
+        syncCurrentSession: Boolean = true
     ) {
+        if (syncCurrentSession) {
+            syncActiveSessionSnapshotLocked(activeSchoolId)
+        }
         val activeSettings = schoolsFlow.value.find { it.id == activeSchoolId }?.settings ?: DEFAULT_SETTINGS
         val activeStudents = studentsBySchoolFlow.value[activeSchoolId].orEmpty()
         val schoolsSnapshot = schoolsFlow.value
         val studentsBySchoolSnapshot = studentsBySchoolFlow.value
+        val multiYearSnapshot = multiYearBySchoolFlow.value
         synchronized(snapshotLock) {
             val carryInit = pendingSnapshot?.markInitialized == true
             pendingSnapshot = PendingPersistSnapshot(
@@ -233,6 +299,7 @@ class LocalUserSchoolGateway(
                 activeSettings = activeSettings,
                 schools = schoolsSnapshot,
                 studentsBySchool = studentsBySchoolSnapshot,
+                multiYearBySchool = multiYearSnapshot,
                 markInitialized = markInitialized || carryInit
             )
         }
@@ -260,12 +327,32 @@ class LocalUserSchoolGateway(
         if (snap.markInitialized) {
             markUserInitialized()
         }
-        Repo.save(appContext, snap.activeStudents, snap.activeSettings)
+        val activeMulti = snap.multiYearBySchool[snap.activeSchoolId]
+        val activeCurSession = activeMulti?.sessions?.firstOrNull {
+            AcademicYearEngine.isSameYear(it.year, activeMulti.currentAcademicYear)
+        }
+        Repo.save(
+            ctx = appContext,
+            list = activeCurSession?.students ?: snap.activeStudents,
+            st = activeCurSession?.settings ?: snap.activeSettings,
+            currentAcademicYear = activeMulti?.currentAcademicYear.orEmpty(),
+            academicSessions = activeMulti?.sessions.orEmpty()
+        )
 
         val arr = JSONArray()
         snap.schools.forEach { school ->
-            val stu = snap.studentsBySchool[school.id].orEmpty()
-            val payloadJson = Repo.toJson(list = stu, st = school.settings)
+            val multi = snap.multiYearBySchool[school.id]
+            val curSession = multi?.sessions?.firstOrNull {
+                AcademicYearEngine.isSameYear(it.year, multi.currentAcademicYear)
+            }
+            val stu = curSession?.students ?: snap.studentsBySchool[school.id].orEmpty()
+            val settingsForRoot = curSession?.settings ?: school.settings
+            val payloadJson = Repo.toJson(
+                list = stu,
+                st = settingsForRoot,
+                currentAcademicYear = multi?.currentAcademicYear.orEmpty(),
+                academicSessions = multi?.sessions.orEmpty()
+            )
             arr.put(JSONObject().apply {
                 put("id", school.id)
                 put("joinCode", school.joinCode)
@@ -334,11 +421,24 @@ class LocalUserSchoolGateway(
         )
         val workspace = makeWorkspace(schoolId, "LOCAL", false, nextSettings)
         val sortedStudents = initialStudents.sortedWith(compareBy({ it.cls }, { it.roll }))
+        val (curYear, normSessions) = AcademicYearEngine.normalizeSessions(
+            sessions = listOf(AcademicYearSession(year = cleanYear, students = sortedStudents, settings = nextSettings)),
+            fallbackStudents = sortedStudents,
+            fallbackSettings = nextSettings,
+            preferredCurrentYear = cleanYear
+        )
+        multiYearBySchoolFlow.value = mapOf(
+            schoolId to MultiYearWorkspaceState(
+                currentAcademicYear = curYear,
+                selectedAcademicYear = curYear,
+                sessions = normSessions
+            )
+        )
         schoolsFlow.value = listOf(workspace)
         studentsBySchoolFlow.value = mapOf(schoolId to sortedStudents)
         profileFlow.value = profileFlow.value?.copy(activeSchoolId = schoolId)
         rebuildMetaFromStudents(sortedStudents)
-        enqueuePersistLocked(schoolId, markInitialized = true, debounceMs = 0L)
+        enqueuePersistLocked(schoolId, markInitialized = true, debounceMs = 0L, syncCurrentSession = false)
         Result.success(workspace)
     }
 
@@ -662,6 +762,167 @@ class LocalUserSchoolGateway(
         limitCount: Long
     ): Result<List<BlankSheetQrMeta>> =
         Result.success(templateCache.getAll())
+
+    override fun observeAcademicSessions(schoolId: String): Flow<MultiYearWorkspaceState> =
+        multiYearBySchoolFlow.map { it[schoolId] ?: MultiYearWorkspaceState() }
+
+    override suspend fun selectAcademicYear(schoolId: String, year: String): Result<Unit> = mutex.withLock {
+        syncActiveSessionSnapshotLocked(schoolId)
+        val currentState = multiYearBySchoolFlow.value[schoolId] ?: return@withLock Result.success(Unit)
+        val selectedPair = AcademicYearEngine.selectSessionForView(currentState, year)
+            ?: return@withLock Result.failure(IllegalArgumentException("শিক্ষাবর্ষ ($year) খুঁজে পাওয়া যায়নি"))
+        val (nextState, targetSession) = selectedPair
+        val sortedStudents = targetSession.students.sortedWith(compareBy({ it.cls }, { it.roll }))
+        multiYearBySchoolFlow.value = multiYearBySchoolFlow.value + (schoolId to nextState)
+        schoolsFlow.value = schoolsFlow.value.map {
+            if (it.id == schoolId) it.copy(settings = targetSession.settings) else it
+        }
+        studentsBySchoolFlow.value = studentsBySchoolFlow.value + (schoolId to sortedStudents)
+        rebuildMetaFromStudents(sortedStudents)
+        Result.success(Unit)
+    }
+
+    override suspend fun switchOrCreateActiveYear(
+        schoolId: String,
+        nextYear: String,
+        carryStudents: Boolean,
+        settings: Settings
+    ): Result<Unit> = mutex.withLock {
+        val currentStudents = studentsBySchoolFlow.value[schoolId].orEmpty()
+        val currentSettings = schoolsFlow.value.find { it.id == schoolId }?.settings ?: settings
+        val currentState = multiYearBySchoolFlow.value[schoolId] ?: MultiYearWorkspaceState(
+            currentAcademicYear = currentSettings.year,
+            selectedAcademicYear = currentSettings.year
+        )
+        val (nextState, targetSession) = AcademicYearEngine.switchOrCreateActiveYearState(
+            state = currentState,
+            currentStudents = currentStudents,
+            currentSettings = currentSettings,
+            nextYearRaw = nextYear,
+            carryStudents = carryStudents
+        )
+        val sortedStudents = targetSession.students.sortedWith(compareBy({ it.cls }, { it.roll }))
+        multiYearBySchoolFlow.value = multiYearBySchoolFlow.value + (schoolId to nextState)
+        schoolsFlow.value = schoolsFlow.value.map {
+            if (it.id == schoolId) it.copy(settings = targetSession.settings) else it
+        }
+        studentsBySchoolFlow.value = studentsBySchoolFlow.value + (schoolId to sortedStudents)
+        rebuildMetaFromStudents(sortedStudents)
+        enqueuePersistLocked(schoolId, markInitialized = true, debounceMs = 0L, syncCurrentSession = false)
+        Result.success(Unit)
+    }
+
+    override suspend fun commitPromotionToNewYear(
+        schoolId: String,
+        archivedSourceSession: AcademicYearSession,
+        newActiveSession: AcademicYearSession
+    ): Result<Unit> = mutex.withLock {
+        val currentState = multiYearBySchoolFlow.value[schoolId] ?: MultiYearWorkspaceState(
+            currentAcademicYear = archivedSourceSession.year,
+            selectedAcademicYear = archivedSourceSession.year
+        )
+        val nextState = AcademicYearEngine.applyPromotionCommit(
+            state = currentState,
+            archivedSourceSession = archivedSourceSession,
+            newActiveSession = newActiveSession
+        )
+        val sortedStudents = newActiveSession.students.sortedWith(compareBy({ it.cls }, { it.roll }))
+        multiYearBySchoolFlow.value = multiYearBySchoolFlow.value + (schoolId to nextState)
+        schoolsFlow.value = schoolsFlow.value.map {
+            if (it.id == schoolId) it.copy(settings = newActiveSession.settings) else it
+        }
+        studentsBySchoolFlow.value = studentsBySchoolFlow.value + (schoolId to sortedStudents)
+        rebuildMetaFromStudents(sortedStudents)
+        enqueuePersistLocked(schoolId, markInitialized = true, debounceMs = 0L, syncCurrentSession = false)
+        Result.success(Unit)
+    }
+
+    override suspend fun recordStudentLeaver(
+        schoolId: String,
+        year: String,
+        leaver: ArchivedStudentRecord,
+        removeFromActive: Boolean
+    ): Result<Unit> = mutex.withLock {
+        syncActiveSessionSnapshotLocked(schoolId)
+        val currentState = multiYearBySchoolFlow.value[schoolId] ?: return@withLock Result.success(Unit)
+        val (nextState, updatedSess) = AcademicYearEngine.recordLeaverInState(
+            state = currentState,
+            year = year,
+            leaver = leaver,
+            removeFromActive = removeFromActive
+        )
+        if (updatedSess != null) {
+            multiYearBySchoolFlow.value = multiYearBySchoolFlow.value + (schoolId to nextState)
+            if (AcademicYearEngine.isSameYear(nextState.selectedAcademicYear, updatedSess.year)) {
+                val sortedStudents = updatedSess.students.sortedWith(compareBy({ it.cls }, { it.roll }))
+                studentsBySchoolFlow.value = studentsBySchoolFlow.value + (schoolId to sortedStudents)
+                rebuildMetaFromStudents(sortedStudents)
+            }
+            enqueuePersistLocked(schoolId, markInitialized = true, debounceMs = 0L, syncCurrentSession = false)
+        }
+        Result.success(Unit)
+    }
+
+    override suspend fun restoreLeaverToActiveClass(
+        schoolId: String,
+        exitYear: String,
+        studentId: String,
+        targetCls: Int,
+        targetRoll: Int
+    ): Result<Unit> = mutex.withLock {
+        syncActiveSessionSnapshotLocked(schoolId)
+        val currentState = multiYearBySchoolFlow.value[schoolId] ?: return@withLock Result.success(Unit)
+        val (nextState, restored) = AcademicYearEngine.restoreLeaverInState(
+            state = currentState,
+            exitYear = exitYear,
+            studentId = studentId,
+            targetCls = targetCls,
+            targetRoll = targetRoll
+        )
+        if (restored != null) {
+            multiYearBySchoolFlow.value = multiYearBySchoolFlow.value + (schoolId to nextState)
+            val viewedSess = nextState.sessions.firstOrNull {
+                AcademicYearEngine.isSameYear(it.year, nextState.selectedAcademicYear)
+            }
+            if (viewedSess != null) {
+                val sortedStudents = viewedSess.students.sortedWith(compareBy({ it.cls }, { it.roll }))
+                studentsBySchoolFlow.value = studentsBySchoolFlow.value + (schoolId to sortedStudents)
+                rebuildMetaFromStudents(sortedStudents)
+            }
+            enqueuePersistLocked(schoolId, markInitialized = true, debounceMs = 0L, syncCurrentSession = false)
+        }
+        Result.success(Unit)
+    }
+
+    override suspend fun restoreMultiYearSessions(
+        schoolId: String,
+        currentAcademicYear: String,
+        sessions: List<AcademicYearSession>
+    ): Result<Unit> = mutex.withLock {
+        val currentSettings = schoolsFlow.value.find { it.id == schoolId }?.settings ?: DEFAULT_SETTINGS
+        val currentStudents = studentsBySchoolFlow.value[schoolId].orEmpty()
+        val (curYear, normSessions) = AcademicYearEngine.normalizeSessions(
+            sessions = sessions,
+            fallbackStudents = currentStudents,
+            fallbackSettings = currentSettings,
+            preferredCurrentYear = currentAcademicYear
+        )
+        val activeSess = normSessions.firstOrNull { AcademicYearEngine.isSameYear(it.year, curYear) } ?: normSessions.first()
+        val nextState = MultiYearWorkspaceState(
+            currentAcademicYear = curYear,
+            selectedAcademicYear = curYear,
+            sessions = normSessions
+        )
+        val sortedStudents = activeSess.students.sortedWith(compareBy({ it.cls }, { it.roll }))
+        multiYearBySchoolFlow.value = multiYearBySchoolFlow.value + (schoolId to nextState)
+        schoolsFlow.value = schoolsFlow.value.map {
+            if (it.id == schoolId) it.copy(settings = activeSess.settings) else it
+        }
+        studentsBySchoolFlow.value = studentsBySchoolFlow.value + (schoolId to sortedStudents)
+        rebuildMetaFromStudents(sortedStudents)
+        enqueuePersistLocked(schoolId, markInitialized = true, debounceMs = 0L, syncCurrentSession = false)
+        Result.success(Unit)
+    }
 
     companion object {
         private const val KEY_USER_INITIALIZED = "has_user_initialized"

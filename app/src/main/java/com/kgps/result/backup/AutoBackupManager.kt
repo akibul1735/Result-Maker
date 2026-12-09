@@ -758,7 +758,9 @@ class AutoBackupManager(
         settings: Settings,
         force: Boolean = false,
         reportPrefs: ReportBackupPrefs? = Repo.loadReportBackupPrefs(appContext),
-        sheetTemplates: List<BlankSheetQrMeta> = SheetTemplateCache(appContext).getAll()
+        sheetTemplates: List<BlankSheetQrMeta> = SheetTemplateCache(appContext).getAll(),
+        currentAcademicYear: String = settings.year,
+        academicSessions: List<com.kgps.result.AcademicYearSession> = emptyList()
     ): Result<String> = withContext(Dispatchers.IO) {
         localMutex.withLock {
             val st = _status.value
@@ -771,7 +773,9 @@ class AutoBackupManager(
                 st = settings,
                 reportPrefs = reportPrefs,
                 sheetTemplates = sheetTemplates,
-                includeBinaryAssets = true
+                includeBinaryAssets = true,
+                currentAcademicYear = currentAcademicYear,
+                academicSessions = academicSessions
             )
             val hash = sha256(json)
             val nowMs = System.currentTimeMillis()
@@ -1018,7 +1022,9 @@ class AutoBackupManager(
         force: Boolean = false,
         enableOnSuccess: Boolean = false,
         reportPrefs: ReportBackupPrefs = Repo.loadReportBackupPrefs(appContext),
-        sheetTemplates: List<BlankSheetQrMeta> = SheetTemplateCache(appContext).getAll()
+        sheetTemplates: List<BlankSheetQrMeta> = SheetTemplateCache(appContext).getAll(),
+        currentAcademicYear: String = settings.year,
+        academicSessions: List<com.kgps.result.AcademicYearSession> = emptyList()
     ): DriveAuthOutcome = driveMutex.withLock {
         val st = _status.value
         if (!force && (!st.driveSyncEnabled || st.restoreGuardPending)) {
@@ -1037,7 +1043,9 @@ class AutoBackupManager(
                     students = students,
                     settings = settings,
                     reportPrefs = reportPrefs,
-                    sheetTemplates = sheetTemplates
+                    sheetTemplates = sheetTemplates,
+                    currentAcademicYear = currentAcademicYear,
+                    academicSessions = academicSessions
                 )
             }
             if (!changed) {
@@ -1064,7 +1072,9 @@ class AutoBackupManager(
                         reportPrefs = reportPrefs,
                         sheetTemplates = sheetTemplates,
                         enableOnSuccess = enableOnSuccess,
-                        forceAll = force
+                        forceAll = force,
+                        currentAcademicYear = currentAcademicYear,
+                        academicSessions = academicSessions
                     )
                     if (syncRes.isSuccess) auth else DriveAuthOutcome.Failed(
                         syncRes.exceptionOrNull()?.localizedMessage ?: "Google Drive সিঙ্ক ব্যর্থ হয়েছে"
@@ -1086,7 +1096,9 @@ class AutoBackupManager(
         reportPrefs: ReportBackupPrefs = Repo.loadReportBackupPrefs(appContext),
         sheetTemplates: List<BlankSheetQrMeta> = SheetTemplateCache(appContext).getAll(),
         enableOnSuccess: Boolean = false,
-        forceAll: Boolean = false
+        forceAll: Boolean = false,
+        currentAcademicYear: String = settings.year,
+        academicSessions: List<com.kgps.result.AcademicYearSession> = emptyList()
     ): Result<ModularSyncOutcome> = driveMutex.withLock {
         _status.update {
             it.copy(
@@ -1106,7 +1118,9 @@ class AutoBackupManager(
                 reportPrefs = reportPrefs,
                 sheetTemplates = sheetTemplates,
                 enableOnSuccess = enableOnSuccess,
-                forceAll = forceAll
+                forceAll = forceAll,
+                currentAcademicYear = currentAcademicYear,
+                academicSessions = academicSessions
             )
         } finally {
             withContext(NonCancellable) {
@@ -1123,7 +1137,9 @@ class AutoBackupManager(
         reportPrefs: ReportBackupPrefs,
         sheetTemplates: List<BlankSheetQrMeta>,
         enableOnSuccess: Boolean,
-        forceAll: Boolean
+        forceAll: Boolean,
+        currentAcademicYear: String = settings.year,
+        academicSessions: List<com.kgps.result.AcademicYearSession> = emptyList()
     ): Result<ModularSyncOutcome> {
         val result = ModularDriveSyncManager.syncChangedChunks(
             ctx = appContext,
@@ -1134,7 +1150,9 @@ class AutoBackupManager(
             settings = settings,
             reportPrefs = reportPrefs,
             sheetTemplates = sheetTemplates,
-            forceAll = forceAll
+            forceAll = forceAll,
+            currentAcademicYear = currentAcademicYear,
+            academicSessions = academicSessions
         )
         result.onSuccess { outcome ->
             val nowMs = System.currentTimeMillis()
@@ -1464,7 +1482,9 @@ class AutoBackupManager(
         force: Boolean = false,
         enableAutoOnSuccess: Boolean = false,
         reportPrefs: ReportBackupPrefs? = Repo.loadReportBackupPrefs(appContext),
-        sheetTemplates: List<BlankSheetQrMeta> = SheetTemplateCache(appContext).getAll()
+        sheetTemplates: List<BlankSheetQrMeta> = SheetTemplateCache(appContext).getAll(),
+        currentAcademicYear: String = settings.year,
+        academicSessions: List<com.kgps.result.AcademicYearSession> = emptyList()
     ): DriveAuthOutcome = driveMutex.withLock {
         val st = _status.value
         if (!force && (!st.driveEnabled || st.restoreGuardPending)) {
@@ -1483,7 +1503,9 @@ class AutoBackupManager(
             st = settings,
             reportPrefs = reportPrefs,
             sheetTemplates = sheetTemplates,
-            includeBinaryAssets = true
+            includeBinaryAssets = true,
+            currentAcademicYear = currentAcademicYear,
+            academicSessions = academicSessions
         )
         val hash = sha256(json)
         val prevHash = prefs.getString(KEY_LAST_DRIVE_HASH, "")
@@ -1621,7 +1643,9 @@ class AutoBackupManager(
         force: Boolean = false,
         enableAutoOnSuccess: Boolean = false,
         reportPrefs: ReportBackupPrefs? = Repo.loadReportBackupPrefs(appContext),
-        sheetTemplates: List<BlankSheetQrMeta> = SheetTemplateCache(appContext).getAll()
+        sheetTemplates: List<BlankSheetQrMeta> = SheetTemplateCache(appContext).getAll(),
+        currentAcademicYear: String = settings.year,
+        academicSessions: List<com.kgps.result.AcademicYearSession> = emptyList()
     ): DriveAuthOutcome = secondaryDriveMutex.withLock {
         val st = _status.value
         val secEmail = st.secondaryDriveEmail.trim()
@@ -1646,7 +1670,9 @@ class AutoBackupManager(
             st = settings,
             reportPrefs = reportPrefs,
             sheetTemplates = sheetTemplates,
-            includeBinaryAssets = true
+            includeBinaryAssets = true,
+            currentAcademicYear = currentAcademicYear,
+            academicSessions = academicSessions
         )
         val hash = sha256(json)
         val prevHash = prefs.getString(KEY_LAST_SEC_DRIVE_HASH, "")

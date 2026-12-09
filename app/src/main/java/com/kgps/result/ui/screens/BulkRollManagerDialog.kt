@@ -24,6 +24,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.FormatListNumbered
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SortByAlpha
@@ -50,6 +51,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -65,7 +67,11 @@ import com.kgps.result.bn
 import com.kgps.result.classNameBn
 import com.kgps.result.cloud.StudentSyncMeta
 import com.kgps.result.fromBn
+import com.kgps.result.security.BiometricAvailability
+import com.kgps.result.security.BiometricResetAuthenticator
+import com.kgps.result.security.BiometricVerificationResult
 import com.kgps.result.ui.theme.AmberBg
+import com.kgps.result.ui.theme.AmberBorder
 import com.kgps.result.ui.theme.AmberNotice
 import com.kgps.result.ui.theme.RoseBg
 import com.kgps.result.ui.theme.RoseDanger
@@ -87,9 +93,11 @@ fun BulkRollManagerDialog(
     classStudents: List<Student>,
     settings: Settings,
     syncMeta: Map<String, StudentSyncMeta>,
+    requireFingerprintConfirmation: Boolean = false,
     onDismiss: () -> Unit,
     onSave: (Map<String, Int>, () -> Unit) -> Unit
 ) {
+    val ctx = LocalContext.current
     val orderedStudents = remember(classStudents, syncMeta) {
         RollAssignmentPlanner.sortForRollManager(classStudents, syncMeta)
     }
@@ -107,6 +115,7 @@ fun BulkRollManagerDialog(
     val initialRolllessCount = remember(orderedStudents) { orderedStudents.count { it.roll <= 0 } }
     var onlyRollless by remember(cls) { mutableStateOf(initialRolllessCount > 0) }
     var saving by remember { mutableStateOf(false) }
+    var fingerprintError by remember { mutableStateOf<String?>(null) }
 
     val draftRollMap: Map<String, Int> = orderedStudents.associate { st ->
         val raw = fromBn(draftTextMap[st.id].orEmpty()).filter { it.isDigit() }
@@ -475,6 +484,42 @@ fun BulkRollManagerDialog(
                     }
                 }
 
+                if (requireFingerprintConfirmation) {
+                    Surface(
+                        color = AmberBg,
+                        border = BorderStroke(1.dp, AmberBorder),
+                        shape = RoundedCornerShape(9.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(7.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Fingerprint,
+                                contentDescription = null,
+                                tint = AmberNotice,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = "প্রমোশন-পরবর্তী রোল পরিবর্তনে সংরক্ষণের সময় ফিঙ্গারপ্রিন্ট যাচাই লাগবে।",
+                                fontSize = 11.sp,
+                                color = AmberNotice,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                    }
+                }
+                fingerprintError?.let { err ->
+                    Text(
+                        text = err,
+                        fontSize = 11.sp,
+                        color = RoseDanger,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+
                 HorizontalDivider(color = SlateOutline)
 
                 // Footer Actions
@@ -501,10 +546,48 @@ fun BulkRollManagerDialog(
                         Button(
                             onClick = {
                                 if (changedCount > 0 && duplicateRolls.isEmpty() && !saving) {
-                                    saving = true
-                                    onSave(draftRollMap) {
-                                        saving = false
-                                        onDismiss()
+                                    if (!requireFingerprintConfirmation) {
+                                        saving = true
+                                        onSave(draftRollMap) {
+                                            saving = false
+                                            onDismiss()
+                                        }
+                                    } else {
+                                        fingerprintError = null
+                                        val avail = BiometricResetAuthenticator.checkFingerprintAvailability(ctx)
+                                        val hasFallback = BiometricResetAuthenticator.canUseDeviceCredentialFallback(ctx)
+                                        if (avail != BiometricAvailability.READY && !hasFallback) {
+                                            saving = true
+                                            onSave(draftRollMap) {
+                                                saving = false
+                                                onDismiss()
+                                            }
+                                        } else {
+                                            val useFallback = avail != BiometricAvailability.READY && hasFallback
+                                            BiometricResetAuthenticator.authenticateWithFingerprint(
+                                                context = ctx,
+                                                titleBn = "রোল পরিবর্তন নিশ্চিত করুন",
+                                                subtitleBn = "${classNameBn(cls, settings)} শ্রেণির রোল আপডেট",
+                                                warningDescriptionBn = "প্রমোশনকৃত শ্রেণির রোল পরিবর্তন করতে ফিঙ্গারপ্রিন্ট দিয়ে নিশ্চিত করুন।",
+                                                useDeviceCredentialFallback = useFallback
+                                            ) { res ->
+                                                when (res) {
+                                                    BiometricVerificationResult.Verified -> {
+                                                        saving = true
+                                                        onSave(draftRollMap) {
+                                                            saving = false
+                                                            onDismiss()
+                                                        }
+                                                    }
+                                                    BiometricVerificationResult.Cancelled -> {
+                                                        fingerprintError = "ফিঙ্গারপ্রিন্ট বাতিল করা হয়েছে — রোল সংরক্ষণ হয়নি।"
+                                                    }
+                                                    is BiometricVerificationResult.FailedAttempt -> fingerprintError = res.messageBn
+                                                    is BiometricVerificationResult.Error -> fingerprintError = res.messageBn
+                                                    is BiometricVerificationResult.Unavailable -> fingerprintError = res.messageBn
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             },
@@ -520,6 +603,13 @@ fun BulkRollManagerDialog(
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Spacer(Modifier.width(6.dp))
+                            } else if (requireFingerprintConfirmation) {
+                                Icon(
+                                    Icons.Rounded.Fingerprint,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(Modifier.width(5.dp))
                             }
                             Text(
                                 text = if (changedCount > 0) "সংরক্ষণ (${bn(changedCount.toString())})" else "সংরক্ষণ",

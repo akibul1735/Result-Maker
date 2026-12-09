@@ -49,6 +49,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -78,6 +79,7 @@ import com.kgps.result.FailIndicatorStyle
 import com.kgps.result.OFFICIAL_EVAL_GUIDELINES
 import com.kgps.result.ResultEvaluationRules
 import com.kgps.result.ResultRulesEngine
+import com.kgps.result.RollOrderSequence
 import com.kgps.result.bn
 import com.kgps.result.fmt
 import com.kgps.result.fmtEn
@@ -1053,6 +1055,67 @@ fun SettingsRulesTab(
                         color = AmberNotice,
                         modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
                     )
+                }
+            }
+
+            GroupDivider()
+
+            CompactRuleHeader(
+                numberBn = "৯",
+                title = "প্রমোশন ও নতুন ভর্তির রোল বিন্যাস ক্রম",
+                icon = Icons.Rounded.Tune
+            )
+            Text(
+                text = "নতুন শিক্ষাবর্ষে উত্তীর্ণ শিক্ষার্থী, রিপিটার এবং নতুন ভর্তির রোল কোন ক্রমে সাজানো হবে তা নির্বাচন করুন:",
+                fontSize = 11.sp,
+                color = SlateMuted
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                RollOrderSequence.entries.forEach { seq ->
+                    val selected = rules.rollOrderSequence == seq
+                    Surface(
+                        color = if (selected) TealSoft else SlateBg,
+                        border = BorderStroke(1.dp, if (selected) TealPrimary else SlateOutline),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(enabled = isAdmin) {
+                                applyRulesUpdate(rules.copy(rollOrderSequence = seq))
+                            }
+                            .testTag("rule_roll_seq_${seq.id}")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            RadioButton(
+                                selected = selected,
+                                onClick = {
+                                    if (isAdmin) {
+                                        applyRulesUpdate(rules.copy(rollOrderSequence = seq))
+                                    }
+                                },
+                                enabled = isAdmin
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = seq.labelBn,
+                                    fontSize = 12.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                                    color = if (selected) TealDark else SlateText
+                                )
+                                Text(
+                                    text = seq.descriptionBn,
+                                    fontSize = 10.5.sp,
+                                    color = SlateMuted,
+                                    lineHeight = 14.sp
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
