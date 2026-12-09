@@ -30,6 +30,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Badge
+import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Draw
@@ -783,6 +784,7 @@ internal fun AdmitSignatureAndInfoTab(
     settings: Settings,
     signatureBitmap: Bitmap?,
     onUpdateConfig: (AdmitCardConfig) -> Unit,
+    onCaptureFromCamera: () -> Unit = {},
     onPickFromGallery: () -> Unit,
     onPickFromFileManager: () -> Unit,
     onClearSignatureImage: () -> Unit,
@@ -841,36 +843,46 @@ internal fun AdmitSignatureAndInfoTab(
                         )
                     }
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         OutlinedButton(
+                            onClick = onCaptureFromCamera,
+                            shape = RoundedCornerShape(7.dp),
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                            modifier = Modifier.weight(1f).heightIn(min = 38.dp).testTag("admit_card_camera_btn")
+                        ) {
+                            Icon(Icons.Rounded.CameraAlt, contentDescription = null, modifier = Modifier.size(14.dp))
+                            Spacer(Modifier.width(3.dp))
+                            Text("ক্যামেরা", fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        OutlinedButton(
                             onClick = onPickFromGallery,
                             shape = RoundedCornerShape(7.dp),
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                            modifier = Modifier.weight(1f).height(34.dp).testTag("admit_card_pick_gallery_btn")
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                            modifier = Modifier.weight(1f).heightIn(min = 38.dp).testTag("admit_card_pick_gallery_btn")
                         ) {
                             Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, modifier = Modifier.size(14.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("গ্যালারি", fontSize = 10.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Spacer(Modifier.width(3.dp))
+                            Text("গ্যালারি", fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         OutlinedButton(
                             onClick = onPickFromFileManager,
                             shape = RoundedCornerShape(7.dp),
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                            modifier = Modifier.weight(1.15f).height(34.dp).testTag("admit_card_pick_file_btn")
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                            modifier = Modifier.weight(1f).heightIn(min = 38.dp).testTag("admit_card_pick_file_btn")
                         ) {
                             Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(14.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("ফাইল ম্যানেজার", fontSize = 10.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Spacer(Modifier.width(3.dp))
+                            Text("ফাইল", fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         if (signatureBitmap != null) {
                             OutlinedButton(
                                 onClick = { showClearSigConfirm = true },
                                 shape = RoundedCornerShape(7.dp),
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                contentPadding = PaddingValues(horizontal = 7.dp, vertical = 0.dp),
                                 border = BorderStroke(1.dp, RoseDanger.copy(alpha = 0.5f)),
-                                modifier = Modifier.height(34.dp).testTag("admit_card_clear_sig_btn")
+                                modifier = Modifier.heightIn(min = 38.dp).testTag("admit_card_clear_sig_btn")
                             ) {
                                 Icon(Icons.Rounded.DeleteOutline, contentDescription = "স্বাক্ষর মুছুন", tint = RoseDanger, modifier = Modifier.size(14.dp))
                             }

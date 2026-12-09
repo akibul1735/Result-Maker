@@ -120,9 +120,14 @@ import com.kgps.result.ai.DirectGeminiAiRepository
 import com.kgps.result.ai.ExamRoutineNoticeExtractor
 import com.kgps.result.ai.ExtractedExamRoutineNotice
 import com.kgps.result.ai.GeminiApiConfig
+import com.kgps.result.ai.VisionFilterMode
+import com.kgps.result.ai.VisionImageOptimizer
 import com.kgps.result.bn
 import com.kgps.result.classShortBn
 import com.kgps.result.cloud.TeacherPermissions
+import com.kgps.result.ui.components.BatchDocumentCameraDialog
+import com.kgps.result.ui.components.CameraCaptureMode
+import com.kgps.result.ui.components.ImageCropDialog
 import com.kgps.result.ui.theme.RoseDanger
 import com.kgps.result.ui.theme.SlateMuted
 import com.kgps.result.ui.theme.SlateOutline
@@ -237,6 +242,10 @@ fun AdmitCardPdfScreen(
     var aiRoutineError by remember { mutableStateOf<String?>(null) }
     var aiEnhanceNotice by remember { mutableStateOf(true) }
     var pendingAiNotice by remember { mutableStateOf<ExtractedExamRoutineNotice?>(null) }
+    var showNoticeCamera by remember { mutableStateOf(false) }
+    var pendingNoticeCropBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var showSignatureCamera by remember { mutableStateOf(false) }
+    var pendingSignatureCropBitmap by remember { mutableStateOf<Bitmap?>(null) }
 
     // Back priority: zoomed preview resets first -> open panel closes -> exit screen
     if (onBack != null) {
@@ -253,16 +262,21 @@ fun AdmitCardPdfScreen(
     fun handlePickedSignatureUri(uri: Uri?) {
         if (uri == null) return
         scope.launch {
-            val loaded = withContext(Dispatchers.IO) {
-                AdmitCardLocalStore.saveSignatureFromUri(ctx, uri)
+            val rawBmp = withContext(Dispatchers.IO) {
+                VisionImageOptimizer.decodeUriBitmap(ctx, uri, maxLongestSide = 2000)
             }
-            if (loaded != null) {
-                signatureBitmap = loaded
-                config = config.copy(showSignatureImage = true)
+            if (rawBmp != null) {
+                pendingSignatureCropBitmap = rawBmp
             } else {
                 Toast.makeText(ctx, "স্বাক্ষরের ছবি লোড করা যায়নি", Toast.LENGTH_SHORT).show()
             }
         }
+    }
+
+    val signaturePhotoPickerLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        handlePickedSignatureUri(uri)
     }
 
     val signatureGetContentLauncher = rememberLauncherForActivityResult(
@@ -285,9 +299,12 @@ fun AdmitCardPdfScreen(
 
     fun openGalleryPicker() {
         runCatching {
-            signatureGetContentLauncher.launch("image/*")
+            signaturePhotoPickerLauncher.launch(
+                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+            )
         }.onFailure {
-            runCatching { signatureDocFallbackLauncher.launch(arrayOf("image/*")) }
+            runCatching { signatureGetContentLauncher.launch("image/*") }
+                .onFailure { runCatching { signatureDocFallbackLauncher.launch(arrayOf("image/*")) } }
         }
     }
 
@@ -309,26 +326,60 @@ fun AdmitCardPdfScreen(
         }
     }
 
-    fun processNoticeUriWithAi(uri: Uri?) {
-        if (uri == null || aiRoutineBusy) return
+    fun extractNoticeBitmapWithAi(bitmap: Bitmap, useEnhance: Boolean) {
+        if (aiRoutineBusy) return
         aiRoutineError = null
         aiRoutineBusy = true
         scope.launch {
             try {
-                val bmp = ExamRoutineNoticeExtractor.decodeNoticeUriToBitmap(ctx, uri)
-                    ?: throw IllegalStateException("নির্বাচিত ছবি বা PDF পড়া যায়নি। আরেকটি স্পষ্ট ফাইল বেছে নিন।")
                 val extracted = ExamRoutineNoticeExtractor.extractFromBitmap(
                     repository = directAiRepository,
-                    bitmap = bmp,
+                    bitmap = bitmap,
                     allowedClasses = allowedClasses,
                     settings = settings,
-                    documentEnhance = aiEnhanceNotice
+                    documentEnhance = useEnhance
                 )
                 pendingAiNotice = extracted
             } catch (t: Throwable) {
                 aiRoutineError = t.message ?: "AI দিয়ে নোটিশ পড়া যায়নি। আবার চেষ্টা করুন।"
             } finally {
                 aiRoutineBusy = false
+            }
+        }
+    }
+
+    fun processNoticeUriWithAi(uri: Uri?) {
+        if (uri == null || aiRoutineBusy) return
+        aiRoutineError = null
+        scope.launch {
+            val isPdf = withContext(Dispatchers.IO) { ExamRoutineNoticeExtractor.isPdfUri(ctx, uri) }
+            if (isPdf) {
+                aiRoutineBusy = true
+                try {
+                    val bmp = ExamRoutineNoticeExtractor.decodeNoticeUriToBitmap(ctx, uri)
+                        ?: throw IllegalStateException("নির্বাচিত PDF পড়া যায়নি। আরেকটি স্পষ্ট ফাইল বেছে নিন।")
+                    val extracted = ExamRoutineNoticeExtractor.extractFromBitmap(
+                        repository = directAiRepository,
+                        bitmap = bmp,
+                        allowedClasses = allowedClasses,
+                        settings = settings,
+                        documentEnhance = aiEnhanceNotice
+                    )
+                    pendingAiNotice = extracted
+                } catch (t: Throwable) {
+                    aiRoutineError = t.message ?: "AI দিয়ে নোটিশ পড়া যায়নি। আবার চেষ্টা করুন।"
+                } finally {
+                    aiRoutineBusy = false
+                }
+            } else {
+                val rawBmp = withContext(Dispatchers.IO) {
+                    VisionImageOptimizer.decodeUriBitmap(ctx, uri, maxLongestSide = 2400)
+                }
+                if (rawBmp != null) {
+                    pendingNoticeCropBitmap = rawBmp
+                } else {
+                    aiRoutineError = "নির্বাচিত ছবিটি পড়া যায়নি। আরেকটি স্পষ্ট ছবি বেছে নিন।"
+                }
             }
         }
     }
@@ -1063,6 +1114,10 @@ fun AdmitCardPdfScreen(
                                             isAiConfigured = GeminiApiConfig.isConfigured(ctx),
                                             documentEnhance = aiEnhanceNotice,
                                             onToggleDocumentEnhance = { aiEnhanceNotice = it },
+                                            onCaptureNoticeImageForAi = {
+                                                aiRoutineError = null
+                                                showNoticeCamera = true
+                                            },
                                             onPickNoticeImageForAi = ::openNoticeImagePicker,
                                             onPickNoticeFileOrPdfForAi = ::openNoticeFileOrPdfPicker,
                                             onDismissAiError = { aiRoutineError = null }
@@ -1073,6 +1128,7 @@ fun AdmitCardPdfScreen(
                                             settings = settings,
                                             signatureBitmap = signatureBitmap,
                                             onUpdateConfig = { config = it },
+                                            onCaptureFromCamera = { showSignatureCamera = true },
                                             onPickFromGallery = ::openGalleryPicker,
                                             onPickFromFileManager = ::openFileManagerPicker,
                                             onClearSignatureImage = {
@@ -1309,6 +1365,105 @@ fun AdmitCardPdfScreen(
                     Text("বাতিল")
                 }
             }
+        )
+    }
+
+    if (showNoticeCamera) {
+        BatchDocumentCameraDialog(
+            maxPhotos = 1,
+            initialMode = CameraCaptureMode.SINGLE,
+            onPhotosCaptured = { uris ->
+                showNoticeCamera = false
+                uris.firstOrNull()?.let { capturedUri ->
+                    processNoticeUriWithAi(capturedUri)
+                }
+            },
+            onDismiss = { showNoticeCamera = false }
+        )
+    }
+
+    pendingNoticeCropBitmap?.let { rawBmp ->
+        ImageCropDialog(
+            bitmap = rawBmp,
+            canRestoreOriginal = false,
+            initialFilterMode = if (aiEnhanceNotice) VisionFilterMode.DOCUMENT_CLEAN else VisionFilterMode.ORIGINAL,
+            autoDetectOnOpen = true,
+            titleOverride = "নোটিশ ছবি ক্রপ ও সোজা (৪-কোণা মিলিয়ে নিন)",
+            onRestoreOriginal = {},
+            onApplyQuadEdit = { rotate90Steps, straightenDeg, cropQuad, filterMode ->
+                pendingNoticeCropBitmap = null
+                aiEnhanceNotice = filterMode.isEnhanced
+                scope.launch {
+                    val transformed = withContext(Dispatchers.Default) {
+                        VisionImageOptimizer.transformQuadBitmap(
+                            src = rawBmp,
+                            rotate90Steps = rotate90Steps,
+                            straightenDegrees = straightenDeg,
+                            cropQuad = cropQuad
+                        )
+                    }
+                    extractNoticeBitmapWithAi(transformed, useEnhance = filterMode.isEnhanced)
+                }
+            },
+            onDismiss = { pendingNoticeCropBitmap = null }
+        )
+    }
+
+    if (showSignatureCamera) {
+        BatchDocumentCameraDialog(
+            maxPhotos = 1,
+            initialMode = CameraCaptureMode.SINGLE,
+            onPhotosCaptured = { uris ->
+                showSignatureCamera = false
+                uris.firstOrNull()?.let { capturedUri ->
+                    handlePickedSignatureUri(capturedUri)
+                }
+            },
+            onDismiss = { showSignatureCamera = false }
+        )
+    }
+
+    pendingSignatureCropBitmap?.let { rawBmp ->
+        ImageCropDialog(
+            bitmap = rawBmp,
+            canRestoreOriginal = false,
+            initialFilterMode = VisionFilterMode.ORIGINAL,
+            autoDetectOnOpen = false,
+            titleOverride = "স্বাক্ষরের ছবি ক্রপ ও সোজা করুন",
+            onRestoreOriginal = {},
+            onApplyQuadEdit = { rotate90Steps, straightenDeg, cropQuad, filterMode ->
+                pendingSignatureCropBitmap = null
+                scope.launch {
+                    val saved = withContext(Dispatchers.Default) {
+                        val transformed = VisionImageOptimizer.transformQuadBitmap(
+                            src = rawBmp,
+                            rotate90Steps = rotate90Steps,
+                            straightenDegrees = straightenDeg,
+                            cropQuad = cropQuad
+                        )
+                        val prepared = if (filterMode != VisionFilterMode.ORIGINAL) {
+                            VisionImageOptimizer.buildFilteredBitmap(
+                                src = transformed,
+                                filterMode = filterMode,
+                                maxLongestSide = 1600
+                            )
+                        } else {
+                            transformed
+                        }
+                        withContext(Dispatchers.IO) {
+                            AdmitCardLocalStore.saveSignatureBitmap(ctx, prepared)
+                        }
+                    }
+                    if (saved != null) {
+                        signatureBitmap = saved
+                        config = config.copy(showSignatureImage = true)
+                        Toast.makeText(ctx, "স্বাক্ষরের ছবি সংরক্ষিত হয়েছে", Toast.LENGTH_SHORT).show()
+                    } else {
+                        Toast.makeText(ctx, "স্বাক্ষরের ছবি সংরক্ষণ করা যায়নি", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            },
+            onDismiss = { pendingSignatureCropBitmap = null }
         )
     }
 }

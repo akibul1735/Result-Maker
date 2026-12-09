@@ -424,15 +424,56 @@ object AdmitCardLocalStore {
     fun saveSignatureFromUri(ctx: Context, uri: Uri): Bitmap? {
         return try {
             val cleaned = decodeAndCleanSignatureFromUri(ctx, uri) ?: return null
-            FileOutputStream(signatureFile(ctx)).use { out ->
-                cleaned.compress(Bitmap.CompressFormat.PNG, 100, out)
+            persistSignatureBitmap(ctx, cleaned)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun saveSignatureBitmap(ctx: Context, rawBmp: Bitmap): Bitmap? {
+        return try {
+            val cleaned = cleanSignatureBitmap(rawBmp) ?: return null
+            persistSignatureBitmap(ctx, cleaned)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun persistSignatureBitmap(ctx: Context, cleaned: Bitmap): Bitmap {
+        FileOutputStream(signatureFile(ctx)).use { out ->
+            cleaned.compress(Bitmap.CompressFormat.PNG, 100, out)
+        }
+        ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putLong(KEY_UPDATED_AT_MS, System.currentTimeMillis())
+            .apply()
+        LocalDataChangeBus.emitAreaChanged(LocalDataArea.ADMIT_CARD)
+        LocalDataChangeBus.emitAreaChanged(LocalDataArea.SIGNATURES)
+        return cleaned
+    }
+
+    internal fun cleanSignatureBitmap(
+        rawBmp: Bitmap,
+        maxW: Int = 480,
+        maxH: Int = 240,
+        recycleInput: Boolean = false
+    ): Bitmap? {
+        if (rawBmp.isRecycled || rawBmp.width <= 0 || rawBmp.height <= 0) return null
+        return try {
+            val scale = min(maxW.toFloat() / rawBmp.width, maxH.toFloat() / rawBmp.height).coerceAtMost(1f)
+            val targetW = (rawBmp.width * scale).toInt().coerceAtLeast(1)
+            val targetH = (rawBmp.height * scale).toInt().coerceAtLeast(1)
+            val scaled = if (targetW != rawBmp.width || targetH != rawBmp.height) {
+                Bitmap.createScaledBitmap(rawBmp, targetW, targetH, true).also {
+                    if (recycleInput && it !== rawBmp && !rawBmp.isRecycled) rawBmp.recycle()
+                }
+            } else {
+                rawBmp
             }
-            ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                .edit()
-                .putLong(KEY_UPDATED_AT_MS, System.currentTimeMillis())
-                .apply()
-            LocalDataChangeBus.emitAreaChanged(LocalDataArea.ADMIT_CARD)
-            LocalDataChangeBus.emitAreaChanged(LocalDataArea.SIGNATURES)
+            val cleaned = stripWhitePaperBackground(scaled)
+            if ((scaled !== rawBmp || recycleInput) && cleaned !== scaled && !scaled.isRecycled) {
+                scaled.recycle()
+            }
             cleaned
         } catch (_: Exception) {
             null
@@ -463,20 +504,7 @@ object AdmitCardLocalStore {
                 BitmapFactory.decodeStream(inp, null, decodeOpts)
             } ?: return null
 
-            val scale = min(maxW.toFloat() / rawBmp.width, maxH.toFloat() / rawBmp.height).coerceAtMost(1f)
-            val targetW = (rawBmp.width * scale).toInt().coerceAtLeast(1)
-            val targetH = (rawBmp.height * scale).toInt().coerceAtLeast(1)
-            val scaled = if (targetW != rawBmp.width || targetH != rawBmp.height) {
-                Bitmap.createScaledBitmap(rawBmp, targetW, targetH, true).also {
-                    if (it !== rawBmp) rawBmp.recycle()
-                }
-            } else {
-                rawBmp
-            }
-
-            val cleaned = stripWhitePaperBackground(scaled)
-            if (cleaned !== scaled) scaled.recycle()
-            cleaned
+            cleanSignatureBitmap(rawBmp, maxW = maxW, maxH = maxH, recycleInput = true)
         } catch (_: Exception) {
             null
         }

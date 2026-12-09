@@ -4,6 +4,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
@@ -29,6 +30,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AddCircle
 import androidx.compose.material.icons.rounded.Badge
+import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Draw
@@ -75,9 +77,14 @@ import com.kgps.result.Settings
 import com.kgps.result.SignatureHubStore
 import com.kgps.result.Student
 import com.kgps.result.activeSchoolClasses
+import com.kgps.result.ai.VisionFilterMode
+import com.kgps.result.ai.VisionImageOptimizer
 import com.kgps.result.bn
 import com.kgps.result.isCoreClassId
 import com.kgps.result.nextAvailableCustomClassId
+import com.kgps.result.ui.components.BatchDocumentCameraDialog
+import com.kgps.result.ui.components.CameraCaptureMode
+import com.kgps.result.ui.components.ImageCropDialog
 import com.kgps.result.ui.theme.RoseDanger
 import com.kgps.result.ui.theme.SlateBg
 import com.kgps.result.ui.theme.SlateMuted
@@ -140,41 +147,32 @@ internal fun SettingsSignatureHubContent(
 
     var pendingPickTarget by remember { mutableStateOf<SignaturePickTarget?>(null) }
     var pendingDeleteTarget by remember { mutableStateOf<SignaturePickTarget?>(null) }
+    var showCameraTarget by remember { mutableStateOf<SignaturePickTarget?>(null) }
+    var pendingCropPair by remember { mutableStateOf<Pair<SignaturePickTarget, Bitmap>?>(null) }
 
-    fun handlePickedUri(uri: Uri?) {
-        val target = pendingPickTarget
-        pendingPickTarget = null
+    fun openCropForUri(target: SignaturePickTarget?, uri: Uri?) {
         if (uri == null || target == null) return
         scope.launch {
-            when (target) {
-                is SignaturePickTarget.Headmaster -> {
-                    val bmp = withContext(Dispatchers.IO) {
-                        SignatureHubStore.saveHeadmasterSignatureFromUri(ctx, uri)
-                    }
-                    if (bmp != null) {
-                        hmSigBitmap = bmp
-                        onSignatureChanged()
-                        onShowMessage("প্রধান শিক্ষকের স্বাক্ষর সংরক্ষিত হয়েছে")
-                    } else {
-                        onShowMessage("স্বাক্ষরের ছবি পড়া যায়নি")
-                    }
-                }
-                is SignaturePickTarget.ClassTeacher -> {
-                    val bmp = withContext(Dispatchers.IO) {
-                        SignatureHubStore.saveClassTeacherSignatureFromUri(ctx, target.clsId, uri)
-                    }
-                    if (bmp != null) {
-                        classSigBitmaps[target.clsId] = bmp
-                        onSignatureChanged()
-                        onShowMessage("${target.classNameBn} শ্রেণি শিক্ষকের স্বাক্ষর সংরক্ষিত হয়েছে")
-                    } else {
-                        onShowMessage("স্বাক্ষরের ছবি পড়া যায়নি")
-                    }
-                }
+            val rawBmp = withContext(Dispatchers.IO) {
+                VisionImageOptimizer.decodeUriBitmap(ctx, uri, maxLongestSide = 2000)
+            }
+            if (rawBmp != null) {
+                pendingCropPair = target to rawBmp
+            } else {
+                onShowMessage("স্বাক্ষরের ছবি পড়া যায়নি")
             }
         }
     }
 
+    fun handlePickedUri(uri: Uri?) {
+        val target = pendingPickTarget
+        pendingPickTarget = null
+        openCropForUri(target, uri)
+    }
+
+    val photoPickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        handlePickedUri(uri)
+    }
     val galleryLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         handlePickedUri(uri)
     }
@@ -185,10 +183,18 @@ internal fun SettingsSignatureHubContent(
         handlePickedUri(res.data?.data)
     }
 
+    fun captureFromCamera(target: SignaturePickTarget) {
+        showCameraTarget = target
+    }
+
     fun pickFromGallery(target: SignaturePickTarget) {
         pendingPickTarget = target
-        runCatching { galleryLauncher.launch("image/*") }
-            .onFailure { runCatching { docLauncher.launch(arrayOf("image/*")) } }
+        runCatching {
+            photoPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+        }.onFailure {
+            runCatching { galleryLauncher.launch("image/*") }
+                .onFailure { runCatching { docLauncher.launch(arrayOf("image/*")) } }
+        }
     }
 
     fun pickFromFiles(target: SignaturePickTarget) {
@@ -291,6 +297,7 @@ internal fun SettingsSignatureHubContent(
                     bitmap = hmSigBitmap,
                     emptyText = "প্রধান শিক্ষকের স্বাক্ষরের ছবি যুক্ত নেই (সাদা কাগজের ছবি স্বয়ংক্রিয়ভাবে স্বচ্ছ হবে)",
                     contentDescription = "প্রধান শিক্ষকের স্বাক্ষর প্রিভিউ",
+                    onCaptureCamera = { captureFromCamera(SignaturePickTarget.Headmaster) },
                     onPickGallery = { pickFromGallery(SignaturePickTarget.Headmaster) },
                     onPickFile = { pickFromFiles(SignaturePickTarget.Headmaster) },
                     onDelete = if (hmSigBitmap != null) {
@@ -624,6 +631,7 @@ internal fun SettingsSignatureHubContent(
                                         bitmap = cSigBmp,
                                         emptyText = "${cDef.nameBn} শ্রেণির শিক্ষকের স্বাক্ষর যুক্ত নেই",
                                         contentDescription = "${cDef.nameBn} শ্রেণি শিক্ষকের স্বাক্ষর",
+                                        onCaptureCamera = { captureFromCamera(SignaturePickTarget.ClassTeacher(cId, cDef.nameBn)) },
                                         onPickGallery = { pickFromGallery(SignaturePickTarget.ClassTeacher(cId, cDef.nameBn)) },
                                         onPickFile = { pickFromFiles(SignaturePickTarget.ClassTeacher(cId, cDef.nameBn)) },
                                         onDelete = if (cSigBmp != null) {
@@ -721,6 +729,80 @@ internal fun SettingsSignatureHubContent(
             }
         )
     }
+
+    showCameraTarget?.let { target ->
+        BatchDocumentCameraDialog(
+            maxPhotos = 1,
+            initialMode = CameraCaptureMode.SINGLE,
+            onPhotosCaptured = { uris ->
+                showCameraTarget = null
+                uris.firstOrNull()?.let { capturedUri ->
+                    openCropForUri(target, capturedUri)
+                }
+            },
+            onDismiss = { showCameraTarget = null }
+        )
+    }
+
+    pendingCropPair?.let { (target, rawBmp) ->
+        ImageCropDialog(
+            bitmap = rawBmp,
+            canRestoreOriginal = false,
+            initialFilterMode = VisionFilterMode.ORIGINAL,
+            autoDetectOnOpen = false,
+            titleOverride = "স্বাক্ষরের ছবি ক্রপ ও সোজা করুন",
+            onRestoreOriginal = {},
+            onApplyQuadEdit = { rotate90Steps, straightenDeg, cropQuad, filterMode ->
+                pendingCropPair = null
+                scope.launch {
+                    val prepared = withContext(Dispatchers.Default) {
+                        val transformed = VisionImageOptimizer.transformQuadBitmap(
+                            src = rawBmp,
+                            rotate90Steps = rotate90Steps,
+                            straightenDegrees = straightenDeg,
+                            cropQuad = cropQuad
+                        )
+                        if (filterMode != VisionFilterMode.ORIGINAL) {
+                            VisionImageOptimizer.buildFilteredBitmap(
+                                src = transformed,
+                                filterMode = filterMode,
+                                maxLongestSide = 1600
+                            )
+                        } else {
+                            transformed
+                        }
+                    }
+                    when (target) {
+                        is SignaturePickTarget.Headmaster -> {
+                            val bmp = withContext(Dispatchers.IO) {
+                                SignatureHubStore.saveHeadmasterSignatureBitmap(ctx, prepared)
+                            }
+                            if (bmp != null) {
+                                hmSigBitmap = bmp
+                                onSignatureChanged()
+                                onShowMessage("প্রধান শিক্ষকের স্বাক্ষর সংরক্ষিত হয়েছে")
+                            } else {
+                                onShowMessage("স্বাক্ষরের ছবি সংরক্ষণ করা যায়নি")
+                            }
+                        }
+                        is SignaturePickTarget.ClassTeacher -> {
+                            val bmp = withContext(Dispatchers.IO) {
+                                SignatureHubStore.saveClassTeacherSignatureBitmap(ctx, target.clsId, prepared)
+                            }
+                            if (bmp != null) {
+                                classSigBitmaps[target.clsId] = bmp
+                                onSignatureChanged()
+                                onShowMessage("${target.classNameBn} শ্রেণি শিক্ষকের স্বাক্ষর সংরক্ষিত হয়েছে")
+                            } else {
+                                onShowMessage("স্বাক্ষরের ছবি সংরক্ষণ করা যায়নি")
+                            }
+                        }
+                    }
+                }
+            },
+            onDismiss = { pendingCropPair = null }
+        )
+    }
 }
 
 @Composable
@@ -728,6 +810,7 @@ private fun SignaturePreviewBox(
     bitmap: Bitmap?,
     emptyText: String,
     contentDescription: String,
+    onCaptureCamera: () -> Unit,
     onPickGallery: () -> Unit,
     onPickFile: () -> Unit,
     onDelete: (() -> Unit)?,
@@ -760,28 +843,38 @@ private fun SignaturePreviewBox(
 
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             OutlinedButton(
+                onClick = onCaptureCamera,
+                shape = RoundedCornerShape(8.dp),
+                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("${tagPrefix}_camera_btn")
+            ) {
+                Icon(Icons.Rounded.CameraAlt, contentDescription = null, modifier = Modifier.size(14.dp))
+                Spacer(Modifier.width(3.dp))
+                Text("ক্যামেরা", fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            OutlinedButton(
                 onClick = onPickGallery,
                 shape = RoundedCornerShape(8.dp),
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
                 modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("${tagPrefix}_gallery_btn")
             ) {
                 Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, modifier = Modifier.size(14.dp))
-                Spacer(Modifier.width(4.dp))
-                Text("গ্যালারি", fontSize = 10.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Spacer(Modifier.width(3.dp))
+                Text("গ্যালারি", fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             OutlinedButton(
                 onClick = onPickFile,
                 shape = RoundedCornerShape(8.dp),
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                modifier = Modifier.weight(1.1f).heightIn(min = 48.dp).testTag("${tagPrefix}_file_btn")
+                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("${tagPrefix}_file_btn")
             ) {
                 Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(14.dp))
-                Spacer(Modifier.width(4.dp))
-                Text("ফাইল/ড্রাইভ", fontSize = 10.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Spacer(Modifier.width(3.dp))
+                Text("ফাইল", fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             if (onDelete != null) {
                 OutlinedButton(

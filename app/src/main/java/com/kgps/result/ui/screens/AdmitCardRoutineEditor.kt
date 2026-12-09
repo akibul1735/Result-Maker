@@ -26,6 +26,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AddCircleOutline
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
@@ -113,6 +114,7 @@ internal fun AdmitCardRoutineEditor(
     isAiConfigured: Boolean = true,
     documentEnhance: Boolean = true,
     onToggleDocumentEnhance: (Boolean) -> Unit = {},
+    onCaptureNoticeImageForAi: () -> Unit = {},
     onPickNoticeImageForAi: () -> Unit = {},
     onPickNoticeFileOrPdfForAi: () -> Unit = {},
     onDismissAiError: () -> Unit = {}
@@ -182,36 +184,50 @@ internal fun AdmitCardRoutineEditor(
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Button(
-                        onClick = onPickNoticeImageForAi,
+                        onClick = onCaptureNoticeImageForAi,
                         enabled = !aiBusy,
                         colors = ButtonDefaults.buttonColors(containerColor = TealPrimary),
                         shape = RoundedCornerShape(7.dp),
-                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp, vertical = 0.dp),
                         modifier = Modifier
                             .weight(1f)
-                            .heightIn(min = 34.dp)
+                            .heightIn(min = 38.dp)
+                            .testTag("admit_ai_camera_btn")
+                    ) {
+                        Icon(Icons.Rounded.CameraAlt, contentDescription = null, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.width(3.dp))
+                        Text("ক্যামেরা", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    }
+                    OutlinedButton(
+                        onClick = onPickNoticeImageForAi,
+                        enabled = !aiBusy,
+                        shape = RoundedCornerShape(7.dp),
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 38.dp)
                             .testTag("admit_ai_pick_image_btn")
                     ) {
-                        Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, modifier = Modifier.size(14.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("গ্যালারি / ছবি", fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, tint = TealDark, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.width(3.dp))
+                        Text("গ্যালারি", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = TealDark, maxLines = 1)
                     }
                     OutlinedButton(
                         onClick = onPickNoticeFileOrPdfForAi,
                         enabled = !aiBusy,
                         shape = RoundedCornerShape(7.dp),
-                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp, vertical = 0.dp),
                         modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 34.dp)
+                            .weight(1.05f)
+                            .heightIn(min = 38.dp)
                             .testTag("admit_ai_pick_pdf_btn")
                     ) {
                         Icon(Icons.Rounded.PictureAsPdf, contentDescription = null, tint = TealDark, modifier = Modifier.size(14.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("PDF / ফাইল", fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, color = TealDark, maxLines = 1)
+                        Spacer(Modifier.width(3.dp))
+                        Text("PDF/ফাইল", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = TealDark, maxLines = 1)
                     }
                 }
 

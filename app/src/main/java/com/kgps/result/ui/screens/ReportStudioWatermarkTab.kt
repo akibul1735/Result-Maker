@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -25,6 +26,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.PhotoLibrary
@@ -54,7 +56,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kgps.result.SignatureHubStore
 import com.kgps.result.SingleTermWatermarkConfig
+import com.kgps.result.ai.VisionFilterMode
+import com.kgps.result.ai.VisionImageOptimizer
 import com.kgps.result.bn
+import com.kgps.result.ui.components.BatchDocumentCameraDialog
+import com.kgps.result.ui.components.CameraCaptureMode
+import com.kgps.result.ui.components.ImageCropDialog
 import com.kgps.result.ui.theme.RoseDanger
 import com.kgps.result.ui.theme.SlateBg
 import com.kgps.result.ui.theme.SlateMuted
@@ -81,24 +88,26 @@ internal fun StudioSingleTermWatermarkTab(
     var customBmp by remember(signatureVersion) {
         mutableStateOf(SignatureHubStore.loadSingleTermWatermarkBitmap(ctx))
     }
+    var showWatermarkCamera by remember { mutableStateOf(false) }
+    var pendingCropBitmap by remember { mutableStateOf<Bitmap?>(null) }
 
     fun handleWatermarkUri(uri: Uri?) {
         if (uri == null) return
         scope.launch {
-            val loaded = withContext(Dispatchers.IO) {
-                SignatureHubStore.saveSingleTermWatermarkFromUri(ctx, uri)
+            val rawBmp = withContext(Dispatchers.IO) {
+                VisionImageOptimizer.decodeUriBitmap(ctx, uri, maxLongestSide = 2000)
             }
-            if (loaded != null) {
-                customBmp = loaded
-                onUpdateConfig(config.copy(showWatermark = true, useCustomWatermark = true))
-                onWatermarkImageChanged()
-                Toast.makeText(ctx, "কাস্টম জলছাপের ছবি যুক্ত হয়েছে", Toast.LENGTH_SHORT).show()
+            if (rawBmp != null) {
+                pendingCropBitmap = rawBmp
             } else {
                 Toast.makeText(ctx, "জলছাপের ছবি পড়া যায়নি", Toast.LENGTH_SHORT).show()
             }
         }
     }
 
+    val photoPickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        handleWatermarkUri(uri)
+    }
     val galleryLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         handleWatermarkUri(uri)
     }
@@ -189,20 +198,34 @@ internal fun StudioSingleTermWatermarkTab(
                         }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             OutlinedButton(
+                                onClick = { showWatermarkCamera = true },
+                                shape = RoundedCornerShape(7.dp),
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                                modifier = Modifier.weight(1f).heightIn(min = 38.dp).testTag("studio_wm_camera_btn")
+                            ) {
+                                Icon(Icons.Rounded.CameraAlt, contentDescription = null, modifier = Modifier.size(14.dp))
+                                Spacer(Modifier.width(3.dp))
+                                Text("ক্যামেরা", fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            OutlinedButton(
                                 onClick = {
-                                    runCatching { galleryLauncher.launch("image/*") }
-                                        .onFailure { runCatching { docLauncher.launch(arrayOf("image/*")) } }
+                                    runCatching {
+                                        photoPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                    }.onFailure {
+                                        runCatching { galleryLauncher.launch("image/*") }
+                                            .onFailure { runCatching { docLauncher.launch(arrayOf("image/*")) } }
+                                    }
                                 },
                                 shape = RoundedCornerShape(7.dp),
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                                modifier = Modifier.weight(1f).heightIn(min = 36.dp).testTag("studio_wm_pick_gallery_btn")
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                                modifier = Modifier.weight(1f).heightIn(min = 38.dp).testTag("studio_wm_pick_gallery_btn")
                             ) {
                                 Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, modifier = Modifier.size(14.dp))
-                                Spacer(Modifier.width(4.dp))
+                                Spacer(Modifier.width(3.dp))
                                 Text("গ্যালারি", fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                             OutlinedButton(
@@ -219,12 +242,12 @@ internal fun StudioSingleTermWatermarkTab(
                                         .onFailure { runCatching { docLauncher.launch(arrayOf("image/*")) } }
                                 },
                                 shape = RoundedCornerShape(7.dp),
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                                modifier = Modifier.weight(1.1f).heightIn(min = 36.dp).testTag("studio_wm_pick_file_btn")
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                                modifier = Modifier.weight(1f).heightIn(min = 38.dp).testTag("studio_wm_pick_file_btn")
                             ) {
                                 Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(14.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text("ফাইল/ড্রাইভ", fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Spacer(Modifier.width(3.dp))
+                                Text("ফাইল", fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                             if (customBmp != null) {
                                 OutlinedButton(
@@ -236,8 +259,8 @@ internal fun StudioSingleTermWatermarkTab(
                                     },
                                     shape = RoundedCornerShape(7.dp),
                                     border = BorderStroke(1.dp, RoseDanger.copy(alpha = 0.45f)),
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                                    modifier = Modifier.heightIn(min = 36.dp).testTag("studio_wm_clear_btn")
+                                    contentPadding = PaddingValues(horizontal = 7.dp, vertical = 0.dp),
+                                    modifier = Modifier.heightIn(min = 38.dp).testTag("studio_wm_clear_btn")
                                 ) {
                                     Icon(Icons.Rounded.DeleteOutline, contentDescription = "কাস্টম জলছাপ মুছুন", tint = RoseDanger, modifier = Modifier.size(14.dp))
                                 }
@@ -455,6 +478,65 @@ internal fun StudioSingleTermWatermarkTab(
                 }
             }
         }
+    }
+
+    if (showWatermarkCamera) {
+        BatchDocumentCameraDialog(
+            maxPhotos = 1,
+            initialMode = CameraCaptureMode.SINGLE,
+            onPhotosCaptured = { uris ->
+                showWatermarkCamera = false
+                uris.firstOrNull()?.let { capturedUri ->
+                    handleWatermarkUri(capturedUri)
+                }
+            },
+            onDismiss = { showWatermarkCamera = false }
+        )
+    }
+
+    pendingCropBitmap?.let { rawBmp ->
+        ImageCropDialog(
+            bitmap = rawBmp,
+            canRestoreOriginal = false,
+            initialFilterMode = VisionFilterMode.ORIGINAL,
+            autoDetectOnOpen = false,
+            titleOverride = "জলছাপের ছবি ক্রপ ও সোজা করুন",
+            onRestoreOriginal = {},
+            onApplyQuadEdit = { rotate90Steps, straightenDeg, cropQuad, filterMode ->
+                pendingCropBitmap = null
+                scope.launch {
+                    val saved = withContext(Dispatchers.Default) {
+                        val transformed = VisionImageOptimizer.transformQuadBitmap(
+                            src = rawBmp,
+                            rotate90Steps = rotate90Steps,
+                            straightenDegrees = straightenDeg,
+                            cropQuad = cropQuad
+                        )
+                        val prepared = if (filterMode != VisionFilterMode.ORIGINAL) {
+                            VisionImageOptimizer.buildFilteredBitmap(
+                                src = transformed,
+                                filterMode = filterMode,
+                                maxLongestSide = 1600
+                            )
+                        } else {
+                            transformed
+                        }
+                        withContext(Dispatchers.IO) {
+                            SignatureHubStore.saveSingleTermWatermarkBitmap(ctx, prepared)
+                        }
+                    }
+                    if (saved != null) {
+                        customBmp = saved
+                        onUpdateConfig(config.copy(showWatermark = true, useCustomWatermark = true))
+                        onWatermarkImageChanged()
+                        Toast.makeText(ctx, "কাস্টম জলছাপের ছবি যুক্ত হয়েছে", Toast.LENGTH_SHORT).show()
+                    } else {
+                        Toast.makeText(ctx, "জলছাপের ছবি সংরক্ষণ করা যায়নি", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            },
+            onDismiss = { pendingCropBitmap = null }
+        )
     }
 }
 

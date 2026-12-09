@@ -841,12 +841,27 @@ object TestimonialLocalStore {
                 BitmapFactory.decodeStream(inp, null, decodeOpts)
             } ?: return null
 
+            saveCustomAssetFromBitmap(ctx, slot, rawBmp, recycleInput = true)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun saveCustomAssetFromBitmap(
+        ctx: Context,
+        slot: TestimonialAssetSlot,
+        rawBmp: Bitmap,
+        recycleInput: Boolean = false
+    ): Bitmap? {
+        if (rawBmp.isRecycled || rawBmp.width <= 0 || rawBmp.height <= 0) return null
+        return try {
+            val maxDim = slot.maxDimensionPx
             val scale = min(maxDim.toFloat() / rawBmp.width, maxDim.toFloat() / rawBmp.height).coerceAtMost(1f)
             val targetW = (rawBmp.width * scale).toInt().coerceAtLeast(1)
             val targetH = (rawBmp.height * scale).toInt().coerceAtLeast(1)
             val scaled = if (targetW != rawBmp.width || targetH != rawBmp.height) {
                 Bitmap.createScaledBitmap(rawBmp, targetW, targetH, true).also {
-                    if (it !== rawBmp) rawBmp.recycle()
+                    if (recycleInput && it !== rawBmp && !rawBmp.isRecycled) rawBmp.recycle()
                 }
             } else {
                 rawBmp
@@ -854,7 +869,9 @@ object TestimonialLocalStore {
 
             val finalBmp = if (slot.stripWhiteBackground) {
                 stripPureWhiteBackground(scaled).also {
-                    if (it !== scaled) scaled.recycle()
+                    if ((scaled !== rawBmp || recycleInput) && it !== scaled && !scaled.isRecycled) {
+                        scaled.recycle()
+                    }
                 }
             } else {
                 scaled

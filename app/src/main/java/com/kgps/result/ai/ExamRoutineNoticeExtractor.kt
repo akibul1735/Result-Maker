@@ -42,11 +42,14 @@ data class ExtractedExamRoutineNotice(
 
 object ExamRoutineNoticeExtractor {
 
-    suspend fun decodeNoticeUriToBitmap(context: Context, uri: Uri): Bitmap? = withContext(Dispatchers.IO) {
+    fun isPdfUri(context: Context, uri: Uri): Boolean {
         val mime = runCatching { context.contentResolver.getType(uri).orEmpty().lowercase() }.getOrDefault("")
         val displayName = queryDisplayName(context, uri).lowercase()
-        val isPdf = mime.contains("pdf") || displayName.endsWith(".pdf") || uri.toString().lowercase().endsWith(".pdf")
-        if (isPdf) {
+        return mime.contains("pdf") || displayName.endsWith(".pdf") || uri.toString().lowercase().endsWith(".pdf")
+    }
+
+    suspend fun decodeNoticeUriToBitmap(context: Context, uri: Uri): Bitmap? = withContext(Dispatchers.IO) {
+        if (isPdfUri(context, uri)) {
             decodeFirstPdfPageBitmap(context, uri)
         } else {
             val raw = VisionImageOptimizer.decodeUriBitmap(context, uri, maxLongestSide = 2400) ?: return@withContext null

@@ -97,6 +97,12 @@ object SignatureHubStore {
         return bmp
     }
 
+    fun saveHeadmasterSignatureBitmap(ctx: Context, rawBmp: Bitmap): Bitmap? {
+        val bmp = AdmitCardLocalStore.saveSignatureBitmap(ctx, rawBmp)
+        if (bmp != null) touchUpdatedAt(ctx)
+        return bmp
+    }
+
     fun clearHeadmasterSignature(ctx: Context) {
         AdmitCardLocalStore.clearSignature(ctx)
         touchUpdatedAt(ctx)
@@ -125,15 +131,28 @@ object SignatureHubStore {
     fun saveClassTeacherSignatureFromUri(ctx: Context, cls: Int, uri: Uri): Bitmap? {
         return try {
             val cleaned = AdmitCardLocalStore.decodeAndCleanSignatureFromUri(ctx, uri) ?: return null
-            FileOutputStream(classTeacherSignatureFile(ctx, cls)).use { out ->
-                cleaned.compress(Bitmap.CompressFormat.PNG, 100, out)
-            }
-            touchUpdatedAt(ctx)
-            LocalDataChangeBus.emitAreaChanged(LocalDataArea.SIGNATURES)
-            cleaned
+            persistClassTeacherSignatureBitmap(ctx, cls, cleaned)
         } catch (_: Exception) {
             null
         }
+    }
+
+    fun saveClassTeacherSignatureBitmap(ctx: Context, cls: Int, rawBmp: Bitmap): Bitmap? {
+        return try {
+            val cleaned = AdmitCardLocalStore.cleanSignatureBitmap(rawBmp) ?: return null
+            persistClassTeacherSignatureBitmap(ctx, cls, cleaned)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun persistClassTeacherSignatureBitmap(ctx: Context, cls: Int, cleaned: Bitmap): Bitmap {
+        FileOutputStream(classTeacherSignatureFile(ctx, cls)).use { out ->
+            cleaned.compress(Bitmap.CompressFormat.PNG, 100, out)
+        }
+        touchUpdatedAt(ctx)
+        LocalDataChangeBus.emitAreaChanged(LocalDataArea.SIGNATURES)
+        return cleaned
     }
 
     fun clearClassTeacherSignature(ctx: Context, cls: Int) {
@@ -191,15 +210,32 @@ object SignatureHubStore {
                 maxW = 640,
                 maxH = 640
             ) ?: return null
-            FileOutputStream(singleTermWatermarkFile(ctx)).use { out ->
-                cleaned.compress(Bitmap.CompressFormat.PNG, 100, out)
-            }
-            touchUpdatedAt(ctx)
-            LocalDataChangeBus.emitAreaChanged(LocalDataArea.SIGNATURES)
-            cleaned
+            persistSingleTermWatermarkBitmap(ctx, cleaned)
         } catch (_: Exception) {
             null
         }
+    }
+
+    fun saveSingleTermWatermarkBitmap(ctx: Context, rawBmp: Bitmap): Bitmap? {
+        return try {
+            val cleaned = AdmitCardLocalStore.cleanSignatureBitmap(
+                rawBmp = rawBmp,
+                maxW = 640,
+                maxH = 640
+            ) ?: return null
+            persistSingleTermWatermarkBitmap(ctx, cleaned)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun persistSingleTermWatermarkBitmap(ctx: Context, cleaned: Bitmap): Bitmap {
+        FileOutputStream(singleTermWatermarkFile(ctx)).use { out ->
+            cleaned.compress(Bitmap.CompressFormat.PNG, 100, out)
+        }
+        touchUpdatedAt(ctx)
+        LocalDataChangeBus.emitAreaChanged(LocalDataArea.SIGNATURES)
+        return cleaned
     }
 
     fun clearSingleTermWatermark(ctx: Context) {

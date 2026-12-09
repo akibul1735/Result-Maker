@@ -29,6 +29,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.CalendarToday
+import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -1013,9 +1014,11 @@ internal fun TestimonialSchoolAndSignTab(
     isAdmin: Boolean = true,
     onSaveClassTeacher: ((clsId: Int, teacherName: String) -> Unit)? = null,
     onUpdateConfig: (TestimonialConfig) -> Unit,
+    onCaptureSignatureFromCamera: () -> Unit = {},
     onPickSignatureFromGallery: () -> Unit,
     onPickSignatureFromFiles: () -> Unit,
     onClearSignature: () -> Unit,
+    onCaptureCustomAssetFromCamera: (TestimonialAssetSlot) -> Unit = {},
     onPickCustomAssetFromGallery: (TestimonialAssetSlot) -> Unit,
     onPickCustomAssetFromFiles: (TestimonialAssetSlot) -> Unit,
     onClearCustomAsset: (TestimonialAssetSlot) -> Unit,
@@ -1114,6 +1117,7 @@ internal fun TestimonialSchoolAndSignTab(
             slot = TestimonialAssetSlot.LEFT_LOGO,
             subtitle = "ফাঁকা রাখলে সরকারি সিল দেখাবে",
             bitmap = customAssets.leftLogo,
+            onCaptureCamera = { onCaptureCustomAssetFromCamera(TestimonialAssetSlot.LEFT_LOGO) },
             onPickGallery = { onPickCustomAssetFromGallery(TestimonialAssetSlot.LEFT_LOGO) },
             onPickFile = { onPickCustomAssetFromFiles(TestimonialAssetSlot.LEFT_LOGO) },
             onClear = { onClearCustomAsset(TestimonialAssetSlot.LEFT_LOGO) }
@@ -1122,6 +1126,7 @@ internal fun TestimonialSchoolAndSignTab(
             slot = TestimonialAssetSlot.RIGHT_LOGO,
             subtitle = "ফাঁকা রাখলে প্রাথমিক শিক্ষা অধিদপ্তরের লোগো দেখাবে",
             bitmap = customAssets.rightLogo,
+            onCaptureCamera = { onCaptureCustomAssetFromCamera(TestimonialAssetSlot.RIGHT_LOGO) },
             onPickGallery = { onPickCustomAssetFromGallery(TestimonialAssetSlot.RIGHT_LOGO) },
             onPickFile = { onPickCustomAssetFromFiles(TestimonialAssetSlot.RIGHT_LOGO) },
             onClear = { onClearCustomAsset(TestimonialAssetSlot.RIGHT_LOGO) }
@@ -1130,6 +1135,7 @@ internal fun TestimonialSchoolAndSignTab(
             slot = TestimonialAssetSlot.WATERMARK,
             subtitle = "সাদা ব্যাকগ্রাউন্ড স্বয়ংক্রিয়ভাবে স্বচ্ছ হবে",
             bitmap = customAssets.watermarkLogo,
+            onCaptureCamera = { onCaptureCustomAssetFromCamera(TestimonialAssetSlot.WATERMARK) },
             onPickGallery = { onPickCustomAssetFromGallery(TestimonialAssetSlot.WATERMARK) },
             onPickFile = { onPickCustomAssetFromFiles(TestimonialAssetSlot.WATERMARK) },
             onClear = { onClearCustomAsset(TestimonialAssetSlot.WATERMARK) }
@@ -1518,51 +1524,63 @@ internal fun TestimonialSchoolAndSignTab(
         }
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            OutlinedButton(
+                onClick = onCaptureSignatureFromCamera,
+                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier.weight(1f).heightIn(min = 38.dp).testTag("testimonial_camera_sig_btn")
+            ) {
+                Icon(Icons.Rounded.CameraAlt, contentDescription = null, modifier = Modifier.size(14.dp))
+                Spacer(Modifier.width(3.dp))
+                Text("ক্যামেরা", fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
             OutlinedButton(
                 onClick = onPickSignatureFromGallery,
                 contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
                 shape = RoundedCornerShape(8.dp),
-                modifier = Modifier.weight(1f).height(34.dp).testTag("testimonial_pick_gallery_btn")
+                modifier = Modifier.weight(1f).heightIn(min = 38.dp).testTag("testimonial_pick_gallery_btn")
             ) {
                 Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, modifier = Modifier.size(14.dp))
                 Spacer(Modifier.width(3.dp))
-                Text("গ্যালারি", fontSize = 10.sp)
+                Text("গ্যালারি", fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             OutlinedButton(
                 onClick = onPickSignatureFromFiles,
                 contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
                 shape = RoundedCornerShape(8.dp),
-                modifier = Modifier.weight(1.05f).height(34.dp).testTag("testimonial_pick_file_btn")
+                modifier = Modifier.weight(1f).heightIn(min = 38.dp).testTag("testimonial_pick_file_btn")
             ) {
                 Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(14.dp))
                 Spacer(Modifier.width(3.dp))
-                Text("ফাইল/ড্রাইভ", fontSize = 10.sp)
+                Text("ফাইল", fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             if (signatureBitmap != null) {
-                AdmitCompactPickerBox(
-                    label = "সাইজ",
-                    valueText = "${bn(String.format(Locale.US, "%.2g", config.safeSignatureScale))}×",
-                    options = ADMIT_SIG_SCALE_OPTIONS,
-                    selectedValue = config.safeSignatureScale,
-                    optionLabel = { "${bn(String.format(Locale.US, "%.2g", it))}×" },
-                    onSelect = { onUpdateConfig(config.copy(signatureScale = it)) },
-                    modifier = Modifier.weight(0.75f),
-                    testTag = "testimonial_sig_scale_picker"
-                )
                 OutlinedButton(
                     onClick = onClearSignature,
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = RoseDanger),
                     border = BorderStroke(1.dp, RoseDanger.copy(alpha = 0.45f)),
-                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                    contentPadding = PaddingValues(horizontal = 7.dp, vertical = 0.dp),
                     shape = RoundedCornerShape(8.dp),
-                    modifier = Modifier.height(34.dp).testTag("testimonial_clear_sig_btn")
+                    modifier = Modifier.heightIn(min = 38.dp).testTag("testimonial_clear_sig_btn")
                 ) {
                     Icon(Icons.Rounded.DeleteOutline, contentDescription = "স্বাক্ষর মুছুন", modifier = Modifier.size(14.dp))
                 }
             }
+        }
+        if (signatureBitmap != null) {
+            AdmitCompactPickerBox(
+                label = "স্বাক্ষরের ছবি সাইজ",
+                valueText = "${bn(String.format(Locale.US, "%.2g", config.safeSignatureScale))}×",
+                options = ADMIT_SIG_SCALE_OPTIONS,
+                selectedValue = config.safeSignatureScale,
+                optionLabel = { "${bn(String.format(Locale.US, "%.2g", it))}×" },
+                onSelect = { onUpdateConfig(config.copy(signatureScale = it)) },
+                modifier = Modifier.fillMaxWidth(),
+                testTag = "testimonial_sig_scale_picker"
+            )
         }
         Surface(
             color = MaterialTheme.colorScheme.surface,
@@ -1620,6 +1638,7 @@ internal fun TestimonialDesignAndFontTab(
     customAssets: TestimonialCustomAssets,
     onUpdateConfig: (TestimonialConfig) -> Unit,
     onSelectLayoutTemplate: (TestimonialLayoutTemplate) -> Unit,
+    onCaptureCustomAssetFromCamera: (TestimonialAssetSlot) -> Unit = {},
     onPickCustomAssetFromGallery: (TestimonialAssetSlot) -> Unit,
     onPickCustomAssetFromFiles: (TestimonialAssetSlot) -> Unit,
     onClearCustomAsset: (TestimonialAssetSlot) -> Unit,
@@ -1930,6 +1949,7 @@ internal fun TestimonialDesignAndFontTab(
                 slot = TestimonialAssetSlot.SIDE_ORNAMENT,
                 subtitle = "PNG বা সাদা ব্যাকগ্রাউন্ডের নকশা (৪ কোণা বা পুরো ফ্রেম)",
                 bitmap = customAssets.sideOrnament,
+                onCaptureCamera = { onCaptureCustomAssetFromCamera(TestimonialAssetSlot.SIDE_ORNAMENT) },
                 onPickGallery = { onPickCustomAssetFromGallery(TestimonialAssetSlot.SIDE_ORNAMENT) },
                 onPickFile = { onPickCustomAssetFromFiles(TestimonialAssetSlot.SIDE_ORNAMENT) },
                 onClear = { onClearCustomAsset(TestimonialAssetSlot.SIDE_ORNAMENT) }
@@ -2323,6 +2343,7 @@ private fun TestimonialCustomAssetSlotCard(
     slot: TestimonialAssetSlot,
     subtitle: String,
     bitmap: Bitmap?,
+    onCaptureCamera: () -> Unit = {},
     onPickGallery: () -> Unit,
     onPickFile: () -> Unit,
     onClear: () -> Unit
@@ -2380,28 +2401,38 @@ private fun TestimonialCustomAssetSlotCard(
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 OutlinedButton(
-                    onClick = onPickGallery,
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                    onClick = onCaptureCamera,
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
                     shape = RoundedCornerShape(8.dp),
-                    modifier = Modifier.weight(1f).height(34.dp).testTag("testimonial_asset_${slot.name.lowercase()}_gallery")
+                    modifier = Modifier.weight(1f).heightIn(min = 38.dp).testTag("testimonial_asset_${slot.name.lowercase()}_camera")
+                ) {
+                    Icon(Icons.Rounded.CameraAlt, contentDescription = null, modifier = Modifier.size(14.dp))
+                    Spacer(Modifier.width(3.dp))
+                    Text("ক্যামেরা", fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                OutlinedButton(
+                    onClick = onPickGallery,
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier.weight(1f).heightIn(min = 38.dp).testTag("testimonial_asset_${slot.name.lowercase()}_gallery")
                 ) {
                     Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, modifier = Modifier.size(14.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("গ্যালারি", fontSize = 10.5.sp)
+                    Spacer(Modifier.width(3.dp))
+                    Text("গ্যালারি", fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 OutlinedButton(
                     onClick = onPickFile,
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
                     shape = RoundedCornerShape(8.dp),
-                    modifier = Modifier.weight(1.1f).height(34.dp).testTag("testimonial_asset_${slot.name.lowercase()}_file")
+                    modifier = Modifier.weight(1f).heightIn(min = 38.dp).testTag("testimonial_asset_${slot.name.lowercase()}_file")
                 ) {
                     Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(14.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("ফাইল/ড্রাইভ", fontSize = 10.5.sp)
+                    Spacer(Modifier.width(3.dp))
+                    Text("ফাইল", fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 if (bitmap != null) {
                     OutlinedButton(
@@ -2410,7 +2441,7 @@ private fun TestimonialCustomAssetSlotCard(
                         border = BorderStroke(1.dp, RoseDanger.copy(alpha = 0.45f)),
                         contentPadding = PaddingValues(horizontal = 7.dp, vertical = 0.dp),
                         shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.height(34.dp).testTag("testimonial_asset_${slot.name.lowercase()}_clear")
+                        modifier = Modifier.heightIn(min = 38.dp).testTag("testimonial_asset_${slot.name.lowercase()}_clear")
                     ) {
                         Icon(Icons.Rounded.DeleteOutline, contentDescription = "${slot.labelBn} মুছুন", modifier = Modifier.size(14.dp))
                     }

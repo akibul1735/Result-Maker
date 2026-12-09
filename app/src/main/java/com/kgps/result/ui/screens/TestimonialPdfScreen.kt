@@ -7,6 +7,7 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -110,9 +111,14 @@ import com.kgps.result.TestimonialSelectionMode
 import com.kgps.result.TestimonialStudentOverride
 import com.kgps.result.TestimonialType
 import com.kgps.result.activeClassIds
+import com.kgps.result.ai.VisionFilterMode
+import com.kgps.result.ai.VisionImageOptimizer
 import com.kgps.result.bn
 import com.kgps.result.classShortBn
 import com.kgps.result.cloud.TeacherPermissions
+import com.kgps.result.ui.components.BatchDocumentCameraDialog
+import com.kgps.result.ui.components.CameraCaptureMode
+import com.kgps.result.ui.components.ImageCropDialog
 import com.kgps.result.ui.theme.SlateMuted
 import com.kgps.result.ui.theme.SlateOutline
 import com.kgps.result.ui.theme.SlateText
@@ -203,6 +209,9 @@ fun TestimonialPdfScreen(
     }
     var customAssets by remember { mutableStateOf(TestimonialLocalStore.loadCustomAssets(ctx)) }
     var pendingAssetSlot by remember { mutableStateOf<TestimonialAssetSlot?>(null) }
+    var showImageCamera by remember { mutableStateOf(false) }
+    var cameraTargetSlot by remember { mutableStateOf<TestimonialAssetSlot?>(null) }
+    var pendingImageCropPair by remember { mutableStateOf<Pair<TestimonialAssetSlot?, Bitmap>?>(null) }
 
     var rollFromText by remember(config.rollFrom) { mutableStateOf(config.rollFrom?.toString().orEmpty()) }
     var rollToText by remember(config.rollTo) { mutableStateOf(config.rollTo?.toString().orEmpty()) }
@@ -241,34 +250,31 @@ fun TestimonialPdfScreen(
     var showResetConfirm by remember { mutableStateOf(false) }
     var pendingExportAction by remember { mutableStateOf<TestimonialExportAction?>(null) }
 
-    val handleImagePicked: (Uri?) -> Unit = { uri ->
-        val slot = pendingAssetSlot
-        pendingAssetSlot = null
+    val openCropForImageUri: (TestimonialAssetSlot?, Uri?) -> Unit = { slot, uri ->
         if (uri != null) {
             scope.launch {
-                if (slot == null) {
-                    val loaded = withContext(Dispatchers.IO) {
-                        AdmitCardLocalStore.saveSignatureFromUri(ctx, uri)
-                    }
-                    if (loaded != null) {
-                        signatureBitmap = loaded
-                        Toast.makeText(ctx, "স্বাক্ষরের ছবি যুক্ত হয়েছে", Toast.LENGTH_SHORT).show()
-                    } else {
-                        Toast.makeText(ctx, "ছবিটি পড়া যায়নি", Toast.LENGTH_SHORT).show()
-                    }
+                val rawBmp = withContext(Dispatchers.IO) {
+                    VisionImageOptimizer.decodeUriBitmap(ctx, uri, maxLongestSide = 2000)
+                }
+                if (rawBmp != null) {
+                    pendingImageCropPair = slot to rawBmp
                 } else {
-                    val loaded = withContext(Dispatchers.IO) {
-                        TestimonialLocalStore.saveCustomAssetFromUri(ctx, slot, uri)
-                    }
-                    if (loaded != null) {
-                        customAssets = customAssets.withUpdated(slot, loaded)
-                        Toast.makeText(ctx, "${slot.labelBn} যুক্ত হয়েছে", Toast.LENGTH_SHORT).show()
-                    } else {
-                        Toast.makeText(ctx, "ছবিটি পড়া যায়নি", Toast.LENGTH_SHORT).show()
-                    }
+                    Toast.makeText(ctx, "ছবিটি পড়া যায়নি", Toast.LENGTH_SHORT).show()
                 }
             }
         }
+    }
+
+    val handleImagePicked: (Uri?) -> Unit = { uri ->
+        val slot = pendingAssetSlot
+        pendingAssetSlot = null
+        openCropForImageUri(slot, uri)
+    }
+
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        handleImagePicked(uri)
     }
 
     val galleryPickerLauncher = rememberLauncherForActivityResult(
@@ -283,12 +289,18 @@ fun TestimonialPdfScreen(
         handleImagePicked(uri)
     }
 
+    val launchImageCameraFor: (TestimonialAssetSlot?) -> Unit = { slot ->
+        cameraTargetSlot = slot
+        showImageCamera = true
+    }
+
     val launchImageGalleryFor: (TestimonialAssetSlot?) -> Unit = { slot ->
         pendingAssetSlot = slot
         runCatching {
-            galleryPickerLauncher.launch("image/*")
+            photoPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
         }.onFailure {
-            docPickerLauncher.launch(arrayOf("image/*"))
+            runCatching { galleryPickerLauncher.launch("image/*") }
+                .onFailure { docPickerLauncher.launch(arrayOf("image/*")) }
         }
     }
 
@@ -945,6 +957,7 @@ fun TestimonialPdfScreen(
                                             isAdmin = isAdmin,
                                             onSaveClassTeacher = onSaveClassTeacher,
                                             onUpdateConfig = { config = it },
+                                            onCaptureSignatureFromCamera = { launchImageCameraFor(null) },
                                             onPickSignatureFromGallery = { launchImageGalleryFor(null) },
                                             onPickSignatureFromFiles = { launchImageFilesFor(null) },
                                             onClearSignature = {
@@ -952,6 +965,7 @@ fun TestimonialPdfScreen(
                                                 signatureBitmap = null
                                                 Toast.makeText(ctx, "স্বাক্ষরের ছবি মুছে ফেলা হয়েছে", Toast.LENGTH_SHORT).show()
                                             },
+                                            onCaptureCustomAssetFromCamera = { slot -> launchImageCameraFor(slot) },
                                             onPickCustomAssetFromGallery = { slot -> launchImageGalleryFor(slot) },
                                             onPickCustomAssetFromFiles = { slot -> launchImageFilesFor(slot) },
                                             onClearCustomAsset = clearCustomAssetSlot,
@@ -982,6 +996,7 @@ fun TestimonialPdfScreen(
                                                 rollFromText = normalized.rollFrom?.toString().orEmpty()
                                                 rollToText = normalized.rollTo?.toString().orEmpty()
                                             },
+                                            onCaptureCustomAssetFromCamera = { slot -> launchImageCameraFor(slot) },
                                             onPickCustomAssetFromGallery = { slot -> launchImageGalleryFor(slot) },
                                             onPickCustomAssetFromFiles = { slot -> launchImageFilesFor(slot) },
                                             onClearCustomAsset = clearCustomAssetSlot,
@@ -1214,6 +1229,80 @@ fun TestimonialPdfScreen(
             dismissButton = {
                 TextButton(onClick = { pendingExportAction = null }) { Text("বাতিল") }
             }
+        )
+    }
+
+    if (showImageCamera) {
+        val targetSlot = cameraTargetSlot
+        BatchDocumentCameraDialog(
+            maxPhotos = 1,
+            initialMode = CameraCaptureMode.SINGLE,
+            onPhotosCaptured = { uris ->
+                showImageCamera = false
+                uris.firstOrNull()?.let { capturedUri ->
+                    openCropForImageUri(targetSlot, capturedUri)
+                }
+            },
+            onDismiss = { showImageCamera = false }
+        )
+    }
+
+    pendingImageCropPair?.let { (slot, rawBmp) ->
+        ImageCropDialog(
+            bitmap = rawBmp,
+            canRestoreOriginal = false,
+            initialFilterMode = VisionFilterMode.ORIGINAL,
+            autoDetectOnOpen = false,
+            titleOverride = if (slot == null) {
+                "স্বাক্ষরের ছবি ক্রপ ও সোজা করুন"
+            } else {
+                "${slot.labelBn} ক্রপ ও সোজা করুন"
+            },
+            onRestoreOriginal = {},
+            onApplyQuadEdit = { rotate90Steps, straightenDeg, cropQuad, filterMode ->
+                pendingImageCropPair = null
+                scope.launch {
+                    val prepared = withContext(Dispatchers.Default) {
+                        val transformed = VisionImageOptimizer.transformQuadBitmap(
+                            src = rawBmp,
+                            rotate90Steps = rotate90Steps,
+                            straightenDegrees = straightenDeg,
+                            cropQuad = cropQuad
+                        )
+                        if (filterMode != VisionFilterMode.ORIGINAL) {
+                            VisionImageOptimizer.buildFilteredBitmap(
+                                src = transformed,
+                                filterMode = filterMode,
+                                maxLongestSide = 1600
+                            )
+                        } else {
+                            transformed
+                        }
+                    }
+                    if (slot == null) {
+                        val loaded = withContext(Dispatchers.IO) {
+                            AdmitCardLocalStore.saveSignatureBitmap(ctx, prepared)
+                        }
+                        if (loaded != null) {
+                            signatureBitmap = loaded
+                            Toast.makeText(ctx, "স্বাক্ষরের ছবি যুক্ত হয়েছে", Toast.LENGTH_SHORT).show()
+                        } else {
+                            Toast.makeText(ctx, "ছবিটি সংরক্ষণ করা যায়নি", Toast.LENGTH_SHORT).show()
+                        }
+                    } else {
+                        val loaded = withContext(Dispatchers.IO) {
+                            TestimonialLocalStore.saveCustomAssetFromBitmap(ctx, slot, prepared)
+                        }
+                        if (loaded != null) {
+                            customAssets = customAssets.withUpdated(slot, loaded)
+                            Toast.makeText(ctx, "${slot.labelBn} যুক্ত হয়েছে", Toast.LENGTH_SHORT).show()
+                        } else {
+                            Toast.makeText(ctx, "ছবিটি সংরক্ষণ করা যায়নি", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+            },
+            onDismiss = { pendingImageCropPair = null }
         )
     }
 }
