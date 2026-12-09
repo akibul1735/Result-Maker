@@ -5,7 +5,6 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -76,6 +75,7 @@ import com.kgps.result.CsvRowStatus
 import com.kgps.result.Repo
 import com.kgps.result.Settings
 import com.kgps.result.Student
+import com.kgps.result.ai.ConfirmedImageStore
 import com.kgps.result.ai.NormalizedCropQuad
 import com.kgps.result.ai.SheetQrScanner
 import com.kgps.result.ai.SheetScanDetection
@@ -83,6 +83,7 @@ import com.kgps.result.ai.VisionFilterMode
 import com.kgps.result.ai.VisionImageOptimizer
 import com.kgps.result.backup.XlsxImporter
 import com.kgps.result.bn
+import com.kgps.result.classShortBn
 import com.kgps.result.cloud.SheetTemplateCache
 import com.kgps.result.defaultSelectedColumnKeys
 import com.kgps.result.ui.components.BatchDocumentCameraDialog
@@ -90,6 +91,8 @@ import com.kgps.result.ui.components.CameraCaptureMode
 import com.kgps.result.ui.components.FullScreenImagePage
 import com.kgps.result.ui.components.FullScreenImagePagerDialog
 import com.kgps.result.ui.components.ImageCropDialog
+import com.kgps.result.ui.components.PreAddImageReviewDialog
+import com.kgps.result.ui.components.rememberGalleryPickerLauncher
 import com.kgps.result.ui.components.rememberReviewPhotoCompareState
 import com.kgps.result.ui.theme.SlateBg
 import com.kgps.result.ui.theme.SlateMuted
@@ -99,7 +102,9 @@ import com.kgps.result.ui.theme.SlateText
 import com.kgps.result.ui.theme.TealDark
 import com.kgps.result.ui.theme.TealPrimary
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.UUID
@@ -248,6 +253,32 @@ fun SmartCsvImportDialog(
         scannedBanner = null
         scannedWorkingDaysByTerm = emptyMap()
         sharedWorkingDaysByTerm = parsedSheet.detectedWorkingDaysByTerm
+    }
+
+    fun togglePhotoConfirmed(photoId: String) {
+        val target = attachedPhotos.find { it.id == photoId } ?: return
+        val nextConfirmed = !target.isConfirmedAdded
+        val label = scannedBanner?.summaryBn
+            ?: "${classShortBn(fallbackCls)} · CSV ইমপোর্ট"
+        val note = if (nextConfirmed) label else null
+        attachedPhotos = attachedPhotos.map { p ->
+            if (p.id == photoId) p.copy(isConfirmedAdded = nextConfirmed, confirmedNote = note) else p
+        }
+        val appCtx = ctx.applicationContext
+        val hash = target.imageHash ?: return
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            if (nextConfirmed) {
+                ConfirmedImageStore.markConfirmed(
+                    context = appCtx,
+                    hashes = listOf(hash),
+                    labelBn = label,
+                    rowCount = (parsedRows.size - 1).coerceAtLeast(0),
+                    sourceType = "CSV_BRIDGE_MANUAL"
+                )
+            } else {
+                ConfirmedImageStore.unmarkConfirmed(appCtx, hash)
+            }
+        }
     }
 
     fun closeCropDialog(clearQueue: Boolean = false) {
@@ -608,6 +639,8 @@ fun SmartCsvImportDialog(
                             val cached = if (offline == null && tid != null) {
                                 runCatching { templateCache.get(tid) }.getOrNull()
                             } else null
+                            val imgHash = ConfirmedImageStore.computeUriHash(ctx, sourceUri)
+                                ?: ConfirmedImageStore.computeFileHash(prepared.originalCachePath)
                             ProcessedPhotoScan(
                                 shareUri = prepared.shareUri,
                                 thumbnail = prepared.thumbnail,
@@ -616,7 +649,8 @@ fun SmartCsvImportDialog(
                                 autoCleanApplied = prepared.autoCleanApplied,
                                 hasBackupForUndo = prepared.hasBackupForUndo,
                                 detection = det,
-                                cachedMeta = cached
+                                cachedMeta = cached,
+                                imageHash = imgHash
                             )
                         } finally {
                             if (!prepared.fullBitmapForQr.isRecycled) {
@@ -661,6 +695,7 @@ fun SmartCsvImportDialog(
                         bestDet = det
                         bestSourceLabel = srcLabel.orEmpty()
                     }
+                    val priorRecord = ConfirmedImageStore.getRecord(ctx, item.imageHash)
                     newPhotos += AttachedSheetPhoto(
                         id = UUID.randomUUID().toString(),
                         shareUri = item.shareUri,
@@ -670,7 +705,10 @@ fun SmartCsvImportDialog(
                         hasEditBackup = item.hasBackupForUndo,
                         autoCleaned = item.autoCleanApplied,
                         hasQrMatch = hasQr,
-                        qrSourceLabel = srcLabel
+                        qrSourceLabel = srcLabel,
+                        imageHash = item.imageHash,
+                        isConfirmedAdded = priorRecord != null,
+                        confirmedNote = priorRecord?.labelBn
                     )
                 }
 
@@ -735,17 +773,18 @@ fun SmartCsvImportDialog(
         }
     }
 
-    // Multi-select zero-permission Photo Picker primary, with OpenMultipleDocuments fallback
-    val sheetMultiPhotoPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickMultipleVisualMedia(ExternalAiBridgeHelper.MAX_ATTACHED_PHOTOS)
+    var pendingReviewGalleryUris by remember { mutableStateOf<List<Uri>>(emptyList()) }
+    val galleryController = rememberGalleryPickerLauncher(
+        maxMultiple = ExternalAiBridgeHelper.MAX_ATTACHED_PHOTOS,
+        allowMultiple = true
     ) { uris ->
-        if (uris.isNotEmpty()) addAndScanSheetUris(uris)
-    }
-
-    val sheetMultiGalleryFallback = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenMultipleDocuments()
-    ) { uris ->
-        if (uris.isNotEmpty()) addAndScanSheetUris(uris)
+        if (uris.isNotEmpty()) {
+            val remainingSlots = (ExternalAiBridgeHelper.MAX_ATTACHED_PHOTOS - attachedPhotos.size)
+                .coerceAtLeast(1)
+            pendingReviewGalleryUris = (pendingReviewGalleryUris + uris)
+                .distinct()
+                .take(remainingSlots)
+        }
     }
 
     val launchManualSheetCamera: () -> Unit = {
@@ -761,11 +800,15 @@ fun SmartCsvImportDialog(
         }
     }
     val launchSheetGallery: () -> Unit = {
-        runCatching {
-            sheetMultiPhotoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-        }.onFailure {
-            runCatching { sheetMultiGalleryFallback.launch(arrayOf("image/*")) }
-                .onFailure { err -> onError("গ্যালারি খোলা যায়নি: ${err.message ?: "ত্রুটি"}") }
+        val remaining = (ExternalAiBridgeHelper.MAX_ATTACHED_PHOTOS - attachedPhotos.size).coerceAtLeast(0)
+        if (remaining <= 0) {
+            Toast.makeText(
+                ctx,
+                "সর্বোচ্চ ${bn(ExternalAiBridgeHelper.MAX_ATTACHED_PHOTOS.toString())}টি ছবি যুক্ত করা যাবে",
+                Toast.LENGTH_SHORT
+            ).show()
+        } else {
+            galleryController.launchPhotoPicker()
         }
     }
 
@@ -946,6 +989,8 @@ fun SmartCsvImportDialog(
                 previewBitmap = photo.thumbnail?.takeIf { !it.isRecycled },
                 versionKey = photo.shareUri to filterMode,
                 recycleOnDispose = true,
+                isConfirmedAdded = photo.isConfirmedAdded,
+                confirmedNote = photo.confirmedNote,
                 loader = {
                     runCatching {
                         VisionImageOptimizer.decodeUriBitmap(ctx, photo.shareUri, 2048)
@@ -1242,6 +1287,7 @@ fun SmartCsvImportDialog(
                                         selectedPhotoId = photoId
                                         zoomTargetPhotoId = photoId
                                     },
+                                    onToggleConfirmedPhoto = ::togglePhotoConfirmed,
                                     onRestorePhoto = ::restorePhoto,
                                     onRemovePhoto = ::removePhoto,
                                     onClearAllPhotos = ::clearAllPhotos,
@@ -1407,7 +1453,28 @@ fun SmartCsvImportDialog(
                                     !validationReport.hasMissingRollOrNameMapping &&
                                     selectedValidCount > 0
                                 Button(
-                                    onClick = { if (finalSummary != null) onImported(finalSummary) },
+                                    onClick = {
+                                        val summary = finalSummary ?: return@Button
+                                        val hashes = attachedPhotos.mapNotNull { it.imageHash }
+                                        val labelBn = scannedBanner?.summaryBn
+                                            ?: "${classShortBn(fallbackCls)} · ${bn(selectedValidCount.toString())} জন"
+                                        attachedPhotos = attachedPhotos.map { p ->
+                                            p.copy(isConfirmedAdded = true, confirmedNote = labelBn)
+                                        }
+                                        if (hashes.isNotEmpty()) {
+                                            val appCtx = ctx.applicationContext
+                                            CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+                                                ConfirmedImageStore.markConfirmed(
+                                                    context = appCtx,
+                                                    hashes = hashes,
+                                                    labelBn = labelBn,
+                                                    rowCount = selectedValidCount,
+                                                    sourceType = "CSV_BRIDGE"
+                                                )
+                                            }
+                                        }
+                                        onImported(summary)
+                                    },
                                     enabled = canSave,
                                     colors = ButtonDefaults.buttonColors(containerColor = TealPrimary),
                                     shape = RoundedCornerShape(9.dp),
@@ -1487,7 +1554,26 @@ fun SmartCsvImportDialog(
                     zoomTargetPhotoId = null
                     openCropPhoto(pageId)
                 },
+                onToggleConfirmPage = ::togglePhotoConfirmed,
                 onDismiss = { zoomTargetPhotoId = null }
+            )
+        }
+        if (pendingReviewGalleryUris.isNotEmpty()) {
+            val remainingSlots = (ExternalAiBridgeHelper.MAX_ATTACHED_PHOTOS - attachedPhotos.size)
+                .coerceAtLeast(1)
+            PreAddImageReviewDialog(
+                uris = pendingReviewGalleryUris,
+                maxSelectable = remainingSlots,
+                onPickMore = if (pendingReviewGalleryUris.size < remainingSlots) {
+                    { galleryController.launchPhotoPicker() }
+                } else null,
+                onConfirmAdd = { chosenUris ->
+                    pendingReviewGalleryUris = emptyList()
+                    if (chosenUris.isNotEmpty()) {
+                        addAndScanSheetUris(chosenUris)
+                    }
+                },
+                onDismiss = { pendingReviewGalleryUris = emptyList() }
             )
         }
         val targetCropId = cropTargetPhotoId
@@ -1521,5 +1607,6 @@ private data class ProcessedPhotoScan(
     val autoCleanApplied: Boolean = false,
     val hasBackupForUndo: Boolean = false,
     val detection: SheetScanDetection,
-    val cachedMeta: BlankSheetQrMeta?
+    val cachedMeta: BlankSheetQrMeta?,
+    val imageHash: String? = null
 )

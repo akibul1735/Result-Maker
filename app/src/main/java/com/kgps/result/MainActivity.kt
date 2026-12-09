@@ -2860,6 +2860,7 @@ private fun WorkspaceAssistantSection(
         onPickMarksheetUris = vm::loadMarksheetImages,
         onPickScannedMarksheetUris = { uris -> vm.loadMarksheetImages(uris, fromDocumentScanner = true) },
         onFocusQueuedPage = vm::focusQueuedPage,
+        onTogglePageConfirmed = vm::toggleQueuedPageConfirmed,
         onRemoveQueuedPage = vm::removeQueuedPage,
         onCancelScanQueue = vm::cancelMultiScanQueue,
         onClearImage = vm::clearMarksheetImage,

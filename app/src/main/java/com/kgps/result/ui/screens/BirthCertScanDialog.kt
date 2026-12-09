@@ -3,9 +3,6 @@ package com.kgps.result.ui.screens
 import android.graphics.Bitmap
 import android.net.Uri
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -53,6 +50,7 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Restore
@@ -122,6 +120,8 @@ import com.kgps.result.fromBn
 import com.kgps.result.ui.components.BatchDocumentCameraDialog
 import com.kgps.result.ui.components.CameraCaptureMode
 import com.kgps.result.ui.components.ImageCropDialog
+import com.kgps.result.ui.components.PreAddImageReviewDialog
+import com.kgps.result.ui.components.rememberGalleryPickerLauncher
 import com.kgps.result.ui.theme.AmberBg
 import com.kgps.result.ui.theme.AmberBorder
 import com.kgps.result.ui.theme.AmberNotice
@@ -300,15 +300,13 @@ fun BirthCertScanDialog(
         }
     }
 
-    val galleryLauncher = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) {
-            onPickImageUri(uri)
-        }
-    }
-
-    val docImageLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            onPickImageUri(uri)
+    var pendingReviewGalleryUris by remember { mutableStateOf<List<Uri>>(emptyList()) }
+    val galleryController = rememberGalleryPickerLauncher(
+        maxMultiple = 1,
+        allowMultiple = false
+    ) { uris ->
+        uris.firstOrNull()?.let { picked ->
+            pendingReviewGalleryUris = listOf(picked)
         }
     }
 
@@ -477,13 +475,7 @@ fun BirthCertScanDialog(
                                 OutlinedButton(
                                     onClick = {
                                         onClearError()
-                                        runCatching {
-                                            galleryLauncher.launch(
-                                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                            )
-                                        }.onFailure {
-                                            runCatching { docImageLauncher.launch(arrayOf("image/*")) }
-                                        }
+                                        galleryController.launchPhotoPicker()
                                     },
                                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
                                     shape = RoundedCornerShape(9.dp),
@@ -584,13 +576,28 @@ fun BirthCertScanDialog(
                                             .fillMaxSize()
                                             .padding(3.dp)
                                     )
-                                    if (state.isDarkThemeDetected || state.autoCleaned) {
+                                    if (state.isDarkThemeDetected || state.autoCleaned || state.isConfirmedAdded) {
                                         Row(
                                             modifier = Modifier
                                                 .align(Alignment.TopStart)
                                                 .padding(6.dp),
                                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                                         ) {
+                                            if (state.isConfirmedAdded) {
+                                                Surface(
+                                                    color = EmeraldGrade,
+                                                    shape = RoundedCornerShape(50)
+                                                ) {
+                                                    Row(
+                                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                                    ) {
+                                                        Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = Color.White, modifier = Modifier.size(11.dp))
+                                                        Text("যুক্ত", fontSize = 9.5.sp, color = Color.White, fontWeight = FontWeight.Bold)
+                                                    }
+                                                }
+                                            }
                                             if (state.isDarkThemeDetected) {
                                                 Surface(
                                                     color = Color(0xCC0F172A),
@@ -624,19 +631,23 @@ fun BirthCertScanDialog(
                                         }
                                     }
                                     Surface(
-                                        color = Color(0xBF0F172A),
-                                        shape = RoundedCornerShape(50),
+                                        onClick = { showFullScreenImage = true },
+                                        color = Color(0xCC0F172A),
+                                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.45f)),
+                                        shape = RoundedCornerShape(8.dp),
                                         modifier = Modifier
                                             .align(Alignment.BottomEnd)
                                             .padding(6.dp)
+                                            .size(32.dp)
+                                            .testTag("birth_cert_fullscreen_btn")
                                     ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(3.dp)
-                                        ) {
-                                            Icon(Icons.Rounded.ZoomIn, contentDescription = null, tint = Color.White, modifier = Modifier.size(12.dp))
-                                            Text("ফুল স্ক্রিন / জুম", fontSize = 9.5.sp, color = Color.White, fontWeight = FontWeight.Medium)
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                Icons.Rounded.OpenInFull,
+                                                contentDescription = "পূর্ণ স্ক্রিনে দেখুন",
+                                                tint = Color.White,
+                                                modifier = Modifier.size(17.dp)
+                                            )
                                         }
                                     }
                                 }
@@ -1371,6 +1382,18 @@ fun BirthCertScanDialog(
         BirthCertFullScreenZoomDialog(
             bitmap = previewBitmap,
             onDismiss = { showFullScreenImage = false }
+        )
+    }
+
+    if (pendingReviewGalleryUris.isNotEmpty()) {
+        PreAddImageReviewDialog(
+            uris = pendingReviewGalleryUris,
+            maxSelectable = 1,
+            onConfirmAdd = { chosenUris ->
+                pendingReviewGalleryUris = emptyList()
+                chosenUris.firstOrNull()?.let(onPickImageUri)
+            },
+            onDismiss = { pendingReviewGalleryUris = emptyList() }
         )
     }
 

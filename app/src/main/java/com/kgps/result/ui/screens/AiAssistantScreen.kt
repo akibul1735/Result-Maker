@@ -4,9 +4,6 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -151,11 +148,13 @@ import com.kgps.result.ui.components.CompactWorkingDaysStrip
 import com.kgps.result.ui.components.FullScreenImagePage
 import com.kgps.result.ui.components.FullScreenImagePagerDialog
 import com.kgps.result.ui.components.OrderedThreeModelsCard
+import com.kgps.result.ui.components.PreAddImageReviewDialog
 import com.kgps.result.ui.components.ReviewPhotoCompareDockedPanel
 import com.kgps.result.ui.components.ReviewPhotoCompareFloatingButton
 import com.kgps.result.ui.components.ReviewViewMode
 import com.kgps.result.ui.components.ScanDelaySelectorCard
 import com.kgps.result.ui.components.findBestMatchingStudentByName
+import com.kgps.result.ui.components.rememberGalleryPickerLauncher
 import com.kgps.result.ui.components.rememberReviewPhotoCompareState
 import com.kgps.result.ai.AiModelMode
 import com.kgps.result.ai.ClassSheetImportScope
@@ -238,6 +237,7 @@ fun AiAssistantScreen(
     onPickMarksheetUris: (List<Uri>) -> Unit = { uris -> uris.firstOrNull()?.let(onPickMarksheetUri) },
     onPickScannedMarksheetUris: (List<Uri>) -> Unit = onPickMarksheetUris,
     onFocusQueuedPage: (String) -> Unit = {},
+    onTogglePageConfirmed: (String) -> Unit = {},
     onRemoveQueuedPage: (String) -> Unit = {},
     onCancelScanQueue: () -> Unit = {},
     onClearImage: () -> Unit,
@@ -329,6 +329,8 @@ fun AiAssistantScreen(
                     previewBitmap = page.thumbnail?.takeIf { !it.isRecycled },
                     versionKey = page.sourceCachePath to state.filterMode,
                     recycleOnDispose = true,
+                    isConfirmedAdded = page.isConfirmedAdded,
+                    confirmedNote = page.confirmedNote,
                     loader = {
                         runCatching {
                             val raw = MultiPageScanQueue.decodeCachedBitmap(page.sourceCachePath)
@@ -431,16 +433,18 @@ fun AiAssistantScreen(
         autoFilledFromScan = true
     }
 
-    val photoPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickMultipleVisualMedia(MultiPageScanQueue.MAX_QUEUED_PAGES)
+    var pendingReviewGalleryUris by remember { mutableStateOf<List<Uri>>(emptyList()) }
+    val galleryController = rememberGalleryPickerLauncher(
+        maxMultiple = MultiPageScanQueue.MAX_QUEUED_PAGES,
+        allowMultiple = true
     ) { uris ->
-        if (uris.isNotEmpty()) onPickMarksheetUris(uris)
-    }
-
-    val fallbackDocumentPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenMultipleDocuments()
-    ) { uris ->
-        if (uris.isNotEmpty()) onPickMarksheetUris(uris)
+        if (uris.isNotEmpty()) {
+            val remainingSlots = (MultiPageScanQueue.MAX_QUEUED_PAGES - state.queuedPages.size)
+                .coerceAtLeast(1)
+            pendingReviewGalleryUris = (pendingReviewGalleryUris + uris)
+                .distinct()
+                .take(remainingSlots)
+        }
     }
 
     val launchManualScannerCamera: () -> Unit = {
@@ -1127,20 +1131,16 @@ fun AiAssistantScreen(
                         },
                         onLaunchGallery = {
                             activeConfigMenu = null
-                            runCatching {
-                                photoPicker.launch(
-                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                )
-                            }.onFailure {
-                                runCatching { fallbackDocumentPicker.launch(arrayOf("image/*")) }
-                                    .onFailure {
-                                        runCatching {
-                                            Toast.makeText(context, "গ্যালারি খোলা যায়নি", Toast.LENGTH_SHORT).show()
-                                        }
-                                    }
-                            }
+                            galleryController.launchPhotoPicker()
                         },
                         onFocusPage = onFocusQueuedPage,
+                        onOpenZoomPage = { pageId ->
+                            if (pageId != state.activePageId) {
+                                onFocusQueuedPage(pageId)
+                            }
+                            zoomDialogOpen = true
+                        },
+                        onToggleConfirmedPage = onTogglePageConfirmed,
                         onRemovePage = onRemoveQueuedPage,
                         onCancelQueue = onCancelScanQueue,
                         onAskClearImage = {
@@ -1355,6 +1355,8 @@ fun AiAssistantScreen(
                         previewBitmap = activeBmp ?: page.thumbnail?.takeIf { !it.isRecycled },
                         versionKey = page.sourceCachePath to state.filterMode,
                         recycleOnDispose = true,
+                        isConfirmedAdded = page.isConfirmedAdded,
+                        confirmedNote = page.confirmedNote,
                         loader = {
                             runCatching {
                                 val raw = MultiPageScanQueue.decodeCachedBitmap(page.sourceCachePath)
@@ -1408,9 +1410,28 @@ fun AiAssistantScreen(
                     }
                     cropDialogOpen = true
                 },
+                onToggleConfirmPage = if (queued.isNotEmpty()) onTogglePageConfirmed else null,
                 onDismiss = { zoomDialogOpen = false }
             )
         }
+    }
+
+    if (pendingReviewGalleryUris.isNotEmpty()) {
+        val remainingSlots = (MultiPageScanQueue.MAX_QUEUED_PAGES - state.queuedPages.size).coerceAtLeast(1)
+        PreAddImageReviewDialog(
+            uris = pendingReviewGalleryUris,
+            maxSelectable = remainingSlots,
+            onPickMore = if (pendingReviewGalleryUris.size < remainingSlots) {
+                { galleryController.launchPhotoPicker() }
+            } else null,
+            onConfirmAdd = { chosenUris ->
+                pendingReviewGalleryUris = emptyList()
+                if (chosenUris.isNotEmpty()) {
+                    onPickMarksheetUris(chosenUris)
+                }
+            },
+            onDismiss = { pendingReviewGalleryUris = emptyList() }
+        )
     }
 
     if (showBatchCameraDialog) {

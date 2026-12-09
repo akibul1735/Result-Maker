@@ -23,6 +23,7 @@ import com.kgps.result.ai.BirthCertPostProcessor
 import com.kgps.result.ai.BirthCertPreprocessor
 import com.kgps.result.ai.ClassSheetImportScope
 import com.kgps.result.ai.ClassSheetKind
+import com.kgps.result.ai.ConfirmedImageStore
 import com.kgps.result.ai.DirectGeminiAiRepository
 import com.kgps.result.ai.DiscoveredGeminiModel
 import com.kgps.result.ai.ExtractedBirthCertificate
@@ -139,7 +140,10 @@ data class BirthCertScanModalState(
     val saving: Boolean = false,
     val error: String? = null,
     val extracted: ExtractedBirthCertificate? = null,
-    val isDarkThemeDetected: Boolean = false
+    val isDarkThemeDetected: Boolean = false,
+    val imageHash: String? = null,
+    val isConfirmedAdded: Boolean = false,
+    val confirmedNote: String? = null
 )
 
 data class AiAssistantState(
@@ -4354,6 +4358,11 @@ class ResultMakerViewModel(
                     }
 
                     val pageId = UUID.randomUUID().toString()
+                    val imageHash = withContext(Dispatchers.IO) {
+                        ConfirmedImageStore.computeUriHash(appContext, uri)
+                            ?: ConfirmedImageStore.computeFileHash(origPath)
+                    }
+                    val confirmedRec = ConfirmedImageStore.getRecord(appContext, imageHash)
                     val page = QueuedScanPage(
                         id = pageId,
                         sourceCachePath = masterPath,
@@ -4365,7 +4374,10 @@ class ResultMakerViewModel(
                         detection = detection,
                         resolvedQrMeta = initialMeta,
                         resolvedSource = initialSrc,
-                        status = QueuedPageStatus.PENDING
+                        status = QueuedPageStatus.PENDING,
+                        imageHash = imageHash,
+                        isConfirmedAdded = confirmedRec != null,
+                        confirmedNote = confirmedRec?.labelBn
                     )
                     addedPages.add(page)
                     if (firstMasterForFocus == null) {
@@ -6367,6 +6379,11 @@ class ResultMakerViewModel(
                     cloudRepo.syncBatchStudents(school.id, prevList, out, deleteRemoved = false)
                         .onSuccess {
                             _selectedClass.value = cls
+                            markConfirmedPagesForCurrentScan(
+                                labelBn = "$recordTitle (${bn(savedRows.size.toString())} জন)",
+                                rowCount = savedRows.size,
+                                sourceType = "AI_CLASS_SHEET"
+                            )
                             _aiState.update { it.copy(savingClassSheet = false, classSheetResult = null) }
                             showUndoableMessage(
                                 msg = "আলাদা জমা ও রিজাল্ট কার্ডে (${bn(syncedStudentCount.toString())} জন) সংরক্ষিত হয়েছে",
@@ -6384,6 +6401,11 @@ class ResultMakerViewModel(
                         }
                 }
             } else {
+                markConfirmedPagesForCurrentScan(
+                    labelBn = "$recordTitle (${bn(savedRows.size.toString())} জন)",
+                    rowCount = savedRows.size,
+                    sourceType = "AI_CLASS_SHEET"
+                )
                 _aiState.update { it.copy(classSheetResult = null) }
                 showUndoableMessage(
                     msg = "$recordTitle আলাদা জমা হয়েছে (${bn(savedRows.size.toString())} জন) — ফাঁকা ফর্মের 'জমা' থেকে দেখতে পারবেন",
@@ -6602,6 +6624,12 @@ class ResultMakerViewModel(
             cloudRepo.syncBatchStudents(school.id, prevList, out, deleteRemoved = false)
                 .onSuccess {
                     _selectedClass.value = cls
+                    val totalConfirmedRows = addedCount + updatedCount
+                    markConfirmedPagesForCurrentScan(
+                        labelBn = "${classNameBn(cls, settings.value)} (${bn(totalConfirmedRows.toString())} জন)",
+                        rowCount = totalConfirmedRows,
+                        sourceType = "AI_CLASS_SHEET"
+                    )
                     _aiState.update { it.copy(savingClassSheet = false, classSheetResult = null) }
                     val msg = buildString {
                         append("স্ক্যান ডেটা সংরক্ষিত: ")
@@ -6683,8 +6711,87 @@ class ResultMakerViewModel(
         }
         upsertStudent(updated)
         _selectedClass.value = cls
+        markConfirmedPagesForCurrentScan(
+            labelBn = "${updated.name.ifBlank { "রোল ${bn(roll.toString())}" }} (${classNameBn(cls, settings.value)})",
+            rowCount = 1,
+            sourceType = "AI_SINGLE_SHEET"
+        )
         showMessage("${updated.name.ifBlank { "রোল ${bn(roll.toString())}" }} শিক্ষার্থীর অনুমোদিত তথ্য সংরক্ষিত হয়েছে")
         return updated
+    }
+
+    private fun markConfirmedPagesForCurrentScan(
+        labelBn: String,
+        rowCount: Int,
+        sourceType: String
+    ) {
+        val st = _aiState.value
+        val queue = st.queuedPages
+        if (queue.isEmpty()) return
+        val targetIds = queue.filter { it.status == QueuedPageStatus.DONE }.map { it.id }.toSet()
+            .ifEmpty {
+                listOfNotNull(st.activePageId ?: queue.firstOrNull()?.id).toSet()
+            }
+        if (targetIds.isEmpty()) return
+
+        _aiState.update { cur ->
+            cur.copy(
+                queuedPages = cur.queuedPages.map { p ->
+                    if (p.id in targetIds) {
+                        p.copy(isConfirmedAdded = true, confirmedNote = labelBn)
+                    } else p
+                }
+            )
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            val hashes = queue.filter { it.id in targetIds }.mapNotNull { page ->
+                page.imageHash?.takeIf { it.isNotBlank() }
+                    ?: ConfirmedImageStore.computeFileHash(page.originalCachePath)
+            }
+            if (hashes.isNotEmpty()) {
+                ConfirmedImageStore.markConfirmed(
+                    context = appContext,
+                    hashes = hashes,
+                    labelBn = labelBn,
+                    rowCount = rowCount,
+                    sourceType = sourceType
+                )
+            }
+        }
+    }
+
+    fun toggleQueuedPageConfirmed(pageId: String) {
+        val page = _aiState.value.queuedPages.find { it.id == pageId } ?: return
+        val nextConfirmed = !page.isConfirmedAdded
+        val note = if (nextConfirmed) {
+            page.confirmedNote ?: if (page.scannedRowCount > 0) "${bn(page.scannedRowCount.toString())} জন যুক্ত" else "ম্যানুয়ালি যুক্ত"
+        } else null
+        _aiState.update { cur ->
+            cur.copy(
+                queuedPages = cur.queuedPages.map { p ->
+                    if (p.id == pageId) {
+                        p.copy(isConfirmedAdded = nextConfirmed, confirmedNote = note)
+                    } else p
+                }
+            )
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            val hash = page.imageHash?.takeIf { it.isNotBlank() }
+                ?: ConfirmedImageStore.computeFileHash(page.originalCachePath)
+            if (!hash.isNullOrBlank()) {
+                if (nextConfirmed) {
+                    ConfirmedImageStore.markConfirmed(
+                        context = appContext,
+                        hashes = listOf(hash),
+                        labelBn = note ?: "ম্যানুয়ালি যুক্ত",
+                        rowCount = page.scannedRowCount,
+                        sourceType = "MANUAL"
+                    )
+                } else {
+                    ConfirmedImageStore.unmarkConfirmed(appContext, hash)
+                }
+            }
+        }
     }
 
     private fun applyDiscoveredModels(fetched: List<DiscoveredGeminiModel>) {
@@ -6960,7 +7067,10 @@ class ResultMakerViewModel(
                 scanning = false,
                 error = null,
                 extracted = null,
-                isDarkThemeDetected = false
+                isDarkThemeDetected = false,
+                imageHash = null,
+                isConfirmedAdded = false,
+                confirmedNote = null
             )
         }
     }
@@ -6983,8 +7093,12 @@ class ResultMakerViewModel(
         }
         birthCertLoadJob = viewModelScope.launch {
             try {
-                val decoded = withContext(Dispatchers.IO) {
-                    VisionImageOptimizer.decodeUriBitmap(appContext, uri, 2200)
+                val (decoded, imgHash, priorConfirmed) = withContext(Dispatchers.IO) {
+                    val bmp = VisionImageOptimizer.decodeUriBitmap(appContext, uri, 2200)
+                    val hash = ConfirmedImageStore.computeUriHash(appContext, uri)
+                        ?: bmp?.let { ConfirmedImageStore.computeBitmapHash(it) }
+                    val rec = ConfirmedImageStore.getRecord(appContext, hash)
+                    Triple(bmp, hash, rec)
                 }
                 if (decoded == null) {
                     _birthCertScanState.update {
@@ -7026,6 +7140,9 @@ class ResultMakerViewModel(
                         hasOriginalBackup = didAutoTransform,
                         preparedStats = stats,
                         isDarkThemeDetected = isDark,
+                        imageHash = imgHash,
+                        isConfirmedAdded = priorConfirmed != null,
+                        confirmedNote = priorConfirmed?.labelBn,
                         error = null
                     )
                 }
@@ -7383,6 +7500,7 @@ class ResultMakerViewModel(
                     return@launch
                 }
             }
+            val birthImageHash = _birthCertScanState.value.imageHash
             cloudRepo.upsertStudent(school.id, safeStudent, existingTarget)
                 .onSuccess {
                     if (safeStudent.cls > 0 && perm.canAccessClass(safeStudent.cls)) {
@@ -7394,6 +7512,17 @@ class ResultMakerViewModel(
                     val clsLabel = if (safeStudent.cls <= 0) "শ্রেণি অনির্ধারিত" else "${classNameBn(safeStudent.cls, plan.updatedSettings)} শ্রেণি"
                     val rollLabel = if (safeStudent.roll <= 0) "রোল বিহীন" else "রোল ${bn(safeStudent.roll.toString())}"
                     val actionWord = if (existingTarget != null) "আপডেট" else "যুক্ত"
+                    if (!birthImageHash.isNullOrBlank()) {
+                        withContext(Dispatchers.IO) {
+                            ConfirmedImageStore.markConfirmed(
+                                context = appContext,
+                                hashes = listOf(birthImageHash),
+                                labelBn = "${safeStudent.name} · $clsLabel",
+                                rowCount = 1,
+                                sourceType = "BIRTH_CERT"
+                            )
+                        }
+                    }
                     showMessage("${safeStudent.name} ($clsLabel, $rollLabel) $actionWord হয়েছে$enNote")
                     closeBirthCertScanner()
                     onSaved()

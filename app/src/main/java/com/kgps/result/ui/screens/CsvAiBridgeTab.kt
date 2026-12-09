@@ -36,6 +36,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.RotateRight
 import androidx.compose.material.icons.rounded.AddAPhoto
+import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Check
@@ -48,6 +49,7 @@ import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.Refresh
@@ -135,7 +137,10 @@ data class AttachedSheetPhoto(
     val hasEditBackup: Boolean = false,
     val autoCleaned: Boolean = false,
     val hasQrMatch: Boolean = false,
-    val qrSourceLabel: String? = null
+    val qrSourceLabel: String? = null,
+    val imageHash: String? = null,
+    val isConfirmedAdded: Boolean = false,
+    val confirmedNote: String? = null
 )
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -160,12 +165,14 @@ fun CsvAiBridgeTab(
     detectedClipboardRowCount: Int,
     onScanCamera: () -> Unit,
     onScanGallery: () -> Unit,
+    galleryMenuContent: @Composable () -> Unit = {},
     onSelectPhoto: (String) -> Unit = {},
     onToggleDocumentClean: (Boolean) -> Unit = {},
     onSelectFilterMode: (VisionFilterMode) -> Unit = { m -> onToggleDocumentClean(m.isEnhanced) },
     onRotatePhoto: (String) -> Unit = {},
     onOpenCropPhoto: (String) -> Unit = {},
     onOpenZoomPhoto: (String) -> Unit = {},
+    onToggleConfirmedPhoto: (String) -> Unit = {},
     onRestorePhoto: (String) -> Unit = {},
     onRemovePhoto: (String) -> Unit,
     onClearAllPhotos: () -> Unit,
@@ -459,16 +466,21 @@ fun CsvAiBridgeTab(
                     ) {
                         itemsIndexed(attachedPhotos, key = { _, p -> p.id }) { idx, photo ->
                             val isSelected = activePhoto?.id == photo.id
+                            val tileBorderColor = when {
+                                photo.isConfirmedAdded -> EmeraldGrade
+                                isSelected -> TealPrimary
+                                else -> SlateOutline
+                            }
                             Surface(
                                 shape = RoundedCornerShape(9.dp),
                                 border = BorderStroke(
-                                    width = if (isSelected) 2.dp else 1.dp,
-                                    color = if (isSelected) TealPrimary else SlateOutline
+                                    width = if (isSelected || photo.isConfirmedAdded) 2.dp else 1.dp,
+                                    color = tileBorderColor
                                 ),
                                 color = SlateSurfaceVariant,
                                 modifier = Modifier
-                                    .width(62.dp)
-                                    .height(78.dp)
+                                    .width(72.dp)
+                                    .height(90.dp)
                                     .clickable {
                                         if (isSelected) onOpenZoomPhoto(photo.id) else onSelectPhoto(photo.id)
                                     }
@@ -494,11 +506,28 @@ fun CsvAiBridgeTab(
                                     )
                                 }
 
+                                // Top-left confirmed badge when data added
+                                if (photo.isConfirmedAdded) {
+                                    Surface(
+                                        color = EmeraldGrade,
+                                        shape = RoundedCornerShape(bottomEnd = 6.dp),
+                                        modifier = Modifier.align(Alignment.TopStart)
+                                    ) {
+                                        Text(
+                                            text = "✓ যুক্ত",
+                                            fontSize = 8.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White,
+                                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.5.dp)
+                                        )
+                                    }
+                                }
+
                                 // Page index & QR badge at bottom-left
                                 Row(
                                     modifier = Modifier
                                         .align(Alignment.BottomStart)
-                                        .padding(3.dp),
+                                        .padding(start = 3.dp, bottom = 3.dp, end = 26.dp),
                                     horizontalArrangement = Arrangement.spacedBy(2.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
@@ -508,7 +537,7 @@ fun CsvAiBridgeTab(
                                     ) {
                                         Text(
                                             bn((idx + 1).toString()),
-                                            fontSize = 9.5.sp,
+                                            fontSize = 9.sp,
                                             fontWeight = FontWeight.Bold,
                                             color = Color.White,
                                             modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
@@ -521,7 +550,7 @@ fun CsvAiBridgeTab(
                                         ) {
                                             Text(
                                                 "QR",
-                                                fontSize = 8.5.sp,
+                                                fontSize = 8.sp,
                                                 fontWeight = FontWeight.Bold,
                                                 color = Color.White,
                                                 modifier = Modifier.padding(horizontal = 3.dp, vertical = 1.dp)
@@ -550,6 +579,28 @@ fun CsvAiBridgeTab(
                                         )
                                     }
                                 }
+
+                                // Bottom-right per-image Full Screen button (matches Gallery app style)
+                                Surface(
+                                    onClick = { onOpenZoomPhoto(photo.id) },
+                                    color = Color.Black.copy(alpha = 0.68f),
+                                    border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.45f)),
+                                    shape = RoundedCornerShape(5.dp),
+                                    modifier = Modifier
+                                        .align(Alignment.BottomEnd)
+                                        .padding(3.dp)
+                                        .size(22.dp)
+                                        .testTag("csv_bridge_fullscreen_photo_$idx")
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            Icons.Rounded.OpenInFull,
+                                            contentDescription = "ছবি ${bn((idx + 1).toString())} পূর্ণ স্ক্রিনে দেখুন",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                    }
+                                }
                             }
                             }
                         }
@@ -564,7 +615,7 @@ fun CsvAiBridgeTab(
                                     border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.65f)),
                                     modifier = Modifier
                                         .width(64.dp)
-                                        .height(78.dp)
+                                        .height(90.dp)
                                         .testTag("csv_bridge_retake_camera_btn")
                                 ) {
                                     Column(
@@ -586,8 +637,8 @@ fun CsvAiBridgeTab(
                                     shape = RoundedCornerShape(9.dp),
                                     border = BorderStroke(1.dp, SlateOutline),
                                     modifier = Modifier
-                                        .width(60.dp)
-                                        .height(78.dp)
+                                        .width(64.dp)
+                                        .height(90.dp)
                                         .testTag("csv_bridge_retake_gallery_btn")
                                 ) {
                                     Column(
@@ -707,6 +758,32 @@ fun CsvAiBridgeTab(
                                 ) {
                                     Icon(Icons.Rounded.ZoomIn, contentDescription = "ফুল স্ক্রিন ও জুম", tint = TealDark, modifier = Modifier.size(13.dp))
                                     Text("জুম", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = TealDark)
+                                }
+                            }
+                            Surface(
+                                onClick = { onToggleConfirmedPhoto(activePhoto.id) },
+                                color = if (activePhoto.isConfirmedAdded) EmeraldSoft else SlateBg,
+                                shape = RoundedCornerShape(7.dp),
+                                border = BorderStroke(1.dp, if (activePhoto.isConfirmedAdded) EmeraldGrade else SlateOutline),
+                                modifier = Modifier.testTag("csv_bridge_toggle_confirmed_btn")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.CheckCircle,
+                                        contentDescription = "যুক্ত চিহ্ন",
+                                        tint = if (activePhoto.isConfirmedAdded) EmeraldGrade else SlateMuted,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    Text(
+                                        text = if (activePhoto.isConfirmedAdded) "যুক্ত ✓" else "যুক্ত চিহ্ন",
+                                        fontSize = 11.sp,
+                                        fontWeight = if (activePhoto.isConfirmedAdded) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (activePhoto.isConfirmedAdded) EmeraldGrade else SlateText
+                                    )
                                 }
                             }
                         }

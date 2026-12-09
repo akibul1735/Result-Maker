@@ -36,12 +36,14 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Crop
 import androidx.compose.material.icons.rounded.DocumentScanner
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.QrCode
 import androidx.compose.material.icons.rounded.QrCode2
@@ -110,6 +112,7 @@ import com.kgps.result.ui.theme.AmberBg
 import com.kgps.result.ui.theme.AmberBorder
 import com.kgps.result.ui.theme.AmberNotice
 import com.kgps.result.ui.theme.EmeraldGrade
+import com.kgps.result.ui.theme.EmeraldSoft
 import com.kgps.result.ui.theme.RoseBg
 import com.kgps.result.ui.theme.RoseDanger
 import com.kgps.result.ui.theme.SlateBg
@@ -603,11 +606,14 @@ internal fun ScannerPhotoAndActionCard(
     multiScanProgress: MultiScanProgressState = MultiScanProgressState(),
     onLaunchCamera: () -> Unit,
     onLaunchGallery: () -> Unit,
+    galleryMenuContent: @Composable () -> Unit = {},
     onFocusPage: (String) -> Unit = {},
+    onToggleConfirmedPage: ((String) -> Unit)? = null,
     onRemovePage: (String) -> Unit = {},
     onCancelQueue: () -> Unit = {},
     onAskClearImage: () -> Unit,
     onOpenZoom: () -> Unit,
+    onOpenZoomPage: (String) -> Unit = { _ -> onOpenZoom() },
     onOpenCrop: () -> Unit,
     onRotateImage: () -> Unit,
     onToggleDocumentEnhance: (Boolean) -> Unit,
@@ -712,6 +718,7 @@ internal fun ScannerPhotoAndActionCard(
                     queuedPages.forEachIndexed { index, page ->
                         val isActive = page.id == activePageId
                         val tileBorder = when {
+                            page.isConfirmedAdded -> EmeraldGrade
                             isActive -> TealPrimary
                             page.status == QueuedPageStatus.FAILED -> RoseDanger
                             page.status == QueuedPageStatus.DONE -> EmeraldGrade
@@ -720,10 +727,10 @@ internal fun ScannerPhotoAndActionCard(
                         }
                         Surface(
                             shape = RoundedCornerShape(8.dp),
-                            border = BorderStroke(if (isActive) 2.dp else 1.dp, tileBorder),
+                            border = BorderStroke(if (isActive || page.isConfirmedAdded) 2.dp else 1.dp, tileBorder),
                             color = SlateSurfaceVariant,
                             modifier = Modifier
-                                .size(width = 68.dp, height = 78.dp)
+                                .size(width = 74.dp, height = 90.dp)
                                 .clickable {
                                     if (isActive && selectedImageBitmap?.isRecycled == false) onOpenZoom() else onFocusPage(page.id)
                                 }
@@ -739,14 +746,18 @@ internal fun ScannerPhotoAndActionCard(
                                         modifier = Modifier.matchParentSize()
                                     )
                                 }
-                                // Top-left page index pill
+                                // Top-left page index pill (green when confirmed added)
                                 Surface(
-                                    color = if (isActive) TealPrimary else Color.Black.copy(alpha = 0.68f),
+                                    color = when {
+                                        page.isConfirmedAdded -> EmeraldGrade
+                                        isActive -> TealPrimary
+                                        else -> Color.Black.copy(alpha = 0.68f)
+                                    },
                                     shape = RoundedCornerShape(bottomEnd = 6.dp),
                                     modifier = Modifier.align(Alignment.TopStart)
                                 ) {
                                     Text(
-                                        text = "পাতা ${bn((index + 1).toString())}",
+                                        text = if (page.isConfirmedAdded) "✓ পাতা ${bn((index + 1).toString())}" else "পাতা ${bn((index + 1).toString())}",
                                         color = Color.White,
                                         fontSize = 8.5.sp,
                                         fontWeight = FontWeight.Bold,
@@ -761,7 +772,7 @@ internal fun ScannerPhotoAndActionCard(
                                         modifier = Modifier
                                             .align(Alignment.TopEnd)
                                             .padding(2.dp)
-                                            .size(18.dp)
+                                            .size(19.dp)
                                             .clickable { onRemovePage(page.id) }
                                             .testTag("ai_remove_queue_page_${index + 1}")
                                     ) {
@@ -775,26 +786,24 @@ internal fun ScannerPhotoAndActionCard(
                                         }
                                     }
                                 }
-                                // Bottom status pill
-                                val (statusBg, statusText) = when (page.status) {
-                                    QueuedPageStatus.SCANNING -> TealDark to "স্ক্যান..."
-                                    QueuedPageStatus.DONE -> EmeraldGrade to "✓ ${bn(page.scannedRowCount.toString())}জন"
-                                    QueuedPageStatus.FAILED -> RoseDanger to "! ব্যর্থ"
-                                    QueuedPageStatus.PENDING -> if (page.detection.detectedCount > 0) {
-                                        TealPrimary.copy(alpha = 0.88f) to "QR ✓"
-                                    } else {
-                                        Color.Black.copy(alpha = 0.65f) to "অপেক্ষা"
-                                    }
+                                // Bottom-left status pill
+                                val (statusBg, statusText) = when {
+                                    page.isConfirmedAdded -> EmeraldGrade to if (page.scannedRowCount > 0) "✓ যুক্ত (${bn(page.scannedRowCount.toString())})" else "✓ যুক্ত"
+                                    page.status == QueuedPageStatus.SCANNING -> TealDark to "স্ক্যান..."
+                                    page.status == QueuedPageStatus.DONE -> EmeraldGrade to "✓ ${bn(page.scannedRowCount.toString())}জন"
+                                    page.status == QueuedPageStatus.FAILED -> RoseDanger to "! ব্যর্থ"
+                                    page.detection.detectedCount > 0 -> TealPrimary.copy(alpha = 0.88f) to "QR ✓"
+                                    else -> Color.Black.copy(alpha = 0.65f) to "অপেক্ষা"
                                 }
                                 Surface(
                                     color = statusBg,
-                                    shape = RoundedCornerShape(topStart = 5.dp, topEnd = 5.dp),
+                                    shape = RoundedCornerShape(topEnd = 5.dp),
                                     modifier = Modifier
-                                        .align(Alignment.BottomCenter)
-                                        .fillMaxWidth()
+                                        .align(Alignment.BottomStart)
+                                        .padding(end = 26.dp)
                                 ) {
                                     Row(
-                                        modifier = Modifier.padding(horizontal = 3.dp, vertical = 2.dp),
+                                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.Center
                                     ) {
@@ -809,10 +818,31 @@ internal fun ScannerPhotoAndActionCard(
                                         Text(
                                             text = statusText,
                                             color = Color.White,
-                                            fontSize = 8.5.sp,
+                                            fontSize = 8.sp,
                                             fontWeight = FontWeight.SemiBold,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                                // Bottom-right per-image Full Screen button (matches Gallery app style)
+                                Surface(
+                                    color = Color.Black.copy(alpha = 0.68f),
+                                    border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.45f)),
+                                    shape = RoundedCornerShape(5.dp),
+                                    modifier = Modifier
+                                        .align(Alignment.BottomEnd)
+                                        .padding(2.dp)
+                                        .size(22.dp)
+                                        .clickable { onOpenZoomPage(page.id) }
+                                        .testTag("ai_fullscreen_queue_page_${index + 1}")
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            Icons.Rounded.OpenInFull,
+                                            contentDescription = "পাতা ${bn((index + 1).toString())} পূর্ণ স্ক্রিনে দেখুন",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(13.dp)
                                         )
                                     }
                                 }
@@ -1054,6 +1084,38 @@ internal fun ScannerPhotoAndActionCard(
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         color = AmberNotice
+                                    )
+                                }
+                            }
+                        }
+
+                        val activePageObj = activePageId?.let { id -> queuedPages.find { it.id == id } }
+                        if (activePageObj != null && onToggleConfirmedPage != null) {
+                            val marked = activePageObj.isConfirmedAdded
+                            Surface(
+                                color = if (marked) EmeraldSoft else SlateBg,
+                                border = BorderStroke(1.dp, if (marked) EmeraldGrade else SlateOutline),
+                                shape = RoundedCornerShape(7.dp),
+                                modifier = Modifier
+                                    .clickable { onToggleConfirmedPage(activePageObj.id) }
+                                    .testTag("ai_toggle_confirmed_btn")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.CheckCircle,
+                                        contentDescription = "ডেটা যুক্ত চিহ্ন",
+                                        tint = if (marked) EmeraldGrade else SlateMuted,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    Text(
+                                        text = if (marked) "যুক্ত ✓" else "যুক্ত চিহ্ন",
+                                        fontSize = 10.sp,
+                                        fontWeight = if (marked) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (marked) EmeraldGrade else SlateText
                                     )
                                 }
                             }

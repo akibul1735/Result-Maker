@@ -31,7 +31,10 @@ data class QueuedScanPage(
     val status: QueuedPageStatus = QueuedPageStatus.PENDING,
     val errorMessage: String? = null,
     val extractedClassSheet: ExtractedClassSheet? = null,
-    val extractedSingle: ExtractedMarksheet? = null
+    val extractedSingle: ExtractedMarksheet? = null,
+    val imageHash: String? = null,
+    val isConfirmedAdded: Boolean = false,
+    val confirmedNote: String? = null
 ) {
     val scannedRowCount: Int
         get() = extractedClassSheet?.rows?.size ?: if (extractedSingle != null) 1 else 0

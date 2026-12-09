@@ -30,6 +30,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.RotateRight
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Crop
 import androidx.compose.material.icons.rounded.ZoomIn
@@ -73,6 +75,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.foundation.Image
 import com.kgps.result.bn
+import com.kgps.result.ui.theme.EmeraldGrade
 import com.kgps.result.ui.theme.TealPrimary
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -87,6 +90,8 @@ data class FullScreenImagePage(
     val previewBitmap: Bitmap? = null,
     val versionKey: Any? = null,
     val recycleOnDispose: Boolean = false,
+    val isConfirmedAdded: Boolean = false,
+    val confirmedNote: String? = null,
     val loader: suspend () -> Bitmap?
 )
 
@@ -97,6 +102,7 @@ fun FullScreenImagePagerDialog(
     onPageSettled: ((pageId: String, index: Int) -> Unit)? = null,
     onRotatePage: ((pageId: String) -> Unit)? = null,
     onOpenCropPage: ((pageId: String) -> Unit)? = null,
+    onToggleConfirmPage: ((pageId: String) -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     if (pages.isEmpty()) return
@@ -328,6 +334,20 @@ fun FullScreenImagePagerDialog(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
+                            if (currentPage.isConfirmedAdded) {
+                                Surface(
+                                    color = EmeraldGrade,
+                                    shape = RoundedCornerShape(50)
+                                ) {
+                                    Text(
+                                        text = "✓ যুক্ত",
+                                        color = Color.White,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
                         }
                         Text(
                             text = buildString {
@@ -345,6 +365,21 @@ fun FullScreenImagePagerDialog(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
+                    }
+
+                    if (onToggleConfirmPage != null) {
+                        IconButton(
+                            onClick = { onToggleConfirmPage(currentPage.id) },
+                            modifier = Modifier
+                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                .testTag("fullscreen_pager_confirm_toggle_btn")
+                        ) {
+                            Icon(
+                                imageVector = if (currentPage.isConfirmedAdded) Icons.Rounded.CheckCircle else Icons.Outlined.CheckCircle,
+                                contentDescription = if (currentPage.isConfirmedAdded) "যুক্ত চিহ্ন সরান" else "যুক্ত হিসেবে চিহ্নিত করুন",
+                                tint = if (currentPage.isConfirmedAdded) EmeraldGrade else Color.White
+                            )
+                        }
                     }
 
                     if (onOpenCropPage != null) {
