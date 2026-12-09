@@ -708,8 +708,12 @@ fun BirthCertScanDialog(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    VisionFilterMode.entries.forEach { mode ->
-                                        val selected = state.filterMode == mode
+                                    VisionFilterMode.uiModes.forEach { mode ->
+                                        val selected = if (mode == VisionFilterMode.ORIGINAL) {
+                                            state.filterMode == VisionFilterMode.ORIGINAL
+                                        } else {
+                                            state.filterMode != VisionFilterMode.ORIGINAL
+                                        }
                                         FilterChip(
                                             selected = selected,
                                             onClick = { onSelectFilterMode(mode) },

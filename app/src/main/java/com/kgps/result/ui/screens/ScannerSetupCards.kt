@@ -1059,8 +1059,12 @@ internal fun ScannerPhotoAndActionCard(
                             }
                         }
 
-                        VisionFilterMode.entries.forEach { mode ->
-                            val selected = filterMode == mode
+                        VisionFilterMode.uiModes.forEach { mode ->
+                            val selected = if (mode == VisionFilterMode.ORIGINAL) {
+                                filterMode == VisionFilterMode.ORIGINAL
+                            } else {
+                                filterMode != VisionFilterMode.ORIGINAL
+                            }
                             Surface(
                                 color = if (selected) TealContainer else SlateBg,
                                 border = BorderStroke(1.dp, if (selected) TealPrimary else SlateOutline),

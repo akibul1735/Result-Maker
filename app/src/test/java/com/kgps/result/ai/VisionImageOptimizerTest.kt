@@ -619,4 +619,36 @@ class VisionImageOptimizerTest {
         val quad = VisionImageOptimizer.detectDocumentQuadFromArgb(px, lum, w, h)
         assertEquals("Printed black table rules on a full-bleed white sheet must not trigger false quad crop", null, quad)
     }
+
+    @Test
+    fun `enhanceDocumentArgbPixelsInPlace erases isolated noise and paper creases while keeping 1px lines crisp`() {
+        val w = 120
+        val h = 100
+        val pixels = IntArray(w * h) { argb(228, 226, 222) }
+
+        // Isolated single-pixel camera grain / dust speck at (30, 30)
+        pixels[30 * w + 30] = argb(122, 122, 122)
+
+        // Light paper fold / crease line (~72% of paper luminance, 2px wide, y = 45..46) with no dark ink core
+        for (x in 15..100) {
+            pixels[45 * w + x] = argb(164, 162, 160)
+            pixels[46 * w + x] = argb(168, 166, 164)
+        }
+
+        // Real 1px printed table line at y = 75 (dark ink, must stay dark and continuous)
+        for (x in 15..105) {
+            pixels[75 * w + x] = argb(42, 42, 44)
+        }
+
+        VisionImageOptimizer.enhanceDocumentArgbPixelsInPlace(pixels, w, h)
+
+        val grainPixel = channel(pixels[30 * w + 30])
+        val creasePixel = channel(pixels[45 * w + 55])
+        val linePixel = channel(pixels[75 * w + 55])
+
+        assertTrue("Isolated 1px noise speck must be erased to crisp white (>= 250), got $grainPixel", grainPixel >= 250)
+        assertTrue("Paper crease/fold artifact must lift cleanly to white (>= 248), got $creasePixel", creasePixel >= 248)
+        assertTrue("Real 1px printed line must stay dark and crisp (<= 15), got $linePixel", linePixel <= 15)
+        assertEquals(listOf(VisionFilterMode.ORIGINAL, VisionFilterMode.DOCUMENT_CLEAN), VisionFilterMode.uiModes)
+    }
 }

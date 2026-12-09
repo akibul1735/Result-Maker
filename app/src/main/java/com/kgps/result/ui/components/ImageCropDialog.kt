@@ -217,7 +217,7 @@ fun ImageCropDialog(
         if (bitmap.isRecycled) return@LaunchedEffect
         val rotatedUnfiltered = withContext(Dispatchers.Default) {
             runCatching {
-                val scaledBase = VisionImageOptimizer.scaleDownIfNeeded(bitmap, 880)
+                val scaledBase = VisionImageOptimizer.scaleDownIfNeeded(bitmap, 1440)
                 if (rotate90Steps % 4 != 0) {
                     val r = VisionImageOptimizer.transformQuadBitmap(scaledBase, rotate90Steps = rotate90Steps)
                     if (scaledBase !== bitmap && scaledBase !== r && !scaledBase.isRecycled) {
@@ -247,7 +247,7 @@ fun ImageCropDialog(
                 VisionImageOptimizer.buildFilteredBitmap(
                     src = srcUnfiltered,
                     filterMode = selectedFilterMode,
-                    maxLongestSide = 880
+                    maxLongestSide = 1440
                 )
             }.getOrNull()
         }
@@ -410,9 +410,9 @@ fun ImageCropDialog(
                             )
                             Text(
                                 if (!previewWithFilter && selectedFilterMode != VisionFilterMode.ORIGINAL) {
-                                    "ক্রপ করার সময় মূল ছবি দেখাবে · প্রয়োগের পর ${selectedFilterMode.labelBn} ফিল্টার হবে"
+                                    "ক্রপ করার সময় মূল ছবি দেখাবে · শেষে ${selectedFilterMode.labelBn} হবে"
                                 } else {
-                                    "যেকোনো ৪ কোণা টেনে বর্ডার মেলান ও স্পষ্ট ফিল্টার নিন"
+                                    "৪ কোণা টেনে বর্ডার মেলান"
                                 },
                                 color = Color(0xFFB0BEC5),
                                 fontSize = 10.5.sp
@@ -788,7 +788,7 @@ fun ImageCropDialog(
                         )
                     }
 
-                    // Clarity Filter Preset Row (applies after Crop + Straighten; unfiltered shown during cropping by default)
+                    // Simple Enhance Toggle Row (applies cleanly after Crop + Straighten)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -802,7 +802,43 @@ fun ImageCropDialog(
                             tint = Color(0xFF80CBC4),
                             modifier = Modifier.size(15.dp)
                         )
-                        Text("শেষে ফিল্টার:", color = Color(0xFFB0BEC5), fontSize = 11.sp)
+                        Text("স্পষ্টতা:", color = Color(0xFFB0BEC5), fontSize = 11.sp)
+                        VisionFilterMode.uiModes.forEach { mode ->
+                            val selected = if (mode == VisionFilterMode.ORIGINAL) {
+                                selectedFilterMode == VisionFilterMode.ORIGINAL
+                            } else {
+                                selectedFilterMode != VisionFilterMode.ORIGINAL
+                            }
+                            Surface(
+                                color = if (selected) TealPrimary else Color(0xFF1F2A32),
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (selected) TealPrimary else Color(0xFF37474F)
+                                ),
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clickable {
+                                        if (mode == VisionFilterMode.ORIGINAL) {
+                                            selectedFilterMode = VisionFilterMode.ORIGINAL
+                                            previewWithFilter = false
+                                        } else {
+                                            val switched = selectedFilterMode != VisionFilterMode.DOCUMENT_CLEAN
+                                            selectedFilterMode = VisionFilterMode.DOCUMENT_CLEAN
+                                            previewWithFilter = if (switched) true else !previewWithFilter
+                                        }
+                                    }
+                                    .testTag("crop_filter_${mode.id}")
+                            ) {
+                                Text(
+                                    text = mode.labelBn,
+                                    color = if (selected) Color.White else Color(0xFFCFD8DC),
+                                    fontSize = 11.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                                )
+                            }
+                        }
                         if (selectedFilterMode != VisionFilterMode.ORIGINAL) {
                             Surface(
                                 color = if (previewWithFilter) Color(0xFF1B4D47) else Color(0xFF192228),
@@ -822,38 +858,6 @@ fun ImageCropDialog(
                                     fontSize = 10.5.sp,
                                     fontWeight = FontWeight.Medium,
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp)
-                                )
-                            }
-                        }
-                        VisionFilterMode.entries.forEach { mode ->
-                            val selected = selectedFilterMode == mode
-                            Surface(
-                                color = if (selected) TealPrimary else Color(0xFF1F2A32),
-                                border = BorderStroke(
-                                    1.dp,
-                                    if (selected) TealPrimary else Color(0xFF37474F)
-                                ),
-                                shape = RoundedCornerShape(8.dp),
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .clickable {
-                                        if (mode == VisionFilterMode.ORIGINAL) {
-                                            selectedFilterMode = VisionFilterMode.ORIGINAL
-                                            previewWithFilter = false
-                                        } else {
-                                            val switched = selectedFilterMode != mode
-                                            selectedFilterMode = mode
-                                            previewWithFilter = if (switched) true else !previewWithFilter
-                                        }
-                                    }
-                                    .testTag("crop_filter_${mode.id}")
-                            ) {
-                                Text(
-                                    text = mode.labelBn,
-                                    color = if (selected) Color.White else Color(0xFFCFD8DC),
-                                    fontSize = 11.sp,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
                                 )
                             }
                         }

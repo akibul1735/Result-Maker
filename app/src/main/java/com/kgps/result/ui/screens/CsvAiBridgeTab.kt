@@ -710,8 +710,12 @@ fun CsvAiBridgeTab(
                                 }
                             }
                         }
-                        VisionFilterMode.entries.forEach { mode ->
-                            val selected = filterMode == mode
+                        VisionFilterMode.uiModes.forEach { mode ->
+                            val selected = if (mode == VisionFilterMode.ORIGINAL) {
+                                filterMode == VisionFilterMode.ORIGINAL
+                            } else {
+                                filterMode != VisionFilterMode.ORIGINAL
+                            }
                             CompactBadgeToggle(
                                 label = if (selected) "${mode.labelBn} ✓" else mode.labelBn,
                                 selected = selected,

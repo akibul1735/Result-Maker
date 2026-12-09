@@ -32,7 +32,7 @@ enum class VisionFilterMode(
     val labelBn: String
 ) {
     ORIGINAL("original", "মূল রঙিন"),
-    DOCUMENT_CLEAN("clean", "স্ক্যানার ক্লিন"),
+    DOCUMENT_CLEAN("clean", "নম্বর স্পষ্ট"),
     MAGIC_COLOR("magic", "ম্যাজিক কালার"),
     BRIGHT_TEXT("bright", "উজ্জ্বল লেখা");
 
@@ -40,6 +40,9 @@ enum class VisionFilterMode(
         get() = this != ORIGINAL
 
     companion object {
+        /** ইউজার-ফেসিং সহজ ২টি অপশন: মূল রঙিন ও নম্বর স্পষ্ট (Enhance) */
+        val uiModes: List<VisionFilterMode> = listOf(ORIGINAL, DOCUMENT_CLEAN)
+
         fun fromId(raw: String?): VisionFilterMode =
             entries.find { it.id.equals(raw, ignoreCase = true) } ?: DOCUMENT_CLEAN
 
@@ -1710,7 +1713,6 @@ object VisionImageOptimizer {
             val pixelCount = w * h
             val pixels = IntArray(pixelCount)
             src.getPixels(pixels, 0, w, 0, 0, w, h)
-            applyCrispUnsharpInPlace(pixels, w, h)
             when (filterMode) {
                 VisionFilterMode.BRIGHT_TEXT -> enhanceBrightTextArgbPixelsInPlace(pixels, w, h)
                 VisionFilterMode.MAGIC_COLOR -> enhanceMagicColorArgbPixelsInPlace(pixels, w, h)
@@ -1766,10 +1768,9 @@ object VisionImageOptimizer {
             pixels = pixels,
             w = w,
             h = h,
-            blackFloor = 0.43f,
-            paperCeiling = 0.86f,
-            gamma = 2.45,
-            shoulderPullPct = 42
+            blackFloor = 0.38f,
+            paperCeiling = 0.78f,
+            gamma = 1.92
         )
     }
 
@@ -1778,10 +1779,9 @@ object VisionImageOptimizer {
             pixels = pixels,
             w = w,
             h = h,
-            blackFloor = 0.49f,
-            paperCeiling = 0.85f,
-            gamma = 2.85,
-            shoulderPullPct = 48
+            blackFloor = 0.43f,
+            paperCeiling = 0.79f,
+            gamma = 2.05
         )
     }
 
@@ -1801,14 +1801,14 @@ object VisionImageOptimizer {
             inkVal[i] = (yLum * 2 + minRgb) / 3
         }
 
-        val blockSize = (minOf(w, h) / 26).coerceIn(24, 72)
+        val blockSize = (minOf(w, h) / 15).coerceIn(28, 112)
         val gridW = ((w + blockSize - 1) / blockSize).coerceAtLeast(1)
         val gridH = ((h + blockSize - 1) / blockSize).coerceAtLeast(1)
         val rawGridR = FloatArray(gridW * gridH)
         val rawGridG = FloatArray(gridW * gridH)
         val rawGridB = FloatArray(gridW * gridH)
         val rawGridL = FloatArray(gridW * gridH)
-        val sampleStep = if (blockSize >= 40) 2 else 1
+        val sampleStep = if (blockSize >= 48) 2 else 1
         val hist = IntArray(256)
 
         for (by in 0 until gridH) {
@@ -1830,17 +1830,17 @@ object VisionImageOptimizer {
                     }
                     y += sampleStep
                 }
-                val targetRank = (count * 0.85f).toInt().coerceIn(1, count.coerceAtLeast(1))
+                val targetRank = (count * 0.90f).toInt().coerceIn(1, count.coerceAtLeast(1))
                 var acc = 0
-                var p85 = 220
+                var p90 = 220
                 for (v in 0..255) {
                     acc += hist[v]
                     if (acc >= targetRank) {
-                        p85 = v
+                        p90 = v
                         break
                     }
                 }
-                val minPaperLum = (p85 - 10).coerceAtLeast(32)
+                val minPaperLum = (p90 - 10).coerceAtLeast(32)
                 var sumR = 0L
                 var sumG = 0L
                 var sumB = 0L
@@ -1863,7 +1863,7 @@ object VisionImageOptimizer {
                     y += sampleStep
                 }
                 val gi = by * gridW + bx
-                rawGridL[gi] = p85.toFloat().coerceAtLeast(48f)
+                rawGridL[gi] = p90.toFloat().coerceAtLeast(48f)
                 if (paperCnt > 0) {
                     rawGridR[gi] = (sumR.toFloat() / paperCnt).coerceAtLeast(48f)
                     rawGridG[gi] = (sumG.toFloat() / paperCnt).coerceAtLeast(48f)
@@ -1882,7 +1882,7 @@ object VisionImageOptimizer {
         val smL = smoothGrid3x3(smoothGrid3x3(rawGridL, gridW, gridH), gridW, gridH)
 
         val blackFloor = 0.36f
-        val paperCeiling = 0.88f
+        val paperCeiling = 0.80f
         val span = (paperCeiling - blackFloor).coerceAtLeast(0.1f)
         val halfBlock = blockSize * 0.5f
 
@@ -1892,6 +1892,8 @@ object VisionImageOptimizer {
             val gy1 = (gy0 + 1).coerceAtMost(gridH - 1)
             val ty = fy - gy0
             val rowOffset = y * w
+            val rowUp = (y - 1).coerceAtLeast(0) * w
+            val rowDn = (y + 1).coerceAtMost(h - 1) * w
             val g0 = gy0 * gridW
             val g1 = gy1 * gridW
 
@@ -1921,22 +1923,46 @@ object VisionImageOptimizer {
                 val minC = minOf(r, g, b)
                 val chroma = maxC - minC
 
-                // White balance & shadow lift per channel relative to local paper color
                 val normR = ((r / bgR) * 255f).coerceIn(0f, 255f)
                 val normG = ((g / bgG) * 255f).coerceIn(0f, 255f)
                 val normB = ((b / bgB) * 255f).coerceIn(0f, 255f)
-                val ratio = (inkVal[idx] / bgL).coerceIn(0f, 1.2f)
+                val cur = inkVal[idx]
+                val ratio = (cur / bgL).coerceIn(0f, 1.2f)
 
-                if (ratio >= paperCeiling && chroma < 24) {
+                val isNoiseSpeck = if (chroma < 24 && ratio > 0.42f && ratio < paperCeiling) {
+                    val xL = (x - 1).coerceAtLeast(0)
+                    val xR = (x + 1).coerceAtMost(w - 1)
+                    val darkCut = (bgL * 0.76f).toInt()
+                    val coreCut = (bgL * 0.58f).toInt()
+                    val n0 = inkVal[rowUp + xL]
+                    val n1 = inkVal[rowUp + x]
+                    val n2 = inkVal[rowUp + xR]
+                    val n3 = inkVal[rowOffset + xL]
+                    val n4 = inkVal[rowOffset + xR]
+                    val n5 = inkVal[rowDn + xL]
+                    val n6 = inkVal[rowDn + x]
+                    val n7 = inkVal[rowDn + xR]
+                    val darkNeighbors = (if (n0 < darkCut) 1 else 0) +
+                        (if (n1 < darkCut) 1 else 0) +
+                        (if (n2 < darkCut) 1 else 0) +
+                        (if (n3 < darkCut) 1 else 0) +
+                        (if (n4 < darkCut) 1 else 0) +
+                        (if (n5 < darkCut) 1 else 0) +
+                        (if (n6 < darkCut) 1 else 0) +
+                        (if (n7 < darkCut) 1 else 0)
+                    val min8 = minOf(minOf(n0, n1, n2, n3), minOf(n4, n5, n6, n7))
+                    darkNeighbors == 0 || (ratio >= 0.67f && min8 >= coreCut)
+                } else false
+
+                if ((ratio >= paperCeiling && chroma < 24) || isNoiseSpeck) {
                     val alpha = c and (0xFF shl 24)
                     pixels[idx] = alpha or 0xFFFFFF
                 } else {
                     val t = ((ratio - blackFloor) / span).coerceIn(0f, 1f)
-                    val targetLum = (t.toDouble().pow(1.95).toFloat() * 255f).coerceIn(0f, 255f)
+                    val targetLum = (t.toDouble().pow(1.75).toFloat() * 255f).coerceIn(0f, 255f)
                     val curNormLum = ((0.299f * normR + 0.587f * normG + 0.114f * normB)).coerceAtLeast(1f)
-                    val gain = (targetLum / curNormLum).coerceIn(0.45f, 1.55f)
-                    // Boost ink saturation slightly when chroma is present (blue/red pen marks)
-                    val satBoost = if (chroma >= 18) 1.22f else 1.0f
+                    val gain = (targetLum / curNormLum).coerceIn(0.45f, 1.50f)
+                    val satBoost = if (chroma >= 18) 1.16f else 1.0f
                     val baseR = (normR * gain).coerceIn(0f, 255f)
                     val baseG = (normG * gain).coerceIn(0f, 255f)
                     val baseB = (normB * gain).coerceIn(0f, 255f)
@@ -1957,8 +1983,7 @@ object VisionImageOptimizer {
         h: Int,
         blackFloor: Float,
         paperCeiling: Float,
-        gamma: Double,
-        shoulderPullPct: Int
+        gamma: Double
     ) {
         if (w <= 0 || h <= 0 || pixels.size < w * h) return
         val pixelCount = w * h
@@ -1973,16 +1998,16 @@ object VisionImageOptimizer {
             val yLum = (77 * r + 150 * g + 29 * b) shr 8
             val minRgb = minOf(r, g, b)
             lum[i] = yLum
-            // Preserve gray/neutral ink while darkening blue/colored ballpoint ink cleanly
+            // Preserve neutral grayscale ink while keeping blue ballpoint digits high-contrast
             inkVal[i] = (yLum * 2 + minRgb) / 3
         }
 
-        // Coarse grid (~48..72px blocks) to estimate local paper brightness
-        val blockSize = (minOf(w, h) / 26).coerceIn(24, 72)
+        // Smooth paper illumination map (larger blocks ignore local cells/stamps, track only lighting & shadows)
+        val blockSize = (minOf(w, h) / 15).coerceIn(28, 112)
         val gridW = ((w + blockSize - 1) / blockSize).coerceAtLeast(1)
         val gridH = ((h + blockSize - 1) / blockSize).coerceAtLeast(1)
         val rawGrid = FloatArray(gridW * gridH)
-        val sampleStep = if (blockSize >= 40) 2 else 1
+        val sampleStep = if (blockSize >= 48) 2 else 1
         val hist = IntArray(256)
 
         for (by in 0 until gridH) {
@@ -2004,26 +2029,26 @@ object VisionImageOptimizer {
                     }
                     y += sampleStep
                 }
-                // Estimate local paper whiteness from ~85th percentile pixel luminance
-                val targetRank = (count * 0.85f).toInt().coerceIn(1, count.coerceAtLeast(1))
+                // 90th percentile tracks clean paper brightness without dipping on dark table borders/seals
+                val targetRank = (count * 0.90f).toInt().coerceIn(1, count.coerceAtLeast(1))
                 var acc = 0
-                var p85 = 220
+                var p90 = 220
                 for (v in 0..255) {
                     acc += hist[v]
                     if (acc >= targetRank) {
-                        p85 = v
+                        p90 = v
                         break
                     }
                 }
-                rawGrid[by * gridW + bx] = p85.toFloat().coerceAtLeast(48f)
+                rawGrid[by * gridW + bx] = p90.toFloat().coerceAtLeast(48f)
             }
         }
 
-        // Two-pass 3x3 smoothing so shadows transition smoothly without grid seams
+        // Two-pass 3x3 smoothing so lighting transitions stay seamless without grid seams
         var smoothed = smoothGrid3x3(rawGrid, gridW, gridH)
         smoothed = smoothGrid3x3(smoothed, gridW, gridH)
 
-        // Precompute tone lookup for normalized ratio [0..255] representing ratio in [0f..1f]
+        // Precompute clean contrast LUT without bloating/erosion distortion
         val toneLut = IntArray(256)
         val span = (paperCeiling - blackFloor).coerceAtLeast(0.1f)
         for (i in 0..255) {
@@ -2068,34 +2093,42 @@ object VisionImageOptimizer {
 
                 val idx = rowOffset + x
                 val cur = inkVal[idx]
-                val xL = (x - 1).coerceAtLeast(0)
-                val xR = (x + 1).coerceAtMost(w - 1)
-                val nU = inkVal[rowUp + x]
-                val nD = inkVal[rowDn + x]
-                val nL = inkVal[rowOffset + xL]
-                val nR = inkVal[rowOffset + xR]
-                val min4 = minOf(nU, nD, nL, nR)
-                val avg4 = (nU + nD + nL + nR) shr 2
+                val ratio = cur / localBg
 
-                // Ink-thickness preservation: reinforce antialiased stroke shoulders touching dark ink
-                // while keeping bright white interior counters/loops open and halo-free.
-                val inkTrigger = (localBg * 0.56f).toInt()
-                val shoulderCeiling = (localBg * 0.73f).toInt()
-                val crispVal = when {
-                    min4 < inkTrigger && cur < shoulderCeiling && cur > min4 -> {
-                        (cur - (((cur - min4) * shoulderPullPct) / 100)).coerceIn(0, 255)
+                val v = if (ratio >= paperCeiling) {
+                    255
+                } else if (ratio > 0.42f) {
+                    // Suppress isolated 1px sensor grain & stray paper creases that have no ink stroke nearby
+                    val xL = (x - 1).coerceAtLeast(0)
+                    val xR = (x + 1).coerceAtMost(w - 1)
+                    val darkCut = (localBg * 0.76f).toInt()
+                    val coreCut = (localBg * 0.58f).toInt()
+                    val n0 = inkVal[rowUp + xL]
+                    val n1 = inkVal[rowUp + x]
+                    val n2 = inkVal[rowUp + xR]
+                    val n3 = inkVal[rowOffset + xL]
+                    val n4 = inkVal[rowOffset + xR]
+                    val n5 = inkVal[rowDn + xL]
+                    val n6 = inkVal[rowDn + x]
+                    val n7 = inkVal[rowDn + xR]
+                    val darkNeighbors = (if (n0 < darkCut) 1 else 0) +
+                        (if (n1 < darkCut) 1 else 0) +
+                        (if (n2 < darkCut) 1 else 0) +
+                        (if (n3 < darkCut) 1 else 0) +
+                        (if (n4 < darkCut) 1 else 0) +
+                        (if (n5 < darkCut) 1 else 0) +
+                        (if (n6 < darkCut) 1 else 0) +
+                        (if (n7 < darkCut) 1 else 0)
+                    val min8 = minOf(minOf(n0, n1, n2, n3), minOf(n4, n5, n6, n7))
+                    if (darkNeighbors == 0 || (ratio >= 0.67f && min8 >= coreCut)) {
+                        255
+                    } else {
+                        toneLut[(ratio * 255f).toInt().coerceIn(0, 255)]
                     }
-                    cur < avg4 - 6 -> {
-                        (cur + (((cur - avg4) * 42) / 100)).coerceIn(0, 255)
-                    }
-                    cur >= shoulderCeiling && cur > avg4 + 10 -> {
-                        (cur + (((cur - avg4) * 32) / 100)).coerceIn(0, 255)
-                    }
-                    else -> cur
+                } else {
+                    toneLut[(ratio * 255f).toInt().coerceIn(0, 255)]
                 }
 
-                val ratioIdx = ((crispVal / localBg) * 255f).toInt().coerceIn(0, 255)
-                val v = toneLut[ratioIdx]
                 val alpha = pixels[idx] and (0xFF shl 24)
                 pixels[idx] = alpha or (v shl 16) or (v shl 8) or v
             }
