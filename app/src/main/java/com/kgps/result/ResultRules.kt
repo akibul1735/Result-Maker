@@ -152,6 +152,9 @@ data class ResultEvaluationRules(
     val customLowerCoreKeys: Set<String> = DEFAULT_CORE_LOWER_SUBJECTS,
     val customUpperCoreKeys: Set<String> = DEFAULT_CORE_UPPER_SUBJECTS,
 
+    // বয়স গণনার বেস তারিখ (খালি থাকলে সংশ্লিষ্ট শিক্ষাবর্ষের ১ জানুয়ারি ব্যবহৃত হবে; ফরম্যাট dd/MM/yyyy)
+    val ageBaseDate: String = "",
+
     // কোন সরকারি নির্দেশনা কার্ডে "এই শর্ত এপ্লাই হবে না" টিক দেওয়া আছে
     val ignoredGuidelineIds: Set<String> = emptySet()
 ) {
@@ -198,6 +201,7 @@ data class ResultEvaluationRules(
         "useCustomSubjectSelection" to useCustomSubjectSelection,
         "customLowerCoreKeys" to customLowerCoreKeys.sorted(),
         "customUpperCoreKeys" to customUpperCoreKeys.sorted(),
+        "ageBaseDate" to ageBaseDate.trim(),
         "ignoredGuidelineIds" to ignoredGuidelineIds.sorted()
     )
 
@@ -228,6 +232,7 @@ data class ResultEvaluationRules(
         put("useCustomSubjectSelection", useCustomSubjectSelection)
         put("customLowerCoreKeys", JSONArray(customLowerCoreKeys.sorted()))
         put("customUpperCoreKeys", JSONArray(customUpperCoreKeys.sorted()))
+        put("ageBaseDate", ageBaseDate.trim())
         put("ignoredGuidelineIds", JSONArray(ignoredGuidelineIds.sorted()))
     }
 
@@ -276,6 +281,7 @@ data class ResultEvaluationRules(
                 useCustomSubjectSelection = bool("useCustomSubjectSelection", false),
                 customLowerCoreKeys = keySet("customLowerCoreKeys", DEFAULT_CORE_LOWER_SUBJECTS),
                 customUpperCoreKeys = keySet("customUpperCoreKeys", DEFAULT_CORE_UPPER_SUBJECTS),
+                ageBaseDate = (map["ageBaseDate"] as? String)?.trim().orEmpty(),
                 ignoredGuidelineIds = ignored
             )
         }
@@ -326,6 +332,7 @@ data class ResultEvaluationRules(
                 useCustomSubjectSelection = obj.optBoolean("useCustomSubjectSelection", false),
                 customLowerCoreKeys = readSet("customLowerCoreKeys", DEFAULT_CORE_LOWER_SUBJECTS),
                 customUpperCoreKeys = readSet("customUpperCoreKeys", DEFAULT_CORE_UPPER_SUBJECTS),
+                ageBaseDate = obj.optString("ageBaseDate", "").trim(),
                 ignoredGuidelineIds = ignored
             )
         }

@@ -1,6 +1,9 @@
 package com.kgps.result
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -75,7 +78,80 @@ class StudentProfileHelperTest {
     }
 
     @Test
-    fun `buildStudentShareMessage includes all required personal and academic info`() {
+    fun `calculateStudentAge computes compact plus and detailed age against base date`() {
+        val autoYearSettings = DEFAULT_SETTINGS.copy(
+            year = "২০২৬",
+            resultRules = DEFAULT_SETTINGS.resultRules.copy(ageBaseDate = "")
+        )
+        val autoBase = StudentProfileHelper.resolveEffectiveAgeBaseDate(autoYearSettings)
+        assertEquals(SimpleCalendarDate(2026, 1, 1), autoBase)
+
+        // 01/01/2026 - 10/06/2021 = 4 years, 6 months, 22 days => ৪+
+        val ageFourPlus = StudentProfileHelper.calculateStudentAge("১০/০৬/২০২১", autoYearSettings)
+        assertNotNull(ageFourPlus)
+        assertEquals(4, ageFourPlus!!.years)
+        assertEquals(6, ageFourPlus.months)
+        assertEquals(22, ageFourPlus.days)
+        assertEquals("৪+", ageFourPlus.compactPlusBn)
+        assertEquals("৪ বছর ৬ মাস ২২ দিন", ageFourPlus.detailedBn)
+
+        // Custom base date: 30/06/2026 - 15/05/2020 = 6 years, 1 month, 15 days => ৬+
+        val customSettings = autoYearSettings.copy(
+            resultRules = autoYearSettings.resultRules.copy(ageBaseDate = "30/06/2026")
+        )
+        val ageCustom = StudentProfileHelper.calculateStudentAge("2020-05-15", customSettings)
+        assertNotNull(ageCustom)
+        assertEquals(6, ageCustom!!.years)
+        assertEquals(1, ageCustom.months)
+        assertEquals(15, ageCustom.days)
+        assertEquals("৬+", ageCustom.compactPlusBn)
+        assertEquals("৩০/০৬/২০২৬", ageCustom.baseDateDisplayBn)
+
+        // Edge case: month-end Jan 31 to Mar 1 in non-leap year 2021 = 29 days
+        val febEdge = StudentProfileHelper.calculateStudentAge(
+            dobRaw = "31/01/2021",
+            baseDate = SimpleCalendarDate(2021, 3, 1)
+        )
+        assertNotNull(febEdge)
+        assertEquals(0, febEdge!!.years)
+        assertEquals(0, febEdge.months)
+        assertEquals(29, febEdge.days)
+
+        // DOB after base date returns null
+        assertNull(
+            StudentProfileHelper.calculateStudentAge(
+                dobRaw = "02/01/2026",
+                baseDate = SimpleCalendarDate(2026, 1, 1)
+            )
+        )
+    }
+
+    @Test
+    fun `ageBaseDate serializes cleanly within Firestore rule limit`() {
+        val rules = ResultEvaluationRules(ageBaseDate = "15/02/2026")
+        val fsMap = rules.toFirestoreMap()
+        assertTrue("Firestore resultRules map must stay <= 30 keys", fsMap.size <= 30)
+        assertEquals("15/02/2026", fsMap["ageBaseDate"])
+
+        val fromFs = ResultEvaluationRules.fromMap(fsMap)
+        assertEquals("15/02/2026", fromFs.ageBaseDate)
+
+        val fromJson = ResultEvaluationRules.fromJsonObject(rules.toJsonObject())
+        assertEquals("15/02/2026", fromJson.ageBaseDate)
+    }
+
+    @Test
+    fun `isHandledProfileCustomField excludes upfront profile fields while keeping birth reg and English fields`() {
+        assertTrue(StudentProfileHelper.isHandledProfileCustomField(CustomFieldDef("mother_name", "মাতার নাম")))
+        assertTrue(StudentProfileHelper.isHandledProfileCustomField(CustomFieldDef("dob_cf", "জন্ম তারিখ")))
+        assertTrue(StudentProfileHelper.isHandledProfileCustomField(CustomFieldDef("email_cf", "ইমেইল")))
+        assertFalse(StudentProfileHelper.isHandledProfileCustomField(CustomFieldDef("birth_reg", "জন্ম নিবন্ধন নম্বর")))
+        assertFalse(StudentProfileHelper.isHandledProfileCustomField(CustomFieldDef("mother_name_en", "মাতার নাম (ইংরেজি)")))
+        assertFalse(StudentProfileHelper.isHandledProfileCustomField(CustomFieldDef("blood_group", "রক্তের গ্রুপ")))
+    }
+
+    @Test
+    fun `buildStudentShareMessage includes all required personal age and academic info`() {
         val sample = SAMPLE_STUDENTS.first().let { st ->
             st.copy(
                 x = st.x + mapOf(
@@ -93,6 +169,8 @@ class StudentProfileHelperTest {
         assertTrue(msg.contains("মোঃ করিম উদ্দিন"))
         assertTrue(msg.contains("মোসাঃ সালমা বেগম"))
         assertTrue(msg.contains("১৫/০৩/২০১৯"))
+        assertTrue(msg.contains("বয়স"))
+        assertTrue(msg.contains("+"))
         assertTrue(msg.contains("কামারখালী"))
         assertTrue(msg.contains("০১৭১১২২৩৩৪৪"))
         assertTrue(msg.contains("karim@example.com"))

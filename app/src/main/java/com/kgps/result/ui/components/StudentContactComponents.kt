@@ -115,16 +115,12 @@ fun launchStudentDial(
 
 fun launchStudentEmail(
     context: Context,
-    email: String,
     subject: String,
     body: String,
     onFeedback: (String) -> Unit
 ) {
-    val cleanEmail = email.trim()
     val mailtoIntent = Intent(Intent.ACTION_SENDTO).apply {
-        data = Uri.parse(
-            if (cleanEmail.isNotBlank()) "mailto:${Uri.encode(cleanEmail)}" else "mailto:"
-        )
+        data = Uri.parse("mailto:")
         putExtra(Intent.EXTRA_SUBJECT, subject)
         putExtra(Intent.EXTRA_TEXT, body)
         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -137,13 +133,10 @@ fun launchStudentEmail(
     if (!startedMailto) {
         val fallback = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
-            if (cleanEmail.isNotBlank()) {
-                putExtra(Intent.EXTRA_EMAIL, arrayOf(cleanEmail))
-            }
             putExtra(Intent.EXTRA_SUBJECT, subject)
             putExtra(Intent.EXTRA_TEXT, body)
         }
-        val chooser = Intent.createChooser(fallback, "ইমেইল পাঠান").apply {
+        val chooser = Intent.createChooser(fallback, "ইমেইলে তথ্য পাঠান").apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         runCatching { context.startActivity(chooser) }.onFailure {
@@ -154,30 +147,9 @@ fun launchStudentEmail(
 
 fun launchStudentWhatsApp(
     context: Context,
-    mobile: String,
     message: String,
     onFeedback: (String) -> Unit
 ) {
-    val waPhone = StudentProfileHelper.normalizeWhatsAppNumber(mobile)
-    if (waPhone.isNotBlank()) {
-        val waUri = Uri.parse("https://api.whatsapp.com/send?phone=$waPhone&text=${Uri.encode(message)}")
-        for (pkg in listOf("com.whatsapp", "com.whatsapp.w4b")) {
-            val targeted = Intent(Intent.ACTION_VIEW, waUri).apply {
-                setPackage(pkg)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            if (runCatching { context.startActivity(targeted); true }.getOrDefault(false)) {
-                return
-            }
-        }
-        val browserOrApp = Intent(Intent.ACTION_VIEW, waUri).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        if (runCatching { context.startActivity(browserOrApp); true }.getOrDefault(false)) {
-            return
-        }
-    }
-
     for (pkg in listOf("com.whatsapp", "com.whatsapp.w4b")) {
         val directSend = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
@@ -195,7 +167,7 @@ fun launchStudentWhatsApp(
             type = "text/plain"
             putExtra(Intent.EXTRA_TEXT, message)
         },
-        "WhatsApp / বার্তা পাঠান"
+        "WhatsApp-এ তথ্য পাঠান"
     ).apply {
         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }

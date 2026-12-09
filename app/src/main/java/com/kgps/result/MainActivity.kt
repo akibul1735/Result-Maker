@@ -1419,6 +1419,7 @@ fun ResultMakerWorkspace(
                                     cls = cls,
                                     permissions = permissions,
                                     syncMeta = syncMeta,
+                                    hasOverlayFab = (permissions.canManageStudents || isAdmin),
                                     onSelectClass = vm::selectClass,
                                     onOpenStudent = { vm.openEditor(it, NavSection.ROSTER) },
                                     onNewStudentInClass = { targetCls ->

@@ -9,6 +9,8 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -36,8 +38,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.Cake
@@ -58,13 +58,15 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PersonOutline
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -75,18 +77,18 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -98,6 +100,7 @@ import com.kgps.result.ResultRulesEngine
 import com.kgps.result.Settings
 import com.kgps.result.Student
 import com.kgps.result.StudentAuditHelper
+import com.kgps.result.StudentProfileDisplay
 import com.kgps.result.StudentProfileHelper
 import com.kgps.result.activeClassIds
 import com.kgps.result.bn
@@ -114,7 +117,6 @@ import com.kgps.result.subjectsFor
 import com.kgps.result.termNameBn
 import com.kgps.result.total
 import com.kgps.result.ui.components.BiometricDeleteConfirmDialog
-import com.kgps.result.ui.components.FloatingGroupStickyBar
 import com.kgps.result.ui.components.ReligionEmblemBadge
 import com.kgps.result.ui.components.SpecialNeedsBadge
 import com.kgps.result.ui.components.StudentPhotoAvatar
@@ -144,8 +146,6 @@ import com.kgps.result.ui.theme.TealContainer
 import com.kgps.result.ui.theme.TealDark
 import com.kgps.result.ui.theme.TealPrimary
 import com.kgps.result.ui.theme.TealSoft
-import com.kgps.result.ui.theme.appFilterChipBorder
-import com.kgps.result.ui.theme.appFilterChipColors
 import kotlinx.coroutines.launch
 
 @Composable
@@ -155,6 +155,7 @@ fun RosterScreen(
     cls: Int,
     permissions: TeacherPermissions,
     syncMeta: Map<String, StudentSyncMeta> = emptyMap(),
+    hasOverlayFab: Boolean = false,
     onSelectClass: (Int) -> Unit,
     onOpenStudent: (Student) -> Unit,
     onNewStudentInClass: (Int) -> Unit,
@@ -186,12 +187,49 @@ fun RosterScreen(
     var pendingDeleteStudent by remember { mutableStateOf<Student?>(null) }
     var photoTargetStudent by remember { mutableStateOf<Student?>(null) }
     var rollManagerTargetClass by remember { mutableStateOf<Int?>(null) }
+    var toolsMenuExpanded by remember { mutableStateOf(false) }
 
     val listState = rememberLazyListState()
     val coroutineScope = rememberCoroutineScope()
 
     val q = query.trim().lowercase()
     val qDigits = fromBn(q)
+
+    var showBottomClassBar by remember { mutableStateOf(true) }
+    LaunchedEffect(listState) {
+        var prevIdx = listState.firstVisibleItemIndex
+        var prevOffset = listState.firstVisibleItemScrollOffset
+        var accumulatedDelta = 0
+        snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
+            .collect { (idx, offset) ->
+                if (idx == 0 && offset <= 10) {
+                    showBottomClassBar = true
+                    accumulatedDelta = 0
+                } else if (idx != prevIdx) {
+                    showBottomClassBar = idx < prevIdx
+                    accumulatedDelta = 0
+                } else {
+                    val delta = offset - prevOffset
+                    accumulatedDelta = if ((accumulatedDelta > 0 && delta > 0) || (accumulatedDelta < 0 && delta < 0)) {
+                        accumulatedDelta + delta
+                    } else {
+                        delta
+                    }
+                    if (accumulatedDelta > 24) {
+                        showBottomClassBar = false
+                        accumulatedDelta = 0
+                    } else if (accumulatedDelta < -24) {
+                        showBottomClassBar = true
+                        accumulatedDelta = 0
+                    }
+                }
+                prevIdx = idx
+                prevOffset = offset
+            }
+    }
+    LaunchedEffect(expandedClass, q) {
+        showBottomClassBar = true
+    }
 
     val studentsByClass = remember(students, rosterClasses) {
         rosterClasses.associateWith { c ->
@@ -222,6 +260,9 @@ fun RosterScreen(
         if (q.isEmpty()) rosterClasses
         else rosterClasses.filter { matchingByClass[it].orEmpty().isNotEmpty() }
     }
+
+    val hasTools = permissions.canManageStudents &&
+        (onOpenBirthCertScan != null || onBatchEdit != null || onOpenCsvImport != null || onOpenBasicImport != null)
 
     Column(
         modifier = Modifier
@@ -261,158 +302,127 @@ fun RosterScreen(
                 return@Column
             }
 
-            OutlinedTextField(
-                value = query,
-                onValueChange = { query = it },
-                placeholder = { Text("নাম, রোল, অভিভাবক বা মোবাইল খুঁজুন...", fontSize = 13.sp) },
-                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = "অনুসন্ধান") },
-                trailingIcon = if (query.isNotEmpty()) {
-                    {
-                        IconButton(onClick = { query = "" }) {
-                            Icon(Icons.Rounded.Close, contentDescription = "মুছুন")
-                        }
-                    }
-                } else null,
-                singleLine = true,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("roster_search_input"),
-                shape = RoundedCornerShape(12.dp)
-            )
-
-            Spacer(Modifier.height(6.dp))
-
-            // Option খ: One-tap class switcher chips (no scrolling back up needed)
-            LazyRow(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("roster_class_switcher_row"),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                contentPadding = PaddingValues(horizontal = 2.dp)
+            // Search bar + right-side Tools button
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                items(rosterClasses, key = { "chip_$it" }) { c ->
-                    val cnt = studentsByClass[c]?.size ?: 0
-                    val isSelected = q.isEmpty() && expandedClass == c
-                    FilterChip(
-                        selected = isSelected,
-                        onClick = {
-                            if (q.isNotEmpty()) {
-                                query = ""
-                                expandedClass = c
-                                if (c > 0) onSelectClass(c)
-                                val idx = rosterClasses.indexOf(c)
-                                if (idx >= 0) {
-                                    coroutineScope.launch { listState.animateScrollToItem(idx) }
-                                }
-                            } else if (expandedClass == c) {
-                                expandedClass = null
-                            } else {
-                                expandedClass = c
-                                if (c > 0) onSelectClass(c)
-                                val idx = rosterClasses.indexOf(c)
-                                if (idx >= 0) {
-                                    coroutineScope.launch { listState.animateScrollToItem(idx) }
-                                }
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = {
+                        Text(
+                            "নাম, রোল, অভিভাবক বা মোবাইল খুঁজুন...",
+                            fontSize = 12.5.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = "অনুসন্ধান") },
+                    trailingIcon = if (query.isNotEmpty()) {
+                        {
+                            IconButton(onClick = { query = "" }) {
+                                Icon(Icons.Rounded.Close, contentDescription = "মুছুন")
                             }
-                        },
-                        label = {
+                        }
+                    } else null,
+                    singleLine = true,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("roster_search_input"),
+                    shape = RoundedCornerShape(12.dp)
+                )
+
+                if (hasTools) {
+                    Box {
+                        OutlinedButton(
+                            onClick = { toolsMenuExpanded = true },
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 11.dp, vertical = 8.dp),
+                            border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.55f)),
+                            modifier = Modifier
+                                .heightIn(min = 52.dp)
+                                .testTag("roster_tools_menu_btn")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Tune,
+                                contentDescription = "টুলস",
+                                tint = TealPrimary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(5.dp))
                             Text(
-                                text = "${classShortBn(c, settings)} (${bn(cnt.toString())})",
-                                fontSize = 11.5.sp,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                text = "টুলস",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = TealDark,
                                 maxLines = 1
                             )
-                        },
-                        trailingIcon = if (isSelected) {
-                            {
-                                Icon(
-                                    imageVector = Icons.Rounded.KeyboardArrowUp,
-                                    contentDescription = "গুটিয়ে নিন",
-                                    modifier = Modifier.size(15.dp)
+                        }
+
+                        DropdownMenu(
+                            expanded = toolsMenuExpanded,
+                            onDismissRequest = { toolsMenuExpanded = false }
+                        ) {
+                            if (onOpenBirthCertScan != null) {
+                                DropdownMenuItem(
+                                    text = { Text("জন্ম নিবন্ধন স্ক্যান") },
+                                    leadingIcon = {
+                                        Icon(Icons.Rounded.QrCodeScanner, contentDescription = null, tint = SkyInfo)
+                                    },
+                                    onClick = {
+                                        toolsMenuExpanded = false
+                                        onOpenBirthCertScan()
+                                    },
+                                    modifier = Modifier.testTag("roster_birth_cert_scan_btn")
                                 )
                             }
-                        } else null,
-                        colors = appFilterChipColors(),
-                        border = appFilterChipBorder(isSelected),
-                        modifier = Modifier
-                            .heightIn(min = 40.dp)
-                            .testTag("roster_chip_cls_$c")
-                    )
+                            if (onBatchEdit != null) {
+                                DropdownMenuItem(
+                                    text = { Text("ব্যাচ আপডেট") },
+                                    leadingIcon = {
+                                        Icon(Icons.Rounded.EditNote, contentDescription = null, tint = TealDark)
+                                    },
+                                    onClick = {
+                                        toolsMenuExpanded = false
+                                        onBatchEdit()
+                                    },
+                                    modifier = Modifier.testTag("roster_batch_edit_btn")
+                                )
+                            }
+                            if (onOpenCsvImport != null) {
+                                DropdownMenuItem(
+                                    text = { Text("CSV ইমপোর্ট") },
+                                    leadingIcon = {
+                                        Icon(Icons.Rounded.UploadFile, contentDescription = null, tint = IndigoOffice)
+                                    },
+                                    onClick = {
+                                        toolsMenuExpanded = false
+                                        onOpenCsvImport()
+                                    },
+                                    modifier = Modifier.testTag("roster_csv_import_btn")
+                                )
+                            }
+                            if (onOpenBasicImport != null) {
+                                DropdownMenuItem(
+                                    text = { Text("বেসিক ইমপোর্ট") },
+                                    leadingIcon = {
+                                        Icon(Icons.Rounded.Badge, contentDescription = null, tint = EmeraldGrade)
+                                    },
+                                    onClick = {
+                                        toolsMenuExpanded = false
+                                        onOpenBasicImport()
+                                    },
+                                    modifier = Modifier.testTag("roster_basic_import_btn")
+                                )
+                            }
+                        }
+                    }
                 }
             }
 
             Spacer(Modifier.height(6.dp))
-
-            if (permissions.canManageStudents &&
-                (onOpenBirthCertScan != null || onBatchEdit != null || onOpenCsvImport != null || onOpenBasicImport != null)
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(bottom = 6.dp)
-                        .testTag("roster_quick_tools_strip"),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (onOpenBirthCertScan != null) {
-                        RosterQuickToolPill(
-                            label = "জন্ম নিবন্ধন স্ক্যান",
-                            icon = Icons.Rounded.QrCodeScanner,
-                            tint = SkyInfo,
-                            bg = SkySoft,
-                            testTag = "roster_birth_cert_scan_btn",
-                            onClick = onOpenBirthCertScan
-                        )
-                    }
-                    if (onBatchEdit != null) {
-                        RosterQuickToolPill(
-                            label = "ব্যাচ আপডেট",
-                            icon = Icons.Rounded.EditNote,
-                            tint = TealDark,
-                            bg = TealSoft,
-                            testTag = "roster_batch_edit_btn",
-                            onClick = onBatchEdit
-                        )
-                    }
-                    if (onOpenCsvImport != null) {
-                        RosterQuickToolPill(
-                            label = "CSV ইমপোর্ট",
-                            icon = Icons.Rounded.UploadFile,
-                            tint = IndigoOffice,
-                            bg = IndigoSoft,
-                            testTag = "roster_csv_import_btn",
-                            onClick = onOpenCsvImport
-                        )
-                    }
-                    if (onOpenBasicImport != null) {
-                        RosterQuickToolPill(
-                            label = "বেসিক ইমপোর্ট",
-                            icon = Icons.Rounded.Badge,
-                            tint = EmeraldGrade,
-                            bg = EmeraldSoft,
-                            testTag = "roster_basic_import_btn",
-                            onClick = onOpenBasicImport
-                        )
-                    }
-                }
-            }
-
-            val density = LocalDensity.current
-            val headerHideThresholdPx = with(density) { 48.dp.roundToPx() }
-            val minRemainingPx = with(density) { 64.dp.roundToPx() }
-            val floatingStickyClass by remember(q, expandedClass, headerHideThresholdPx, minRemainingPx) {
-                derivedStateOf {
-                    val visible = listState.layoutInfo.visibleItemsInfo
-                    visible.firstOrNull { info ->
-                        val clsId = info.key as? Int ?: return@firstOrNull false
-                        val isOpen = if (q.isNotEmpty()) true else (expandedClass == clsId)
-                        isOpen &&
-                            info.offset < -headerHideThresholdPx &&
-                            (info.offset + info.size) > minRemainingPx
-                    }?.key as? Int
-                }
-            }
 
             Box(
                 modifier = Modifier
@@ -423,7 +433,7 @@ fun RosterScreen(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
-                    contentPadding = PaddingValues(bottom = 84.dp)
+                    contentPadding = PaddingValues(bottom = 86.dp)
                 ) {
                     items(displayedClasses, key = { it }) { c ->
                         val allInClass = studentsByClass[c].orEmpty()
@@ -456,170 +466,231 @@ fun RosterScreen(
                                 expandedClass = if (expandedClass == c) null else c
                             }
                         ) {
-                        if (permissions.canManageStudents && c > 0) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                OutlinedButton(
-                                    onClick = { onNewStudentInClass(c) },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .heightIn(min = 48.dp)
-                                        .testTag("roster_class_add_$c"),
-                                    shape = RoundedCornerShape(8.dp),
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 7.dp),
-                                    border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.45f))
+                            if (permissions.canManageStudents && c > 0) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    Icon(Icons.Rounded.Add, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(4.dp))
-                                    Text(
-                                        "নতুন শিক্ষার্থী",
-                                        fontSize = 11.5.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = TealPrimary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                if (onSaveClassRolls != null && allInClass.isNotEmpty()) {
                                     OutlinedButton(
-                                        onClick = { rollManagerTargetClass = c },
+                                        onClick = { onNewStudentInClass(c) },
                                         modifier = Modifier
                                             .weight(1f)
                                             .heightIn(min = 48.dp)
-                                            .testTag("roster_class_rolls_$c"),
+                                            .testTag("roster_class_add_$c"),
                                         shape = RoundedCornerShape(8.dp),
                                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 7.dp),
-                                        border = BorderStroke(
-                                            1.dp,
-                                            if (rolllessCount > 0) AmberNotice.copy(alpha = 0.65f) else TealPrimary.copy(alpha = 0.45f)
-                                        )
+                                        border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.45f))
                                     ) {
-                                        Icon(
-                                            Icons.Rounded.FormatListNumbered,
-                                            contentDescription = null,
-                                            tint = if (rolllessCount > 0) AmberNotice else TealPrimary,
-                                            modifier = Modifier.size(16.dp)
-                                        )
+                                        Icon(Icons.Rounded.Add, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(16.dp))
                                         Spacer(Modifier.width(4.dp))
                                         Text(
-                                            text = if (rolllessCount > 0) {
-                                                "রোল দিন (${bn(rolllessCount.toString())})"
-                                            } else {
-                                                "রোল পরিবর্তন"
-                                            },
+                                            "নতুন শিক্ষার্থী",
                                             fontSize = 11.5.sp,
                                             fontWeight = FontWeight.SemiBold,
-                                            color = if (rolllessCount > 0) AmberNotice else TealDark,
+                                            color = TealPrimary,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
                                     }
-                                }
-                            }
-                        }
-
-                        if (matching.isEmpty()) {
-                            TreeBranchItem(isLast = true) {
-                                Surface(
-                                    color = SlateBg,
-                                    shape = RoundedCornerShape(10.dp),
-                                    border = BorderStroke(1.dp, SlateOutline),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Row(
-                                        Modifier.padding(12.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    if (onSaveClassRolls != null && allInClass.isNotEmpty()) {
+                                        OutlinedButton(
+                                            onClick = { rollManagerTargetClass = c },
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .heightIn(min = 48.dp)
+                                                .testTag("roster_class_rolls_$c"),
+                                            shape = RoundedCornerShape(8.dp),
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 7.dp),
+                                            border = BorderStroke(
+                                                1.dp,
+                                                if (rolllessCount > 0) AmberNotice.copy(alpha = 0.65f) else TealPrimary.copy(alpha = 0.45f)
+                                            )
                                         ) {
                                             Icon(
-                                                Icons.Rounded.PersonOutline,
+                                                Icons.Rounded.FormatListNumbered,
                                                 contentDescription = null,
-                                                tint = SlateMuted,
-                                                modifier = Modifier.size(18.dp)
+                                                tint = if (rolllessCount > 0) AmberNotice else TealPrimary,
+                                                modifier = Modifier.size(16.dp)
                                             )
+                                            Spacer(Modifier.width(4.dp))
                                             Text(
-                                                "এই শ্রেণিতে কোনো শিক্ষার্থী নেই",
-                                                fontSize = 12.sp,
-                                                color = SlateMuted
+                                                text = if (rolllessCount > 0) {
+                                                    "রোল দিন (${bn(rolllessCount.toString())})"
+                                                } else {
+                                                    "রোল পরিবর্তন"
+                                                },
+                                                fontSize = 11.5.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = if (rolllessCount > 0) AmberNotice else TealDark,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
                                             )
-                                        }
-                                        if (permissions.canManageStudents) {
-                                            TextButton(onClick = { onNewStudentInClass(c) }) {
-                                                Text("+ যোগ করুন", fontSize = 12.sp)
-                                            }
                                         }
                                     }
                                 }
                             }
-                        } else {
-                            matching.forEachIndexed { sIdx, s ->
-                                val isLast = sIdx == matching.lastIndex
-                                val isDeckExpanded = s.id in expandedStudentIds
-                                val ranked = rankMap[s.id]
 
-                                TreeBranchItem(isLast = isLast) {
-                                    StudentDeckCard(
-                                        student = s,
-                                        settings = settings,
-                                        syncMeta = syncMeta[s.id],
-                                        ranked = ranked,
-                                        expanded = isDeckExpanded,
-                                        canManage = permissions.canManageStudents && permissions.canAccessClass(s.cls),
-                                        canExportPdf = permissions.canExportPdf,
-                                        onToggleExpand = {
-                                            expandedStudentIds = if (isDeckExpanded) {
-                                                expandedStudentIds - s.id
-                                            } else {
-                                                expandedStudentIds + s.id
+                            if (matching.isEmpty()) {
+                                TreeBranchItem(isLast = true) {
+                                    Surface(
+                                        color = SlateBg,
+                                        shape = RoundedCornerShape(10.dp),
+                                        border = BorderStroke(1.dp, SlateOutline),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Row(
+                                            Modifier.padding(12.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                Icon(
+                                                    Icons.Rounded.PersonOutline,
+                                                    contentDescription = null,
+                                                    tint = SlateMuted,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                                Text(
+                                                    "এই শ্রেণিতে কোনো শিক্ষার্থী নেই",
+                                                    fontSize = 12.sp,
+                                                    color = SlateMuted
+                                                )
                                             }
-                                        },
-                                        onOpenPhoto = { photoTargetStudent = s },
-                                        onOpenEditor = { onOpenStudent(s) },
-                                        onPreview = onPreviewStudent?.let { cb -> { cb(s) } },
-                                        onRequestDelete = onDeleteStudent?.let {
-                                            { pendingDeleteStudent = s }
-                                        },
-                                        onShowMessage = onShowMessage
-                                    )
+                                            if (permissions.canManageStudents) {
+                                                TextButton(onClick = { onNewStudentInClass(c) }) {
+                                                    Text("+ যোগ করুন", fontSize = 12.sp)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            } else {
+                                matching.forEachIndexed { sIdx, s ->
+                                    val isLast = sIdx == matching.lastIndex
+                                    val isDeckExpanded = s.id in expandedStudentIds
+                                    val ranked = rankMap[s.id]
+
+                                    TreeBranchItem(isLast = isLast) {
+                                        StudentDeckCard(
+                                            student = s,
+                                            settings = settings,
+                                            syncMeta = syncMeta[s.id],
+                                            ranked = ranked,
+                                            expanded = isDeckExpanded,
+                                            canManage = permissions.canManageStudents && permissions.canAccessClass(s.cls),
+                                            canExportPdf = permissions.canExportPdf,
+                                            onToggleExpand = {
+                                                expandedStudentIds = if (isDeckExpanded) {
+                                                    expandedStudentIds - s.id
+                                                } else {
+                                                    expandedStudentIds + s.id
+                                                }
+                                            },
+                                            onOpenPhoto = { photoTargetStudent = s },
+                                            onOpenEditor = { onOpenStudent(s) },
+                                            onPreview = onPreviewStudent?.let { cb -> { cb(s) } },
+                                            onRequestDelete = onDeleteStudent?.let {
+                                                { pendingDeleteStudent = s }
+                                            },
+                                            onShowMessage = onShowMessage
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
                 }
-                }
 
-                // Option ক: Smart floating header only when expanded group's real header scrolls off top
-                val stickyCls = floatingStickyClass
-                val stickyCount = stickyCls?.let { studentsByClass[it]?.size ?: 0 } ?: 0
-                FloatingGroupStickyBar(
-                    visible = stickyCls != null,
-                    title = if (stickyCls != null) "${classNameBn(stickyCls, settings)} শ্রেণি" else "",
-                    badgeText = if (stickyCls != null) "${bn(stickyCount.toString())} জন" else null,
-                    icon = Icons.Rounded.FolderOpen,
-                    actionLabel = if (q.isNotEmpty()) "শ্রেণির শুরুতে" else "বন্ধ করুন",
-                    testTag = "roster_floating_group_bar",
-                    onAction = {
-                        val target = stickyCls ?: return@FloatingGroupStickyBar
-                        val targetIdx = displayedClasses.indexOf(target)
-                        if (q.isEmpty()) {
-                            expandedClass = null
-                        }
-                        if (targetIdx >= 0) {
-                            coroutineScope.launch {
-                                listState.animateScrollToItem(targetIdx)
+                // Compact Bottom Class Tab Bar (auto-hides on scroll down, shows on scroll up)
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = showBottomClassBar && rosterClasses.isNotEmpty(),
+                    enter = slideInVertically(tween(200)) { it } + fadeIn(tween(180)),
+                    exit = slideOutVertically(tween(180)) { it } + fadeOut(tween(150)),
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .fillMaxWidth()
+                        .padding(
+                            start = 2.dp,
+                            end = if (hasOverlayFab) 72.dp else 2.dp,
+                            bottom = 4.dp
+                        )
+                ) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+                        border = BorderStroke(1.dp, SlateOutline),
+                        shadowElevation = 4.dp,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("roster_class_switcher_row")
+                    ) {
+                        LazyRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            items(rosterClasses, key = { "chip_$it" }) { c ->
+                                val cnt = studentsByClass[c]?.size ?: 0
+                                val isSelected = q.isEmpty() && expandedClass == c
+                                Surface(
+                                    onClick = {
+                                        if (q.isNotEmpty()) {
+                                            query = ""
+                                            expandedClass = c
+                                            if (c > 0) onSelectClass(c)
+                                            val idx = rosterClasses.indexOf(c)
+                                            if (idx >= 0) {
+                                                coroutineScope.launch { listState.animateScrollToItem(idx) }
+                                            }
+                                        } else if (expandedClass == c) {
+                                            expandedClass = null
+                                        } else {
+                                            expandedClass = c
+                                            if (c > 0) onSelectClass(c)
+                                            val idx = rosterClasses.indexOf(c)
+                                            if (idx >= 0) {
+                                                coroutineScope.launch { listState.animateScrollToItem(idx) }
+                                            }
+                                        }
+                                    },
+                                    color = if (isSelected) TealContainer else SlateBg,
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (isSelected) TealPrimary else SlateOutline
+                                    ),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.testTag("roster_chip_cls_$c")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                    ) {
+                                        Text(
+                                            text = "${classShortBn(c, settings)} (${bn(cnt.toString())})",
+                                            fontSize = 11.sp,
+                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                            color = if (isSelected) TealDark else SlateText,
+                                            maxLines = 1
+                                        )
+                                        if (isSelected) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.KeyboardArrowDown,
+                                                contentDescription = "গুটিয়ে নিন",
+                                                tint = TealDark,
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
-                    },
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .padding(top = 2.dp)
-                )
+                    }
+                }
             }
         }
     }
@@ -695,6 +766,9 @@ private fun StudentDeckCard(
     val profile = remember(student, settings) {
         StudentProfileHelper.resolveProfile(student, settings)
     }
+    val ageInfo = remember(profile.dob, settings.year, settings.resultRules.ageBaseDate) {
+        StudentProfileHelper.calculateStudentAge(profile.dob, settings)
+    }
     val accentColor = when {
         !hasData -> SlateOutline
         !eval!!.isPromoted || hasFail -> RoseDanger
@@ -738,7 +812,6 @@ private fun StudentDeckCard(
                 .fillMaxWidth()
                 .height(IntrinsicSize.Min)
         ) {
-            // Left vertical status accent bar
             Box(
                 modifier = Modifier
                     .width(4.dp)
@@ -752,7 +825,7 @@ private fun StudentDeckCard(
                     .padding(horizontal = 10.dp, vertical = 9.dp),
                 verticalArrangement = Arrangement.spacedBy(7.dp)
             ) {
-                // 1. Profile Header: Photo + Name + Grade/Result Pill + Roll/Religion/Special/Merit + DOB
+                // 1. Profile Header: Photo + Name + Grade/% Pill + Roll + Age (৪+/৫+) + Religion + Special + Merit + DOB
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.Top,
@@ -823,6 +896,23 @@ private fun StudentDeckCard(
                                 )
                             }
 
+                            if (ageInfo != null) {
+                                Surface(
+                                    color = SkySoft,
+                                    border = BorderStroke(0.8.dp, SkyInfo.copy(alpha = 0.35f)),
+                                    shape = RoundedCornerShape(6.dp),
+                                    modifier = Modifier.testTag("student_card_age_${student.id}")
+                                ) {
+                                    Text(
+                                        text = ageInfo.compactPlusBn,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = SkyInfo,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+
                             if (student.religion.isNotBlank()) {
                                 ReligionEmblemBadge(religion = student.religion, compact = true)
                             }
@@ -873,7 +963,7 @@ private fun StudentDeckCard(
                     }
                 }
 
-                // 2. Compact 2-Column Info Box (Father, Mother, Village, Mobile, Email)
+                // 2. Compact 2-Column Upfront Box (Father, Mother, Village, Mobile)
                 Surface(
                     color = Color.White,
                     border = BorderStroke(0.8.dp, SlateOutline),
@@ -924,19 +1014,10 @@ private fun StudentDeckCard(
                                 modifier = Modifier.weight(1f)
                             )
                         }
-                        if (profile.email.isNotBlank()) {
-                            CardInfoFieldItem(
-                                icon = Icons.Rounded.Email,
-                                label = "ইমেইল",
-                                value = profile.email,
-                                iconTint = SkyInfo,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
                     }
                 }
 
-                // 3. Direct Action Row: Call, Email, WhatsApp (All Info), Details Toggle
+                // 3. Action Strip: Left = বিস্তারিত toggle | Right = Icon-only Email, WhatsApp, and Call on far right
                 val shareMessage = remember(student, settings, eval, ranked) {
                     StudentProfileHelper.buildStudentShareMessage(student, settings, eval, ranked)
                 }
@@ -946,91 +1027,97 @@ private fun StudentDeckCard(
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    DeckQuickActionTile(
-                        label = "কল",
-                        bg = if (hasPhone) TealSoft else SlateSurfaceVariant,
-                        borderColor = if (hasPhone) TealPrimary.copy(alpha = 0.35f) else SlateOutline,
-                        fgColor = if (hasPhone) TealDark else SlateMuted,
-                        testTag = "student_card_call_${student.id}",
-                        onClick = { launchStudentDial(context, profile.mobile, onShowMessage) },
-                        modifier = Modifier.weight(1f)
+                    Surface(
+                        onClick = onToggleExpand,
+                        color = if (expanded) TealPrimary else Color.White,
+                        border = BorderStroke(1.dp, if (expanded) TealPrimary else TealPrimary.copy(alpha = 0.5f)),
+                        shape = RoundedCornerShape(9.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("student_card_details_${student.id}")
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Call,
-                            contentDescription = "কল করুন",
-                            tint = if (hasPhone) TealDark else SlateMuted,
-                            modifier = Modifier.size(16.dp)
-                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = if (expanded) "সংক্ষিপ্ত" else "বিস্তারিত",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (expanded) Color.White else TealPrimary
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Icon(
+                                imageVector = Icons.Rounded.KeyboardArrowDown,
+                                contentDescription = if (expanded) "বিস্তারিত বন্ধ করুন" else "বিস্তারিত দেখুন",
+                                tint = if (expanded) Color.White else TealPrimary,
+                                modifier = Modifier
+                                    .size(18.dp)
+                                    .rotate(chevronRotation)
+                            )
+                        }
                     }
 
-                    DeckQuickActionTile(
-                        label = "ইমেইল",
+                    DeckIconOnlyActionButton(
                         bg = SkySoft,
-                        borderColor = SkyInfo.copy(alpha = 0.35f),
-                        fgColor = SkyInfo,
+                        borderColor = SkyInfo.copy(alpha = 0.40f),
                         testTag = "student_card_email_${student.id}",
                         onClick = {
                             launchStudentEmail(
                                 context = context,
-                                email = profile.email,
                                 subject = emailSubject,
                                 body = shareMessage,
                                 onFeedback = onShowMessage
                             )
-                        },
-                        modifier = Modifier.weight(1f)
+                        }
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Email,
-                            contentDescription = "ইমেইল পাঠান",
+                            contentDescription = "ইমেইলে তথ্য পাঠান",
                             tint = SkyInfo,
-                            modifier = Modifier.size(16.dp)
+                            modifier = Modifier.size(20.dp)
                         )
                     }
 
-                    DeckQuickActionTile(
-                        label = "WhatsApp",
+                    DeckIconOnlyActionButton(
                         bg = EmeraldSoft,
-                        borderColor = EmeraldGrade.copy(alpha = 0.40f),
-                        fgColor = EmeraldGrade,
+                        borderColor = EmeraldGrade.copy(alpha = 0.45f),
                         testTag = "student_card_whatsapp_${student.id}",
                         onClick = {
                             launchStudentWhatsApp(
                                 context = context,
-                                mobile = profile.mobile,
                                 message = shareMessage,
                                 onFeedback = onShowMessage
                             )
-                        },
-                        modifier = Modifier.weight(1.1f)
+                        }
                     ) {
-                        WhatsAppBubbleIcon(tint = EmeraldGrade, size = 16.dp)
+                        WhatsAppBubbleIcon(tint = EmeraldGrade, size = 20.dp)
                     }
 
-                    DeckQuickActionTile(
-                        label = if (expanded) "সংক্ষিপ্ত" else "বিস্তারিত",
-                        bg = if (expanded) TealPrimary else Color.White,
-                        borderColor = if (expanded) TealPrimary else TealPrimary.copy(alpha = 0.45f),
-                        fgColor = if (expanded) Color.White else TealPrimary,
-                        testTag = "student_card_details_${student.id}",
-                        onClick = onToggleExpand,
-                        modifier = Modifier.weight(1f)
+                    // Call button positioned at the far right
+                    DeckIconOnlyActionButton(
+                        bg = if (hasPhone) TealSoft else SlateSurfaceVariant,
+                        borderColor = if (hasPhone) TealPrimary.copy(alpha = 0.45f) else SlateOutline,
+                        testTag = "student_card_call_${student.id}",
+                        onClick = { launchStudentDial(context, profile.mobile, onShowMessage) }
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.KeyboardArrowDown,
-                            contentDescription = if (expanded) "বিস্তারিত বন্ধ করুন" else "বিস্তারিত দেখুন",
-                            tint = if (expanded) Color.White else TealPrimary,
-                            modifier = Modifier
-                                .size(17.dp)
-                                .rotate(chevronRotation)
+                            imageVector = Icons.Rounded.Call,
+                            contentDescription = "শিক্ষার্থীর নম্বরে কল করুন",
+                            tint = if (hasPhone) TealDark else SlateMuted,
+                            modifier = Modifier.size(20.dp)
                         )
                     }
                 }
 
-                // 4. Expanded Detail View (Revealed on Tap)
+                // 4. Expanded Detail View (Only non-duplicated data)
                 AnimatedVisibility(
                     visible = expanded,
                     enter = expandVertically(tween(220)) + fadeIn(tween(180)),
@@ -1038,6 +1125,8 @@ private fun StudentDeckCard(
                 ) {
                     StudentDeckExpandedDetail(
                         student = student,
+                        profile = profile,
+                        ageInfo = ageInfo,
                         settings = settings,
                         syncMeta = syncMeta,
                         eval = eval,
@@ -1049,6 +1138,29 @@ private fun StudentDeckCard(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun DeckIconOnlyActionButton(
+    bg: Color,
+    borderColor: Color,
+    testTag: String,
+    onClick: () -> Unit,
+    iconContent: @Composable () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        color = bg,
+        border = BorderStroke(1.dp, borderColor),
+        shape = RoundedCornerShape(10.dp),
+        modifier = Modifier
+            .size(48.dp)
+            .testTag(testTag)
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            iconContent()
         }
     }
 }
@@ -1086,48 +1198,10 @@ private fun CardInfoFieldItem(
 }
 
 @Composable
-private fun DeckQuickActionTile(
-    label: String,
-    bg: Color,
-    borderColor: Color,
-    fgColor: Color,
-    testTag: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    iconContent: @Composable () -> Unit
-) {
-    Surface(
-        onClick = onClick,
-        color = bg,
-        border = BorderStroke(0.9.dp, borderColor),
-        shape = RoundedCornerShape(9.dp),
-        modifier = modifier
-            .heightIn(min = 48.dp)
-            .testTag(testTag)
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 4.dp, vertical = 6.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
-            iconContent()
-            Text(
-                text = label,
-                fontSize = 10.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = fgColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-    }
-}
-
-@Composable
 private fun StudentDeckExpandedDetail(
     student: Student,
+    profile: StudentProfileDisplay,
+    ageInfo: com.kgps.result.StudentAgeInfo?,
     settings: Settings,
     syncMeta: StudentSyncMeta?,
     eval: com.kgps.result.StudentEvalSummary?,
@@ -1142,6 +1216,37 @@ private fun StudentDeckExpandedDetail(
     }
     val maxTotal = remember(subjects) { subjects.sumOf { it.max } }
 
+    // Only remaining info NOT already displayed on card front
+    val remainingAddress = remember(student.union, student.post, student.upazila, student.district) {
+        listOfNotNull(
+            student.union.trim().takeIf { it.isNotEmpty() }?.let { "ইউনিয়ন: $it" },
+            student.post.trim().takeIf { it.isNotEmpty() }?.let { "ডাকঘর: $it" },
+            student.upazila.trim().takeIf { it.isNotEmpty() }?.let { "উপজেলা: $it" },
+            student.district.trim().takeIf { it.isNotEmpty() }?.let { "জেলা: $it" }
+        ).joinToString(" · ")
+    }
+
+    val remainingCustomLines = remember(settings.customFields, student.x) {
+        settings.customFields
+            .filterNot { StudentProfileHelper.isHandledProfileCustomField(it) }
+            .mapNotNull { cf ->
+                val v = student.x[cf.key]?.trim().orEmpty()
+                if (v.isNotEmpty()) "${cf.label}: $v" else null
+            }
+    }
+
+    val latestRemark = remember(student.x) {
+        listOf(3, 2, 1).firstNotNullOfOrNull { t ->
+            student.x["REM_$t"]?.trim()?.takeIf { it.isNotEmpty() }?.let { t to it }
+        }
+    }
+
+    val hasExtraIdentityBlock = ageInfo != null ||
+        profile.email.isNotBlank() ||
+        remainingAddress.isNotBlank() ||
+        remainingCustomLines.isNotEmpty() ||
+        latestRemark != null
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -1149,6 +1254,64 @@ private fun StudentDeckExpandedDetail(
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         HorizontalDivider(color = SlateOutline)
+
+        if (hasExtraIdentityBlock) {
+            Surface(
+                color = SlateBg,
+                border = BorderStroke(0.8.dp, SlateOutline),
+                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("roster_deck_extra_info_${student.id}")
+            ) {
+                Column(
+                    modifier = Modifier.padding(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    if (ageInfo != null) {
+                        Text(
+                            text = "বিস্তারিত বয়স (${ageInfo.baseDateDisplayBn} অনুযায়ী): ${ageInfo.detailedBn}",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = TealDark
+                        )
+                    }
+                    if (profile.email.isNotBlank()) {
+                        Text(
+                            text = "ইমেইল: ${profile.email}",
+                            fontSize = 11.sp,
+                            color = SkyInfo,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                    if (remainingAddress.isNotBlank()) {
+                        Text(
+                            text = remainingAddress,
+                            fontSize = 11.sp,
+                            color = SlateText,
+                            lineHeight = 15.sp
+                        )
+                    }
+                    if (remainingCustomLines.isNotEmpty()) {
+                        Text(
+                            text = remainingCustomLines.joinToString(" · "),
+                            fontSize = 11.sp,
+                            color = SlateMuted,
+                            lineHeight = 15.sp
+                        )
+                    }
+                    if (latestRemark != null) {
+                        Text(
+                            text = "${termNameBn(latestRemark.first)} মন্তব্য: ${latestRemark.second}",
+                            fontSize = 11.sp,
+                            color = TealDark,
+                            fontWeight = FontWeight.Medium,
+                            lineHeight = 15.sp
+                        )
+                    }
+                }
+            }
+        }
 
         // Term-by-Term Snapshot (1st, 2nd, 3rd)
         Text(
@@ -1257,60 +1420,6 @@ private fun StudentDeckExpandedDetail(
                             fontWeight = if (isFailed || isAbsent) FontWeight.Bold else FontWeight.Medium,
                             color = if (isFailed || isAbsent) RoseDanger else SlateText,
                             modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
-                        )
-                    }
-                }
-            }
-        }
-
-        // Address, Custom Fields & Latest Remark
-        val fullAddress = listOfNotNull(
-            student.village.takeIf { it.isNotBlank() }?.let { "গ্রাম: $it" },
-            student.union.takeIf { it.isNotBlank() }?.let { "ইউনিয়ন: $it" },
-            student.post.takeIf { it.isNotBlank() }?.let { "ডাকঘর: $it" },
-            student.upazila.takeIf { it.isNotBlank() }?.let { "উপজেলা: $it" },
-            student.district.takeIf { it.isNotBlank() }?.let { "জেলা: $it" }
-        ).joinToString(" · ")
-
-        val customLines = settings.customFields.mapNotNull { cf ->
-            val v = student.x[cf.key]?.trim().orEmpty()
-            if (v.isNotEmpty()) "${cf.label}: $v" else null
-        }
-
-        val latestRemark = listOf(3, 2, 1)
-            .firstNotNullOfOrNull { t ->
-                student.x["REM_$t"]?.trim()?.takeIf { it.isNotEmpty() }?.let { t to it }
-            }
-
-        if (fullAddress.isNotBlank() || customLines.isNotEmpty() || latestRemark != null) {
-            Surface(
-                color = SlateBg,
-                border = BorderStroke(0.8.dp, SlateOutline),
-                shape = RoundedCornerShape(8.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    if (fullAddress.isNotBlank()) {
-                        Text(text = fullAddress, fontSize = 11.sp, color = SlateText, lineHeight = 15.sp)
-                    }
-                    if (customLines.isNotEmpty()) {
-                        Text(
-                            text = customLines.joinToString(" · "),
-                            fontSize = 11.sp,
-                            color = SlateMuted,
-                            lineHeight = 15.sp
-                        )
-                    }
-                    if (latestRemark != null) {
-                        Text(
-                            text = "${termNameBn(latestRemark.first)} মন্তব্য: ${latestRemark.second}",
-                            fontSize = 11.sp,
-                            color = TealDark,
-                            fontWeight = FontWeight.Medium,
-                            lineHeight = 15.sp
                         )
                     }
                 }
@@ -1450,46 +1559,6 @@ private fun StudentDeckExpandedDetail(
                     Text("মুছুন", fontSize = 11.5.sp, color = RoseDanger, fontWeight = FontWeight.SemiBold)
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun RosterQuickToolPill(
-    label: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    tint: Color,
-    bg: Color,
-    testTag: String,
-    onClick: () -> Unit
-) {
-    Surface(
-        onClick = onClick,
-        color = bg,
-        border = BorderStroke(1.dp, tint.copy(alpha = 0.28f)),
-        shape = RoundedCornerShape(50),
-        modifier = Modifier
-            .heightIn(min = 36.dp)
-            .testTag(testTag)
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp)
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = label,
-                tint = tint,
-                modifier = Modifier.size(15.dp)
-            )
-            Text(
-                text = label,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = tint,
-                maxLines = 1
-            )
         }
     }
 }

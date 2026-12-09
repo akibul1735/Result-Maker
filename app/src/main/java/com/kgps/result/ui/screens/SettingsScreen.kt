@@ -41,6 +41,8 @@ import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.Badge
+import androidx.compose.material.icons.rounded.Cake
+import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Description
@@ -63,6 +65,9 @@ import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -75,6 +80,7 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -121,6 +127,7 @@ import com.kgps.result.Settings
 import com.kgps.result.SettingsFocusRequest
 import com.kgps.result.SignatureHubStore
 import com.kgps.result.Student
+import com.kgps.result.StudentProfileHelper
 import com.kgps.result.activeClassIds
 import com.kgps.result.activeSchoolClasses
 import com.kgps.result.fiscalYearRangeLabelBn
@@ -185,7 +192,7 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
     students: List<Student>,
@@ -320,6 +327,7 @@ fun SettingsScreen(
     var pendingCsvExportCls by remember { mutableStateOf<Int?>(null) }
     var pendingCsvTemplateCls by remember { mutableStateOf(1) }
     var fiscalStartMonth by remember { mutableIntStateOf(MonthlyReturnLocalStore.loadFiscalYearStartMonth(ctx)) }
+    var showAgeBaseDatePicker by remember { mutableStateOf(false) }
 
     val secondaryDriveAccountLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -715,6 +723,128 @@ fun SettingsScreen(
                                 modifier = Modifier.fillMaxWidth().testTag("settings_save_school_btn")
                             ) {
                                 Text("বিদ্যালয়ের তথ্য সংরক্ষণ করুন")
+                            }
+                        }
+
+                        Spacer(Modifier.height(4.dp))
+                        val effectiveAgeBaseDate = remember(s) {
+                            StudentProfileHelper.resolveEffectiveAgeBaseDate(s)
+                        }
+                        val isCustomAgeBaseDate = remember(s.resultRules.ageBaseDate) {
+                            StudentProfileHelper.parseDateTriple(s.resultRules.ageBaseDate) != null
+                        }
+                        val academicYearNum = remember(s.year) {
+                            StudentProfileHelper.resolveAcademicYearNumber(s)
+                        }
+                        Surface(
+                            color = TealSoft,
+                            border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.25f)),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("settings_age_base_date_card")
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(7.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Cake,
+                                        contentDescription = null,
+                                        tint = TealDark,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            text = "বয়স গণনার বেস তারিখ",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = TealDark
+                                        )
+                                        Text(
+                                            text = "বর্তমান বেস তারিখ: ${effectiveAgeBaseDate.toBnDdMmYyyy()} " +
+                                                if (isCustomAgeBaseDate) "(নির্ধারিত)" else "(স্বয়ংক্রিয়: ১ জানুয়ারি)",
+                                            fontSize = 11.sp,
+                                            color = SlateText
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = "এই তারিখের উপর ভিত্তি করে শিক্ষার্থী কার্ডে ৪+, ৫+... এবং বিস্তারিতে পূর্ণ বয়স (বছর/মাস/দিন) দেখাবে।",
+                                    fontSize = 10.5.sp,
+                                    color = SlateMuted
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    OutlinedButton(
+                                        onClick = { showAgeBaseDatePicker = true },
+                                        enabled = isAdmin,
+                                        shape = RoundedCornerShape(8.dp),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .testTag("settings_pick_age_base_date_btn")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.CalendarMonth,
+                                            contentDescription = null,
+                                            tint = TealDark,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(Modifier.size(5.dp))
+                                        Text("তারিখ বাছাই", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                                    }
+                                    FilterChip(
+                                        selected = !isCustomAgeBaseDate,
+                                        enabled = isAdmin,
+                                        onClick = {
+                                            val updatedRules = s.resultRules.copy(ageBaseDate = "")
+                                            s = s.copy(resultRules = updatedRules)
+                                            onUpdateResultRules(updatedRules)
+                                            val autoDate = StudentProfileHelper.resolveEffectiveAgeBaseDate(s)
+                                            onShowMessage("বেস তারিখ স্বয়ংক্রিয় (${autoDate.toBnDdMmYyyy()}) করা হয়েছে")
+                                        },
+                                        label = {
+                                            Text(
+                                                "১ জানু ${bn(academicYearNum.toString())}",
+                                                fontSize = 10.5.sp
+                                            )
+                                        },
+                                        colors = appFilterChipColors(),
+                                        border = appFilterChipBorder(!isCustomAgeBaseDate),
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .testTag("settings_age_base_jan1_btn")
+                                    )
+                                    val todayDate = remember { StudentProfileHelper.todayLocalDate() }
+                                    val todaySelected = isCustomAgeBaseDate &&
+                                        effectiveAgeBaseDate == todayDate
+                                    FilterChip(
+                                        selected = todaySelected,
+                                        enabled = isAdmin,
+                                        onClick = {
+                                            val pickedStr = todayDate.toAsciiDdMmYyyy()
+                                            val updatedRules = s.resultRules.copy(ageBaseDate = pickedStr)
+                                            s = s.copy(resultRules = updatedRules)
+                                            onUpdateResultRules(updatedRules)
+                                            onShowMessage("বেস তারিখ আজকের তারিখ (${todayDate.toBnDdMmYyyy()}) নির্ধারিত হয়েছে")
+                                        },
+                                        label = { Text("আজ", fontSize = 10.5.sp) },
+                                        colors = appFilterChipColors(),
+                                        border = appFilterChipBorder(todaySelected),
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .testTag("settings_age_base_today_btn")
+                                    )
+                                }
                             }
                         }
 
@@ -2333,6 +2463,43 @@ fun SettingsScreen(
             onDismiss = { pendingRemoveCustomClass = null },
             onConfirmedDelete = { onRemoveCustomClass(cc.id) }
         )
+    }
+
+    if (showAgeBaseDatePicker) {
+        val currentBase = remember(s) {
+            StudentProfileHelper.resolveEffectiveAgeBaseDate(s)
+        }
+        val datePickerState = rememberDatePickerState(
+            initialSelectedDateMillis = currentBase.toUtcMidnightMillis()
+        )
+        DatePickerDialog(
+            onDismissRequest = { showAgeBaseDatePicker = false },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val pickedMillis = datePickerState.selectedDateMillis
+                        if (pickedMillis != null) {
+                            val pickedDate = StudentProfileHelper.utcPickerMillisToDate(pickedMillis)
+                            val updatedRules = s.resultRules.copy(ageBaseDate = pickedDate.toAsciiDdMmYyyy())
+                            s = s.copy(resultRules = updatedRules)
+                            onUpdateResultRules(updatedRules)
+                            onShowMessage("বয়স গণনার বেস তারিখ নির্ধারিত হয়েছে: ${pickedDate.toBnDdMmYyyy()}")
+                        }
+                        showAgeBaseDatePicker = false
+                    },
+                    modifier = Modifier.testTag("settings_confirm_age_base_date_btn")
+                ) {
+                    Text("নিশ্চিত করুন")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAgeBaseDatePicker = false }) {
+                    Text("বাতিল")
+                }
+            }
+        ) {
+            DatePicker(state = datePickerState)
+        }
     }
 }
 

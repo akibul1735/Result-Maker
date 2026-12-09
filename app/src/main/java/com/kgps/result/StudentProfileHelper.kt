@@ -1,5 +1,8 @@
 package com.kgps.result
 
+import java.util.Calendar
+import java.util.TimeZone
+
 const val X_KEY_FATHER = "FATHER"
 const val X_KEY_MOTHER = "MOTHER"
 const val X_KEY_DOB = "DOB"
@@ -7,6 +10,42 @@ const val X_KEY_EMAIL = "EMAIL"
 
 fun isStudentProfileXKey(key: String): Boolean =
     key == X_KEY_FATHER || key == X_KEY_MOTHER || key == X_KEY_DOB || key == X_KEY_EMAIL
+
+data class SimpleCalendarDate(
+    val year: Int,
+    val month: Int,
+    val day: Int
+) : Comparable<SimpleCalendarDate> {
+    override fun compareTo(other: SimpleCalendarDate): Int {
+        if (year != other.year) return year.compareTo(other.year)
+        if (month != other.month) return month.compareTo(other.month)
+        return day.compareTo(other.day)
+    }
+
+    fun toAsciiDdMmYyyy(): String =
+        "${day.toString().padStart(2, '0')}/${month.toString().padStart(2, '0')}/$year"
+
+    fun toBnDdMmYyyy(): String = bn(toAsciiDdMmYyyy())
+
+    fun toUtcMidnightMillis(): Long {
+        val cal = Calendar.getInstance(TimeZone.getTimeZone("UTC"))
+        cal.clear()
+        cal.set(Calendar.YEAR, year)
+        cal.set(Calendar.MONTH, month - 1)
+        cal.set(Calendar.DAY_OF_MONTH, day)
+        return cal.timeInMillis
+    }
+}
+
+data class StudentAgeInfo(
+    val years: Int,
+    val months: Int,
+    val days: Int,
+    val compactPlusBn: String,
+    val detailedBn: String,
+    val baseDate: SimpleCalendarDate,
+    val baseDateDisplayBn: String
+)
 
 data class StudentProfileDisplay(
     val fatherName: String = "",
@@ -39,6 +78,137 @@ object StudentProfileHelper {
             low.contains("place")
     }
 
+    private fun daysInMonth(year: Int, month: Int): Int = when (month) {
+        1, 3, 5, 7, 8, 10, 12 -> 31
+        4, 6, 9, 11 -> 30
+        2 -> if (year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)) 29 else 28
+        else -> 30
+    }
+
+    fun parseDateTriple(raw: String): SimpleCalendarDate? {
+        val ascii = fromBn(raw).trim()
+        if (ascii.isEmpty()) return null
+        val parts = ascii.split('/', '-', '.').map { it.trim() }.filter { it.isNotEmpty() }
+        if (parts.size != 3) return null
+        val p0 = parts[0].toIntOrNull() ?: return null
+        val p1 = parts[1].toIntOrNull() ?: return null
+        val p2 = parts[2].toIntOrNull() ?: return null
+
+        val (day, month, year) = when {
+            parts[0].length == 4 -> Triple(p2, p1, p0) // yyyy-MM-dd
+            parts[2].length == 4 -> Triple(p0, p1, p2) // dd/MM/yyyy
+            else -> return null
+        }
+
+        if (year !in 1950..2100 || month !in 1..12) return null
+        val maxDay = daysInMonth(year, month)
+        if (day !in 1..maxDay) return null
+        return SimpleCalendarDate(year = year, month = month, day = day)
+    }
+
+    fun resolveAcademicYearNumber(settings: Settings, nowMillis: Long = System.currentTimeMillis()): Int {
+        val yearDigits = fromBn(settings.year).filter { it in '0'..'9' }
+        val parsed = if (yearDigits.length >= 4) yearDigits.take(4).toIntOrNull() else null
+        if (parsed != null && parsed in 2000..2100) return parsed
+        val cal = Calendar.getInstance()
+        cal.timeInMillis = nowMillis
+        return cal.get(Calendar.YEAR)
+    }
+
+    fun resolveEffectiveAgeBaseDate(
+        settings: Settings,
+        nowMillis: Long = System.currentTimeMillis()
+    ): SimpleCalendarDate {
+        val configured = parseDateTriple(settings.resultRules.ageBaseDate)
+        if (configured != null) return configured
+        val academicYear = resolveAcademicYearNumber(settings, nowMillis)
+        return SimpleCalendarDate(year = academicYear, month = 1, day = 1)
+    }
+
+    fun todayLocalDate(nowMillis: Long = System.currentTimeMillis()): SimpleCalendarDate {
+        val cal = Calendar.getInstance()
+        cal.timeInMillis = nowMillis
+        return SimpleCalendarDate(
+            year = cal.get(Calendar.YEAR),
+            month = cal.get(Calendar.MONTH) + 1,
+            day = cal.get(Calendar.DAY_OF_MONTH)
+        )
+    }
+
+    fun utcPickerMillisToDate(utcMillis: Long): SimpleCalendarDate {
+        val cal = Calendar.getInstance(TimeZone.getTimeZone("UTC"))
+        cal.timeInMillis = utcMillis
+        return SimpleCalendarDate(
+            year = cal.get(Calendar.YEAR),
+            month = cal.get(Calendar.MONTH) + 1,
+            day = cal.get(Calendar.DAY_OF_MONTH)
+        )
+    }
+
+    fun calculateStudentAge(
+        dobRaw: String,
+        settings: Settings,
+        nowMillis: Long = System.currentTimeMillis()
+    ): StudentAgeInfo? {
+        val base = resolveEffectiveAgeBaseDate(settings, nowMillis)
+        return calculateStudentAge(dobRaw, base)
+    }
+
+    fun calculateStudentAge(
+        dobRaw: String,
+        baseDate: SimpleCalendarDate
+    ): StudentAgeInfo? {
+        val dob = parseDateTriple(dobRaw) ?: return null
+        if (dob > baseDate) return null
+
+        var years = baseDate.year - dob.year
+        var months = baseDate.month - dob.month
+        var days = baseDate.day - dob.day
+
+        var borrowYear = baseDate.year
+        var borrowMonth = baseDate.month
+        while (days < 0) {
+            borrowMonth -= 1
+            if (borrowMonth <= 0) {
+                borrowMonth = 12
+                borrowYear -= 1
+            }
+            days += daysInMonth(borrowYear, borrowMonth)
+            months -= 1
+        }
+        if (months < 0) {
+            years -= 1
+            months += 12
+        }
+        if (years < 0) return null
+
+        val compactPlus = "${bn(years.toString())}+"
+        val detailed = "${bn(years.toString())} বছর ${bn(months.toString())} মাস ${bn(days.toString())} দিন"
+        return StudentAgeInfo(
+            years = years,
+            months = months,
+            days = days,
+            compactPlusBn = compactPlus,
+            detailedBn = detailed,
+            baseDate = baseDate,
+            baseDateDisplayBn = baseDate.toBnDdMmYyyy()
+        )
+    }
+
+    /**
+     * Returns true if this custom field corresponds directly to one of the standard
+     * upfront/handled profile fields (Father, Mother, DOB, Email) so it isn't duplicated
+     * in the custom-fields list inside Details.
+     */
+    fun isHandledProfileCustomField(cf: CustomFieldDef): Boolean {
+        val combined = "${cf.label} ${cf.key}".lowercase()
+        if (isEnglishVariantLabelOrKey(combined)) return false
+        return FATHER_KEYWORDS.any { combined.contains(it) } ||
+            MOTHER_KEYWORDS.any { combined.contains(it) } ||
+            (!isNonDobBirthField(combined) && DOB_KEYWORDS.any { combined.contains(it) }) ||
+            EMAIL_KEYWORDS.any { combined.contains(it) }
+    }
+
     private fun findMatchingCustomFieldKey(
         settings: Settings,
         keywords: List<String>,
@@ -68,7 +238,6 @@ object StudentProfileHelper {
         val direct = student.x[directKey]?.trim().orEmpty()
         if (direct.isNotEmpty()) return direct
 
-        // 1. Registered custom fields (preferring non-English fields first)
         settings.customFields.forEach { cf ->
             val combined = "${cf.label} ${cf.key}".lowercase()
             if (!isEnglishVariantLabelOrKey(combined) &&
@@ -87,7 +256,6 @@ object StudentProfileHelper {
             }
         }
 
-        // 2. Orphan/raw student.x keys
         student.x.entries.forEach { (k, v) ->
             val low = k.lowercase()
             if (!isEnglishVariantLabelOrKey(low) &&
@@ -142,10 +310,6 @@ object StudentProfileHelper {
         )
     }
 
-    /**
-     * Updates mother name cleanly: writes to matching Bengali customField if configured
-     * (keeping BirthCert / Testimonial synced), otherwise writes to [X_KEY_MOTHER].
-     */
     fun withMotherName(student: Student, settings: Settings, value: String): Student {
         val matchedCustom = findMatchingCustomFieldKey(settings, MOTHER_KEYWORDS)
         val targetKey = matchedCustom ?: X_KEY_MOTHER
@@ -225,6 +389,7 @@ object StudentProfileHelper {
         ranked: RankedStudentResult? = null
     ): String {
         val profile = resolveProfile(student, settings)
+        val ageInfo = calculateStudentAge(profile.dob, settings)
         val clsText = if (student.cls <= 0) "অনির্ধারিত" else "${classNameBn(student.cls, settings)} শ্রেণি"
         val rollText = if (student.roll <= 0) "রোল বিহীন" else bn(student.roll.toString().padStart(2, '0'))
         val lines = mutableListOf<String>()
@@ -241,6 +406,9 @@ object StudentProfileHelper {
         lines += "শ্রেণি: $clsText | রোল: $rollText"
         if (profile.dob.isNotBlank()) {
             lines += "জন্মতারিখ: ${bn(profile.dob)}"
+        }
+        if (ageInfo != null) {
+            lines += "বয়স (${ageInfo.baseDateDisplayBn} অনুযায়ী): ${ageInfo.detailedBn} (${ageInfo.compactPlusBn})"
         }
         if (student.religion.isNotBlank()) {
             lines += "ধর্ম: ${student.religion}"
