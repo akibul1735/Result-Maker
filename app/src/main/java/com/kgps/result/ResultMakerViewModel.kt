@@ -777,11 +777,12 @@ class ResultMakerViewModel(
                     val studentList = streamState.students
                     if (studentList.isEmpty() && st == DEFAULT_SETTINGS) return@collectLatest
 
-                    Repo.save(appContext, studentList, st)
-                    BackupWorkScheduler.saveActiveMeta(appContext, currentUserId, school.id, school.joinCode)
-
-                    val reportBackupPrefs = Repo.loadReportBackupPrefs(appContext)
-                    val cachedTemplates = sheetTemplateCache.getAll()
+                    val (reportBackupPrefs, cachedTemplates) = withContext(Dispatchers.IO) {
+                        cloudRepo.flushPendingSaves()
+                        Repo.save(appContext, studentList, st)
+                        BackupWorkScheduler.saveActiveMeta(appContext, currentUserId, school.id, school.joinCode)
+                        Repo.loadReportBackupPrefs(appContext) to sheetTemplateCache.getAll()
+                    }
 
                     autoBackupManager.runLocalBackupIfNeeded(
                         schoolId = school.id,
@@ -1050,6 +1051,9 @@ class ResultMakerViewModel(
     fun prepareForSignOut() {
         _isSigningOut.value = true
         _suppressedSchoolId.value = activeSchool.value?.id
+        kotlinx.coroutines.CoroutineScope(Dispatchers.IO + kotlinx.coroutines.NonCancellable).launch {
+            runCatching { cloudRepo.flushPendingSaves() }
+        }
     }
 
     fun retryCloudConnection() {
@@ -3165,8 +3169,10 @@ class ResultMakerViewModel(
     fun backupNowAll() {
         val school = activeSchool.value ?: return
         viewModelScope.launch {
-            val reportBackupPrefs = Repo.loadReportBackupPrefs(appContext)
-            val cachedTemplates = sheetTemplateCache.getAll()
+            val (reportBackupPrefs, cachedTemplates) = withContext(Dispatchers.IO) {
+                cloudRepo.flushPendingSaves()
+                Repo.loadReportBackupPrefs(appContext) to sheetTemplateCache.getAll()
+            }
             val localRes = autoBackupManager.runLocalBackupIfNeeded(
                 schoolId = school.id,
                 schoolCode = school.joinCode,

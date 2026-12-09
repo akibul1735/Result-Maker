@@ -13,6 +13,7 @@ import com.kgps.result.gradeOf
 import com.kgps.result.hasSub
 import com.kgps.result.hasTerm
 import com.kgps.result.isSpecialNeeds
+import com.kgps.result.Sub
 import com.kgps.result.subjectsFor
 import com.kgps.result.total
 import java.text.SimpleDateFormat
@@ -115,16 +116,24 @@ fun buildDashboardSummary(
         .filter { it.cls in allowedClsSet }
         .sortedWith(compareBy({ classSortOrder(it.cls, settings) }, { it.roll }))
 
+    val studentsByCls = visibleStudents.groupBy { it.cls }
+
     val scopedStudents = if (classFilter == null) {
         visibleStudents
     } else {
-        visibleStudents.filter { it.cls == classFilter }
+        studentsByCls[classFilter].orEmpty()
     }
 
-    fun scopedSubsFor(s: Student) = if (showAllSubjects) {
-        ResultRulesEngine.evaluatedSubjectsFor(s, rules, settings)
-    } else {
-        subjectsFor(s.cls, s.religion, settings).filter { it.key in allowedSubKeys }
+    val scopedSubsCache = HashMap<Pair<Int, String>, List<Sub>>()
+    fun scopedSubsFor(s: Student): List<Sub> {
+        val key = s.cls to s.religion
+        return scopedSubsCache.getOrPut(key) {
+            if (showAllSubjects) {
+                ResultRulesEngine.evaluatedSubjectsFor(s, rules, settings)
+            } else {
+                subjectsFor(s.cls, s.religion, settings).filter { it.key in allowedSubKeys }
+            }
+        }
     }
 
     fun hasTermMarks(s: Student, term: Int): Boolean {
@@ -161,9 +170,20 @@ fun buildDashboardSummary(
     }
 
     val classActiveTermsCache = visibleClasses.associateWith { c ->
-        val clsPeers = visibleStudents.filter { it.cls == c }
+        val clsPeers = studentsByCls[c].orEmpty()
         if (termFilter in 1..3) listOf(termFilter)
         else ResultRulesEngine.activeTermsForClass(clsPeers, rules, settings)
+    }
+
+    val startedTermsByClass = if (termFilter in 1..3) {
+        emptyMap()
+    } else {
+        studentsByCls.mapValues { (_, clsPeers) ->
+            val detected = (1..3).filter { t ->
+                clsPeers.any { it.hasTerm(t) || hasAttendanceForTerm(it, t) }
+            }
+            if (detected.isEmpty()) listOf(1) else detected
+        }
     }
 
     fun scoreFor(s: Student): Triple<Double, Double, Double>? {
@@ -273,7 +293,7 @@ fun buildDashboardSummary(
     }
 
     val classBreakdown = visibleClasses.map { c ->
-        val inCls = visibleStudents.filter { it.cls == c }
+        val inCls = studentsByCls[c].orEmpty()
         val clsScored = inCls.mapNotNull { scoreFor(it)?.third }
         var cPres = 0.0
         var cDays = 0.0
@@ -307,10 +327,7 @@ fun buildDashboardSummary(
         val termsForStudent = if (termFilter in 1..3) {
             listOf(termFilter)
         } else {
-            val classActiveTerms = (1..3).filter { t ->
-                visibleStudents.any { it.cls == s.cls && (it.hasTerm(t) || hasAttendanceForTerm(it, t)) }
-            }
-            if (classActiveTerms.isEmpty()) listOf(1) else classActiveTerms
+            startedTermsByClass[s.cls] ?: listOf(1)
         }
 
         termsForStudent.forEach { t ->
@@ -358,7 +375,7 @@ fun buildDashboardSummary(
             } else {
                 val rankedByStudentId = if (showAllSubjects) {
                     ResultRulesEngine.rankClassStudents(
-                        classStudents = visibleStudents.filter { it.cls == cls },
+                        classStudents = studentsByCls[cls].orEmpty(),
                         rules = rules,
                         scopedTerm = termFilter,
                         settings = settings

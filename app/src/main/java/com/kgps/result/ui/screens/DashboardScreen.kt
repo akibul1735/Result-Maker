@@ -68,8 +68,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -167,14 +170,35 @@ fun DashboardScreen(
     var showTieDialog by remember { mutableStateOf(false) }
     val sessionToolUsageStats = remember(context) { DashboardToolUsageStore.getSessionSnapshotStats(context) }
 
-    val sortedAllowedStudents = remember(students, visibleClasses) {
+    val allowedStudentCount = remember(students, visibleClasses) {
         val allowed = visibleClasses.toSet()
-        students.filter { it.cls in allowed }.sortedWith(compareBy({ it.cls }, { it.roll }))
+        students.count { it.cls in allowed }
     }
 
-    val summary = remember(students, visibleClasses, classFilter, termFilter, permissions, settings) {
+    val summaryState = produceState<DashboardSummary?>(
+        initialValue = null,
+        students,
+        visibleClasses,
+        classFilter,
+        termFilter,
+        permissions,
+        settings
+    ) {
+        value = withContext(Dispatchers.Default) {
+            buildDashboardSummary(
+                allStudents = students,
+                visibleClasses = visibleClasses,
+                classFilter = classFilter,
+                termFilter = termFilter,
+                permissions = permissions,
+                rules = settings.resultRules,
+                settings = settings
+            )
+        }
+    }
+    val summary = summaryState.value ?: remember(visibleClasses, classFilter, termFilter, permissions, settings) {
         buildDashboardSummary(
-            allStudents = students,
+            allStudents = if (students.size <= 120) students else emptyList(),
             visibleClasses = visibleClasses,
             classFilter = classFilter,
             termFilter = termFilter,
@@ -406,7 +430,7 @@ fun DashboardScreen(
                     }
                     DashboardHeroCard(
                         settings = settings,
-                        totalStudents = sortedAllowedStudents.size,
+                        totalStudents = allowedStudentCount,
                         evaluatedCount = summary.evaluatedInScope,
                         classCount = visibleClasses.size,
                         avgAttendancePct = summary.avgAttendancePct,
@@ -471,7 +495,7 @@ fun DashboardScreen(
                 item(key = "hero_summary") {
                     DashboardHeroCard(
                         settings = settings,
-                        totalStudents = sortedAllowedStudents.size,
+                        totalStudents = allowedStudentCount,
                         evaluatedCount = summary.evaluatedInScope,
                         classCount = visibleClasses.size,
                         avgAttendancePct = summary.avgAttendancePct,
@@ -543,6 +567,10 @@ fun DashboardScreen(
     }
 
     if (showBatchDialog) {
+        val sortedAllowedStudents = remember(students, visibleClasses) {
+            val allowed = visibleClasses.toSet()
+            students.filter { it.cls in allowed }.sortedWith(compareBy({ it.cls }, { it.roll }))
+        }
         BatchReportDialog(
             sortedStudents = sortedAllowedStudents,
             initialClass = classFilter ?: selectedClass,

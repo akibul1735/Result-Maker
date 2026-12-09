@@ -13,6 +13,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,6 +36,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -76,17 +78,23 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -122,7 +130,6 @@ import com.kgps.result.ui.components.SpecialNeedsBadge
 import com.kgps.result.ui.components.StudentPhotoAvatar
 import com.kgps.result.ui.components.StudentPhotoManagerDialog
 import com.kgps.result.ui.components.TreeBranchItem
-import com.kgps.result.ui.components.TreeGroupCard
 import com.kgps.result.ui.components.WhatsAppBubbleIcon
 import com.kgps.result.ui.components.launchStudentDial
 import com.kgps.result.ui.components.launchStudentEmail
@@ -231,35 +238,108 @@ fun RosterScreen(
         showBottomClassBar = true
     }
 
-    val studentsByClass = remember(students, rosterClasses) {
-        rosterClasses.associateWith { c ->
-            students
-                .filter { if (c == 0) it.cls <= 0 else it.cls == c }
-                .sortedWith(compareBy<Student> { it.roll <= 0 }.thenBy { it.roll }.thenBy { it.name })
+    val rosterDataState = produceState<RosterComputedData?>(
+        initialValue = null,
+        students,
+        rosterClasses,
+        settings,
+        q,
+        qDigits
+    ) {
+        value = withContext(Dispatchers.Default) {
+            buildRosterComputedData(
+                students = students,
+                rosterClasses = rosterClasses,
+                settings = settings,
+                q = q,
+                qDigits = qDigits
+            )
         }
     }
-    val matchingByClass = remember(studentsByClass, settings, q, qDigits) {
-        studentsByClass.mapValues { (_, list) ->
-            if (q.isEmpty()) list
-            else list.filter {
-                val rollStr = if (it.roll <= 0) "" else it.roll.toString()
-                val prof = StudentProfileHelper.resolveProfile(it, settings)
-                it.name.lowercase().contains(q) ||
-                    (qDigits.isNotEmpty() && rollStr.isNotEmpty() && rollStr.contains(qDigits)) ||
-                    (rollStr.isNotEmpty() && bn(rollStr).contains(q)) ||
-                    prof.fatherName.lowercase().contains(q) ||
-                    prof.motherName.lowercase().contains(q) ||
-                    prof.dob.lowercase().contains(q) ||
-                    prof.email.lowercase().contains(q) ||
-                    it.mobile.lowercase().contains(q) ||
-                    it.village.lowercase().contains(q)
+    val rosterData = rosterDataState.value ?: remember(rosterClasses) {
+        if (students.size <= 120) {
+            buildRosterComputedData(
+                students = students,
+                rosterClasses = rosterClasses,
+                settings = settings,
+                q = q,
+                qDigits = qDigits
+            )
+        } else {
+            RosterComputedData(
+                studentsByClass = emptyMap(),
+                matchingByClass = emptyMap(),
+                rankMapByClass = emptyMap(),
+                rolllessCountByClass = emptyMap(),
+                displayedClasses = rosterClasses
+            )
+        }
+    }
+    val studentsByClass = rosterData.studentsByClass
+    val matchingByClass = rosterData.matchingByClass
+    val rankMapByClass = rosterData.rankMapByClass
+    val rolllessCountByClass = rosterData.rolllessCountByClass
+    val displayedClasses = rosterData.displayedClasses
+
+    val flatEntriesAndIndex = remember(
+        displayedClasses,
+        studentsByClass,
+        matchingByClass,
+        rankMapByClass,
+        rolllessCountByClass,
+        expandedClass,
+        q,
+        settings,
+        permissions.canManageStudents,
+        onSaveClassRolls
+    ) {
+        val entries = ArrayList<RosterFlatEntry>(displayedClasses.size + 64)
+        val headerIdxByClass = HashMap<Int, Int>(displayedClasses.size)
+        displayedClasses.forEach { c ->
+            val allInClass = studentsByClass[c].orEmpty()
+            val matching = matchingByClass[c].orEmpty()
+            val rolllessCount = rolllessCountByClass[c] ?: 0
+            val teacherName = settings.teachers[c].orEmpty().ifBlank { "অনির্ধারিত" }
+            val isExpanded = if (q.isNotEmpty()) matching.isNotEmpty() else (expandedClass == c)
+
+            headerIdxByClass[c] = entries.size
+            entries += RosterFlatEntry.ClassHeader(
+                cls = c,
+                allCount = allInClass.size,
+                rolllessCount = rolllessCount,
+                teacherName = teacherName,
+                expanded = isExpanded
+            )
+
+            if (isExpanded) {
+                val hasActionRow = permissions.canManageStudents && c > 0
+                if (hasActionRow) {
+                    entries += RosterFlatEntry.ClassActions(
+                        cls = c,
+                        hasStudents = allInClass.isNotEmpty(),
+                        rolllessCount = rolllessCount,
+                        canShowRollBtn = onSaveClassRolls != null && allInClass.isNotEmpty()
+                    )
+                }
+                if (matching.isEmpty()) {
+                    entries += RosterFlatEntry.EmptyClass(cls = c)
+                } else {
+                    val rankMap = rankMapByClass[c].orEmpty()
+                    matching.forEachIndexed { idx, s ->
+                        entries += RosterFlatEntry.StudentRow(
+                            cls = c,
+                            student = s,
+                            ranked = rankMap[s.id],
+                            isLast = idx == matching.lastIndex
+                        )
+                    }
+                }
             }
         }
+        entries to headerIdxByClass
     }
-    val displayedClasses = remember(rosterClasses, matchingByClass, q) {
-        if (q.isEmpty()) rosterClasses
-        else rosterClasses.filter { matchingByClass[it].orEmpty().isNotEmpty() }
-    }
+    val flatEntries = flatEntriesAndIndex.first
+    val headerIndexByClass = flatEntriesAndIndex.second
 
     val hasTools = permissions.canManageStudents &&
         (onOpenBirthCertScan != null || onBatchEdit != null || onOpenCsvImport != null || onOpenBasicImport != null)
@@ -432,172 +512,218 @@ fun RosterScreen(
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(0.dp),
                     contentPadding = PaddingValues(bottom = 86.dp)
                 ) {
-                    items(displayedClasses, key = { it }) { c ->
-                        val allInClass = studentsByClass[c].orEmpty()
-                        val matching = matchingByClass[c].orEmpty()
-                        val rankMap = remember(allInClass, settings) {
-                            ResultRulesEngine.rankMapForClass(allInClass, settings.resultRules, settings = settings)
-                        }
-
-                        val teacherName = settings.teachers[c].orEmpty().ifBlank { "অনির্ধারিত" }
-                        val rolllessCount = remember(allInClass) { allInClass.count { it.roll <= 0 } }
-                        val isExpanded = if (q.isNotEmpty()) matching.isNotEmpty() else (expandedClass == c)
-
-                        TreeGroupCard(
-                            title = if (c <= 0) "অনির্ধারিত শ্রেণি" else "${classNameBn(c, settings)} শ্রেণি",
-                            subtitle = if (c <= 0) {
-                                "জন্ম নিবন্ধন স্ক্যান / শ্রেণিহীন শিক্ষার্থী"
-                            } else if (rolllessCount > 0) {
-                                "শ্রেণি শিক্ষক: $teacherName · রোলহীন ${bn(rolllessCount.toString())} জন"
-                            } else {
-                                "শ্রেণি শিক্ষক: $teacherName"
-                            },
-                            badgeText = "${bn(allInClass.size.toString())} জন",
-                            badgeColor = TealPrimary,
-                            badgeContainerColor = TealSoft,
-                            icon = Icons.Rounded.FolderOpen,
-                            expanded = isExpanded,
-                            headerTestTag = "roster_class_node_$c",
-                            onToggle = {
-                                if (c > 0) onSelectClass(c)
-                                expandedClass = if (expandedClass == c) null else c
+                    items(
+                        items = flatEntries,
+                        key = { it.key },
+                        contentType = { it.contentType }
+                    ) { entry ->
+                        when (entry) {
+                            is RosterFlatEntry.ClassHeader -> {
+                                val c = entry.cls
+                                val title = if (c <= 0) "অনির্ধারিত শ্রেণি" else "${classNameBn(c, settings)} শ্রেণি"
+                                val subtitle = if (c <= 0) {
+                                    "জন্ম নিবন্ধন স্ক্যান / শ্রেণিহীন শিক্ষার্থী"
+                                } else if (entry.rolllessCount > 0) {
+                                    "শ্রেণি শিক্ষক: ${entry.teacherName} · রোলহীন ${bn(entry.rolllessCount.toString())} জন"
+                                } else {
+                                    "শ্রেণি শিক্ষক: ${entry.teacherName}"
+                                }
+                                RosterClassHeaderCard(
+                                    title = title,
+                                    subtitle = subtitle,
+                                    badgeText = "${bn(entry.allCount.toString())} জন",
+                                    expanded = entry.expanded,
+                                    headerTestTag = "roster_class_node_$c",
+                                    onToggle = {
+                                        if (c > 0) onSelectClass(c)
+                                        expandedClass = if (expandedClass == c) null else c
+                                    },
+                                    modifier = Modifier.animateItem(
+                                        fadeInSpec = tween(150),
+                                        fadeOutSpec = tween(120)
+                                    )
+                                )
+                                if (!entry.expanded) {
+                                    Spacer(Modifier.height(8.dp))
+                                }
                             }
-                        ) {
-                            if (permissions.canManageStudents && c > 0) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+
+                            is RosterFlatEntry.ClassActions -> {
+                                val c = entry.cls
+                                RosterExpandedRowWrapper(
+                                    isLastInGroup = false,
+                                    modifier = Modifier.animateItem(
+                                        fadeInSpec = tween(150),
+                                        fadeOutSpec = tween(120)
+                                    )
                                 ) {
-                                    OutlinedButton(
-                                        onClick = { onNewStudentInClass(c) },
+                                    Row(
                                         modifier = Modifier
-                                            .weight(1f)
-                                            .heightIn(min = 48.dp)
-                                            .testTag("roster_class_add_$c"),
-                                        shape = RoundedCornerShape(8.dp),
-                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 7.dp),
-                                        border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.45f))
+                                            .fillMaxWidth()
+                                            .padding(start = 7.dp, end = 7.dp, top = 6.dp, bottom = 3.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
-                                        Icon(Icons.Rounded.Add, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(16.dp))
-                                        Spacer(Modifier.width(4.dp))
-                                        Text(
-                                            "নতুন শিক্ষার্থী",
-                                            fontSize = 11.5.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = TealPrimary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                    if (onSaveClassRolls != null && allInClass.isNotEmpty()) {
                                         OutlinedButton(
-                                            onClick = { rollManagerTargetClass = c },
+                                            onClick = { onNewStudentInClass(c) },
                                             modifier = Modifier
                                                 .weight(1f)
                                                 .heightIn(min = 48.dp)
-                                                .testTag("roster_class_rolls_$c"),
+                                                .testTag("roster_class_add_$c"),
                                             shape = RoundedCornerShape(8.dp),
                                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 7.dp),
-                                            border = BorderStroke(
-                                                1.dp,
-                                                if (rolllessCount > 0) AmberNotice.copy(alpha = 0.65f) else TealPrimary.copy(alpha = 0.45f)
-                                            )
+                                            border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.45f))
                                         ) {
-                                            Icon(
-                                                Icons.Rounded.FormatListNumbered,
-                                                contentDescription = null,
-                                                tint = if (rolllessCount > 0) AmberNotice else TealPrimary,
-                                                modifier = Modifier.size(16.dp)
-                                            )
+                                            Icon(Icons.Rounded.Add, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(16.dp))
                                             Spacer(Modifier.width(4.dp))
                                             Text(
-                                                text = if (rolllessCount > 0) {
-                                                    "রোল দিন (${bn(rolllessCount.toString())})"
-                                                } else {
-                                                    "রোল পরিবর্তন"
-                                                },
+                                                "নতুন শিক্ষার্থী",
                                                 fontSize = 11.5.sp,
                                                 fontWeight = FontWeight.SemiBold,
-                                                color = if (rolllessCount > 0) AmberNotice else TealDark,
+                                                color = TealPrimary,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
                                             )
                                         }
+                                        if (entry.canShowRollBtn) {
+                                            OutlinedButton(
+                                                onClick = { rollManagerTargetClass = c },
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .heightIn(min = 48.dp)
+                                                    .testTag("roster_class_rolls_$c"),
+                                                shape = RoundedCornerShape(8.dp),
+                                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 7.dp),
+                                                border = BorderStroke(
+                                                    1.dp,
+                                                    if (entry.rolllessCount > 0) AmberNotice.copy(alpha = 0.65f) else TealPrimary.copy(alpha = 0.45f)
+                                                )
+                                            ) {
+                                                Icon(
+                                                    Icons.Rounded.FormatListNumbered,
+                                                    contentDescription = null,
+                                                    tint = if (entry.rolllessCount > 0) AmberNotice else TealPrimary,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                                Spacer(Modifier.width(4.dp))
+                                                Text(
+                                                    text = if (entry.rolllessCount > 0) {
+                                                        "রোল দিন (${bn(entry.rolllessCount.toString())})"
+                                                    } else {
+                                                        "রোল পরিবর্তন"
+                                                    },
+                                                    fontSize = 11.5.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = if (entry.rolllessCount > 0) AmberNotice else TealDark,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }
 
-                            if (matching.isEmpty()) {
-                                TreeBranchItem(isLast = true) {
-                                    Surface(
-                                        color = SlateBg,
-                                        shape = RoundedCornerShape(10.dp),
-                                        border = BorderStroke(1.dp, SlateOutline),
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Row(
-                                            Modifier.padding(12.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.SpaceBetween
-                                        ) {
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            is RosterFlatEntry.EmptyClass -> {
+                                val c = entry.cls
+                                RosterExpandedRowWrapper(
+                                    isLastInGroup = true,
+                                    modifier = Modifier.animateItem(
+                                        fadeInSpec = tween(150),
+                                        fadeOutSpec = tween(120)
+                                    )
+                                ) {
+                                    Box(Modifier.padding(start = 5.dp, end = 7.dp, top = 4.dp, bottom = 8.dp)) {
+                                        TreeBranchItem(isLast = true) {
+                                            Surface(
+                                                color = SlateBg,
+                                                shape = RoundedCornerShape(10.dp),
+                                                border = BorderStroke(1.dp, SlateOutline),
+                                                modifier = Modifier.fillMaxWidth()
                                             ) {
-                                                Icon(
-                                                    Icons.Rounded.PersonOutline,
-                                                    contentDescription = null,
-                                                    tint = SlateMuted,
-                                                    modifier = Modifier.size(18.dp)
-                                                )
-                                                Text(
-                                                    "এই শ্রেণিতে কোনো শিক্ষার্থী নেই",
-                                                    fontSize = 12.sp,
-                                                    color = SlateMuted
-                                                )
-                                            }
-                                            if (permissions.canManageStudents) {
-                                                TextButton(onClick = { onNewStudentInClass(c) }) {
-                                                    Text("+ যোগ করুন", fontSize = 12.sp)
+                                                Row(
+                                                    Modifier.padding(12.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.SpaceBetween
+                                                ) {
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                    ) {
+                                                        Icon(
+                                                            Icons.Rounded.PersonOutline,
+                                                            contentDescription = null,
+                                                            tint = SlateMuted,
+                                                            modifier = Modifier.size(18.dp)
+                                                        )
+                                                        Text(
+                                                            "এই শ্রেণিতে কোনো শিক্ষার্থী নেই",
+                                                            fontSize = 12.sp,
+                                                            color = SlateMuted
+                                                        )
+                                                    }
+                                                    if (permissions.canManageStudents) {
+                                                        TextButton(onClick = { onNewStudentInClass(c) }) {
+                                                            Text("+ যোগ করুন", fontSize = 12.sp)
+                                                        }
+                                                    }
                                                 }
                                             }
                                         }
                                     }
                                 }
-                            } else {
-                                matching.forEachIndexed { sIdx, s ->
-                                    val isLast = sIdx == matching.lastIndex
-                                    val isDeckExpanded = s.id in expandedStudentIds
-                                    val ranked = rankMap[s.id]
+                                Spacer(Modifier.height(8.dp))
+                            }
 
-                                    TreeBranchItem(isLast = isLast) {
-                                        StudentDeckCard(
-                                            student = s,
-                                            settings = settings,
-                                            syncMeta = syncMeta[s.id],
-                                            ranked = ranked,
-                                            expanded = isDeckExpanded,
-                                            canManage = permissions.canManageStudents && permissions.canAccessClass(s.cls),
-                                            canExportPdf = permissions.canExportPdf,
-                                            onToggleExpand = {
-                                                expandedStudentIds = if (isDeckExpanded) {
-                                                    expandedStudentIds - s.id
-                                                } else {
-                                                    expandedStudentIds + s.id
-                                                }
-                                            },
-                                            onOpenPhoto = { photoTargetStudent = s },
-                                            onOpenEditor = { onOpenStudent(s) },
-                                            onPreview = onPreviewStudent?.let { cb -> { cb(s) } },
-                                            onRequestDelete = onDeleteStudent?.let {
-                                                { pendingDeleteStudent = s }
-                                            },
-                                            onShowMessage = onShowMessage
+                            is RosterFlatEntry.StudentRow -> {
+                                val s = entry.student
+                                val isDeckExpanded = s.id in expandedStudentIds
+                                RosterExpandedRowWrapper(
+                                    isLastInGroup = entry.isLast,
+                                    modifier = Modifier.animateItem(
+                                        fadeInSpec = tween(150),
+                                        fadeOutSpec = tween(120)
+                                    )
+                                ) {
+                                    Box(
+                                        Modifier.padding(
+                                            start = 5.dp,
+                                            end = 7.dp,
+                                            top = 3.dp,
+                                            bottom = if (entry.isLast) 8.dp else 3.dp
                                         )
+                                    ) {
+                                        TreeBranchItem(isLast = entry.isLast) {
+                                            StudentDeckCard(
+                                                student = s,
+                                                settings = settings,
+                                                syncMeta = syncMeta[s.id],
+                                                ranked = entry.ranked,
+                                                expanded = isDeckExpanded,
+                                                canManage = permissions.canManageStudents && permissions.canAccessClass(s.cls),
+                                                canExportPdf = permissions.canExportPdf,
+                                                onToggleExpand = {
+                                                    expandedStudentIds = if (isDeckExpanded) {
+                                                        expandedStudentIds - s.id
+                                                    } else {
+                                                        expandedStudentIds + s.id
+                                                    }
+                                                },
+                                                onOpenPhoto = { photoTargetStudent = s },
+                                                onOpenEditor = { onOpenStudent(s) },
+                                                onPreview = onPreviewStudent?.let { cb -> { cb(s) } },
+                                                onRequestDelete = onDeleteStudent?.let {
+                                                    { pendingDeleteStudent = s }
+                                                },
+                                                onShowMessage = onShowMessage
+                                            )
+                                        }
                                     }
+                                }
+                                if (entry.isLast) {
+                                    Spacer(Modifier.height(8.dp))
                                 }
                             }
                         }
@@ -651,7 +777,7 @@ fun RosterScreen(
                                         } else {
                                             expandedClass = c
                                             if (c > 0) onSelectClass(c)
-                                            val idx = rosterClasses.indexOf(c)
+                                            val idx = headerIndexByClass[c] ?: rosterClasses.indexOf(c)
                                             if (idx >= 0) {
                                                 coroutineScope.launch { listState.animateScrollToItem(idx) }
                                             }
@@ -1560,5 +1686,249 @@ private fun StudentDeckExpandedDetail(
                 }
             }
         }
+    }
+}
+
+private data class RosterComputedData(
+    val studentsByClass: Map<Int, List<Student>>,
+    val matchingByClass: Map<Int, List<Student>>,
+    val rankMapByClass: Map<Int, Map<String, RankedStudentResult>>,
+    val rolllessCountByClass: Map<Int, Int>,
+    val displayedClasses: List<Int>
+)
+
+private sealed interface RosterFlatEntry {
+    val key: String
+    val contentType: String
+
+    data class ClassHeader(
+        val cls: Int,
+        val allCount: Int,
+        val rolllessCount: Int,
+        val teacherName: String,
+        val expanded: Boolean
+    ) : RosterFlatEntry {
+        override val key: String = "hdr_$cls"
+        override val contentType: String = "class_header"
+    }
+
+    data class ClassActions(
+        val cls: Int,
+        val hasStudents: Boolean,
+        val rolllessCount: Int,
+        val canShowRollBtn: Boolean
+    ) : RosterFlatEntry {
+        override val key: String = "act_$cls"
+        override val contentType: String = "class_actions"
+    }
+
+    data class EmptyClass(
+        val cls: Int
+    ) : RosterFlatEntry {
+        override val key: String = "empty_$cls"
+        override val contentType: String = "class_empty"
+    }
+
+    data class StudentRow(
+        val cls: Int,
+        val student: Student,
+        val ranked: RankedStudentResult?,
+        val isLast: Boolean
+    ) : RosterFlatEntry {
+        override val key: String = "stu_${cls}_${student.id}"
+        override val contentType: String = "student_deck"
+    }
+}
+
+private fun buildRosterComputedData(
+    students: List<Student>,
+    rosterClasses: List<Int>,
+    settings: Settings,
+    q: String,
+    qDigits: String
+): RosterComputedData {
+    val grouped = HashMap<Int, MutableList<Student>>(rosterClasses.size)
+    rosterClasses.forEach { grouped[it] = ArrayList() }
+    val hasZeroBucket = grouped.containsKey(0)
+    students.forEach { st ->
+        val targetBucket = if (st.cls <= 0) {
+            if (hasZeroBucket) grouped[0] else null
+        } else {
+            grouped[st.cls]
+        }
+        targetBucket?.add(st)
+    }
+
+    val comparator = compareBy<Student> { it.roll <= 0 }.thenBy { it.roll }.thenBy { it.name }
+    val studentsByClass = HashMap<Int, List<Student>>(rosterClasses.size)
+    val rolllessCountByClass = HashMap<Int, Int>(rosterClasses.size)
+    val rankMapByClass = HashMap<Int, Map<String, RankedStudentResult>>(rosterClasses.size)
+    val matchingByClass = HashMap<Int, List<Student>>(rosterClasses.size)
+
+    rosterClasses.forEach { c ->
+        val list = grouped[c]?.sortedWith(comparator).orEmpty()
+        studentsByClass[c] = list
+        rolllessCountByClass[c] = list.count { it.roll <= 0 }
+        rankMapByClass[c] = ResultRulesEngine.rankMapForClass(list, settings.resultRules, settings = settings)
+        matchingByClass[c] = if (q.isEmpty()) {
+            list
+        } else {
+            list.filter {
+                val rollStr = if (it.roll <= 0) "" else it.roll.toString()
+                val prof = StudentProfileHelper.resolveProfile(it, settings)
+                it.name.lowercase().contains(q) ||
+                    (qDigits.isNotEmpty() && rollStr.isNotEmpty() && rollStr.contains(qDigits)) ||
+                    (rollStr.isNotEmpty() && bn(rollStr).contains(q)) ||
+                    prof.fatherName.lowercase().contains(q) ||
+                    prof.motherName.lowercase().contains(q) ||
+                    prof.dob.lowercase().contains(q) ||
+                    prof.email.lowercase().contains(q) ||
+                    it.mobile.lowercase().contains(q) ||
+                    it.village.lowercase().contains(q)
+            }
+        }
+    }
+
+    val displayedClasses = if (q.isEmpty()) {
+        rosterClasses
+    } else {
+        rosterClasses.filter { matchingByClass[it].orEmpty().isNotEmpty() }
+    }
+
+    return RosterComputedData(
+        studentsByClass = studentsByClass,
+        matchingByClass = matchingByClass,
+        rankMapByClass = rankMapByClass,
+        rolllessCountByClass = rolllessCountByClass,
+        displayedClasses = displayedClasses
+    )
+}
+
+@Composable
+private fun RosterClassHeaderCard(
+    title: String,
+    subtitle: String,
+    badgeText: String,
+    expanded: Boolean,
+    headerTestTag: String,
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val rotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = tween(durationMillis = 200),
+        label = "roster_tree_chevron"
+    )
+    val shape = if (expanded) {
+        RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp)
+    } else {
+        RoundedCornerShape(12.dp)
+    }
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        color = MaterialTheme.colorScheme.surface,
+        shape = shape,
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (expanded) TealPrimary.copy(alpha = 0.45f) else SlateOutline
+        )
+    ) {
+        Column(Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .minimumInteractiveComponentSize()
+                    .testTag(headerTestTag)
+                    .clickable(onClick = onToggle)
+                    .background(if (expanded) TealSoft.copy(alpha = 0.45f) else Color.Transparent)
+                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Surface(
+                    color = if (expanded) TealContainer else MaterialTheme.colorScheme.surfaceVariant,
+                    shape = RoundedCornerShape(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.FolderOpen,
+                        contentDescription = null,
+                        tint = if (expanded) TealDark else SlateMuted,
+                        modifier = Modifier.padding(6.dp).size(16.dp)
+                    )
+                }
+
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = title,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 13.5.sp,
+                        color = SlateText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = subtitle,
+                        fontSize = 11.sp,
+                        color = SlateMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                Surface(
+                    color = TealSoft,
+                    shape = RoundedCornerShape(7.dp)
+                ) {
+                    Text(
+                        text = badgeText,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = TealPrimary,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                        maxLines = 1
+                    )
+                }
+
+                Icon(
+                    imageVector = Icons.Rounded.KeyboardArrowDown,
+                    contentDescription = if (expanded) "গুটিয়ে রাখুন" else "বিস্তারিত খুলুন",
+                    tint = SlateMuted,
+                    modifier = Modifier.size(20.dp).rotate(rotation)
+                )
+            }
+            if (expanded) {
+                HorizontalDivider(color = SlateOutline.copy(alpha = 0.7f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun RosterExpandedRowWrapper(
+    isLastInGroup: Boolean,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
+    val borderColor = TealPrimary.copy(alpha = 0.45f)
+    val shape = if (isLastInGroup) {
+        RoundedCornerShape(bottomStart = 12.dp, bottomEnd = 12.dp)
+    } else {
+        RoundedCornerShape(0.dp)
+    }
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surface, shape)
+            .drawBehind {
+                val stroke = 1.dp.toPx()
+                val half = stroke / 2f
+                drawLine(borderColor, Offset(half, 0f), Offset(half, size.height), stroke)
+                drawLine(borderColor, Offset(size.width - half, 0f), Offset(size.width - half, size.height), stroke)
+                if (isLastInGroup) {
+                    drawLine(borderColor, Offset(0f, size.height - half), Offset(size.width, size.height - half), stroke)
+                }
+            }
+    ) {
+        content()
     }
 }

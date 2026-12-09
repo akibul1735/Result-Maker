@@ -103,4 +103,6 @@ interface SchoolDataGateway {
         schoolId: String,
         limitCount: Long = 200L
     ): Result<List<BlankSheetQrMeta>>
+
+    suspend fun flushPendingSaves() {}
 }

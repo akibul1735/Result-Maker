@@ -14,12 +14,20 @@ import com.kgps.result.SheetQrCodec
 import com.kgps.result.Student
 import com.kgps.result.X_KEY_ADMISSION_AT
 import com.kgps.result.X_KEY_EDITED_AT
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -46,6 +54,22 @@ class LocalUserSchoolGateway(
     private val defaultSchoolId = "local_school_$safeUid"
 
     private val mutex = Mutex()
+    private val persistMutex = Mutex()
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val snapshotLock = Any()
+    @Volatile
+    private var pendingSnapshot: PendingPersistSnapshot? = null
+    private var persistJob: Job? = null
+
+    private data class PendingPersistSnapshot(
+        val activeSchoolId: String,
+        val activeStudents: List<Student>,
+        val activeSettings: Settings,
+        val schools: List<SchoolWorkspace>,
+        val studentsBySchool: Map<String, List<Student>>,
+        val markInitialized: Boolean
+    )
+
     private val templateCache = SheetTemplateCache(appContext)
     private val prefs = appContext.getSharedPreferences("rm_user_gateway_$safeUid", Context.MODE_PRIVATE)
     private val workspaceFile = File(appContext.filesDir, "user_workspace_$safeUid.json")
@@ -73,7 +97,12 @@ class LocalUserSchoolGateway(
             )
             rebuildMetaFromStudents(studentsMap[activeId].orEmpty())
             val activeSettings = schools.find { it.id == activeId }?.settings ?: DEFAULT_SETTINGS
-            Repo.save(appContext, studentsMap[activeId].orEmpty(), activeSettings)
+            val activeStudents = studentsMap[activeId].orEmpty()
+            ioScope.launch {
+                persistMutex.withLock {
+                    Repo.save(appContext, activeStudents, activeSettings)
+                }
+            }
         } else {
             val dataFileExists = File(appContext.filesDir, "data.json").exists()
             val legacyPair = if (dataFileExists) Repo.load(appContext) else null
@@ -110,7 +139,7 @@ class LocalUserSchoolGateway(
                 activeSchoolId = defaultSchoolId
             )
             rebuildMetaFromStudents(sorted)
-            persistAllLocked(defaultSchoolId, markInitialized = hasCustomLegacyData)
+            enqueuePersistLocked(defaultSchoolId, markInitialized = hasCustomLegacyData, debounceMs = 0L)
         }
     }
 
@@ -187,17 +216,55 @@ class LocalUserSchoolGateway(
         }
     }
 
-    private fun persistAllLocked(activeSchoolId: String, markInitialized: Boolean = true) {
-        if (markInitialized) {
-            markUserInitialized()
-        }
+    private fun enqueuePersistLocked(
+        activeSchoolId: String,
+        markInitialized: Boolean = true,
+        debounceMs: Long = 350L
+    ) {
         val activeSettings = schoolsFlow.value.find { it.id == activeSchoolId }?.settings ?: DEFAULT_SETTINGS
         val activeStudents = studentsBySchoolFlow.value[activeSchoolId].orEmpty()
-        Repo.save(appContext, activeStudents, activeSettings)
+        val schoolsSnapshot = schoolsFlow.value
+        val studentsBySchoolSnapshot = studentsBySchoolFlow.value
+        synchronized(snapshotLock) {
+            val carryInit = pendingSnapshot?.markInitialized == true
+            pendingSnapshot = PendingPersistSnapshot(
+                activeSchoolId = activeSchoolId,
+                activeStudents = activeStudents,
+                activeSettings = activeSettings,
+                schools = schoolsSnapshot,
+                studentsBySchool = studentsBySchoolSnapshot,
+                markInitialized = markInitialized || carryInit
+            )
+        }
+        persistJob?.cancel()
+        persistJob = ioScope.launch {
+            if (debounceMs > 0L) delay(debounceMs)
+            flushPendingSaves()
+        }
+    }
+
+    override suspend fun flushPendingSaves() {
+        withContext(Dispatchers.IO + NonCancellable) {
+            persistMutex.withLock {
+                while (true) {
+                    val snap = synchronized(snapshotLock) {
+                        pendingSnapshot.also { pendingSnapshot = null }
+                    } ?: break
+                    writeSnapshotLocked(snap)
+                }
+            }
+        }
+    }
+
+    private fun writeSnapshotLocked(snap: PendingPersistSnapshot) {
+        if (snap.markInitialized) {
+            markUserInitialized()
+        }
+        Repo.save(appContext, snap.activeStudents, snap.activeSettings)
 
         val arr = JSONArray()
-        schoolsFlow.value.forEach { school ->
-            val stu = studentsBySchoolFlow.value[school.id].orEmpty()
+        snap.schools.forEach { school ->
+            val stu = snap.studentsBySchool[school.id].orEmpty()
             val payloadJson = Repo.toJson(list = stu, st = school.settings)
             arr.put(JSONObject().apply {
                 put("id", school.id)
@@ -208,7 +275,7 @@ class LocalUserSchoolGateway(
         }
         val root = JSONObject().apply {
             put("schemaVersion", 1)
-            put("activeSchoolId", activeSchoolId)
+            put("activeSchoolId", snap.activeSchoolId)
             put("schools", arr)
         }.toString()
 
@@ -234,7 +301,7 @@ class LocalUserSchoolGateway(
             pendingSchoolId = "",
             pendingSchoolName = ""
         )
-        persistAllLocked(schoolId, markInitialized = false)
+        enqueuePersistLocked(schoolId, markInitialized = false, debounceMs = 0L)
         Result.success(Unit)
     }
 
@@ -271,7 +338,7 @@ class LocalUserSchoolGateway(
         studentsBySchoolFlow.value = mapOf(schoolId to sortedStudents)
         profileFlow.value = profileFlow.value?.copy(activeSchoolId = schoolId)
         rebuildMetaFromStudents(sortedStudents)
-        persistAllLocked(schoolId, markInitialized = true)
+        enqueuePersistLocked(schoolId, markInitialized = true, debounceMs = 0L)
         Result.success(workspace)
     }
 
@@ -298,7 +365,7 @@ class LocalUserSchoolGateway(
             schoolsFlow.value = schoolsFlow.value.map {
                 if (it.id == school.id) it.copy(approvalRequired = required) else it
             }
-            persistAllLocked(school.id, markInitialized = false)
+            enqueuePersistLocked(school.id, markInitialized = false, debounceMs = 0L)
             Result.success(Unit)
         }
 
@@ -327,7 +394,7 @@ class LocalUserSchoolGateway(
         schoolsFlow.value = schoolsFlow.value.map {
             if (it.id == school.id) it.copy(settings = nextSettings) else it
         }
-        persistAllLocked(school.id, markInitialized = true)
+        enqueuePersistLocked(school.id, markInitialized = true, debounceMs = 200L)
         Result.success(Unit)
     }
 
@@ -338,30 +405,15 @@ class LocalUserSchoolGateway(
         schoolsFlow.value = schoolsFlow.value.map {
             if (it.id == school.id) it.copy(settings = it.settings.copy(resultRules = nextRules)) else it
         }
-        persistAllLocked(school.id, markInitialized = true)
+        enqueuePersistLocked(school.id, markInitialized = true, debounceMs = 200L)
         Result.success(Unit)
     }
 
     override fun observeSchoolStudents(
         schoolId: String
     ): Flow<Pair<List<Student>, Map<String, StudentSyncMeta>>> =
-        studentsBySchoolFlow.map { bySchool ->
-            val list = bySchool[schoolId].orEmpty()
-            val cachedMeta = metaByStudentFlow.value
-            val meta = list.associate { st ->
-                val existing = cachedMeta[st.id]
-                val createdMs = st.x[X_KEY_ADMISSION_AT]?.toLongOrNull()
-                val updatedMs = st.x[X_KEY_EDITED_AT]?.toLongOrNull()
-                val createdAt = existing?.createdAt ?: createdMs?.let { Timestamp(Date(it)) }
-                val updatedAt = updatedMs?.let { Timestamp(Date(it)) } ?: existing?.updatedAt
-                st.id to StudentSyncMeta(
-                    updatedByUid = userId,
-                    updatedByName = displayName,
-                    createdAt = createdAt,
-                    updatedAt = updatedAt
-                )
-            }
-            list to meta
+        combine(studentsBySchoolFlow, metaByStudentFlow) { bySchool, meta ->
+            bySchool[schoolId].orEmpty() to meta
         }
 
     override suspend fun upsertStudent(
@@ -388,7 +440,7 @@ class LocalUserSchoolGateway(
         val updated = (current.filterNot { it.id == student.id } + student)
             .sortedWith(compareBy({ it.cls }, { it.roll }))
         studentsBySchoolFlow.value = studentsBySchoolFlow.value + (schoolId to updated)
-        persistAllLocked(schoolId, markInitialized = true)
+        enqueuePersistLocked(schoolId, markInitialized = true, debounceMs = 200L)
         Result.success(Unit)
     }
 
@@ -413,7 +465,7 @@ class LocalUserSchoolGateway(
             )
             )
         studentsBySchoolFlow.value = studentsBySchoolFlow.value + (schoolId to updated)
-        persistAllLocked(schoolId, markInitialized = true)
+        enqueuePersistLocked(schoolId, markInitialized = true, debounceMs = 350L)
         Result.success(Unit)
     }
 
@@ -492,7 +544,7 @@ class LocalUserSchoolGateway(
         }
         metaByStudentFlow.value = nextMeta
         studentsBySchoolFlow.value = studentsBySchoolFlow.value + (schoolId to updated)
-        persistAllLocked(schoolId, markInitialized = true)
+        enqueuePersistLocked(schoolId, markInitialized = true, debounceMs = 150L)
         Result.success(Unit)
     }
 
@@ -526,7 +578,7 @@ class LocalUserSchoolGateway(
         }
         metaByStudentFlow.value = nextMeta
         studentsBySchoolFlow.value = studentsBySchoolFlow.value + (schoolId to updated)
-        persistAllLocked(schoolId, markInitialized = true)
+        enqueuePersistLocked(schoolId, markInitialized = true, debounceMs = 150L)
         Result.success(Unit)
     }
 
@@ -535,7 +587,7 @@ class LocalUserSchoolGateway(
         val updated = current.filterNot { it.id == studentId }
         metaByStudentFlow.value = metaByStudentFlow.value - studentId
         studentsBySchoolFlow.value = studentsBySchoolFlow.value + (schoolId to updated)
-        persistAllLocked(schoolId, markInitialized = true)
+        enqueuePersistLocked(schoolId, markInitialized = true, debounceMs = 0L)
         Result.success(Unit)
     }
 
@@ -548,7 +600,7 @@ class LocalUserSchoolGateway(
         val updated = if (removeSet.isEmpty()) emptyList() else current.filterNot { it.id in removeSet }
         metaByStudentFlow.value = if (removeSet.isEmpty()) emptyMap() else metaByStudentFlow.value - removeSet
         studentsBySchoolFlow.value = studentsBySchoolFlow.value + (schoolId to updated)
-        persistAllLocked(schoolId, markInitialized = true)
+        enqueuePersistLocked(schoolId, markInitialized = true, debounceMs = 0L)
         Result.success(Unit)
     }
 
@@ -592,7 +644,7 @@ class LocalUserSchoolGateway(
         val sorted = merged.sortedWith(compareBy({ it.cls }, { it.roll }))
         metaByStudentFlow.value = nextMeta
         studentsBySchoolFlow.value = studentsBySchoolFlow.value + (schoolId to sorted)
-        persistAllLocked(schoolId, markInitialized = true)
+        enqueuePersistLocked(schoolId, markInitialized = true, debounceMs = 0L)
         Result.success(Unit)
     }
 

@@ -14,6 +14,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -21,6 +22,9 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -56,10 +60,8 @@ import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.People
 import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.AddCircleOutline
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Backup
-import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Dashboard
@@ -149,7 +151,6 @@ import com.kgps.result.cloud.attemptAutoSignIn
 import com.kgps.result.cloud.authStateFlow
 import com.kgps.result.cloud.onGoogleSignInClicked
 import com.kgps.result.cloud.signOutFromGoogle
-import com.kgps.result.ui.components.AddCustomClassDialog
 import com.kgps.result.ui.components.SummaryTableConfigCard
 import com.kgps.result.ui.screens.AdmitCardPdfScreen
 import com.kgps.result.ui.screens.AiAssistantScreen
@@ -1095,7 +1096,6 @@ fun ResultMakerWorkspace(
     val showPrimaryChrome = !isEditing && secondaryTitle == null
     val officeHubListState = rememberLazyListState()
     var rosterFabMenuExpanded by remember { mutableStateOf(false) }
-    var showRosterAddClassDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(section, isEditing) {
         if (section != NavSection.ROSTER || isEditing) {
@@ -1153,9 +1153,8 @@ fun ResultMakerWorkspace(
             },
             floatingActionButton = {
                 val canAddStudent = permissions.canManageStudents && permissions.effectiveClasses().isNotEmpty()
-                val canBasicImport = permissions.canManageStudents
-                val canAddClass = isAdmin
-                if (!isEditing && section == NavSection.ROSTER && (canAddStudent || canBasicImport || canAddClass)) {
+                val canBirthCertScan = permissions.canManageStudents
+                if (!isEditing && section == NavSection.ROSTER && (canAddStudent || canBirthCertScan)) {
                     val fabRotation by animateFloatAsState(
                         targetValue = if (rosterFabMenuExpanded) 45f else 0f,
                         animationSpec = tween(200),
@@ -1174,34 +1173,14 @@ fun ResultMakerWorkspace(
                                 horizontalAlignment = Alignment.End,
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                if (canAddClass) {
+                                if (canBirthCertScan) {
                                     RosterFabOptionItem(
-                                        label = "নতুন শ্রেণি",
-                                        icon = Icons.Rounded.AddCircleOutline,
-                                        testTag = "roster_fab_opt_new_class",
-                                        onClick = {
-                                            rosterFabMenuExpanded = false
-                                            showRosterAddClassDialog = true
-                                        }
-                                    )
-                                }
-                                if (canBasicImport) {
-                                    RosterFabOptionItem(
-                                        label = "জন্ম নিবন্ধন স্ক্যান",
+                                        label = "জন্ম নিবন্ধন",
                                         icon = Icons.Rounded.QrCodeScanner,
                                         testTag = "roster_fab_opt_birth_cert_scan",
                                         onClick = {
                                             rosterFabMenuExpanded = false
                                             vm.openBirthCertScanner()
-                                        }
-                                    )
-                                    RosterFabOptionItem(
-                                        label = "বেসিক ইমপোর্ট",
-                                        icon = Icons.Rounded.Badge,
-                                        testTag = "roster_fab_opt_basic_import",
-                                        onClick = {
-                                            rosterFabMenuExpanded = false
-                                            vm.openBasicStudentImport("")
                                         }
                                     )
                                 }
@@ -1337,25 +1316,39 @@ fun ResultMakerWorkspace(
                 Column(Modifier.weight(1f).fillMaxHeight()) {
                     Box(Modifier.weight(1f).fillMaxWidth()) {
                         val activeEdit = editingStudent
+                        var lastEditingStudent by remember { mutableStateOf(activeEdit) }
                         if (activeEdit != null) {
-                            StudentEditorScreen(
-                                initialStudent = activeEdit,
-                                settings = settings,
-                                permissions = permissions,
-                                syncMeta = syncMeta[activeEdit.id],
-                                draftingRemarkTerm = draftingTerm,
-                                isGeminiConfigured = isGeminiConfigured,
-                                onAddCustomField = vm::addCustomField,
-                                onUpsertStudent = vm::upsertStudent,
-                                onDeleteStudent = vm::deleteStudent,
-                                onBack = vm::closeEditor,
-                                onPreview = { saved -> vm.openStudio(saved.id) },
-                                onPdf = { s -> requestPdfWithOption(listOf(s), "${s.name.ifBlank { "student" }}.pdf") },
-                                onDraftRemark = vm::draftRemark,
-                                onShowMessage = vm::showMessage
+                            lastEditingStudent = activeEdit
+                        }
+
+                        val primarySections = remember {
+                            setOf(
+                                NavSection.DASHBOARD,
+                                NavSection.ROSTER,
+                                NavSection.SHEET,
+                                NavSection.OFFICE_HUB,
+                                NavSection.ASSISTANT
                             )
-                        } else {
-                            when (section) {
+                        }
+                        AnimatedContent(
+                            targetState = section,
+                            transitionSpec = {
+                                val enteringSecondary = initialState in primarySections && targetState !in primarySections
+                                val exitingSecondary = initialState !in primarySections && targetState in primarySections
+                                when {
+                                    enteringSecondary ->
+                                        (slideInHorizontally(tween(200)) { it / 10 } + fadeIn(tween(180)))
+                                            .togetherWith(fadeOut(tween(130)))
+                                    exitingSecondary ->
+                                        (slideInHorizontally(tween(180)) { -it / 12 } + fadeIn(tween(170)))
+                                            .togetherWith(slideOutHorizontally(tween(170)) { it / 10 } + fadeOut(tween(130)))
+                                    else ->
+                                        fadeIn(tween(160)).togetherWith(fadeOut(tween(120)))
+                                }
+                            },
+                            label = "workspace_section_transition"
+                        ) { targetSection ->
+                            when (targetSection) {
                                 NavSection.DASHBOARD -> DashboardScreen(
                                     students = students,
                                     settings = settings,
@@ -1419,7 +1412,7 @@ fun ResultMakerWorkspace(
                                     cls = cls,
                                     permissions = permissions,
                                     syncMeta = syncMeta,
-                                    hasOverlayFab = (permissions.canManageStudents || isAdmin),
+                                    hasOverlayFab = permissions.canManageStudents,
                                     onSelectClass = vm::selectClass,
                                     onOpenStudent = { vm.openEditor(it, NavSection.ROSTER) },
                                     onNewStudentInClass = { targetCls ->
@@ -1505,7 +1498,7 @@ fun ResultMakerWorkspace(
                                 NavSection.ADMIT_CARD,
                                 NavSection.TESTIMONIAL,
                                 NavSection.MONTHLY_RETURN -> WorkspaceSecondaryToolSection(
-                                    section = section,
+                                    section = targetSection,
                                     vm = vm,
                                     ctx = ctx,
                                     students = students,
@@ -1590,6 +1583,38 @@ fun ResultMakerWorkspace(
                             }
                         }
 
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = activeEdit != null,
+                            enter = slideInHorizontally(tween(210)) { it / 10 } + fadeIn(tween(180)),
+                            exit = slideOutHorizontally(tween(170)) { it / 10 } + fadeOut(tween(140)),
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            val editorStudent = activeEdit ?: lastEditingStudent
+                            if (editorStudent != null) {
+                                Surface(
+                                    color = SlateBg,
+                                    modifier = Modifier.fillMaxSize()
+                                ) {
+                                    StudentEditorScreen(
+                                        initialStudent = editorStudent,
+                                        settings = settings,
+                                        permissions = permissions,
+                                        syncMeta = syncMeta[editorStudent.id],
+                                        draftingRemarkTerm = draftingTerm,
+                                        isGeminiConfigured = isGeminiConfigured,
+                                        onAddCustomField = vm::addCustomField,
+                                        onUpsertStudent = vm::upsertStudent,
+                                        onDeleteStudent = vm::deleteStudent,
+                                        onBack = vm::closeEditor,
+                                        onPreview = { saved -> vm.openStudio(saved.id) },
+                                        onPdf = { s -> requestPdfWithOption(listOf(s), "${s.name.ifBlank { "student" }}.pdf") },
+                                        onDraftRemark = vm::draftRemark,
+                                        onShowMessage = vm::showMessage
+                                    )
+                                }
+                            }
+                        }
+
                         if (rosterFabMenuExpanded && !isEditing && section == NavSection.ROSTER) {
                             Box(
                                 modifier = Modifier
@@ -1604,16 +1629,6 @@ fun ResultMakerWorkspace(
                     }
                 }
             }
-        }
-
-        if (showRosterAddClassDialog) {
-            AddCustomClassDialog(
-                settings = settings,
-                onDismiss = { showRosterAddClassDialog = false },
-                onConfirm = { nameBn, shortBn, tier ->
-                    vm.addCustomClass(nameBn, shortBn, tier)
-                }
-            )
         }
 
         if (csvImportState.isOpen) {

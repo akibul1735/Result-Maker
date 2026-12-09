@@ -30,7 +30,7 @@ object StudentPhotoStore {
     private val _photoVersion = MutableStateFlow(0)
     val photoVersion: StateFlow<Int> = _photoVersion.asStateFlow()
 
-    private val memoryCache = object : LruCache<String, Bitmap>(64) {}
+    private val memoryCache = object : LruCache<String, Bitmap>(100) {}
 
     data class LocalPhotoSummary(
         val count: Int = 0,
@@ -103,6 +103,11 @@ object StudentPhotoStore {
             count = files.size,
             totalBytes = files.sumOf { it.length() }
         )
+    }
+
+    fun peekMemoryCache(studentId: String): Bitmap? {
+        if (studentId.isBlank()) return null
+        return memoryCache.get(studentId)?.takeIf { !it.isRecycled }
     }
 
     fun loadPhotoBitmap(ctx: Context, studentId: String): Bitmap? {

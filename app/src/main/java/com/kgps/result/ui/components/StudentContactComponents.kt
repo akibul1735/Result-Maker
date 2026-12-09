@@ -45,6 +45,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -390,9 +391,23 @@ fun StudentPhotoAvatar(
 ) {
     val context = LocalContext.current
     val photoVersion by StudentPhotoStore.photoVersion.collectAsStateWithLifecycle()
-    val bitmap = remember(studentId, photoVersion) {
-        StudentPhotoStore.loadPhotoBitmap(context, studentId)
+    val cachedBitmap = remember(studentId, photoVersion) {
+        StudentPhotoStore.peekMemoryCache(studentId)
     }
+    val bitmapState = produceState<Bitmap?>(
+        initialValue = cachedBitmap,
+        studentId,
+        photoVersion
+    ) {
+        if (cachedBitmap != null) {
+            value = cachedBitmap
+        } else {
+            value = withContext(Dispatchers.IO) {
+                StudentPhotoStore.loadPhotoBitmap(context, studentId)
+            }
+        }
+    }
+    val bitmap = bitmapState.value
     val initial = remember(studentName) {
         val clean = studentName.trim()
         if (clean.isEmpty()) "?" else clean.take(1)
@@ -437,9 +452,19 @@ fun StudentPhotoManagerDialog(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val photoVersion by StudentPhotoStore.photoVersion.collectAsStateWithLifecycle()
-    val currentBitmap = remember(studentId, photoVersion) {
-        StudentPhotoStore.loadPhotoBitmap(context, studentId)
+    val cachedBitmap = remember(studentId, photoVersion) {
+        StudentPhotoStore.peekMemoryCache(studentId)
     }
+    val currentBitmapState = produceState<Bitmap?>(
+        initialValue = cachedBitmap,
+        studentId,
+        photoVersion
+    ) {
+        value = cachedBitmap ?: withContext(Dispatchers.IO) {
+            StudentPhotoStore.loadPhotoBitmap(context, studentId)
+        }
+    }
+    val currentBitmap = currentBitmapState.value
 
     var showCameraDialog by remember { mutableStateOf(false) }
     var pendingCropBitmap by remember { mutableStateOf<Bitmap?>(null) }
