@@ -42,6 +42,7 @@ import com.kgps.result.ai.QueuedPageStatus
 import com.kgps.result.ai.QueuedScanPage
 import com.kgps.result.ai.ScanConstraintSolver
 import com.kgps.result.ai.ScannedSheetGroup
+import com.kgps.result.ai.ScannedSheetMergeHelper
 import com.kgps.result.ai.ScannedStudentRow
 import com.kgps.result.ai.SheetQrScanner
 import com.kgps.result.ai.SheetScanDetection
@@ -148,7 +149,9 @@ data class BirthCertScanModalState(
 )
 
 data class AiAssistantState(
-    val activeTab: Int = 0,
+    val activeTab: Int = 1,
+    val numeralStyle: BlankNumeralStyle = BlankNumeralStyle.BENGALI,
+    val onlyImportNewCells: Boolean = false,
     val modelMode: AiModelMode = AiModelMode.GENERAL,
     val contextStudentId: String? = null,
     val chatMessages: List<AiChatMessage> = listOf(
@@ -723,7 +726,18 @@ class ResultMakerViewModel(
 
     private var pendingUndoSnapshot: BatchCommitUndoSnapshot? = null
 
-    private val _aiState = MutableStateFlow(AiAssistantState())
+    private val aiScannerPrefs = appContext.getSharedPreferences("ai_scanner_prefs", Context.MODE_PRIVATE)
+
+    private val _aiState = MutableStateFlow(
+        AiAssistantState(
+            activeTab = 1,
+            numeralStyle = if (aiScannerPrefs.getString("scanner_numeral_style", null) == BlankNumeralStyle.ENGLISH.name) {
+                BlankNumeralStyle.ENGLISH
+            } else {
+                BlankNumeralStyle.BENGALI
+            }
+        )
+    )
     val aiState: StateFlow<AiAssistantState> = _aiState.asStateFlow()
 
     private val _savedCustomForms = MutableStateFlow(CustomFormLocalStore.loadRecords(appContext))
@@ -4139,6 +4153,15 @@ class ResultMakerViewModel(
         _aiState.update { it.copy(activeTab = tab.coerceIn(0, 1)) }
     }
 
+    fun setScannerNumeralStyle(style: BlankNumeralStyle) {
+        aiScannerPrefs.edit().putString("scanner_numeral_style", style.name).apply()
+        _aiState.update { it.copy(numeralStyle = style) }
+    }
+
+    fun setOnlyImportNewCells(enabled: Boolean) {
+        _aiState.update { it.copy(onlyImportNewCells = enabled) }
+    }
+
     fun openAiScanner() {
         _editingStudent.value = null
         _aiState.update { it.copy(activeTab = 1) }
@@ -6299,6 +6322,7 @@ class ResultMakerViewModel(
         val sheet = stateSnapshot.classSheetResult ?: return
         val school = activeSchool.value ?: return
         if (stateSnapshot.savingClassSheet) return
+        val onlyNewCells = stateSnapshot.onlyImportNewCells
         val targetGroupKey = stateSnapshot.activeGroupKey
         val targetGroupPageIds = targetGroupKey?.let { gk ->
             stateSnapshot.scannedGroups.find { it.groupKey == gk }?.pageIds?.toSet()
@@ -6452,11 +6476,11 @@ class ResultMakerViewModel(
                 if (alsoSyncToResultCard && sheet.sheetKind == ClassSheetKind.MONTHLY_ATTENDANCE && matched != null && matchedIdx >= 0 && perm.canEditAttendance) {
                     val nextX = matched.x.toMutableMap()
                     var mod = false
-                    if (computedTotal != null) {
+                    if (computedTotal != null && (!onlyNewCells || nextX["PRES_$term"].isNullOrBlank())) {
                         nextX["PRES_$term"] = computedTotal.toString()
                         mod = true
                     }
-                    if (activeMonthWorkingDaysSum != null) {
+                    if (activeMonthWorkingDaysSum != null && (!onlyNewCells || nextX["DAYS_$term"].isNullOrBlank())) {
                         nextX["DAYS_$term"] = activeMonthWorkingDaysSum.toString()
                         mod = true
                     }
@@ -6474,7 +6498,7 @@ class ResultMakerViewModel(
                     }
                 }
 
-                val effectiveName = if (matched != null && matched.name.isNotBlank() && !row.useScannedNameForExisting) {
+                val effectiveName = if (matched != null && matched.name.isNotBlank() && (onlyNewCells || !row.useScannedNameForExisting)) {
                     matched.name
                 } else {
                     row.name.trim().ifBlank { matched?.name.orEmpty() }
@@ -6494,7 +6518,7 @@ class ResultMakerViewModel(
             val recordTitle = sheet.sheetTitle.ifBlank {
                 if (sheet.sheetKind == ClassSheetKind.MONTHLY_ATTENDANCE) "মাসিক উপস্থিতি" else "কাস্টম ফর্ম"
             }
-            val record = SavedCustomFormRecord(
+            val rawRecord = SavedCustomFormRecord(
                 id = "${cls}_${effectiveTerm}_${sheet.sheetKind.name}_${System.currentTimeMillis()}",
                 cls = cls,
                 term = effectiveTerm,
@@ -6505,6 +6529,23 @@ class ResultMakerViewModel(
                 rows = savedRows,
                 syncedToResultCardAtMs = if (alsoSyncToResultCard && syncedStudentCount > 0) System.currentTimeMillis() else null
             )
+            val existingFormRecord = if (onlyNewCells) {
+                _savedCustomForms.value.firstOrNull {
+                    it.cls == cls && it.term == effectiveTerm && it.sheetKindName == sheet.sheetKind.name
+                }
+            } else null
+            val mergedCustomResult = if (onlyNewCells && existingFormRecord != null) {
+                ScannedSheetMergeHelper.mergeCustomFormRecordEmptyCellsOnly(existingFormRecord, rawRecord)
+            } else null
+            if (onlyNewCells && mergedCustomResult != null &&
+                mergedCustomResult.newlyFilledCells == 0 &&
+                mergedCustomResult.addedRows == 0 &&
+                syncedStudentCount == 0
+            ) {
+                showMessage("নতুন কোনো ফাঁকা ঘর পাওয়া যায়নি (সব তথ্য আগেই সংরক্ষিত আছে)")
+                return
+            }
+            val record = mergedCustomResult?.record ?: rawRecord
 
             _savedCustomForms.value = CustomFormLocalStore.upsertRecord(appContext, record)
 
@@ -6576,9 +6617,6 @@ class ResultMakerViewModel(
         var updatedCount = 0
         var skippedNoPerm = 0
 
-        val saveContinuous = sheet.scope != ClassSheetImportScope.WR_ONLY
-        val saveWritten = sheet.scope != ClassSheetImportScope.CONT_ONLY
-
         selectedRows.forEach { row ->
             val roll = fromBn(row.rollText.trim()).toIntOrNull() ?: return@forEach
             val pos = out.indexOfFirst { it.cls == cls && it.roll == roll }
@@ -6587,159 +6625,22 @@ class ResultMakerViewModel(
                 return@forEach
             }
             val base = if (pos >= 0) out[pos] else createEmptyStudent(cls, roll)
-            val nextM = base.m.toMutableMap()
-            val nextX = base.x.toMutableMap()
-            val subDef = subjectsFor(cls, RELIGIONS.first()).find { it.key == subKey }
-            val compKeys = subDef?.comps?.map { it.key } ?: emptyList()
-            val hasWritten = (subDef?.written ?: 0) > 0
-            val isArt = compKeys == listOf("TOTAL") && !hasWritten
-
-            when (sheet.sheetKind) {
-                ClassSheetKind.ATTENDANCE_TRAITS -> {
-                    (1..3).forEach { t ->
-                        val rowDays = row.traitValues["DAYS_$t"]?.trim().orEmpty().let { fromBn(it).filter { c -> c.isDigit() } }
-                        val rowPres = row.traitValues["PRES_$t"]?.trim().orEmpty().let { fromBn(it).filter { c -> c.isDigit() } }
-                        val rowAct = row.traitValues["ACT_$t"]?.trim().orEmpty().let { ScanConstraintSolver.normalizeTraitCode(it) }
-                        val rowDisc = row.traitValues["DISC_$t"]?.trim().orEmpty().let { ScanConstraintSolver.normalizeTraitCode(it) }
-                        val rowCond = row.traitValues["COND_$t"]?.trim().orEmpty().let { ScanConstraintSolver.normalizeTraitCode(it) }
-                        val rowRem = row.traitValues["REM_$t"]?.trim().orEmpty()
-                        val sharedDays = sheet.sharedWorkingDaysByTerm[t]?.trim().orEmpty().let { fromBn(it).filter { c -> c.isDigit() } }
-
-                        val hasTermActivity = rowDays.isNotEmpty() || rowPres.isNotEmpty() ||
-                            rowAct.isNotEmpty() || rowDisc.isNotEmpty() || rowCond.isNotEmpty() || rowRem.isNotEmpty()
-
-                        if (rowDays.isNotEmpty()) {
-                            nextX["DAYS_$t"] = rowDays
-                        } else if (hasTermActivity && sharedDays.isNotEmpty()) {
-                            nextX["DAYS_$t"] = sharedDays
-                        }
-                        if (rowPres.isNotEmpty()) nextX["PRES_$t"] = rowPres
-                        if (rowAct.isNotEmpty()) nextX["ACT_$t"] = rowAct
-                        if (rowDisc.isNotEmpty()) nextX["DISC_$t"] = rowDisc
-                        if (rowCond.isNotEmpty()) nextX["COND_$t"] = rowCond
-                        if (rowRem.isNotEmpty()) nextX["REM_$t"] = rowRem
-                    }
-                    if (row.remark.isNotBlank() && row.traitValues["REM_$term"].isNullOrBlank()) {
-                        nextX["REM_$term"] = row.remark.trim()
-                    }
-                }
-
-                ClassSheetKind.THREE_TERM_MARKS -> {
-                    (1..3).forEach { t ->
-                        val rawCont = row.marksText["T${t}_CONT"]?.trim().orEmpty()
-                        val rawWr = row.marksText["T${t}_WR"]?.trim().orEmpty()
-                        val rawTot = row.marksText["T${t}_TOTAL"]?.trim().orEmpty()
-                        if (rawCont.isEmpty() && rawWr.isEmpty() && rawTot.isEmpty()) return@forEach
-
-                        if (isArt) {
-                            fromBn(rawTot).toDoubleOrNull()?.let { d ->
-                                nextM[mk(subKey, t, "TOTAL")] = d
-                            }
-                        } else if (!hasWritten) {
-                            compKeys.forEach { nextM.remove(mk(subKey, t, it)) }
-                            val chosen = rawCont.ifEmpty { rawTot }
-                            fromBn(chosen).toDoubleOrNull()?.let { d ->
-                                nextM[mk(subKey, t, "CONT")] = d
-                                nextM.remove(mk(subKey, t, "TOTAL"))
-                            }
-                        } else if (rawCont.isNotEmpty() || rawWr.isNotEmpty()) {
-                            if (rawCont.isNotEmpty()) {
-                                compKeys.forEach { nextM.remove(mk(subKey, t, it)) }
-                                fromBn(rawCont).toDoubleOrNull()?.let { d -> nextM[mk(subKey, t, "CONT")] = d }
-                            }
-                            if (rawWr.isNotEmpty()) {
-                                fromBn(rawWr).toDoubleOrNull()?.let { d -> nextM[mk(subKey, t, "WR")] = d }
-                            }
-                            nextM.remove(mk(subKey, t, "TOTAL"))
-                        } else if (rawTot.isNotEmpty()) {
-                            compKeys.forEach { nextM.remove(mk(subKey, t, it)) }
-                            nextM.remove(mk(subKey, t, "CONT"))
-                            nextM.remove(mk(subKey, t, "WR"))
-                            fromBn(rawTot).toDoubleOrNull()?.let { d -> nextM[mk(subKey, t, "TOTAL")] = d }
-                        }
-                    }
-                    if (row.remark.isNotBlank() && perm.canEditAttendance) {
-                        nextX["REM_$term"] = row.remark.trim()
-                    }
-                }
-
-                ClassSheetKind.MONTHLY_ATTENDANCE, ClassSheetKind.CUSTOM_FORM -> Unit
-                ClassSheetKind.SINGLE_TERM_MARKS -> {
-                    val hasBreakdown = compKeys.any { !row.marksText[it]?.trim().isNullOrEmpty() }
-                    val isGrandTotalOnly = !isArt &&
-                        !hasBreakdown &&
-                        row.sheetContinuousTotal?.trim().isNullOrEmpty() &&
-                        row.marksText["WR"]?.trim().isNullOrEmpty() &&
-                        !row.sheetGrandTotal?.trim().isNullOrEmpty() &&
-                        sheet.scope == ClassSheetImportScope.BOTH
-
-                    if (isGrandTotalOnly) {
-                        compKeys.forEach { nextM.remove(mk(subKey, term, it)) }
-                        nextM.remove(mk(subKey, term, "CONT"))
-                        nextM.remove(mk(subKey, term, "WR"))
-                        fromBn(row.sheetGrandTotal!!.trim()).toDoubleOrNull()?.let { d ->
-                            nextM[mk(subKey, term, "TOTAL")] = d
-                        }
-                    } else {
-                        if (saveContinuous) {
-                            if (isArt) {
-                                val totalRaw = row.marksText["TOTAL"]?.trim().takeIf { !it.isNullOrEmpty() }
-                                    ?: row.sheetGrandTotal?.trim().orEmpty()
-                                val fullKey = mk(subKey, term, "TOTAL")
-                                if (totalRaw.isEmpty()) nextM.remove(fullKey)
-                                else fromBn(totalRaw).toDoubleOrNull()?.let { nextM[fullKey] = it }
-                            } else if (hasBreakdown) {
-                                nextM.remove(mk(subKey, term, "CONT"))
-                                nextM.remove(mk(subKey, term, "TOTAL"))
-                                compKeys.forEach { compKey ->
-                                    val raw = row.marksText[compKey]?.trim().orEmpty()
-                                    val fullKey = mk(subKey, term, compKey)
-                                    if (raw.isEmpty()) {
-                                        nextM.remove(fullKey)
-                                    } else {
-                                        fromBn(raw).toDoubleOrNull()?.let { d -> nextM[fullKey] = d }
-                                    }
-                                }
-                            } else {
-                                // রেজাল্ট কার্ড / শুধু ধারাবাহিক মোট মোড
-                                compKeys.forEach { nextM.remove(mk(subKey, term, it)) }
-                                nextM.remove(mk(subKey, term, "TOTAL"))
-                                val rawCont = row.sheetContinuousTotal?.trim().takeIf { !it.isNullOrEmpty() }
-                                    ?: if (!hasWritten) row.sheetGrandTotal?.trim().orEmpty() else ""
-                                val contKey = mk(subKey, term, "CONT")
-                                if (rawCont.isEmpty()) {
-                                    nextM.remove(contKey)
-                                } else {
-                                    fromBn(rawCont).toDoubleOrNull()?.let { d -> nextM[contKey] = d }
-                                }
-                            }
-                        }
-
-                        if (hasWritten && saveWritten) {
-                            nextM.remove(mk(subKey, term, "TOTAL"))
-                            val rawWr = row.marksText["WR"]?.trim().orEmpty()
-                            val wrKey = mk(subKey, term, "WR")
-                            if (rawWr.isEmpty()) {
-                                nextM.remove(wrKey)
-                            } else {
-                                fromBn(rawWr).toDoubleOrNull()?.let { d -> nextM[wrKey] = d }
-                            }
-                        }
-                    }
-
-                    if (row.remark.isNotBlank() && perm.canEditAttendance) {
-                        nextX["REM_$term"] = row.remark.trim()
-                    }
-                }
+            val mergeResult = ScannedSheetMergeHelper.applyScannedRowToStudent(
+                base = base,
+                isExistingStudent = pos >= 0,
+                row = row,
+                sheet = sheet,
+                cls = cls,
+                term = term,
+                subKey = subKey,
+                canManageStudents = perm.canManageStudents,
+                canEditAttendance = perm.canEditAttendance,
+                onlyFillEmptyCells = onlyNewCells
+            )
+            if (pos >= 0 && onlyNewCells && !mergeResult.changed) {
+                return@forEach
             }
-
-            val cleanScannedName = row.name.trim()
-            val shouldKeepDbName = pos >= 0 && base.name.isNotBlank() && !row.useScannedNameForExisting
-            val candidate = if (!shouldKeepDbName && perm.canManageStudents && cleanScannedName.isNotBlank()) {
-                base.copy(name = cleanScannedName, m = nextM, x = nextX)
-            } else {
-                base.copy(m = nextM, x = nextX)
-            }
+            val candidate = mergeResult.candidate
             val safe = if (school.isAdmin(currentUserId)) {
                 StudentAuditHelper.stampForSave(
                     candidate = candidate,
@@ -6764,8 +6665,11 @@ class ResultMakerViewModel(
         val changedList = out.filter { s -> existingById[s.id] != s }
         if (changedList.isEmpty()) {
             showMessage(
-                if (skippedNoPerm > 0) "নতুন শিক্ষার্থী যোগ করার অনুমতি নেই (শুধু তালিকার শিক্ষার্থীদের তথ্য আপডেট হবে)"
-                else "কোনো পরিবর্তিত ডেটা পাওয়া যায়নি"
+                when {
+                    skippedNoPerm > 0 -> "নতুন শিক্ষার্থী যোগ করার অনুমতি নেই (শুধু তালিকার শিক্ষার্থীদের তথ্য আপডেট হবে)"
+                    onlyNewCells -> "নতুন কোনো ফাঁকা ঘর পাওয়া যায়নি (সব তথ্য আগেই সংরক্ষিত আছে)"
+                    else -> "কোনো পরিবর্তিত ডেটা পাওয়া যায়নি"
+                }
             )
             return
         }

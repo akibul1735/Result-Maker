@@ -55,6 +55,7 @@ import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.DocumentScanner
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RotateRight
@@ -124,9 +125,11 @@ import androidx.compose.ui.zIndex
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.kgps.result.AiAssistantState
+import com.kgps.result.BlankNumeralStyle
 import com.kgps.result.BlankSheetCatalog
 import com.kgps.result.RELIGIONS
 import com.kgps.result.Repo
+import com.kgps.result.SavedCustomFormRecord
 import com.kgps.result.Student
 import androidx.compose.material.icons.rounded.CenterFocusStrong
 import androidx.compose.material.icons.rounded.CloudDownload
@@ -139,9 +142,11 @@ import com.kgps.result.ui.components.CameraCaptureMode
 import com.kgps.result.ui.components.CompactEditModeButton
 import com.kgps.result.ui.components.CompactFocusReviewBanner
 import com.kgps.result.ui.components.CompactGridCell
+import com.kgps.result.ui.components.CompactGridHeaderColumn
 import com.kgps.result.ui.components.CompactMetricFilterChip
 import com.kgps.result.ui.components.CompactSaveImpactBar
 import com.kgps.result.ui.components.CompactSmartSuggestionPill
+import com.kgps.result.ui.components.CompactStructuredGridHeader
 import com.kgps.result.ui.components.CompactStructuredGridRow
 import com.kgps.result.ui.components.CompactViewModeSwitch
 import com.kgps.result.ui.components.CompactWorkingDaysStrip
@@ -170,6 +175,7 @@ import com.kgps.result.ai.MultiPageScanQueue
 import com.kgps.result.ai.NormalizedCropQuad
 import com.kgps.result.ai.RowValidationReport
 import com.kgps.result.ai.ScannedSheetGroup
+import com.kgps.result.ai.ScannedSheetMergeHelper
 import com.kgps.result.ai.ScannedStudentRow
 import com.kgps.result.ai.VisionFilterMode
 import com.kgps.result.ai.VisionImageOptimizer
@@ -208,6 +214,7 @@ import com.kgps.result.ui.theme.appFilterChipColors
 fun AiAssistantScreen(
     state: AiAssistantState,
     students: List<Student>,
+    savedCustomForms: List<SavedCustomFormRecord> = emptyList(),
     selectedClass: Int,
     permissions: TeacherPermissions,
     isGeminiConfigured: Boolean,
@@ -229,6 +236,8 @@ fun AiAssistantScreen(
     onRemoveCustomModel: (String) -> Unit = {},
     onOpenAiSettings: () -> Unit,
     onSetActiveTab: (Int) -> Unit,
+    onSetNumeralStyle: (BlankNumeralStyle) -> Unit = {},
+    onSetOnlyImportNewCells: (Boolean) -> Unit = {},
     onSetModelMode: (AiModelMode) -> Unit,
     onSetContextStudent: (String?) -> Unit,
     onClearChat: () -> Unit,
@@ -473,155 +482,111 @@ fun AiAssistantScreen(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Column(Modifier.widthIn(max = 920.dp).fillMaxSize()) {
-            // Compact Top Header: Model Selector Bar + Segmented Tabs
+            // Compact Top Header: Single API Key Button (left) + Numeral Toggle (right) + Segmented Tabs
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 8.dp, vertical = 3.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                verticalArrangement = Arrangement.spacedBy(5.dp)
             ) {
-                if (!isGeminiConfigured || orderedModels.isEmpty()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    val apiOk = isGeminiConfigured && orderedModels.isNotEmpty()
+                    val apiBg = if (apiOk) TealSoft else AmberBg
+                    val apiBorder = if (apiOk) TealPrimary.copy(alpha = 0.35f) else AmberBorder
+                    val apiTextColor = if (apiOk) TealDark else AmberNotice
                     Surface(
-                        color = AmberBg,
-                        border = BorderStroke(1.dp, AmberBorder),
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Icon(
-                                Icons.Rounded.Info,
-                                contentDescription = "সতর্কীকরণ",
-                                tint = AmberNotice,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Text(
-                                text = if (!isGeminiConfigured) {
-                                    "API Key নেই · সেটিংস থেকে কী ও লাইভ মডেল সেট করুন"
-                                } else {
-                                    "কোনো মডেল নির্বাচিত নেই · লাইভ তালিকা থেকে ৩টি বাছুন"
-                                },
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = AmberNotice,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Surface(
-                                color = Color.White,
-                                border = BorderStroke(1.dp, AmberBorder),
-                                shape = RoundedCornerShape(6.dp),
-                                modifier = Modifier
-                                    .clickable { showModelPicker = true }
-                                    .testTag("ai_change_model_btn")
-                            ) {
-                                Row(
-                                    Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text("মডেল", fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, color = AmberNotice)
-                                    Icon(Icons.Rounded.ArrowDropDown, contentDescription = null, tint = AmberNotice, modifier = Modifier.size(14.dp))
-                                }
-                            }
-                            if (!isGeminiConfigured) {
-                                Surface(
-                                    color = AmberNotice,
-                                    shape = RoundedCornerShape(6.dp),
-                                    modifier = Modifier
-                                        .clickable { onOpenAiSettings() }
-                                        .testTag("ai_open_settings_btn")
-                                ) {
-                                    Text(
-                                        "কী দিন",
-                                        fontSize = 10.5.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color.White,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                } else {
-                    Surface(
-                        color = TealSoft,
-                        border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.25f)),
-                        shape = RoundedCornerShape(8.dp),
+                        color = apiBg,
+                        border = BorderStroke(1.dp, apiBorder),
+                        shape = RoundedCornerShape(9.dp),
                         modifier = Modifier
-                            .fillMaxWidth()
                             .clickable { showModelPicker = true }
                             .testTag("ai_change_model_btn")
                     ) {
                         Row(
-                            Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
                             Icon(
-                                Icons.Rounded.AutoAwesome,
-                                contentDescription = null,
-                                tint = TealPrimary,
-                                modifier = Modifier.size(14.dp)
+                                imageVector = Icons.Rounded.Key,
+                                contentDescription = "API Key ও মডেল বিবরণ",
+                                tint = apiTextColor,
+                                modifier = Modifier.size(15.dp)
                             )
-                            val primaryId = orderedModels.first()
-                            val primarySnap = modelUsageById[primaryId]
-                            val effRpm = primarySnap?.effectiveRpmLimit ?: GeminiQuotaTracker.defaultRpmLimitForModel(primaryId)
-                            val rpmUsed = primarySnap?.rpmUsedLastMinute ?: 0
-                            val dailyReq = primarySnap?.dailyRequests ?: 0
-                            val lastTok = primarySnap?.lastTotalTokens ?: 0
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                                Text(
-                                    text = "১ম: $primaryId · ক্রম ${bn(orderedModels.size.toString())}/৩",
-                                    fontSize = 11.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = TealDark,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                            Text(
+                                text = when {
+                                    !isGeminiConfigured -> "API Key দিন"
+                                    orderedModels.isEmpty() -> "API Key · মডেল দিন"
+                                    else -> "API Key"
+                                },
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = apiTextColor,
+                                maxLines = 1
+                            )
+                            if (apiOk) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .clip(CircleShape)
+                                        .background(EmeraldGrade)
                                 )
-                                val meterLine = buildString {
-                                    append("মি. সীমা ${bn(rpmUsed.toString())}/${bn(effRpm.toString())}")
-                                    if (dailyReq > 0) append(" · আজ ${bn(dailyReq.toString())}")
-                                    if (lastTok > 0) {
-                                        val tokStr = if (lastTok >= 1000) {
-                                            "${bn(String.format("%.1f", lastTok / 1000.0))}K"
-                                        } else bn(lastTok.toString())
-                                        append(" · শেষ $tokStr টোকেন")
-                                    }
-                                }
+                            }
+                            Icon(
+                                imageVector = Icons.Rounded.ArrowDropDown,
+                                contentDescription = null,
+                                tint = apiTextColor,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+
+                    // Bangla / English numeral setting toggle at the top
+                    Surface(
+                        color = SlateSurfaceVariant,
+                        border = BorderStroke(1.dp, SlateOutline),
+                        shape = RoundedCornerShape(9.dp),
+                        modifier = Modifier.testTag("ai_numeral_style_toggle")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            val isBn = state.numeralStyle == BlankNumeralStyle.BENGALI
+                            Surface(
+                                color = if (isBn) TealPrimary else Color.Transparent,
+                                shape = RoundedCornerShape(7.dp),
+                                modifier = Modifier
+                                    .clickable { onSetNumeralStyle(BlankNumeralStyle.BENGALI) }
+                                    .testTag("ai_numeral_bengali_btn")
+                            ) {
                                 Text(
-                                    text = meterLine,
-                                    fontSize = 9.5.sp,
-                                    color = if (rpmUsed >= effRpm) AmberNotice else SlateMuted,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    text = "বাংলা ১২৩",
+                                    fontSize = 11.5.sp,
+                                    fontWeight = if (isBn) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (isBn) Color.White else SlateText,
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
                                 )
                             }
                             Surface(
-                                color = TealContainer,
-                                shape = RoundedCornerShape(6.dp)
+                                color = if (!isBn) TealPrimary else Color.Transparent,
+                                shape = RoundedCornerShape(7.dp),
+                                modifier = Modifier
+                                    .clickable { onSetNumeralStyle(BlankNumeralStyle.ENGLISH) }
+                                    .testTag("ai_numeral_english_btn")
                             ) {
-                                Row(
-                                    Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
-                                ) {
-                                    Text(
-                                        "সাজান",
-                                        fontSize = 10.5.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = TealDark
-                                    )
-                                    Icon(
-                                        Icons.Rounded.ArrowDropDown,
-                                        contentDescription = "মডেল পরিবর্তন",
-                                        tint = TealDark,
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                }
+                                Text(
+                                    text = "123",
+                                    fontSize = 11.5.sp,
+                                    fontWeight = if (!isBn) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (!isBn) Color.White else SlateText,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                )
                             }
                         }
                     }
@@ -1236,8 +1201,12 @@ fun AiAssistantScreen(
                         ClassSheetPreviewSection(
                             sheet = sheet,
                             existingStudents = students,
+                            savedCustomForms = savedCustomForms,
                             permissions = permissions,
                             saving = state.savingClassSheet,
+                            numeralStyle = state.numeralStyle,
+                            onlyImportNewCells = state.onlyImportNewCells,
+                            onToggleOnlyImportNewCells = onSetOnlyImportNewCells,
                             showOnlyIssues = showOnlyIssues,
                             alsoSyncToResultCard = alsoSyncToResultCard,
                             onToggleAlsoSyncToResultCard = { alsoSyncToResultCard = it },
@@ -1697,272 +1666,445 @@ private fun AiModelPickerDialog(
         }
     }
 
-    AlertDialog(
+    Dialog(
         onDismissRequest = onDismiss,
-        title = {
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text("Gemini মডেল নির্বাচন ও ক্রম", fontWeight = FontWeight.Bold, fontSize = 15.5.sp)
-                    Text(
-                        text = if (orderedModels.isEmpty()) {
-                            "কোনো মডেল নির্বাচিত নেই"
-                        } else {
-                            "১ম: ${orderedModels.first()} · মোট ${bn(orderedModels.size.toString())}/৩"
-                        },
-                        fontSize = 11.sp,
-                        color = if (orderedModels.isEmpty()) AmberNotice else TealPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                if (isGeminiConfigured) {
-                    IconButton(
-                        onClick = onRefreshModels,
-                        enabled = !refreshingModels,
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("ai_picker_refresh_btn")
-                    ) {
-                        if (refreshingModels) {
-                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                        } else {
-                            Icon(Icons.Rounded.Refresh, contentDescription = "মডেল তালিকা রিফ্রেশ", tint = TealPrimary, modifier = Modifier.size(20.dp))
-                        }
-                    }
-                }
-            }
-        },
-        text = {
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            color = MaterialTheme.colorScheme.surface,
+            shape = RoundedCornerShape(16.dp),
+            tonalElevation = 6.dp,
+            border = BorderStroke(1.dp, SlateOutline),
+            modifier = Modifier
+                .fillMaxWidth(0.95f)
+                .widthIn(max = 680.dp)
+                .heightIn(max = 680.dp)
+                .testTag("ai_model_picker_dialog")
+        ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 440.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                if (!isGeminiConfigured) {
-                    Surface(
-                        color = AmberBg,
-                        border = BorderStroke(1.dp, AmberBorder),
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
+                // Dialog Title Header
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(Modifier.weight(1f)) {
                         Text(
-                            text = "লাইভ মডেল আনতে আগে সেটিংস থেকে আপনার Gemini API Key দিন।",
-                            fontSize = 11.5.sp,
-                            color = AmberNotice,
-                            modifier = Modifier.padding(9.dp)
+                            text = "API Key, ব্যবহার ও মডেল তালিকা",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 16.sp,
+                            color = SlateText
                         )
-                    }
-                } else {
-                    Button(
-                        onClick = onRefreshModels,
-                        enabled = !refreshingModels,
-                        shape = RoundedCornerShape(9.dp),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .testTag("ai_picker_fetch_live_btn")
-                    ) {
-                        if (refreshingModels) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(15.dp),
-                                strokeWidth = 2.dp,
-                                color = MaterialTheme.colorScheme.onPrimary
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text("লাইভ মডেল আনা হচ্ছে...", fontSize = 12.sp)
-                        } else {
-                            Icon(Icons.Rounded.CloudDownload, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                text = if (availableModels.isEmpty()) "API থেকে লাইভ মডেল আনুন" else "লাইভ মডেল তালিকা রিফ্রেশ করুন",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                    }
-                }
-
-                if (!modelsError.isNullOrBlank()) {
-                    Text(modelsError, fontSize = 11.sp, color = RoseDanger)
-                }
-
-                OrderedThreeModelsCard(
-                    orderedModels = orderedModels,
-                    availableModels = availableModels,
-                    customModels = customModels,
-                    onSetModelSlot = onSetOrderedModelSlot,
-                    onMoveModelSlot = onMoveOrderedModelSlot,
-                    onRequestFetchLiveModels = if (isGeminiConfigured) onRefreshModels else null,
-                    modelUsageById = modelUsageById,
-                    onSetModelRpmLimit = onSetModelRpmLimit
-                )
-
-                ScanDelaySelectorCard(
-                    scanDelaySec = scanDelaySec,
-                    onSelectScanDelaySec = onSetScanDelaySec
-                )
-
-                if (availableModels.isNotEmpty()) {
-                    HorizontalDivider(color = SlateOutline)
-                    Text(
-                        text = "API থেকে পাওয়া মডেল (${bn(availableModels.size.toString())}টি)",
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 12.sp,
-                        color = SlateText
-                    )
-                    if (availableModels.size > 5) {
-                        OutlinedTextField(
-                            value = searchQuery,
-                            onValueChange = { searchQuery = it },
-                            placeholder = { Text("মডেল খুঁজুন...", fontSize = 11.5.sp) },
-                            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                            trailingIcon = {
-                                if (searchQuery.isNotEmpty()) {
-                                    IconButton(onClick = { searchQuery = "" }) {
-                                        Icon(Icons.Rounded.Close, contentDescription = "খোঁজ মুছুন", modifier = Modifier.size(15.dp))
-                                    }
-                                }
+                        Text(
+                            text = if (orderedModels.isEmpty()) {
+                                "কোনো মডেল নির্বাচিত নেই"
+                            } else {
+                                "১ম: ${orderedModels.first()} · মোট ${bn(orderedModels.size.toString())}/৩"
                             },
-                            singleLine = true,
-                            textStyle = TextStyle(fontSize = 12.sp),
-                            modifier = Modifier.fillMaxWidth()
+                            fontSize = 12.sp,
+                            color = if (orderedModels.isEmpty()) AmberNotice else TealPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        verticalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        filteredLiveModels.take(24).forEach { item ->
-                            val rankIdx = orderedModels.indexOf(item.id)
-                            val selected = rankIdx >= 0
-                            val isNew = item.id in newModelIds
-                            FilterChip(
-                                selected = selected,
-                                onClick = { onToggleOrderedModel(item.id) },
-                                colors = appFilterChipColors(),
-                                border = appFilterChipBorder(selected),
-                                label = {
-                                    val prefix = when {
-                                        selected -> "#${bn((rankIdx + 1).toString())} · "
-                                        isNew -> "নতুন · "
-                                        else -> ""
-                                    }
-                                    Text(
-                                        text = "$prefix${item.id}",
-                                        fontSize = 10.5.sp,
-                                        fontWeight = if (selected || isNew) FontWeight.Bold else FontWeight.Normal
-                                    )
-                                }
-                            )
+                    if (isGeminiConfigured) {
+                        IconButton(
+                            onClick = onRefreshModels,
+                            enabled = !refreshingModels,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("ai_picker_refresh_btn")
+                        ) {
+                            if (refreshingModels) {
+                                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                            } else {
+                                Icon(Icons.Rounded.Refresh, contentDescription = "মডেল তালিকা রিফ্রেশ", tint = TealPrimary, modifier = Modifier.size(21.dp))
+                            }
                         }
+                    }
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.minimumInteractiveComponentSize()
+                    ) {
+                        Icon(Icons.Rounded.Close, contentDescription = "বন্ধ করুন", tint = SlateMuted)
                     }
                 }
 
-                if (customModels.isNotEmpty()) {
-                    HorizontalDivider(color = SlateOutline)
-                    Text("কাস্টম মডেল", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = SlateText)
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        verticalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        customModels.forEach { customId ->
-                            val rankIdx = orderedModels.indexOf(customId)
-                            val selected = rankIdx >= 0
-                            FilterChip(
-                                selected = selected,
-                                onClick = { onToggleOrderedModel(customId) },
-                                colors = appFilterChipColors(),
-                                border = appFilterChipBorder(selected),
-                                label = {
-                                    Text(
-                                        text = if (selected) "#${bn((rankIdx + 1).toString())} · $customId" else customId,
-                                        fontSize = 10.5.sp
-                                    )
-                                },
-                                trailingIcon = {
-                                    Icon(
-                                        Icons.Rounded.Close,
-                                        contentDescription = "$customId সরান",
-                                        modifier = Modifier
-                                            .size(15.dp)
-                                            .clickable { onRemoveCustomModel(customId) }
-                                    )
-                                }
-                            )
-                        }
-                    }
-                }
+                HorizontalDivider(color = SlateOutline)
 
-                Surface(
-                    color = SlateBg,
-                    border = BorderStroke(1.dp, SlateOutline.copy(alpha = 0.7f)),
-                    shape = RoundedCornerShape(8.dp),
+                // Scrollable Body
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { showCustomInput = !showCustomInput }
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                    // API Key & Live Usage Details Card
+                    val primaryId = orderedModels.firstOrNull()
+                    val primarySnap = primaryId?.let { modelUsageById[it] }
+                    val effRpm = primaryId?.let {
+                        primarySnap?.effectiveRpmLimit ?: GeminiQuotaTracker.defaultRpmLimitForModel(it)
+                    } ?: 0
+                    val rpmUsed = primarySnap?.rpmUsedLastMinute ?: 0
+                    val dailyReq = primarySnap?.dailyRequests ?: 0
+                    val lastTok = primarySnap?.lastTotalTokens ?: 0
+
+                    Surface(
+                        color = if (isGeminiConfigured && primaryId != null) TealSoft else AmberBg,
+                        border = BorderStroke(
+                            1.dp,
+                            if (isGeminiConfigured && primaryId != null) TealPrimary.copy(alpha = 0.3f) else AmberBorder
+                        ),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("ম্যানুয়াল কাস্টম মডেল আইডি (ঐচ্ছিক)", fontSize = 11.sp, color = SlateMuted)
-                        Icon(
-                            imageVector = if (showCustomInput) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                            contentDescription = if (showCustomInput) "বন্ধ করুন" else "খুলুন",
-                            tint = SlateMuted,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                }
-                if (showCustomInput) {
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        OutlinedTextField(
-                            value = customInput,
-                            onValueChange = { customInput = it },
-                            placeholder = { Text("মডেল আইডি লিখুন", fontSize = 11.5.sp) },
-                            singleLine = true,
-                            textStyle = TextStyle(fontSize = 12.sp),
-                            modifier = Modifier.weight(1f).testTag("ai_picker_custom_input")
-                        )
-                        Button(
-                            onClick = {
-                                onAddCustomModel(customInput)
-                                customInput = ""
-                            },
-                            enabled = customInput.trim().removePrefix("models/").trim().isNotBlank(),
-                            shape = RoundedCornerShape(8.dp),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
-                            modifier = Modifier.testTag("ai_picker_apply_custom_btn")
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Text("যোগ", fontSize = 11.5.sp)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (isGeminiConfigured) Icons.Rounded.AutoAwesome else Icons.Rounded.Info,
+                                    contentDescription = null,
+                                    tint = if (isGeminiConfigured) TealPrimary else AmberNotice,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        text = if (isGeminiConfigured) "Gemini API Key যুক্ত আছে" else "API Key দেওয়া হয়নি",
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isGeminiConfigured) TealDark else AmberNotice
+                                    )
+                                    Text(
+                                        text = if (primaryId != null) {
+                                            "১ম: $primaryId · ক্রম ${bn(orderedModels.size.toString())}/৩"
+                                        } else {
+                                            "নিচের তালিকা থেকে ১–৩টি মডেল নির্বাচন করুন"
+                                        },
+                                        fontSize = 11.5.sp,
+                                        color = SlateText,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                OutlinedButton(
+                                    onClick = onOpenAiSettings,
+                                    shape = RoundedCornerShape(8.dp),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                    modifier = Modifier.testTag("ai_open_settings_btn")
+                                ) {
+                                    Icon(Icons.Rounded.Key, contentDescription = null, modifier = Modifier.size(14.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(if (isGeminiConfigured) "কী পরিবর্তন" else "কী দিন", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+
+                            if (isGeminiConfigured && primaryId != null) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Surface(
+                                        color = Color.White,
+                                        shape = RoundedCornerShape(6.dp),
+                                        border = BorderStroke(0.75.dp, SlateOutline),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Text(
+                                            text = "মি. সীমা ${bn(rpmUsed.toString())}/${bn(effRpm.toString())}",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = if (rpmUsed >= effRpm) AmberNotice else TealDark,
+                                            textAlign = TextAlign.Center,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                    Surface(
+                                        color = Color.White,
+                                        shape = RoundedCornerShape(6.dp),
+                                        border = BorderStroke(0.75.dp, SlateOutline),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Text(
+                                            text = "আজ ${bn(dailyReq.toString())} বার",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = SlateText,
+                                            textAlign = TextAlign.Center,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                    Surface(
+                                        color = Color.White,
+                                        shape = RoundedCornerShape(6.dp),
+                                        border = BorderStroke(0.75.dp, SlateOutline),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        val tokStr = when {
+                                            lastTok <= 0 -> "—"
+                                            lastTok >= 1000 -> "${bn(String.format("%.1f", lastTok / 1000.0))}K"
+                                            else -> bn(lastTok.toString())
+                                        }
+                                        Text(
+                                            text = "টোকেন $tokStr",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = SlateText,
+                                            textAlign = TextAlign.Center,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (!isGeminiConfigured) {
+                        Surface(
+                            color = AmberBg,
+                            border = BorderStroke(1.dp, AmberBorder),
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "লাইভ মডেল আনতে আগে সেটিংস থেকে আপনার Gemini API Key দিন।",
+                                fontSize = 12.sp,
+                                color = AmberNotice,
+                                modifier = Modifier.padding(10.dp)
+                            )
+                        }
+                    } else {
+                        Button(
+                            onClick = onRefreshModels,
+                            enabled = !refreshingModels,
+                            shape = RoundedCornerShape(9.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("ai_picker_fetch_live_btn")
+                        ) {
+                            if (refreshingModels) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(15.dp),
+                                    strokeWidth = 2.dp,
+                                    color = MaterialTheme.colorScheme.onPrimary
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text("লাইভ মডেল আনা হচ্ছে...", fontSize = 12.5.sp)
+                            } else {
+                                Icon(Icons.Rounded.CloudDownload, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = if (availableModels.isEmpty()) "API থেকে লাইভ মডেল আনুন" else "লাইভ মডেল তালিকা রিফ্রেশ করুন",
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                    }
+
+                    if (!modelsError.isNullOrBlank()) {
+                        Text(modelsError, fontSize = 11.5.sp, color = RoseDanger)
+                    }
+
+                    OrderedThreeModelsCard(
+                        orderedModels = orderedModels,
+                        availableModels = availableModels,
+                        customModels = customModels,
+                        onSetModelSlot = onSetOrderedModelSlot,
+                        onMoveModelSlot = onMoveOrderedModelSlot,
+                        onRequestFetchLiveModels = if (isGeminiConfigured) onRefreshModels else null,
+                        modelUsageById = modelUsageById,
+                        onSetModelRpmLimit = onSetModelRpmLimit
+                    )
+
+                    ScanDelaySelectorCard(
+                        scanDelaySec = scanDelaySec,
+                        onSelectScanDelaySec = onSetScanDelaySec
+                    )
+
+                    if (availableModels.isNotEmpty()) {
+                        HorizontalDivider(color = SlateOutline)
+                        Text(
+                            text = "API থেকে পাওয়া মডেল (${bn(availableModels.size.toString())}টি)",
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 12.5.sp,
+                            color = SlateText
+                        )
+                        if (availableModels.size > 5) {
+                            OutlinedTextField(
+                                value = searchQuery,
+                                onValueChange = { searchQuery = it },
+                                placeholder = { Text("মডেল খুঁজুন...", fontSize = 12.sp) },
+                                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                                trailingIcon = {
+                                    if (searchQuery.isNotEmpty()) {
+                                        IconButton(onClick = { searchQuery = "" }) {
+                                            Icon(Icons.Rounded.Close, contentDescription = "খোঁজ মুছুন", modifier = Modifier.size(15.dp))
+                                        }
+                                    }
+                                },
+                                singleLine = true,
+                                textStyle = TextStyle(fontSize = 12.5.sp),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            verticalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            filteredLiveModels.take(24).forEach { item ->
+                                val rankIdx = orderedModels.indexOf(item.id)
+                                val selected = rankIdx >= 0
+                                val isNew = item.id in newModelIds
+                                FilterChip(
+                                    selected = selected,
+                                    onClick = { onToggleOrderedModel(item.id) },
+                                    colors = appFilterChipColors(),
+                                    border = appFilterChipBorder(selected),
+                                    label = {
+                                        val prefix = when {
+                                            selected -> "#${bn((rankIdx + 1).toString())} · "
+                                            isNew -> "নতুন · "
+                                            else -> ""
+                                        }
+                                        Text(
+                                            text = "$prefix${item.id}",
+                                            fontSize = 11.sp,
+                                            fontWeight = if (selected || isNew) FontWeight.Bold else FontWeight.Normal
+                                        )
+                                    }
+                                )
+                            }
+                        }
+                    }
+
+                    if (customModels.isNotEmpty()) {
+                        HorizontalDivider(color = SlateOutline)
+                        Text("কাস্টম মডেল", fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp, color = SlateText)
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            verticalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            customModels.forEach { customId ->
+                                val rankIdx = orderedModels.indexOf(customId)
+                                val selected = rankIdx >= 0
+                                FilterChip(
+                                    selected = selected,
+                                    onClick = { onToggleOrderedModel(customId) },
+                                    colors = appFilterChipColors(),
+                                    border = appFilterChipBorder(selected),
+                                    label = {
+                                        Text(
+                                            text = if (selected) "#${bn((rankIdx + 1).toString())} · $customId" else customId,
+                                            fontSize = 11.sp
+                                        )
+                                    },
+                                    trailingIcon = {
+                                        Icon(
+                                            Icons.Rounded.Close,
+                                            contentDescription = "$customId সরান",
+                                            modifier = Modifier
+                                                .size(15.dp)
+                                                .clickable { onRemoveCustomModel(customId) }
+                                        )
+                                    }
+                                )
+                            }
+                        }
+                    }
+
+                    Surface(
+                        color = SlateBg,
+                        border = BorderStroke(1.dp, SlateOutline.copy(alpha = 0.7f)),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { showCustomInput = !showCustomInput }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text("ম্যানুয়াল কাস্টম মডেল আইডি (ঐচ্ছিক)", fontSize = 11.5.sp, color = SlateMuted)
+                            Icon(
+                                imageVector = if (showCustomInput) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                contentDescription = if (showCustomInput) "বন্ধ করুন" else "খুলুন",
+                                tint = SlateMuted,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                    if (showCustomInput) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            OutlinedTextField(
+                                value = customInput,
+                                onValueChange = { customInput = it },
+                                placeholder = { Text("মডেল আইডি লিখুন", fontSize = 12.sp) },
+                                singleLine = true,
+                                textStyle = TextStyle(fontSize = 12.5.sp),
+                                modifier = Modifier.weight(1f).testTag("ai_picker_custom_input")
+                            )
+                            Button(
+                                onClick = {
+                                    onAddCustomModel(customInput)
+                                    customInput = ""
+                                },
+                                enabled = customInput.trim().removePrefix("models/").trim().isNotBlank(),
+                                shape = RoundedCornerShape(8.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                                modifier = Modifier.testTag("ai_picker_apply_custom_btn")
+                            ) {
+                                Text("যোগ", fontSize = 12.sp)
+                            }
                         }
                     }
                 }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text("সম্পন্ন") }
-        },
-        dismissButton = {
-            TextButton(onClick = onOpenAiSettings, modifier = Modifier.testTag("ai_picker_open_settings_btn")) {
-                Icon(Icons.Rounded.Tune, contentDescription = null, modifier = Modifier.size(15.dp))
-                Spacer(Modifier.width(4.dp))
-                Text("API Key সেটিংস", fontSize = 12.sp)
+
+                HorizontalDivider(color = SlateOutline)
+
+                // Footer Actions
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(
+                        onClick = onOpenAiSettings,
+                        modifier = Modifier.testTag("ai_picker_open_settings_btn")
+                    ) {
+                        Icon(Icons.Rounded.Tune, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text("API Key সেটিংস", fontSize = 12.5.sp)
+                    }
+                    Button(
+                        onClick = onDismiss,
+                        shape = RoundedCornerShape(9.dp),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
+                    ) {
+                        Text("সম্পন্ন", fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
             }
         }
-    )
+    }
 }
 
 
@@ -2143,8 +2285,12 @@ private fun ScannedGroupSwitcherBar(
 private fun ClassSheetPreviewSection(
     sheet: ExtractedClassSheet,
     existingStudents: List<Student>,
+    savedCustomForms: List<SavedCustomFormRecord> = emptyList(),
     permissions: TeacherPermissions,
     saving: Boolean,
+    numeralStyle: BlankNumeralStyle = BlankNumeralStyle.BENGALI,
+    onlyImportNewCells: Boolean = false,
+    onToggleOnlyImportNewCells: (Boolean) -> Unit = {},
     showOnlyIssues: Boolean,
     alsoSyncToResultCard: Boolean = false,
     onToggleAlsoSyncToResultCard: (Boolean) -> Unit = {},
@@ -2165,6 +2311,7 @@ private fun ClassSheetPreviewSection(
 ) {
     val subList = remember(sheet.cls) { subjectsFor(sheet.cls, RELIGIONS.first()) }
     val activeSub = subList.find { it.key == sheet.subKey } ?: subList.first()
+    val fInt: (Int) -> String = { v -> BlankSheetCatalog.formatInt(v, numeralStyle) }
 
     var viewMode by remember { mutableStateOf(ReviewViewMode.CARD) }
     var editMode by remember { mutableStateOf(false) }
@@ -2244,6 +2391,36 @@ private fun ClassSheetPreviewSection(
     }
 
     val isSeparateFormKind = sheet.sheetKind == ClassSheetKind.MONTHLY_ATTENDANCE || sheet.sheetKind == ClassSheetKind.CUSTOM_FORM
+    val matchingCustomRecord = remember(sheet.cls, sheet.term, sheet.hideTermInHeader, sheet.sheetKind, savedCustomForms, isSeparateFormKind) {
+        if (!isSeparateFormKind) null
+        else {
+            val effTerm = if (sheet.hideTermInHeader) -1 else sheet.term.coerceIn(1, 3)
+            savedCustomForms.firstOrNull {
+                it.cls == sheet.cls && it.term == effTerm && it.sheetKindName == sheet.sheetKind.name
+            }
+        }
+    }
+    val newCellsByRowId = remember(
+        onlyImportNewCells,
+        sheet,
+        matchedByRowId,
+        matchingCustomRecord,
+        permissions.canManageStudents,
+        permissions.canEditAttendance
+    ) {
+        if (!onlyImportNewCells) emptyMap()
+        else sheet.rows.associate { r ->
+            r.id to ScannedSheetMergeHelper.countNewCellsForPreview(
+                existingStudent = matchedByRowId[r.id],
+                row = r,
+                sheet = sheet,
+                existingCustomRecord = matchingCustomRecord,
+                canManageStudents = permissions.canManageStudents,
+                canEditAttendance = permissions.canEditAttendance
+            )
+        }
+    }
+
     val newRows = sheet.rows.filter { matchedByRowId[it.id] == null }
     val updateRows = sheet.rows.filter { matchedByRowId[it.id] != null }
     val visibleRows = when (activeFilter) {
@@ -2253,16 +2430,34 @@ private fun ClassSheetPreviewSection(
         ScannerPreviewFilter.ISSUES -> issueRows
     }
 
-    val impactAddedCount = remember(sheet.rows, matchedByRowId, isSeparateFormKind, permissions.canManageStudents) {
-        if (isSeparateFormKind) selectedRows.size
-        else selectedRows.count { matchedByRowId[it.id] == null && permissions.canManageStudents }
+    val impactAddedCount = remember(sheet.rows, matchedByRowId, isSeparateFormKind, permissions.canManageStudents, onlyImportNewCells, matchingCustomRecord, newCellsByRowId) {
+        when {
+            isSeparateFormKind -> {
+                if (onlyImportNewCells && matchingCustomRecord != null) {
+                    selectedRows.count { (newCellsByRowId[it.id] ?: 0) > 0 }
+                } else selectedRows.size
+            }
+            else -> selectedRows.count { matchedByRowId[it.id] == null && permissions.canManageStudents }
+        }
     }
-    val impactUpdatedCount = remember(sheet.rows, matchedByRowId, isSeparateFormKind, alsoSyncToResultCard) {
+    val impactUpdatedCount = remember(sheet.rows, matchedByRowId, isSeparateFormKind, alsoSyncToResultCard, onlyImportNewCells, newCellsByRowId) {
         when {
             sheet.sheetKind == ClassSheetKind.CUSTOM_FORM -> 0
-            sheet.sheetKind == ClassSheetKind.MONTHLY_ATTENDANCE ->
-                if (alsoSyncToResultCard) selectedRows.count { matchedByRowId[it.id] != null } else 0
+            sheet.sheetKind == ClassSheetKind.MONTHLY_ATTENDANCE -> {
+                if (!alsoSyncToResultCard) 0
+                else if (onlyImportNewCells) selectedRows.count { matchedByRowId[it.id] != null && (newCellsByRowId[it.id] ?: 0) > 0 }
+                else selectedRows.count { matchedByRowId[it.id] != null }
+            }
+            onlyImportNewCells -> selectedRows.count { matchedByRowId[it.id] != null && (newCellsByRowId[it.id] ?: 0) > 0 }
             else -> selectedRows.count { matchedByRowId[it.id] != null }
+        }
+    }
+    val impactUnchangedCount = remember(sheet.rows, matchedByRowId, isSeparateFormKind, onlyImportNewCells, matchingCustomRecord, newCellsByRowId) {
+        if (!onlyImportNewCells) 0
+        else if (isSeparateFormKind) {
+            if (matchingCustomRecord != null) selectedRows.count { (newCellsByRowId[it.id] ?: 0) == 0 } else 0
+        } else {
+            selectedRows.count { matchedByRowId[it.id] != null && (newCellsByRowId[it.id] ?: 0) == 0 }
         }
     }
     val impactSkippedCount = remember(sheet.rows, matchedByRowId, isSeparateFormKind, permissions.canManageStudents) {
@@ -2942,6 +3137,9 @@ private fun ClassSheetPreviewSection(
                         isExistingStudent = matchedExisting != null,
                         existingName = matchedExisting?.name,
                         isNewUnauthorized = isNewUnauthorized,
+                        numeralStyle = numeralStyle,
+                        onlyImportNewCells = onlyImportNewCells,
+                        newCellsCount = newCellsByRowId[focusRow.id] ?: -1,
                         editMode = editMode,
                         onToggleSelected = { onToggleRowSelected(focusRow.id) },
                         onUpdateRoll = { onUpdateRowField(focusRow.id, it, null, null, null) },
@@ -2955,7 +3153,7 @@ private fun ClassSheetPreviewSection(
                 Text(
                     if (activeFilter == ScannerPreviewFilter.ISSUES) "কোনো অস্পষ্ট বা সমস্যাযুক্ত সারি অবশিষ্ট নেই!"
                     else "এই ফিল্টারে কোনো সারি নেই।",
-                    fontSize = 12.sp,
+                    fontSize = 12.5.sp,
                     color = SlateMuted,
                     modifier = Modifier.padding(8.dp)
                 )
@@ -2968,6 +3166,10 @@ private fun ClassSheetPreviewSection(
                     reportsByRowId = reportsByRowId,
                     existingStudents = existingStudents,
                     canManageStudents = permissions.canManageStudents,
+                    canEditAttendance = permissions.canEditAttendance,
+                    numeralStyle = numeralStyle,
+                    onlyImportNewCells = onlyImportNewCells,
+                    savedCustomForms = savedCustomForms,
                     editMode = editMode,
                     tableZoom = tableZoom,
                     onTableZoomChange = { tableZoom = it },
@@ -3005,6 +3207,9 @@ private fun ClassSheetPreviewSection(
                         isExistingStudent = matchedExisting != null,
                         existingName = matchedExisting?.name,
                         isNewUnauthorized = isNewUnauthorized,
+                        numeralStyle = numeralStyle,
+                        onlyImportNewCells = onlyImportNewCells,
+                        newCellsCount = newCellsByRowId[row.id] ?: -1,
                         editMode = editMode,
                         onToggleSelected = { onToggleRowSelected(row.id) },
                         onUpdateRoll = { onUpdateRowField(row.id, it, null, null, null) },
@@ -3020,7 +3225,7 @@ private fun ClassSheetPreviewSection(
 
             if (hardErrorCount > 0) {
                 Text(
-                    "লাল চিহ্নিত ${bn(hardErrorCount.toString())}টি সারির ত্রুটি ঠিক না করা পর্যন্ত সংরক্ষণ করা যাবে না।",
+                    "লাল চিহ্নিত ${fInt(hardErrorCount)}টি সারির ত্রুটি ঠিক না করা পর্যন্ত সংরক্ষণ করা যাবে না।",
                     color = RoseDanger,
                     fontSize = 11.5.sp,
                     fontWeight = FontWeight.SemiBold
@@ -3060,7 +3265,7 @@ private fun ClassSheetPreviewSection(
                                     else ->
                                         "আলাদা জমা থাকবে (চাইলে পরেও রিজাল্ট কার্ডে নেওয়া যাবে)"
                                 },
-                                fontSize = 10.sp,
+                                fontSize = 10.5.sp,
                                 color = if (alsoSyncToResultCard && canSyncTerm) TealDark else SlateMuted
                             )
                         }
@@ -3074,10 +3279,53 @@ private fun ClassSheetPreviewSection(
                 }
             }
 
+            // Re-scan mode toggle: Only fill empty/missing cells without overwriting existing saved data
+            Surface(
+                color = if (onlyImportNewCells) TealSoft else SlateSurfaceVariant,
+                border = BorderStroke(1.dp, if (onlyImportNewCells) TealPrimary.copy(alpha = 0.4f) else SlateOutline),
+                shape = RoundedCornerShape(9.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onToggleOnlyImportNewCells(!onlyImportNewCells) }
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "শুধু নতুন ডেটা ইমপোর্ট (ফাঁকা ঘর পূরণ)",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (onlyImportNewCells) TealDark else SlateText
+                        )
+                        Text(
+                            text = if (onlyImportNewCells) {
+                                "আগের সংরক্ষিত নম্বর ও তথ্য অক্ষত থাকবে — শুধু ফাঁকা ঘর ও নতুন শিক্ষার্থী যোগ হবে"
+                            } else {
+                                "পুনরায় স্ক্যান করে শুধু নতুন/ফাঁকা ঘরের তথ্য যোগ করতে এটি চালু করুন"
+                            },
+                            fontSize = 10.5.sp,
+                            color = if (onlyImportNewCells) TealDark.copy(alpha = 0.85f) else SlateMuted
+                        )
+                    }
+                    Switch(
+                        checked = onlyImportNewCells,
+                        onCheckedChange = onToggleOnlyImportNewCells,
+                        modifier = Modifier.testTag("scanner_only_new_cells_switch")
+                    )
+                }
+            }
+
             CompactSaveImpactBar(
                 addedCount = impactAddedCount,
                 updatedCount = impactUpdatedCount,
-                skippedCount = impactSkippedCount
+                skippedCount = impactSkippedCount,
+                unchangedCount = impactUnchangedCount,
+                numeralStyle = numeralStyle
             )
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
@@ -3086,7 +3334,7 @@ private fun ClassSheetPreviewSection(
                     enabled = !saving,
                     shape = RoundedCornerShape(8.dp)
                 ) {
-                    Text("বাতিল", fontSize = 12.sp)
+                    Text("বাতিল", fontSize = 12.5.sp)
                 }
                 Button(
                     onClick = { onRequestCommit(unreviewedIssueRows) },
@@ -3100,17 +3348,19 @@ private fun ClassSheetPreviewSection(
                             strokeWidth = 2.dp,
                             color = MaterialTheme.colorScheme.onPrimary
                         )
-                        Text(" সংরক্ষণ হচ্ছে...", fontSize = 12.sp)
+                        Text(" সংরক্ষণ হচ্ছে...", fontSize = 12.5.sp)
                     } else {
                         Icon(Icons.Rounded.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
-                        val saveBtnLabel = if ((sheet.sheetKind == ClassSheetKind.MONTHLY_ATTENDANCE && (!alsoSyncToResultCard || sheet.hideTermInHeader || sheet.term !in 1..3)) ||
-                            sheet.sheetKind == ClassSheetKind.CUSTOM_FORM
-                        ) {
-                            " আলাদা জমা রাখুন (${bn(selectedRows.size.toString())} জন)"
-                        } else {
-                            " নিশ্চিত করে সংরক্ষণ করুন (${bn(selectedRows.size.toString())} জন)"
+                        val saveBtnLabel = when {
+                            (sheet.sheetKind == ClassSheetKind.MONTHLY_ATTENDANCE && (!alsoSyncToResultCard || sheet.hideTermInHeader || sheet.term !in 1..3)) ||
+                                sheet.sheetKind == ClassSheetKind.CUSTOM_FORM ->
+                                " আলাদা জমা রাখুন (${fInt(selectedRows.size)} জন)"
+                            onlyImportNewCells ->
+                                " শুধু নতুন ডেটা সংরক্ষণ (${fInt(impactAddedCount + impactUpdatedCount)} জন)"
+                            else ->
+                                " নিশ্চিত করে সংরক্ষণ করুন (${fInt(selectedRows.size)} জন)"
                         }
-                        Text(saveBtnLabel, fontSize = 12.sp)
+                        Text(saveBtnLabel, fontSize = 12.5.sp)
                     }
                 }
             }
@@ -3139,6 +3389,9 @@ private fun ScannedStudentPreviewCard(
     isExistingStudent: Boolean,
     existingName: String?,
     isNewUnauthorized: Boolean,
+    numeralStyle: BlankNumeralStyle = BlankNumeralStyle.BENGALI,
+    onlyImportNewCells: Boolean = false,
+    newCellsCount: Int = -1,
     editMode: Boolean = false,
     onToggleSelected: () -> Unit,
     onUpdateRoll: (String) -> Unit,
@@ -3147,6 +3400,8 @@ private fun ScannedStudentPreviewCard(
     onVerifyField: (String) -> Unit,
     onRemoveRow: () -> Unit
 ) {
+    val fDigits: (String) -> String = { s -> BlankSheetCatalog.formatDigits(s, numeralStyle) }
+    val fNum: (Double) -> String = { d -> BlankSheetCatalog.formatDigits(fmtEn(d), numeralStyle) }
     val hasSuspect = report.hasAnyIssue || report.fieldConfidences.values.any { it == FieldConfidence.SUSPECT }
     val borderColor = when {
         !row.selected -> SlateOutline
@@ -3164,7 +3419,7 @@ private fun ScannedStudentPreviewCard(
     val showRollField = hasRollColumn || row.rollText.isNotBlank() || report.hardErrors["roll"] != null
     val showNameField = hasNameColumn || row.name.isNotBlank() || isExistingStudent || report.hardErrors["name"] != null
     val hasDbName = isExistingStudent && !existingName.isNullOrBlank()
-    val useDbName = hasDbName && !row.useScannedNameForExisting
+    val useDbName = hasDbName && (onlyImportNewCells || !row.useScannedNameForExisting)
     val displayedName = if (useDbName) existingName!! else row.name
 
     Card(
@@ -3174,20 +3429,20 @@ private fun ScannedStudentPreviewCard(
         shape = RoundedCornerShape(9.dp)
     ) {
         if (!editMode) {
-            // Ultra-compact read-only card view (accidental touch free + full scanned visibility)
-            Column(Modifier.padding(horizontal = 8.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            // Ultra-compact read-only card view (Option 1 single header + larger legible fonts)
+            Column(Modifier.padding(horizontal = 9.dp, vertical = 7.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Row(
                     Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Icon(
                         imageVector = if (row.selected) Icons.Rounded.CheckCircle else Icons.Rounded.ErrorOutline,
                         contentDescription = if (row.selected) "নির্বাচিত" else "বাদ",
                         tint = if (!row.selected) SlateMuted else if (hasSuspect) RoseDanger else EmeraldGrade,
-                        modifier = Modifier.size(14.dp)
+                        modifier = Modifier.size(16.dp)
                     )
-                    val rollStr = row.rollText.trim().takeIf { it.isNotEmpty() }?.let { "রোল ${bn(it)}" }
+                    val rollStr = row.rollText.trim().takeIf { it.isNotEmpty() }?.let { "রোল ${fDigits(it)}" }
                     val titleStr = buildString {
                         if (rollStr != null) append(rollStr)
                         if (displayedName.isNotBlank()) {
@@ -3198,7 +3453,7 @@ private fun ScannedStudentPreviewCard(
                     }
                     Text(
                         text = titleStr,
-                        fontSize = 11.5.sp,
+                        fontSize = 13.5.sp,
                         fontWeight = FontWeight.Bold,
                         color = SlateText,
                         maxLines = 1,
@@ -3207,31 +3462,36 @@ private fun ScannedStudentPreviewCard(
                     )
                     val statusLabel = when {
                         isNewUnauthorized -> "অনু!"
+                        onlyImportNewCells && newCellsCount == 0 && (isExistingStudent || sheetKind == ClassSheetKind.MONTHLY_ATTENDANCE || sheetKind == ClassSheetKind.CUSTOM_FORM) ->
+                            "আগেই পূর্ণ"
+                        onlyImportNewCells && newCellsCount > 0 ->
+                            "+${BlankSheetCatalog.formatInt(newCellsCount, numeralStyle)} নতুন"
                         isExistingStudent -> "আপডেট"
                         sheetKind == ClassSheetKind.MONTHLY_ATTENDANCE || sheetKind == ClassSheetKind.CUSTOM_FORM -> "জমা"
                         else -> "নতুন"
                     }
                     val statusColor = when {
                         isNewUnauthorized -> RoseDanger
-                        isExistingStudent -> TealDark
+                        onlyImportNewCells && newCellsCount == 0 -> SlateMuted
+                        isExistingStudent || (onlyImportNewCells && newCellsCount > 0) -> TealDark
                         else -> EmeraldGrade
                     }
                     Surface(
                         color = statusColor.copy(alpha = 0.12f),
-                        shape = RoundedCornerShape(4.dp)
+                        shape = RoundedCornerShape(5.dp)
                     ) {
                         Text(
                             statusLabel,
-                            fontSize = 9.sp,
+                            fontSize = 10.5.sp,
                             fontWeight = FontWeight.Bold,
                             color = statusColor,
-                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                         )
                     }
                     if (report.hasHardError || hasSuspect) {
                         Text(
                             text = if (report.hasHardError) "ত্রুটি" else "সন্দেহ",
-                            fontSize = 9.sp,
+                            fontSize = 10.5.sp,
                             fontWeight = FontWeight.Bold,
                             color = RoseDanger
                         )
@@ -3252,8 +3512,8 @@ private fun ScannedStudentPreviewCard(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 19.dp),
-                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                        .padding(start = 18.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.5.dp)
                 ) {
                     when (sheetKind) {
                         ClassSheetKind.SINGLE_TERM_MARKS -> {
@@ -3264,12 +3524,12 @@ private fun ScannedStudentPreviewCard(
 
                             if (isArt) {
                                 val totRaw = row.marksText["TOTAL"]?.trim().orEmpty()
-                                val totDisp = totRaw.takeIf { it.isNotBlank() }?.let { bn(it) } ?: "—"
+                                val totDisp = totRaw.takeIf { it.isNotBlank() }?.let { fDigits(it) } ?: "—"
                                 val (tErr, tWarn, tSure) = fieldFlags("TOTAL", totRaw.isNotBlank())
                                 val grandRaw = row.sheetGrandTotal?.trim().orEmpty()
                                 val grandCalc = report.calculatedGrandTotal
-                                val grandDisp = grandRaw.takeIf { it.isNotBlank() }?.let { bn(it) }
-                                    ?: grandCalc?.let { fmt(it) } ?: "—"
+                                val grandDisp = grandRaw.takeIf { it.isNotBlank() }?.let { fDigits(it) }
+                                    ?: grandCalc?.let { fNum(it) } ?: "—"
                                 val (gErr, gWarn, gSure) = fieldFlags("GRAND", grandDisp != "—")
                                 val cells = buildList {
                                     add(CompactGridCell("শিল্পকলা", totDisp, isError = tErr, isWarning = tWarn, isSure = tSure))
@@ -3290,7 +3550,7 @@ private fun ScannedStudentPreviewCard(
                                 CompactStructuredGridRow(termBadge = termBadge, cells = cells)
                             } else if (report.isGrandTotalOnlyMode) {
                                 val grandRaw = row.sheetGrandTotal?.trim().orEmpty()
-                                val grandDisp = grandRaw.takeIf { it.isNotBlank() }?.let { bn(it) } ?: "—"
+                                val grandDisp = grandRaw.takeIf { it.isNotBlank() }?.let { fDigits(it) } ?: "—"
                                 val (gErr, gWarn, gSure) = fieldFlags("GRAND", grandRaw.isNotBlank())
                                 CompactStructuredGridRow(
                                     termBadge = termBadge,
@@ -3324,7 +3584,7 @@ private fun ScannedStudentPreviewCard(
                                     if (bdChips.isNotEmpty()) {
                                         FlowRow(
                                             horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                                            verticalArrangement = Arrangement.spacedBy(3.dp)
                                         ) {
                                             bdChips.forEach { (lbl, valTxt, fk) ->
                                                 val (bErr, bWarn, _) = fieldFlags(fk, valTxt != "—")
@@ -3338,11 +3598,11 @@ private fun ScannedStudentPreviewCard(
                                                     border = BorderStroke(0.6.dp, if (bErr) RoseDanger.copy(alpha = 0.5f) else if (bWarn) AmberBorder else SlateOutline)
                                                 ) {
                                                     Text(
-                                                        text = "$lbl: ${bn(valTxt)}",
-                                                        fontSize = 8.5.sp,
+                                                        text = "$lbl: ${fDigits(valTxt)}",
+                                                        fontSize = 10.sp,
                                                         fontWeight = FontWeight.SemiBold,
                                                         color = if (bErr) RoseDanger else if (bWarn) AmberNotice else SlateText,
-                                                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
                                                     )
                                                 }
                                             }
@@ -3353,19 +3613,19 @@ private fun ScannedStudentPreviewCard(
                                 val contRaw = row.sheetContinuousTotal?.trim().orEmpty()
                                 val contCalc = report.calculatedContinuous
                                 val contAuto = contRaw.isBlank() && contCalc != null
-                                val contDisp = contRaw.takeIf { it.isNotBlank() }?.let { bn(it) }
-                                    ?: contCalc?.let { fmt(it) } ?: "—"
+                                val contDisp = contRaw.takeIf { it.isNotBlank() }?.let { fDigits(it) }
+                                    ?: contCalc?.let { fNum(it) } ?: "—"
                                 val (cErr, cWarn, cSure) = fieldFlags("CONT", contDisp != "—")
 
                                 val wrRaw = row.marksText["WR"]?.trim().orEmpty()
-                                val wrDisp = wrRaw.takeIf { it.isNotBlank() }?.let { bn(it) } ?: "—"
+                                val wrDisp = wrRaw.takeIf { it.isNotBlank() }?.let { fDigits(it) } ?: "—"
                                 val (wErr, wWarn, wSure) = fieldFlags("WR", wrRaw.isNotBlank())
 
                                 val grandRaw = row.sheetGrandTotal?.trim().orEmpty()
                                 val grandCalc = report.calculatedGrandTotal
                                 val grandAuto = grandRaw.isBlank() && grandCalc != null
-                                val grandDisp = grandRaw.takeIf { it.isNotBlank() }?.let { bn(it) }
-                                    ?: grandCalc?.let { fmt(it) } ?: "—"
+                                val grandDisp = grandRaw.takeIf { it.isNotBlank() }?.let { fDigits(it) }
+                                    ?: grandCalc?.let { fNum(it) } ?: "—"
                                 val (gErr, gWarn, gSure) = fieldFlags("GRAND", grandDisp != "—")
 
                                 val cells = buildList {
@@ -3384,6 +3644,20 @@ private fun ScannedStudentPreviewCard(
                         }
 
                         ClassSheetKind.THREE_TERM_MARKS -> {
+                            // Option 1: Single column header row at top of card, numbers-only rows below
+                            val headerColumns = buildList {
+                                if (!isArt) {
+                                    add(CompactGridHeaderColumn("ধারা."))
+                                    if (activeSub.written > 0) {
+                                        add(CompactGridHeaderColumn("সাম."))
+                                    }
+                                }
+                                add(CompactGridHeaderColumn("মোট", isHighlighted = true))
+                            }
+                            CompactStructuredGridHeader(
+                                leadingLabel = "প্রান্তিক",
+                                columns = headerColumns
+                            )
                             (1..3).forEach { t ->
                                 val kCont = "T${t}_CONT"
                                 val kWr = "T${t}_WR"
@@ -3398,8 +3672,8 @@ private fun ScannedStudentPreviewCard(
                                     (cNum ?: 0.0) + (wNum ?: 0.0)
                                 } else null
                                 val totAuto = totRaw.isBlank() && calcTot != null
-                                val totDisp = totRaw.takeIf { it.isNotBlank() }?.let { bn(it) }
-                                    ?: calcTot?.let { fmt(it) } ?: "—"
+                                val totDisp = totRaw.takeIf { it.isNotBlank() }?.let { fDigits(it) }
+                                    ?: calcTot?.let { fNum(it) } ?: "—"
 
                                 val (cErr, cWarn, cSure) = fieldFlags(kCont, cRaw.isNotBlank())
                                 val (wErr, wWarn, wSure) = fieldFlags(kWr, wRaw.isNotBlank())
@@ -3407,9 +3681,9 @@ private fun ScannedStudentPreviewCard(
 
                                 val cells = buildList {
                                     if (!isArt) {
-                                        add(CompactGridCell("ধারা.", cRaw.takeIf { it.isNotBlank() }?.let { bn(it) } ?: "—", isError = cErr, isWarning = cWarn, isSure = cSure))
+                                        add(CompactGridCell("ধারা.", cRaw.takeIf { it.isNotBlank() }?.let { fDigits(it) } ?: "—", isError = cErr, isWarning = cWarn, isSure = cSure))
                                         if (activeSub.written > 0) {
-                                            add(CompactGridCell("সাম.", wRaw.takeIf { it.isNotBlank() }?.let { bn(it) } ?: "—", isError = wErr, isWarning = wWarn, isSure = wSure))
+                                            add(CompactGridCell("সাম.", wRaw.takeIf { it.isNotBlank() }?.let { fDigits(it) } ?: "—", isError = wErr, isWarning = wWarn, isSure = wSure))
                                         }
                                     }
                                     add(
@@ -3424,7 +3698,11 @@ private fun ScannedStudentPreviewCard(
                                         )
                                     )
                                 }
-                                CompactStructuredGridRow(termBadge = termOrdinalBn(t), cells = cells)
+                                CompactStructuredGridRow(
+                                    termBadge = termOrdinalBn(t),
+                                    cells = cells,
+                                    showLabels = false
+                                )
                             }
                         }
 
@@ -3440,7 +3718,22 @@ private fun ScannedStudentPreviewCard(
                                 if (eff != null || visibleTerms.size > 1) t to (eff ?: "—") else null
                             }
                             if (wdList.isNotEmpty()) {
-                                CompactWorkingDaysStrip(daysByTerm = wdList)
+                                CompactWorkingDaysStrip(
+                                    daysByTerm = wdList,
+                                    numeralStyle = numeralStyle
+                                )
+                            }
+                            val useSingleHeader = visibleTerms.size > 1
+                            if (useSingleHeader) {
+                                CompactStructuredGridHeader(
+                                    leadingLabel = "প্রান্তিক",
+                                    columns = listOf(
+                                        CompactGridHeaderColumn("উপস্থিতি"),
+                                        CompactGridHeaderColumn("সহপাঠ"),
+                                        CompactGridHeaderColumn("শৃঙ্খলা"),
+                                        CompactGridHeaderColumn("আচরণ")
+                                    )
+                                )
                             }
                             visibleTerms.forEach { t ->
                                 val specs = listOf(
@@ -3452,20 +3745,27 @@ private fun ScannedStudentPreviewCard(
                                 val tCells = specs.map { (key, lbl) ->
                                     val raw = row.traitValues[key]?.trim().orEmpty()
                                     val (err, warn, sure) = fieldFlags(key, raw.isNotBlank())
+                                    val dispVal = if (raw.isNotBlank()) {
+                                        if (key.startsWith("PRES_")) fDigits(raw) else raw
+                                    } else "—"
                                     CompactGridCell(
                                         label = lbl,
-                                        value = if (raw.isNotBlank()) bn(raw) else "—",
+                                        value = dispVal,
                                         isError = err,
                                         isWarning = warn,
                                         isSure = sure
                                     )
                                 }
-                                CompactStructuredGridRow(termBadge = termOrdinalBn(t), cells = tCells)
+                                CompactStructuredGridRow(
+                                    termBadge = termOrdinalBn(t),
+                                    cells = tCells,
+                                    showLabels = !useSingleHeader
+                                )
                                 val rem = row.traitValues["REM_$t"]?.trim().orEmpty()
                                 if (rem.isNotBlank()) {
                                     Text(
                                         text = "${termOrdinalBn(t)} মন্তব্য: $rem",
-                                        fontSize = 9.sp,
+                                        fontSize = 10.5.sp,
                                         color = SlateMuted,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
@@ -3488,7 +3788,7 @@ private fun ScannedStudentPreviewCard(
                                     val (err, warn, sure) = fieldFlags(k, raw.isNotBlank())
                                     CompactGridCell(
                                         label = BlankSheetCatalog.MONTH_SHORT_NAMES_BN[m - 1],
-                                        value = if (raw.isNotBlank()) bn(raw) else "—",
+                                        value = if (raw.isNotBlank()) fDigits(raw) else "—",
                                         isError = err,
                                         isWarning = warn,
                                         isSure = sure
@@ -3498,8 +3798,8 @@ private fun ScannedStudentPreviewCard(
                             val totKey = BlankSheetCatalog.MONTHLY_TOTAL_ID
                             val totRaw = row.marksText[totKey]?.trim().orEmpty()
                             val totCalc = report.calculatedGrandTotal
-                            val totDisp = totRaw.takeIf { it.isNotBlank() }?.let { bn(it) }
-                                ?: totCalc?.let { fmt(it) } ?: "—"
+                            val totDisp = totRaw.takeIf { it.isNotBlank() }?.let { fDigits(it) }
+                                ?: totCalc?.let { fNum(it) } ?: "—"
                             val (tErr, tWarn, tSure) = fieldFlags(totKey, totDisp != "—")
                             val totalCell = CompactGridCell(
                                 label = "মোট",
@@ -3528,11 +3828,11 @@ private fun ScannedStudentPreviewCard(
                                 if (raw.isNotBlank() || hasIssue) {
                                     val idx = k.removePrefix("CUS_").toIntOrNull()
                                     val lbl = idx?.let { customColumnTitles.getOrNull(it) }?.takeIf { it.isNotBlank() }
-                                        ?: idx?.let { "ক${bn((it + 1).toString())}" } ?: k
+                                        ?: idx?.let { "ক${BlankSheetCatalog.formatInt(it + 1, numeralStyle)}" } ?: k
                                     val (err, warn, sure) = fieldFlags(k, raw.isNotBlank())
                                     CompactGridCell(
                                         label = lbl.take(10),
-                                        value = if (raw.isNotBlank()) bn(raw) else "—",
+                                        value = if (raw.isNotBlank()) fDigits(raw) else "—",
                                         isError = err,
                                         isWarning = warn,
                                         isSure = sure
@@ -3549,11 +3849,11 @@ private fun ScannedStudentPreviewCard(
                 if (row.remark.isNotBlank() || row.rawNotes.isNotBlank()) {
                     Text(
                         text = row.remark.ifBlank { row.rawNotes },
-                        fontSize = 9.5.sp,
+                        fontSize = 10.5.sp,
                         color = SlateMuted,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(start = 19.dp)
+                        modifier = Modifier.padding(start = 18.dp)
                     )
                 }
 
@@ -3562,14 +3862,14 @@ private fun ScannedStudentPreviewCard(
                     ?: report.arithmeticWarning
                 if (firstIssue != null) {
                     Row(
-                        modifier = Modifier.padding(start = 19.dp),
+                        modifier = Modifier.padding(start = 18.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
-                        Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = RoseDanger, modifier = Modifier.size(11.dp))
+                        Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = RoseDanger, modifier = Modifier.size(12.dp))
                         Text(
                             text = firstIssue,
-                            fontSize = 9.5.sp,
+                            fontSize = 10.5.sp,
                             color = RoseDanger,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis

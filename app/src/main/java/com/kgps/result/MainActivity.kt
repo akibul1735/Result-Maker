@@ -2826,10 +2826,12 @@ private fun WorkspaceAssistantSection(
     val geminiModelsError by vm.geminiModelsError.collectAsStateWithLifecycle()
     val geminiUsageByModel by vm.geminiUsageByModel.collectAsStateWithLifecycle()
     val geminiScanDelaySec by vm.geminiScanDelaySec.collectAsStateWithLifecycle()
+    val savedCustomForms by vm.savedCustomForms.collectAsStateWithLifecycle()
 
     AiAssistantScreen(
         state = aiState,
         students = students,
+        savedCustomForms = savedCustomForms,
         selectedClass = cls,
         permissions = permissions,
         isGeminiConfigured = isGeminiConfigured,
@@ -2851,6 +2853,8 @@ private fun WorkspaceAssistantSection(
         onRemoveCustomModel = vm::removeCustomGeminiModel,
         onOpenAiSettings = { vm.navigate(NavSection.SETTINGS) },
         onSetActiveTab = vm::setAiAssistantTab,
+        onSetNumeralStyle = vm::setScannerNumeralStyle,
+        onSetOnlyImportNewCells = vm::setOnlyImportNewCells,
         onSetModelMode = vm::setAiModelMode,
         onSetContextStudent = vm::setAiContextStudent,
         onClearChat = vm::clearAiChat,

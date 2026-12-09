@@ -87,6 +87,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.kgps.result.BlankNumeralStyle
+import com.kgps.result.BlankSheetCatalog
 import com.kgps.result.Repo
 import com.kgps.result.Student
 import com.kgps.result.bn
@@ -856,10 +858,94 @@ data class CompactGridCell(
     val weight: Float = 1f
 )
 
+data class CompactGridHeaderColumn(
+    val label: String,
+    val isHighlighted: Boolean = false,
+    val weight: Float = 1f
+)
+
+@Composable
+fun CompactStructuredGridHeader(
+    leadingLabel: String? = "প্রান্তিক",
+    columns: List<CompactGridHeaderColumn>,
+    modifier: Modifier = Modifier
+) {
+    if (columns.isEmpty()) return
+    Surface(
+        color = TealSoft.copy(alpha = 0.88f),
+        shape = RoundedCornerShape(6.dp),
+        border = BorderStroke(0.85.dp, TealPrimary.copy(alpha = 0.30f)),
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Min),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (!leadingLabel.isNullOrBlank()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .background(TealContainer.copy(alpha = 0.72f))
+                        .width(50.dp)
+                        .padding(horizontal = 3.dp, vertical = 4.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = leadingLabel,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = TealDark,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .width(0.75.dp)
+                        .fillMaxHeight()
+                        .background(TealPrimary.copy(alpha = 0.25f))
+                )
+            }
+            columns.forEachIndexed { idx, col ->
+                Box(
+                    modifier = Modifier
+                        .weight(col.weight.coerceAtLeast(0.4f))
+                        .fillMaxHeight()
+                        .background(if (col.isHighlighted) TealContainer.copy(alpha = 0.85f) else Color.Transparent)
+                        .padding(horizontal = 4.dp, vertical = 4.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = col.label,
+                        fontSize = 11.sp,
+                        lineHeight = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = TealDark,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center
+                    )
+                }
+                if (idx < columns.lastIndex) {
+                    Box(
+                        modifier = Modifier
+                            .width(0.75.dp)
+                            .fillMaxHeight()
+                            .background(TealPrimary.copy(alpha = 0.22f))
+                    )
+                }
+            }
+        }
+    }
+}
+
 @Composable
 fun CompactStructuredGridRow(
     termBadge: String? = null,
     cells: List<CompactGridCell>,
+    showLabels: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     if (cells.isEmpty()) return
@@ -880,13 +966,13 @@ fun CompactStructuredGridRow(
                     modifier = Modifier
                         .fillMaxHeight()
                         .background(TealSoft)
-                        .widthIn(min = 30.dp)
-                        .padding(horizontal = 6.dp, vertical = 3.dp),
+                        .then(if (showLabels) Modifier.widthIn(min = 34.dp) else Modifier.width(50.dp))
+                        .padding(horizontal = 5.dp, vertical = if (showLabels) 4.dp else 5.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = termBadge,
-                        fontSize = 9.5.sp,
+                        fontSize = if (showLabels) 11.sp else 12.sp,
                         fontWeight = FontWeight.Bold,
                         color = TealDark,
                         maxLines = 1,
@@ -926,23 +1012,30 @@ fun CompactStructuredGridRow(
                         .weight(cell.weight.coerceAtLeast(0.4f))
                         .fillMaxHeight()
                         .background(cellBg)
-                        .padding(horizontal = 4.dp, vertical = 3.dp),
+                        .padding(horizontal = 4.dp, vertical = if (showLabels) 4.dp else 5.5.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
+                    if (showLabels) {
+                        Text(
+                            text = if (cell.isAutoCalculated) "${cell.label}*" else cell.label,
+                            fontSize = 10.sp,
+                            lineHeight = 11.5.sp,
+                            fontWeight = if (cell.isHighlighted) FontWeight.Bold else FontWeight.Medium,
+                            color = labelColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    val displayValue = if (!showLabels && cell.isAutoCalculated && cell.value.isNotBlank() && cell.value != "—") {
+                        "${cell.value}*"
+                    } else {
+                        cell.value.ifBlank { "—" }
+                    }
                     Text(
-                        text = if (cell.isAutoCalculated) "${cell.label}*" else cell.label,
-                        fontSize = 8.5.sp,
-                        lineHeight = 10.sp,
-                        fontWeight = if (cell.isHighlighted) FontWeight.Bold else FontWeight.Medium,
-                        color = labelColor,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = cell.value.ifBlank { "—" },
-                        fontSize = 10.5.sp,
-                        lineHeight = 12.5.sp,
+                        text = displayValue,
+                        fontSize = if (showLabels) 12.5.sp else 13.5.sp,
+                        lineHeight = if (showLabels) 14.5.sp else 16.sp,
                         fontWeight = FontWeight.Bold,
                         color = valueColor,
                         maxLines = 1,
@@ -965,6 +1058,7 @@ fun CompactStructuredGridRow(
 @Composable
 fun CompactWorkingDaysStrip(
     daysByTerm: List<Pair<Int, String>>,
+    numeralStyle: BlankNumeralStyle = BlankNumeralStyle.BENGALI,
     modifier: Modifier = Modifier
 ) {
     if (daysByTerm.isEmpty()) return
@@ -977,13 +1071,13 @@ fun CompactWorkingDaysStrip(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 7.dp, vertical = 3.5.dp),
+                .padding(horizontal = 7.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Text(
                 text = "কার্যদিবস",
-                fontSize = 9.sp,
+                fontSize = 10.5.sp,
                 fontWeight = FontWeight.Bold,
                 color = TealDark,
                 maxLines = 1
@@ -996,12 +1090,12 @@ fun CompactWorkingDaysStrip(
                     border = BorderStroke(0.6.dp, SlateOutline)
                 ) {
                     Text(
-                        text = "${termOrdinalBn(term)}: ${clean?.let { bn(it) } ?: "—"}",
-                        fontSize = 9.sp,
+                        text = "${termOrdinalBn(term)}: ${clean?.let { BlankSheetCatalog.formatDigits(it, numeralStyle) } ?: "—"}",
+                        fontSize = 10.5.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = if (clean != null) SlateText else SlateMuted,
                         maxLines = 1,
-                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                     )
                 }
             }
@@ -1014,8 +1108,11 @@ fun CompactSaveImpactBar(
     addedCount: Int,
     updatedCount: Int,
     skippedCount: Int,
+    unchangedCount: Int = 0,
+    numeralStyle: BlankNumeralStyle = BlankNumeralStyle.BENGALI,
     modifier: Modifier = Modifier
 ) {
+    fun fInt(v: Int): String = BlankSheetCatalog.formatInt(v, numeralStyle)
     Surface(
         color = SlateBg,
         border = BorderStroke(1.dp, SlateOutline),
@@ -1026,31 +1123,37 @@ fun CompactSaveImpactBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 8.dp, vertical = 2.5.dp),
+                .padding(horizontal = 8.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(7.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text("সেভ:", fontSize = 9.5.sp, fontWeight = FontWeight.Bold, color = SlateMuted)
+            Text("সেভ:", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = SlateMuted)
             if (addedCount > 0) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Box(Modifier.size(5.dp).clip(CircleShape).background(EmeraldGrade))
-                    Text("নতুন ${bn(addedCount.toString())}", fontSize = 9.5.sp, fontWeight = FontWeight.Bold, color = EmeraldGrade)
+                    Box(Modifier.size(6.dp).clip(CircleShape).background(EmeraldGrade))
+                    Text("নতুন ${fInt(addedCount)}", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = EmeraldGrade)
                 }
             }
             if (updatedCount > 0) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Box(Modifier.size(5.dp).clip(CircleShape).background(TealPrimary))
-                    Text("আপডেট ${bn(updatedCount.toString())}", fontSize = 9.5.sp, fontWeight = FontWeight.Bold, color = TealDark)
+                    Box(Modifier.size(6.dp).clip(CircleShape).background(TealPrimary))
+                    Text("আপডেট ${fInt(updatedCount)}", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = TealDark)
+                }
+            }
+            if (unchangedCount > 0) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Box(Modifier.size(6.dp).clip(CircleShape).background(SlateMuted))
+                    Text("আগেই পূর্ণ ${fInt(unchangedCount)}", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = SlateMuted)
                 }
             }
             if (skippedCount > 0) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Box(Modifier.size(5.dp).clip(CircleShape).background(AmberNotice))
-                    Text("বাদ ${bn(skippedCount.toString())}", fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold, color = AmberNotice)
+                    Box(Modifier.size(6.dp).clip(CircleShape).background(AmberNotice))
+                    Text("বাদ ${fInt(skippedCount)}", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = AmberNotice)
                 }
             }
-            if (addedCount == 0 && updatedCount == 0 && skippedCount == 0) {
-                Text("কোনো পরিবর্তিত সারি নির্বাচিত নেই", fontSize = 9.5.sp, color = SlateMuted)
+            if (addedCount == 0 && updatedCount == 0 && unchangedCount == 0 && skippedCount == 0) {
+                Text("কোনো পরিবর্তিত সারি নির্বাচিত নেই", fontSize = 11.sp, color = SlateMuted)
             }
         }
     }

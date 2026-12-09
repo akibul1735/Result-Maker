@@ -43,8 +43,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.kgps.result.BlankNumeralStyle
 import com.kgps.result.BlankSheetCatalog
 import com.kgps.result.Repo
+import com.kgps.result.SavedCustomFormRecord
 import com.kgps.result.Student
 import com.kgps.result.Sub
 import com.kgps.result.ai.ClassSheetImportScope
@@ -52,6 +54,7 @@ import com.kgps.result.ai.ClassSheetKind
 import com.kgps.result.ai.ExtractedClassSheet
 import com.kgps.result.ai.FieldConfidence
 import com.kgps.result.ai.RowValidationReport
+import com.kgps.result.ai.ScannedSheetMergeHelper
 import com.kgps.result.ai.ScannedStudentRow
 import com.kgps.result.bn
 import com.kgps.result.fromBn
@@ -118,6 +121,10 @@ internal fun ScannerCompactTableSection(
     reportsByRowId: Map<String, RowValidationReport>,
     existingStudents: List<Student>,
     canManageStudents: Boolean,
+    canEditAttendance: Boolean = true,
+    numeralStyle: BlankNumeralStyle = BlankNumeralStyle.BENGALI,
+    onlyImportNewCells: Boolean = false,
+    savedCustomForms: List<SavedCustomFormRecord> = emptyList(),
     editMode: Boolean = false,
     tableZoom: Float = 1.0f,
     onTableZoomChange: (Float) -> Unit = {},
@@ -126,6 +133,7 @@ internal fun ScannerCompactTableSection(
     onRemoveRow: (String) -> Unit
 ) {
     val hScroll = rememberScrollState()
+    val fInt: (Int) -> String = { v -> BlankSheetCatalog.formatInt(v, numeralStyle) }
     val showRollCol = sheet.hasRollColumn || rows.any {
         it.rollText.isNotBlank() || reportsByRowId[it.id]?.hardErrors?.get("roll") != null
     }
@@ -142,7 +150,8 @@ internal fun ScannerCompactTableSection(
         sheet.monthlyWorkingDays,
         sheet.customColumnTitles,
         activeSub,
-        hasOtherTermTraitData
+        hasOtherTermTraitData,
+        numeralStyle
     ) {
         val isArt = activeSub.comps.size == 1 && activeSub.comps.first().key == "TOTAL" && activeSub.written == 0
         when (sheet.sheetKind) {
@@ -162,10 +171,10 @@ internal fun ScannerCompactTableSection(
                 }
                 buildList {
                     if (isArt) {
-                        add(ScannerTableColSpec("TOTAL", "শিল্পকলা (${bn(activeSub.max.toString())})", 82.dp, isNumeric = true))
+                        add(ScannerTableColSpec("TOTAL", "শিল্পকলা (${fInt(activeSub.max)})", 82.dp, isNumeric = true))
                         if (showGrand) add(ScannerTableColSpec("GRAND", "মোট", 64.dp, isNumeric = true, isGrandField = true))
                     } else if (allGrandOnly) {
-                        add(ScannerTableColSpec("GRAND", "মোট (${bn(activeSub.max.toString())})", 72.dp, isNumeric = true, isGrandField = true))
+                        add(ScannerTableColSpec("GRAND", "মোট (${fInt(activeSub.max)})", 72.dp, isNumeric = true, isGrandField = true))
                     } else {
                         if (anyBreakdown) {
                             activeSub.comps.forEach { c ->
@@ -176,17 +185,17 @@ internal fun ScannerCompactTableSection(
                                     "CT" -> "ক্লাস টেস্ট"
                                     else -> "মোট"
                                 }
-                                add(ScannerTableColSpec(c.key, "$full (${bn(c.max.toString())})", 78.dp, isNumeric = true))
+                                add(ScannerTableColSpec(c.key, "$full (${fInt(c.max)})", 78.dp, isNumeric = true))
                             }
                         }
                         if (showContinuous) {
-                            add(ScannerTableColSpec("CONT", "ধারা. (${bn(activeSub.comps.sumOf { it.max }.toString())})", 68.dp, isNumeric = true, isContField = true))
+                            add(ScannerTableColSpec("CONT", "ধারা. (${fInt(activeSub.comps.sumOf { it.max })})", 68.dp, isNumeric = true, isContField = true))
                         }
                         if (showWritten) {
-                            add(ScannerTableColSpec("WR", "সাম. (${bn(activeSub.written.toString())})", 66.dp, isNumeric = true))
+                            add(ScannerTableColSpec("WR", "সাম. (${fInt(activeSub.written)})", 66.dp, isNumeric = true))
                         }
                         if (showGrand) {
-                            add(ScannerTableColSpec("GRAND", "মোট (${bn(activeSub.max.toString())})", 62.dp, isNumeric = true, isGrandField = true))
+                            add(ScannerTableColSpec("GRAND", "মোট (${fInt(activeSub.max)})", 62.dp, isNumeric = true, isGrandField = true))
                         }
                     }
                 }
@@ -284,8 +293,8 @@ internal fun ScannerCompactTableSection(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "টেবিল (${bn(rows.size.toString())} জন) · পিঞ্চ/বোতামে জুম",
-                    fontSize = 10.sp,
+                    text = "টেবিল (${fInt(rows.size)} জন) · পিঞ্চ/বোতামে জুম",
+                    fontSize = 10.5.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = SlateMuted,
                     maxLines = 1,
@@ -419,9 +428,32 @@ internal fun ScannerCompactTableSection(
                                         .size((20f * tableZoom).coerceIn(13f, 26f).dp)
                                 )
                             }
+                            val matchingCustomRecord = remember(sheet.cls, sheet.term, sheet.hideTermInHeader, sheet.sheetKind, savedCustomForms) {
+                                if (sheet.sheetKind == ClassSheetKind.MONTHLY_ATTENDANCE || sheet.sheetKind == ClassSheetKind.CUSTOM_FORM) {
+                                    val effTerm = if (sheet.hideTermInHeader) -1 else sheet.term.coerceIn(1, 3)
+                                    savedCustomForms.firstOrNull {
+                                        it.cls == sheet.cls && it.term == effTerm && it.sheetKindName == sheet.sheetKind.name
+                                    }
+                                } else null
+                            }
+                            val newCellsCount = remember(onlyImportNewCells, row, matchedExisting, sheet, matchingCustomRecord, canManageStudents, canEditAttendance) {
+                                if (!onlyImportNewCells) -1
+                                else ScannedSheetMergeHelper.countNewCellsForPreview(
+                                    existingStudent = matchedExisting,
+                                    row = row,
+                                    sheet = sheet,
+                                    existingCustomRecord = matchingCustomRecord,
+                                    canManageStudents = canManageStudents,
+                                    canEditAttendance = canEditAttendance
+                                )
+                            }
                             val (stLabel, stColor, stBg) = when {
                                 isNewUnauthorized -> Triple("অনু!", RoseDanger, RoseBg)
                                 report.hasHardError -> Triple("ত্রু", RoseDanger, RoseBg)
+                                onlyImportNewCells && newCellsCount == 0 && (matchedExisting != null || matchingCustomRecord != null) ->
+                                    Triple("পূর্ণ", SlateMuted, SlateSurfaceVariant)
+                                onlyImportNewCells && newCellsCount > 0 ->
+                                    Triple("+${fInt(newCellsCount)}", TealDark, TealSoft)
                                 sheet.sheetKind == ClassSheetKind.MONTHLY_ATTENDANCE || sheet.sheetKind == ClassSheetKind.CUSTOM_FORM ->
                                     Triple("জমা", TealDark, TealSoft)
                                 matchedExisting != null -> Triple("আপ", TealDark, TealSoft)
@@ -447,8 +479,9 @@ internal fun ScannerCompactTableSection(
                                 val rConf = report.fieldConfidences["roll"] ?: FieldConfidence.SURE
                                 val rErr = report.hardErrors["roll"] != null
                                 val rWarn = !rErr && (report.uncertainWarnings["roll"] != null || rConf == FieldConfidence.SUSPECT)
+                                val displayRoll = if (editMode) row.rollText else BlankSheetCatalog.formatDigits(row.rollText, numeralStyle)
                                 CompactTableCellInput(
-                                    value = row.rollText,
+                                    value = displayRoll,
                                     onValueChange = { onUpdateRowField(row.id, it, null, null, null) },
                                     isNumeric = true,
                                     isError = rErr,
@@ -512,8 +545,11 @@ internal fun ScannerCompactTableSection(
                                     val fErr = report.hardErrors[col.key] != null
                                     val fWarn = !fErr && (report.uncertainWarnings[col.key] != null || fConf == FieldConfidence.SUSPECT || col.key in report.mismatchFields)
                                     val updateKey = if (col.isTraitField) "TRAIT:${col.key}" else col.key
+                                    val displayCellVal = if (!editMode && (col.isNumeric || rawVal.any { it.isDigit() })) {
+                                        BlankSheetCatalog.formatDigits(rawVal, numeralStyle)
+                                    } else rawVal
                                     CompactTableCellInput(
-                                        value = rawVal,
+                                        value = displayCellVal,
                                         onValueChange = { v -> onUpdateRowField(row.id, null, null, updateKey to v, null) },
                                         isNumeric = col.isNumeric,
                                         isError = fErr,
