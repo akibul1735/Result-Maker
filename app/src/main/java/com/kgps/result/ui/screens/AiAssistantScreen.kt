@@ -3,6 +3,7 @@ package com.kgps.result.ui.screens
 import android.graphics.Bitmap
 import android.net.Uri
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -15,6 +16,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -121,6 +123,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.kgps.result.AiAssistantState
@@ -140,8 +143,6 @@ import com.kgps.result.ui.components.CompactEditModeButton
 import com.kgps.result.ui.components.CompactFocusReviewBanner
 import com.kgps.result.ui.components.CompactGridCell
 import com.kgps.result.ui.components.CompactMetricFilterChip
-import com.kgps.result.ui.components.CompactPinnedPhotoBar
-import com.kgps.result.ui.components.CompactReviewPhotoItem
 import com.kgps.result.ui.components.CompactSaveImpactBar
 import com.kgps.result.ui.components.CompactSmartSuggestionPill
 import com.kgps.result.ui.components.CompactStructuredGridRow
@@ -150,9 +151,12 @@ import com.kgps.result.ui.components.CompactWorkingDaysStrip
 import com.kgps.result.ui.components.FullScreenImagePage
 import com.kgps.result.ui.components.FullScreenImagePagerDialog
 import com.kgps.result.ui.components.OrderedThreeModelsCard
+import com.kgps.result.ui.components.ReviewPhotoCompareDockedPanel
+import com.kgps.result.ui.components.ReviewPhotoCompareFloatingButton
 import com.kgps.result.ui.components.ReviewViewMode
 import com.kgps.result.ui.components.ScanDelaySelectorCard
 import com.kgps.result.ui.components.findBestMatchingStudentByName
+import com.kgps.result.ui.components.rememberReviewPhotoCompareState
 import com.kgps.result.ai.AiModelMode
 import com.kgps.result.ai.ClassSheetImportScope
 import com.kgps.result.ai.ClassSheetKind
@@ -312,10 +316,55 @@ fun AiAssistantScreen(
 
     var showBatchCameraDialog by remember { mutableStateOf(false) }
     var activeConfigMenu by remember { mutableStateOf<ScannerConfigMenu?>(null) }
+    val scanCompareState = rememberReviewPhotoCompareState()
+    val hasScanPreview = state.classSheetResult != null || state.analysisResult != null
+    val scanComparePages = remember(state.queuedPages, state.filterMode, state.selectedImageBitmap) {
+        val queued = state.queuedPages
+        if (queued.isNotEmpty()) {
+            queued.mapIndexed { idx, page ->
+                FullScreenImagePage(
+                    id = page.id,
+                    title = "পাতা ${bn((idx + 1).toString())}",
+                    subtitle = page.resolvedSource ?: if (page.detection.detectedCount > 0) "QR ✓" else state.filterMode.labelBn,
+                    previewBitmap = page.thumbnail?.takeIf { !it.isRecycled },
+                    versionKey = page.sourceCachePath to state.filterMode,
+                    recycleOnDispose = true,
+                    loader = {
+                        runCatching {
+                            val raw = MultiPageScanQueue.decodeCachedBitmap(page.sourceCachePath)
+                                ?: return@runCatching null
+                            val filtered = VisionImageOptimizer.buildFilteredBitmap(raw, state.filterMode, 2048)
+                            if (filtered !== raw && !raw.isRecycled) raw.recycle()
+                            filtered
+                        }.getOrNull()
+                    }
+                )
+            }
+        } else {
+            val singleBmp = state.selectedImageBitmap?.takeIf { !it.isRecycled }
+            if (singleBmp != null) {
+                listOf(
+                    FullScreenImagePage(
+                        id = "single_marksheet",
+                        title = "মূল নম্বরপত্র ছবি",
+                        subtitle = state.filterMode.labelBn,
+                        previewBitmap = singleBmp,
+                        versionKey = singleBmp to state.filterMode,
+                        recycleOnDispose = false,
+                        loader = { singleBmp.takeIf { !it.isRecycled } }
+                    )
+                )
+            } else {
+                emptyList()
+            }
+        }
+    }
 
-    LaunchedEffect(state.classSheetResult, state.analysisResult) {
-        if (state.classSheetResult != null || state.analysisResult != null) {
+    LaunchedEffect(hasScanPreview) {
+        if (hasScanPreview) {
             activeConfigMenu = null
+        } else if (scanCompareState.isOpen) {
+            scanCompareState.close()
         }
     }
 
@@ -945,14 +994,49 @@ fun AiAssistantScreen(
                     }
                 }
             } else {
-                // Compact Top-Menu Scanner Tab (Single menu row -> tap to open only that menu)
-                Column(
-                    Modifier
-                        .fillMaxSize()
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 8.dp, vertical = 5.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                val showCompareToggle = hasScanPreview && scanComparePages.isNotEmpty()
+                BackHandler(enabled = showCompareToggle && scanCompareState.isOpen) {
+                    scanCompareState.close()
+                }
+                BoxWithConstraints(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
                 ) {
+                    val dockedPanelHeight = (maxHeight * 0.42f).coerceIn(170.dp, 340.dp)
+
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        if (showCompareToggle) {
+                            ReviewPhotoCompareDockedPanel(
+                                pages = scanComparePages,
+                                state = scanCompareState,
+                                panelHeight = dockedPanelHeight,
+                                preferredActivePageId = state.activePageId,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                onActivePageChanged = { pageId, _ ->
+                                    if (state.queuedPages.isNotEmpty() && pageId != state.activePageId) {
+                                        onFocusQueuedPage(pageId)
+                                    }
+                                },
+                                onOpenFullScreen = { pageId ->
+                                    if (state.queuedPages.isNotEmpty() && pageId != state.activePageId) {
+                                        onFocusQueuedPage(pageId)
+                                    }
+                                    zoomDialogOpen = true
+                                },
+                                testTagPrefix = "scanner_photo_compare"
+                            )
+                        }
+
+                        // Compact Top-Menu Scanner Tab (Single menu row -> tap to open only that menu)
+                        Column(
+                            Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                                .verticalScroll(rememberScrollState())
+                                .padding(horizontal = 8.dp, vertical = 5.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
                     val preparedStatsInfo = state.preparedImageStats?.let { st ->
                         val kb = ((st.byteSize + 512) / 1024).coerceAtLeast(1)
                         val autoNote = if (state.autoCleanedActive) " · অটো-সোজা/ক্রপ" else ""
@@ -1134,47 +1218,15 @@ fun AiAssistantScreen(
 
                     // Class Sheet Interactive Preview & Manual Correction
                     state.classSheetResult?.let { sheet ->
-                        val previewPhotos = remember(state.queuedPages, state.activePageId, state.selectedImageBitmap) {
-                            if (state.queuedPages.isNotEmpty()) {
-                                state.queuedPages.mapIndexed { idx, pg ->
-                                    val isActive = pg.id == state.activePageId
-                                    val bmp = if (isActive) {
-                                        state.selectedImageBitmap?.takeIf { !it.isRecycled } ?: pg.thumbnail
-                                    } else {
-                                        pg.thumbnail
-                                    }
-                                    CompactReviewPhotoItem(
-                                        id = pg.id,
-                                        label = "পাতা ${bn((idx + 1).toString())}",
-                                        bitmap = bmp
-                                    )
-                                }
-                            } else {
-                                state.selectedImageBitmap?.takeIf { !it.isRecycled }?.let { bmp ->
-                                    listOf(CompactReviewPhotoItem(id = "single_sheet", label = "মূল নম্বরপত্র ছবি", bitmap = bmp))
-                                } ?: emptyList()
-                            }
-                        }
-                        val activePhotoIdx = remember(state.queuedPages, state.activePageId) {
-                            if (state.queuedPages.isEmpty()) 0
-                            else state.queuedPages.indexOfFirst { it.id == state.activePageId }.coerceAtLeast(0)
-                        }
                         ClassSheetPreviewSection(
                             sheet = sheet,
                             existingStudents = students,
                             permissions = permissions,
-                            hasImage = state.selectedImageBitmap?.isRecycled == false,
-                            photos = previewPhotos,
-                            activePhotoIndex = activePhotoIdx,
-                            onSelectPhotoIndex = { idx ->
-                                state.queuedPages.getOrNull(idx)?.let { pg -> onFocusQueuedPage(pg.id) }
-                            },
                             saving = state.savingClassSheet,
                             showOnlyIssues = showOnlyIssues,
                             alsoSyncToResultCard = alsoSyncToResultCard,
                             onToggleAlsoSyncToResultCard = { alsoSyncToResultCard = it },
                             onToggleShowOnlyIssues = { showOnlyIssues = !showOnlyIssues },
-                            onOpenZoomImage = { zoomDialogOpen = true },
                             onUpdateMeta = onUpdateClassSheetMeta,
                             onUpdateScope = onUpdateClassSheetScope,
                             onUpdateSheetKind = onUpdateClassSheetKind,
@@ -1264,6 +1316,25 @@ fun AiAssistantScreen(
                                 }
                             }
                         }
+                    }
+
+                            if (showCompareToggle) {
+                                Spacer(Modifier.height(60.dp))
+                            }
+                        }
+                    }
+
+                    if (showCompareToggle) {
+                        ReviewPhotoCompareFloatingButton(
+                            isOpen = scanCompareState.isOpen,
+                            photoCount = scanComparePages.size,
+                            onClick = { scanCompareState.toggle() },
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .zIndex(20f)
+                                .padding(end = 10.dp, bottom = 10.dp),
+                            testTag = "scanner_photo_compare_fab"
+                        )
                     }
                 }
             }
@@ -1865,16 +1936,11 @@ private fun ClassSheetPreviewSection(
     sheet: ExtractedClassSheet,
     existingStudents: List<Student>,
     permissions: TeacherPermissions,
-    hasImage: Boolean,
-    photos: List<CompactReviewPhotoItem> = emptyList(),
-    activePhotoIndex: Int = 0,
-    onSelectPhotoIndex: (Int) -> Unit = {},
     saving: Boolean,
     showOnlyIssues: Boolean,
     alsoSyncToResultCard: Boolean = false,
     onToggleAlsoSyncToResultCard: (Boolean) -> Unit = {},
     onToggleShowOnlyIssues: () -> Unit,
-    onOpenZoomImage: () -> Unit,
     onUpdateMeta: (cls: Int, term: Int, subKey: String) -> Unit,
     onUpdateScope: (ClassSheetImportScope) -> Unit,
     onUpdateSheetKind: (ClassSheetKind) -> Unit,
@@ -1900,7 +1966,6 @@ private fun ClassSheetPreviewSection(
     }
     var focusMode by remember { mutableStateOf(false) }
     var focusIssueCursor by remember { mutableIntStateOf(0) }
-    var photoPinned by remember { mutableStateOf(false) }
 
     LaunchedEffect(showOnlyIssues) {
         if (showOnlyIssues && activeFilter != ScannerPreviewFilter.ISSUES) {
@@ -2439,18 +2504,6 @@ private fun ClassSheetPreviewSection(
                         }
                     }
                 }
-            }
-
-            if (photos.isNotEmpty()) {
-                CompactPinnedPhotoBar(
-                    photos = photos,
-                    activeIndex = activePhotoIndex,
-                    pinned = photoPinned,
-                    onTogglePinned = { photoPinned = !photoPinned },
-                    onSelectIndex = onSelectPhotoIndex,
-                    onOpenFullScreen = onOpenZoomImage,
-                    testTagPrefix = "scanner_review_photo"
-                )
             }
 
             // Compact Clickable Metric Filter Strip + View Switch + Guided Focus

@@ -87,10 +87,10 @@ import com.kgps.result.cloud.SheetTemplateCache
 import com.kgps.result.defaultSelectedColumnKeys
 import com.kgps.result.ui.components.BatchDocumentCameraDialog
 import com.kgps.result.ui.components.CameraCaptureMode
-import com.kgps.result.ui.components.CompactReviewPhotoItem
 import com.kgps.result.ui.components.FullScreenImagePage
 import com.kgps.result.ui.components.FullScreenImagePagerDialog
 import com.kgps.result.ui.components.ImageCropDialog
+import com.kgps.result.ui.components.rememberReviewPhotoCompareState
 import com.kgps.result.ui.theme.SlateBg
 import com.kgps.result.ui.theme.SlateMuted
 import com.kgps.result.ui.theme.SlateOutline
@@ -167,6 +167,7 @@ fun SmartCsvImportDialog(
     var attachImageWithShare by remember { mutableStateOf(true) }
     var cropTargetPhotoId by remember { mutableStateOf<String?>(null) }
     var zoomTargetPhotoId by remember { mutableStateOf<String?>(null) }
+    val photoCompareState = rememberReviewPhotoCompareState()
     var cropPreviewBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var cropFromOriginal by remember { mutableStateOf(false) }
     var cropAutoDetectOnOpen by remember { mutableStateOf(false) }
@@ -936,8 +937,34 @@ fun SmartCsvImportDialog(
         )
     }
 
+    val comparePages = remember(attachedPhotos, filterMode) {
+        attachedPhotos.mapIndexed { idx, photo ->
+            FullScreenImagePage(
+                id = photo.id,
+                title = "পাতা ${bn((idx + 1).toString())}",
+                subtitle = photo.qrSourceLabel ?: filterMode.labelBn,
+                previewBitmap = photo.thumbnail?.takeIf { !it.isRecycled },
+                versionKey = photo.shareUri to filterMode,
+                recycleOnDispose = true,
+                loader = {
+                    runCatching {
+                        VisionImageOptimizer.decodeUriBitmap(ctx, photo.shareUri, 2048)
+                    }.getOrNull()
+                }
+            )
+        }
+    }
+
+    LaunchedEffect(inPreview) {
+        if (!inPreview && photoCompareState.isOpen) {
+            photoCompareState.close()
+        }
+    }
+
     BackHandler {
-        if (inPreview) {
+        if (inPreview && photoCompareState.isOpen) {
+            photoCompareState.close()
+        } else if (inPreview) {
             inPreview = false
         } else {
             onDismiss()
@@ -1103,19 +1130,6 @@ fun SmartCsvImportDialog(
                             .fillMaxWidth()
                     ) {
                         if (inPreview) {
-                            val reviewPhotoItems = remember(attachedPhotos) {
-                                attachedPhotos.mapIndexed { idx, p ->
-                                    CompactReviewPhotoItem(
-                                        id = p.id,
-                                        label = p.qrSourceLabel?.let { "পাতা ${bn((idx + 1).toString())} · $it" }
-                                            ?: "পাতা ${bn((idx + 1).toString())}",
-                                        bitmap = p.thumbnail
-                                    )
-                                }
-                            }
-                            val activePhotoIdx = remember(attachedPhotos, selectedPhotoId) {
-                                attachedPhotos.indexOfFirst { it.id == selectedPhotoId }.coerceAtLeast(0)
-                            }
                             val classScopedTotal = if (selectedClassFilter == null) {
                                 validationReport.totalRows
                             } else {
@@ -1180,13 +1194,14 @@ fun SmartCsvImportDialog(
                                         }
                                     }
                                 },
-                                photos = reviewPhotoItems,
-                                activePhotoIndex = activePhotoIdx,
-                                onSelectPhotoIndex = { idx ->
-                                    attachedPhotos.getOrNull(idx)?.let { selectedPhotoId = it.id }
+                                photoPages = comparePages,
+                                preferredPhotoId = selectedPhotoId,
+                                photoCompareState = photoCompareState,
+                                onActivePhotoChanged = { pageId ->
+                                    selectedPhotoId = pageId
                                 },
-                                onOpenFullScreenPhoto = {
-                                    val targetId = selectedPhotoId ?: attachedPhotos.firstOrNull()?.id
+                                onOpenFullScreenPhoto = { requestedId ->
+                                    val targetId = requestedId ?: selectedPhotoId ?: attachedPhotos.firstOrNull()?.id
                                     if (targetId != null) {
                                         selectedPhotoId = targetId
                                         zoomTargetPhotoId = targetId
@@ -1457,27 +1472,10 @@ fun SmartCsvImportDialog(
             )
         }
         val zoomPhotoId = zoomTargetPhotoId
-        if (zoomPhotoId != null && attachedPhotos.isNotEmpty()) {
-            val initialZoomIdx = attachedPhotos.indexOfFirst { it.id == zoomPhotoId }.coerceAtLeast(0)
-            val pagerPages = remember(attachedPhotos, filterMode) {
-                attachedPhotos.mapIndexed { idx, photo ->
-                    FullScreenImagePage(
-                        id = photo.id,
-                        title = "পাতা ${bn((idx + 1).toString())}",
-                        subtitle = photo.qrSourceLabel ?: filterMode.labelBn,
-                        previewBitmap = photo.thumbnail?.takeIf { !it.isRecycled },
-                        versionKey = photo.shareUri to filterMode,
-                        recycleOnDispose = true,
-                        loader = {
-                            runCatching {
-                                VisionImageOptimizer.decodeUriBitmap(ctx, photo.shareUri, 2048)
-                            }.getOrNull()
-                        }
-                    )
-                }
-            }
+        if (zoomPhotoId != null && comparePages.isNotEmpty()) {
+            val initialZoomIdx = comparePages.indexOfFirst { it.id == zoomPhotoId }.coerceAtLeast(0)
             FullScreenImagePagerDialog(
-                pages = pagerPages,
+                pages = comparePages,
                 initialPageIndex = initialZoomIdx,
                 onPageSettled = { pageId, _ ->
                     selectedPhotoId = pageId

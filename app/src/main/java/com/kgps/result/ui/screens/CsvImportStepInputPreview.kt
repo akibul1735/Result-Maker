@@ -1,5 +1,6 @@
 package com.kgps.result.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -7,6 +8,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -79,6 +81,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import com.kgps.result.ClassResolver
 import com.kgps.result.CsvDetectedClassSummary
 import com.kgps.result.CsvRowStatus
@@ -97,13 +100,16 @@ import com.kgps.result.termNameBn
 import com.kgps.result.ui.components.CompactEditModeButton
 import com.kgps.result.ui.components.CompactFocusReviewBanner
 import com.kgps.result.ui.components.CompactMetricFilterChip
-import com.kgps.result.ui.components.CompactPinnedPhotoBar
-import com.kgps.result.ui.components.CompactReviewPhotoItem
 import com.kgps.result.ui.components.CompactSaveImpactBar
 import com.kgps.result.ui.components.CompactTableZoomControls
 import com.kgps.result.ui.components.CompactViewModeSwitch
+import com.kgps.result.ui.components.FullScreenImagePage
+import com.kgps.result.ui.components.ReviewPhotoCompareDockedPanel
+import com.kgps.result.ui.components.ReviewPhotoCompareFloatingButton
+import com.kgps.result.ui.components.ReviewPhotoCompareState
 import com.kgps.result.ui.components.ReviewViewMode
 import com.kgps.result.ui.components.pinchToZoomTable
+import com.kgps.result.ui.components.rememberReviewPhotoCompareState
 import com.kgps.result.ui.theme.AmberBg
 import com.kgps.result.ui.theme.AmberBorder
 import com.kgps.result.ui.theme.AmberNotice
@@ -1066,10 +1072,11 @@ fun CsvStepPreviewAndSave(
     existingStudents: List<Student> = emptyList(),
     sharedWorkingDaysByTerm: Map<Int, String> = emptyMap(),
     onEditCell: ((dataRowIndex: Int, colIndex: Int, newValue: String) -> Unit)? = null,
-    photos: List<CompactReviewPhotoItem> = emptyList(),
-    activePhotoIndex: Int = 0,
-    onSelectPhotoIndex: (Int) -> Unit = {},
-    onOpenFullScreenPhoto: () -> Unit = {},
+    photoPages: List<FullScreenImagePage> = emptyList(),
+    preferredPhotoId: String? = null,
+    photoCompareState: ReviewPhotoCompareState? = null,
+    onActivePhotoChanged: (String) -> Unit = {},
+    onOpenFullScreenPhoto: (String?) -> Unit = {},
     impactAddedCount: Int? = null,
     impactUpdatedCount: Int? = null,
     impactSkippedCount: Int? = null
@@ -1108,7 +1115,11 @@ fun CsvStepPreviewAndSave(
     var tableZoom by remember { mutableFloatStateOf(1.0f) }
     var focusMode by remember { mutableStateOf(false) }
     var focusIssueCursor by remember { mutableIntStateOf(0) }
-    var photoPinned by remember { mutableStateOf(false) }
+    val compareState = photoCompareState ?: rememberReviewPhotoCompareState()
+
+    BackHandler(enabled = compareState.isOpen && photoPages.isNotEmpty()) {
+        compareState.close()
+    }
 
     val editableColumns = remember(columns) { buildEditableCsvColumns(columns) }
     val tableHScroll = rememberScrollState()
@@ -1189,13 +1200,30 @@ fun CsvStepPreviewAndSave(
     }
     val isTableActive = viewMode == ReviewViewMode.TABLE && !focusMode && editableColumns.isNotEmpty() && displayedRows.isNotEmpty()
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 8.dp, vertical = 3.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        // Slim Pinned Row 1: View Switch + Focus Fix + Table Zoom / Scroll-to-Filter + Edit Toggle
+    val hasImpactBar = impactAddedCount != null && impactUpdatedCount != null && impactSkippedCount != null
+
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val dockedPanelHeight = (maxHeight * 0.42f).coerceIn(170.dp, 340.dp)
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 8.dp, vertical = 3.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            if (photoPages.isNotEmpty()) {
+                ReviewPhotoCompareDockedPanel(
+                    pages = photoPages,
+                    state = compareState,
+                    panelHeight = dockedPanelHeight,
+                    preferredActivePageId = preferredPhotoId,
+                    onActivePageChanged = { pageId, _ -> onActivePhotoChanged(pageId) },
+                    onOpenFullScreen = { pageId -> onOpenFullScreenPhoto(pageId) },
+                    testTagPrefix = "csv_photo_compare"
+                )
+            }
+
+            // Slim Pinned Row 1: View Switch + Focus Fix + Table Zoom / Scroll-to-Filter + Edit Toggle
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -1389,19 +1417,6 @@ fun CsvStepPreviewAndSave(
             }
         }
 
-        // Photo bar stays pinned ONLY when user explicitly pins it; otherwise scrolls smoothly inside LazyColumn
-        if (photos.isNotEmpty() && photoPinned) {
-            CompactPinnedPhotoBar(
-                photos = photos,
-                activeIndex = activePhotoIndex,
-                pinned = true,
-                onTogglePinned = { photoPinned = false },
-                onSelectIndex = onSelectPhotoIndex,
-                onOpenFullScreen = onOpenFullScreenPhoto,
-                testTagPrefix = "csv_preview_photo"
-            )
-        }
-
         if (focusMode) {
             CompactFocusReviewBanner(
                 currentIndex = safeFocusIdx,
@@ -1421,7 +1436,7 @@ fun CsvStepPreviewAndSave(
             )
         }
 
-        // Scrollable preview area: unpinned photo bar + class/duplicate card scroll smoothly out of the way
+        // Scrollable preview area: class/duplicate card + student rows
         LazyColumn(
             state = listState,
             modifier = Modifier
@@ -1433,21 +1448,8 @@ fun CsvStepPreviewAndSave(
                     } else Modifier
                 ),
             verticalArrangement = Arrangement.spacedBy(if (isTableActive) 0.dp else 5.dp),
-            contentPadding = PaddingValues(bottom = 4.dp)
+            contentPadding = PaddingValues(bottom = if (photoPages.isNotEmpty()) 58.dp else 4.dp)
         ) {
-            if (photos.isNotEmpty() && !photoPinned) {
-                item(key = "csv_photo_bar") {
-                    CompactPinnedPhotoBar(
-                        photos = photos,
-                        activeIndex = activePhotoIndex,
-                        pinned = false,
-                        onTogglePinned = { photoPinned = true },
-                        onSelectIndex = onSelectPhotoIndex,
-                        onOpenFullScreen = onOpenFullScreenPhoto,
-                        testTagPrefix = "csv_preview_photo"
-                    )
-                }
-            }
 
             if (!focusMode) {
                 item(key = "csv_class_dup_card") {
@@ -1679,11 +1681,25 @@ fun CsvStepPreviewAndSave(
             }
         }
 
-        if (impactAddedCount != null && impactUpdatedCount != null && impactSkippedCount != null) {
-            CompactSaveImpactBar(
-                addedCount = impactAddedCount,
-                updatedCount = impactUpdatedCount,
-                skippedCount = impactSkippedCount
+            if (hasImpactBar) {
+                CompactSaveImpactBar(
+                    addedCount = impactAddedCount!!,
+                    updatedCount = impactUpdatedCount!!,
+                    skippedCount = impactSkippedCount!!
+                )
+            }
+        }
+
+        if (photoPages.isNotEmpty()) {
+            ReviewPhotoCompareFloatingButton(
+                isOpen = compareState.isOpen,
+                photoCount = photoPages.size,
+                onClick = { compareState.toggle() },
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .zIndex(20f)
+                    .padding(end = 10.dp, bottom = if (hasImpactBar) 48.dp else 10.dp),
+                testTag = "csv_photo_compare_fab"
             )
         }
     }
