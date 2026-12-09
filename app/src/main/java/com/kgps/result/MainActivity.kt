@@ -2896,6 +2896,7 @@ private fun WorkspaceAssistantSection(
         onRemoveScannedRow = vm::removeScannedRow,
         onMarkAllScannedIssuesVerified = vm::markAllScannedIssuesVerified,
         onDismissClassSheetPreview = vm::dismissClassSheetPreview,
+        onSelectScannedGroup = vm::selectScannedGroup,
         onCommitClassSheet = vm::commitScannedClassSheet
     )
 }

@@ -41,6 +41,7 @@ import com.kgps.result.ai.PreparedImageStats
 import com.kgps.result.ai.QueuedPageStatus
 import com.kgps.result.ai.QueuedScanPage
 import com.kgps.result.ai.ScanConstraintSolver
+import com.kgps.result.ai.ScannedSheetGroup
 import com.kgps.result.ai.ScannedStudentRow
 import com.kgps.result.ai.SheetQrScanner
 import com.kgps.result.ai.SheetScanDetection
@@ -181,6 +182,8 @@ data class AiAssistantState(
     val analysisError: String? = null,
     val analysisResult: ExtractedMarksheet? = null,
     val classSheetResult: ExtractedClassSheet? = null,
+    val scannedGroups: List<ScannedSheetGroup> = emptyList(),
+    val activeGroupKey: String? = null,
     val savingClassSheet: Boolean = false,
     val queuedPages: List<QueuedScanPage> = emptyList(),
     val activePageId: String? = null,
@@ -4552,15 +4555,21 @@ class ResultMakerViewModel(
         viewModelScope.launch(Dispatchers.IO) {
             MultiPageScanQueue.cleanupQueueFiles(appContext, keepPaths)
         }
-        val mergedClass = rebuildMergedClassSheet(remaining)
-        val mergedSingle = if (mergedClass == null && remaining.size == 1) remaining.first().extractedSingle else null
+        val (groups, nextGroupKey, activeSheet) = rebuildScannedGroups(
+            pages = remaining,
+            existingGroups = _aiState.value.scannedGroups,
+            preferredGroupKey = _aiState.value.activeGroupKey
+        )
+        val mergedSingle = if (activeSheet == null && remaining.size == 1) remaining.first().extractedSingle else null
         val wasActive = _aiState.value.activePageId == pageId
         val nextFocus = if (wasActive) remaining[idx.coerceAtMost(remaining.lastIndex)] else remaining.find { it.id == _aiState.value.activePageId }
         _aiState.update {
             it.copy(
                 queuedPages = remaining,
                 pendingGalleryCropPageIds = it.pendingGalleryCropPageIds.filterNot { id -> id == pageId },
-                classSheetResult = mergedClass,
+                scannedGroups = groups,
+                activeGroupKey = nextGroupKey,
+                classSheetResult = activeSheet,
                 analysisResult = mergedSingle
             )
         }
@@ -5004,6 +5013,8 @@ class ResultMakerViewModel(
                 resolvingSheetTemplate = false,
                 analysisResult = null,
                 classSheetResult = null,
+                scannedGroups = emptyList(),
+                activeGroupKey = null,
                 analysisError = null,
                 queuedPages = emptyList(),
                 activePageId = null,
@@ -5020,23 +5031,69 @@ class ResultMakerViewModel(
             val resetQueue = cur.queuedPages.map { p ->
                 if (p.status == QueuedPageStatus.SCANNING) p.copy(status = QueuedPageStatus.PENDING) else p
             }
-            val merged = rebuildMergedClassSheet(resetQueue)
+            val (groups, nextKey, activeSheet) = rebuildScannedGroups(
+                pages = resetQueue,
+                existingGroups = cur.scannedGroups,
+                preferredGroupKey = cur.activeGroupKey
+            )
             cur.copy(
                 analyzingImage = false,
                 queuedPages = resetQueue,
-                classSheetResult = merged ?: cur.classSheetResult,
+                scannedGroups = groups,
+                activeGroupKey = nextKey,
+                classSheetResult = activeSheet ?: cur.classSheetResult,
                 multiScanProgress = MultiScanProgressState()
             )
         }
         showMessage("স্ক্যান কিউ থামানো হয়েছে — সম্পন্ন পাতাগুলোর তথ্য সুরক্ষিত আছে")
     }
 
-    private fun rebuildMergedClassSheet(pages: List<QueuedScanPage>): ExtractedClassSheet? {
-        val doneClassSheets = pages.mapIndexedNotNull { idx, page ->
-            val sheet = page.extractedClassSheet ?: return@mapIndexedNotNull null
-            (idx + 1) to sheet
+    private fun rebuildScannedGroups(
+        pages: List<QueuedScanPage>,
+        existingGroups: List<ScannedSheetGroup>,
+        preferredGroupKey: String?
+    ): Triple<List<ScannedSheetGroup>, String?, ExtractedClassSheet?> {
+        val groups = MultiPageScanQueue.groupExtractedClassSheets(pages, existingGroups)
+        if (groups.isEmpty()) return Triple(emptyList(), null, null)
+        val activeGroup = groups.find { it.groupKey == preferredGroupKey }
+            ?: groups.firstOrNull { !it.isSaved }
+            ?: groups.first()
+        return Triple(groups, activeGroup.groupKey, activeGroup.sheet)
+    }
+
+    fun selectScannedGroup(groupKey: String) {
+        val cur = _aiState.value
+        val target = cur.scannedGroups.find { it.groupKey == groupKey } ?: return
+        _aiState.update { st ->
+            st.copy(
+                activeGroupKey = target.groupKey,
+                classSheetResult = target.sheet,
+                analysisResult = null
+            )
         }
-        return MultiPageScanQueue.mergeExtractedClassSheets(doneClassSheets)
+        val firstPageId = target.pageIds.firstOrNull()
+        if (firstPageId != null && firstPageId != cur.activePageId && cur.queuedPages.any { it.id == firstPageId }) {
+            focusQueuedPage(firstPageId)
+        }
+    }
+
+    private fun updateActiveClassSheet(
+        st: AiAssistantState,
+        transform: (ExtractedClassSheet) -> ExtractedClassSheet
+    ): AiAssistantState {
+        val current = st.classSheetResult ?: return st
+        val updatedSheet = transform(current)
+        val nextGroups = if (st.scannedGroups.isNotEmpty() && st.activeGroupKey != null) {
+            st.scannedGroups.map { g ->
+                if (g.groupKey == st.activeGroupKey) g.copy(sheet = updatedSheet) else g
+            }
+        } else {
+            st.scannedGroups
+        }
+        return st.copy(
+            classSheetResult = updatedSheet,
+            scannedGroups = nextGroups
+        )
     }
 
     private suspend fun resolveQrMetaForPage(page: QueuedScanPage): BlankSheetQrMeta? {
@@ -5289,7 +5346,14 @@ class ResultMakerViewModel(
                 val result = aiRepository.analyzeClassSheetImage(
                     bmp, clsHint, termHint, subKeyHint, teacherNote, importScope, enhance, sheetKindHint, qrMeta, filterMode
                 )
-                _aiState.update { it.copy(analyzingImage = false, classSheetResult = result) }
+                _aiState.update {
+                    it.copy(
+                        analyzingImage = false,
+                        classSheetResult = result,
+                        scannedGroups = emptyList(),
+                        activeGroupKey = null
+                    )
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (t: Throwable) {
@@ -5354,10 +5418,26 @@ class ResultMakerViewModel(
                     )
                 ) {
                     is AutoScanResult.ClassSheet -> {
-                        _aiState.update { it.copy(analyzingImage = false, classSheetResult = res.sheet, analysisResult = null) }
+                        _aiState.update {
+                            it.copy(
+                                analyzingImage = false,
+                                classSheetResult = res.sheet,
+                                scannedGroups = emptyList(),
+                                activeGroupKey = null,
+                                analysisResult = null
+                            )
+                        }
                     }
                     is AutoScanResult.SingleStudent -> {
-                        _aiState.update { it.copy(analyzingImage = false, analysisResult = res.marksheet, classSheetResult = null) }
+                        _aiState.update {
+                            it.copy(
+                                analyzingImage = false,
+                                analysisResult = res.marksheet,
+                                classSheetResult = null,
+                                scannedGroups = emptyList(),
+                                activeGroupKey = null
+                            )
+                        }
                     }
                 }
             } catch (e: CancellationException) {
@@ -5413,6 +5493,9 @@ class ResultMakerViewModel(
         _aiState.update {
             it.copy(
                 queuedPages = effectiveQueue,
+                scannedGroups = if (hasPendingOrFailed) it.scannedGroups else emptyList(),
+                activeGroupKey = if (hasPendingOrFailed) it.activeGroupKey else null,
+                classSheetResult = if (hasPendingOrFailed) it.classSheetResult else null,
                 analyzingImage = true,
                 analysisError = null,
                 multiScanProgress = MultiScanProgressState(
@@ -5525,17 +5608,36 @@ class ResultMakerViewModel(
 
                     try {
                         val qrMeta = resolveQrMetaForPage(page)
+                        // একাধিক পাতার কিউতে প্রতিটি পাতার নিজস্ব QR কোডকে অগ্রাধিকার দিন,
+                        // যাতে ১ম পাতার শ্রেণি/বিষয় অন্য পাতার QR তথ্যকে ঢেকে না দেয়।
+                        val usePageQr = snapshotQueue.size > 1 && qrMeta != null
+                        val pageClsHint = if (usePageQr) {
+                            qrMeta!!.cls.takeIf { it in 1..20 } ?: clsHint
+                        } else clsHint
+                        val pageTermHint = if (usePageQr) {
+                            qrMeta!!.term.takeIf { it in 1..3 } ?: termHint
+                        } else termHint
+                        val pageSubHint = if (usePageQr) {
+                            qrMeta!!.subjectKey?.takeIf {
+                                it.isNotBlank() && !it.equals(BlankSheetCatalog.ALL_SUBJECTS_KEY, ignoreCase = true)
+                            } ?: subKeyHint
+                        } else subKeyHint
+                        val pageKindHint = if (usePageQr) qrMeta!!.sheetKind else sheetKindHint
+                        val pageScope = if (usePageQr && qrMeta!!.importScope != ClassSheetImportScope.AUTO) {
+                            qrMeta.importScope
+                        } else importScope
+
                         when (scanMode) {
                             "class" -> {
                                 val sheet = aiRepository.analyzeClassSheetImage(
                                     bitmap = pageMasterBmp,
-                                    clsHint = clsHint,
-                                    termHint = termHint,
-                                    subKeyHint = subKeyHint,
+                                    clsHint = pageClsHint,
+                                    termHint = pageTermHint,
+                                    subKeyHint = pageSubHint,
                                     teacherNote = teacherNote,
-                                    importScope = importScope,
+                                    importScope = pageScope,
                                     documentEnhance = enhance,
-                                    sheetKindHint = sheetKindHint,
+                                    sheetKindHint = pageKindHint,
                                     qrMeta = qrMeta,
                                     filterMode = filterMode
                                 )
@@ -5551,10 +5653,16 @@ class ResultMakerViewModel(
                                             )
                                         } else p
                                     }
-                                    val merged = rebuildMergedClassSheet(updated)
+                                    val (groups, nextKey, activeSheet) = rebuildScannedGroups(
+                                        pages = updated,
+                                        existingGroups = st.scannedGroups,
+                                        preferredGroupKey = st.activeGroupKey
+                                    )
                                     st.copy(
                                         queuedPages = updated,
-                                        classSheetResult = merged,
+                                        scannedGroups = groups,
+                                        activeGroupKey = nextKey,
+                                        classSheetResult = activeSheet,
                                         analysisResult = null,
                                         multiScanProgress = st.multiScanProgress.copy(completedInRun = completedCount)
                                     )
@@ -5564,13 +5672,13 @@ class ResultMakerViewModel(
                                 when (
                                     val res = aiRepository.analyzeAutoSheetImage(
                                         bitmap = pageMasterBmp,
-                                        clsHint = clsHint,
-                                        termHint = termHint,
-                                        subKeyHint = subKeyHint,
+                                        clsHint = pageClsHint,
+                                        termHint = pageTermHint,
+                                        subKeyHint = pageSubHint,
                                         teacherNote = teacherNote,
-                                        importScope = importScope,
+                                        importScope = pageScope,
                                         documentEnhance = enhance,
-                                        sheetKindHint = sheetKindHint,
+                                        sheetKindHint = pageKindHint,
                                         qrMeta = qrMeta,
                                         filterMode = filterMode
                                     )
@@ -5588,10 +5696,16 @@ class ResultMakerViewModel(
                                                     )
                                                 } else p
                                             }
-                                            val merged = rebuildMergedClassSheet(updated)
+                                            val (groups, nextKey, activeSheet) = rebuildScannedGroups(
+                                                pages = updated,
+                                                existingGroups = st.scannedGroups,
+                                                preferredGroupKey = st.activeGroupKey
+                                            )
                                             st.copy(
                                                 queuedPages = updated,
-                                                classSheetResult = merged,
+                                                scannedGroups = groups,
+                                                activeGroupKey = nextKey,
+                                                classSheetResult = activeSheet,
                                                 analysisResult = null,
                                                 multiScanProgress = st.multiScanProgress.copy(completedInRun = completedCount)
                                             )
@@ -5610,11 +5724,17 @@ class ResultMakerViewModel(
                                                     )
                                                 } else p
                                             }
-                                            val merged = rebuildMergedClassSheet(updated)
+                                            val (groups, nextKey, activeSheet) = rebuildScannedGroups(
+                                                pages = updated,
+                                                existingGroups = st.scannedGroups,
+                                                preferredGroupKey = st.activeGroupKey
+                                            )
                                             st.copy(
                                                 queuedPages = updated,
-                                                classSheetResult = merged,
-                                                analysisResult = if (merged == null) res.marksheet else null,
+                                                scannedGroups = groups,
+                                                activeGroupKey = nextKey,
+                                                classSheetResult = activeSheet,
+                                                analysisResult = if (activeSheet == null) res.marksheet else null,
                                                 multiScanProgress = st.multiScanProgress.copy(completedInRun = completedCount)
                                             )
                                         }
@@ -5638,6 +5758,8 @@ class ResultMakerViewModel(
                                     st.copy(
                                         queuedPages = updated,
                                         analysisResult = single,
+                                        scannedGroups = emptyList(),
+                                        activeGroupKey = null,
                                         classSheetResult = null,
                                         multiScanProgress = st.multiScanProgress.copy(completedInRun = completedCount)
                                     )
@@ -5689,7 +5811,12 @@ class ResultMakerViewModel(
                     )
                 }
                 if (failedCount == 0 && completedCount > 1) {
-                    showMessage("${bn(completedCount.toString())}টি পাতা এক টেবিলে মার্জ হয়েছে")
+                    val groupCount = _aiState.value.scannedGroups.size
+                    if (groupCount > 1) {
+                        showMessage("${bn(completedCount.toString())}টি পাতা ${bn(groupCount.toString())}টি আলাদা শ্রেণি/বিষয় গ্রুপে সাজানো হয়েছে")
+                    } else {
+                        showMessage("${bn(completedCount.toString())}টি পাতা এক টেবিলে মার্জ হয়েছে")
+                    }
                 }
             } catch (e: CancellationException) {
                 _aiState.update { st ->
@@ -5734,34 +5861,33 @@ class ResultMakerViewModel(
 
     fun updateClassSheetMeta(cls: Int, term: Int, subKey: String) {
         _aiState.update { st ->
-            val current = st.classSheetResult ?: return@update st
-            val safeCls = cls.coerceIn(1, 20)
-            val nextHideTerm = term <= 0
-            val safeTerm = if (nextHideTerm) current.term.coerceIn(1, 3) else term.coerceIn(1, 3)
-            val hasWritten = (subjectsFor(safeCls, RELIGIONS.first()).find { it.key == subKey }?.written ?: 0) > 0
-            val nextScope = if (!hasWritten && current.scope == ClassSheetImportScope.WR_ONLY) {
-                ClassSheetImportScope.BOTH
-            } else {
-                current.scope
-            }
-            val nextRows = if (safeCls != current.cls || subKey != current.subKey || nextScope != current.scope) {
-                current.rows.map { r ->
-                    ScanConstraintSolver.reconcileInterdependencies(
-                        row = r,
-                        cls = safeCls,
-                        subKey = subKey,
-                        scope = nextScope,
-                        sheetKind = current.sheetKind,
-                        monthlyWorkingDays = current.monthlyWorkingDays,
-                        hasRollColumn = current.hasRollColumn,
-                        hasNameColumn = current.hasNameColumn
-                    )
+            updateActiveClassSheet(st) { current ->
+                val safeCls = cls.coerceIn(1, 20)
+                val nextHideTerm = term <= 0
+                val safeTerm = if (nextHideTerm) current.term.coerceIn(1, 3) else term.coerceIn(1, 3)
+                val hasWritten = (subjectsFor(safeCls, RELIGIONS.first()).find { it.key == subKey }?.written ?: 0) > 0
+                val nextScope = if (!hasWritten && current.scope == ClassSheetImportScope.WR_ONLY) {
+                    ClassSheetImportScope.BOTH
+                } else {
+                    current.scope
                 }
-            } else {
-                current.rows
-            }
-            st.copy(
-                classSheetResult = current.copy(
+                val nextRows = if (safeCls != current.cls || subKey != current.subKey || nextScope != current.scope) {
+                    current.rows.map { r ->
+                        ScanConstraintSolver.reconcileInterdependencies(
+                            row = r,
+                            cls = safeCls,
+                            subKey = subKey,
+                            scope = nextScope,
+                            sheetKind = current.sheetKind,
+                            monthlyWorkingDays = current.monthlyWorkingDays,
+                            hasRollColumn = current.hasRollColumn,
+                            hasNameColumn = current.hasNameColumn
+                        )
+                    }
+                } else {
+                    current.rows
+                }
+                current.copy(
                     cls = safeCls,
                     term = safeTerm,
                     subKey = subKey,
@@ -5769,119 +5895,119 @@ class ResultMakerViewModel(
                     hideTermInHeader = nextHideTerm,
                     rows = nextRows
                 )
-            )
+            }
         }
     }
 
     fun updateClassSheetScope(newScope: ClassSheetImportScope) {
         _aiState.update { st ->
-            val current = st.classSheetResult ?: return@update st
-            val hasWritten = (subjectsFor(current.cls.coerceIn(1, 20), RELIGIONS.first())
-                .find { it.key == current.subKey }?.written ?: 0) > 0
-            val safeScope = when (newScope) {
-                ClassSheetImportScope.WR_ONLY -> if (hasWritten) ClassSheetImportScope.WR_ONLY else ClassSheetImportScope.BOTH
-                ClassSheetImportScope.AUTO -> ClassSheetImportScope.BOTH
-                else -> newScope
+            updateActiveClassSheet(st) { current ->
+                val hasWritten = (subjectsFor(current.cls.coerceIn(1, 20), RELIGIONS.first())
+                    .find { it.key == current.subKey }?.written ?: 0) > 0
+                val safeScope = when (newScope) {
+                    ClassSheetImportScope.WR_ONLY -> if (hasWritten) ClassSheetImportScope.WR_ONLY else ClassSheetImportScope.BOTH
+                    ClassSheetImportScope.AUTO -> ClassSheetImportScope.BOTH
+                    else -> newScope
+                }
+                val nextRows = current.rows.map { r ->
+                    ScanConstraintSolver.reconcileInterdependencies(
+                        row = r,
+                        cls = current.cls,
+                        subKey = current.subKey,
+                        scope = safeScope,
+                        sheetKind = current.sheetKind,
+                        monthlyWorkingDays = current.monthlyWorkingDays,
+                        hasRollColumn = current.hasRollColumn,
+                        hasNameColumn = current.hasNameColumn
+                    )
+                }
+                current.copy(scope = safeScope, rows = nextRows)
             }
-            val nextRows = current.rows.map { r ->
-                ScanConstraintSolver.reconcileInterdependencies(
-                    row = r,
-                    cls = current.cls,
-                    subKey = current.subKey,
-                    scope = safeScope,
-                    sheetKind = current.sheetKind,
-                    monthlyWorkingDays = current.monthlyWorkingDays,
-                    hasRollColumn = current.hasRollColumn,
-                    hasNameColumn = current.hasNameColumn
-                )
-            }
-            st.copy(classSheetResult = current.copy(scope = safeScope, rows = nextRows))
         }
     }
 
     fun updateClassSheetKind(newKind: ClassSheetKind) {
         _aiState.update { st ->
-            val current = st.classSheetResult ?: return@update st
-            if (current.sheetKind == newKind) return@update st
-            val safeScope = if (newKind != ClassSheetKind.SINGLE_TERM_MARKS) ClassSheetImportScope.BOTH else current.scope
-            val nextRows = current.rows.map { r ->
-                ScanConstraintSolver.reconcileInterdependencies(
-                    row = r,
-                    cls = current.cls,
-                    subKey = current.subKey,
-                    scope = safeScope,
-                    sheetKind = newKind,
-                    monthlyWorkingDays = current.monthlyWorkingDays,
-                    hasRollColumn = current.hasRollColumn,
-                    hasNameColumn = current.hasNameColumn
-                )
-            }
-            st.copy(
-                classSheetResult = current.copy(
+            updateActiveClassSheet(st) { current ->
+                if (current.sheetKind == newKind) return@updateActiveClassSheet current
+                val safeScope = if (newKind != ClassSheetKind.SINGLE_TERM_MARKS) ClassSheetImportScope.BOTH else current.scope
+                val nextRows = current.rows.map { r ->
+                    ScanConstraintSolver.reconcileInterdependencies(
+                        row = r,
+                        cls = current.cls,
+                        subKey = current.subKey,
+                        scope = safeScope,
+                        sheetKind = newKind,
+                        monthlyWorkingDays = current.monthlyWorkingDays,
+                        hasRollColumn = current.hasRollColumn,
+                        hasNameColumn = current.hasNameColumn
+                    )
+                }
+                current.copy(
                     sheetKind = newKind,
                     scope = safeScope,
                     rows = nextRows
                 )
-            )
+            }
         }
     }
 
     fun updateClassSheetSharedWorkingDays(term: Int, rawDays: String) {
         _aiState.update { st ->
-            val current = st.classSheetResult ?: return@update st
-            val safeTerm = term.coerceIn(1, 3)
-            val cleaned = fromBn(rawDays).filter { it.isDigit() }
-            val nextMap = current.sharedWorkingDaysByTerm.toMutableMap().apply {
-                if (cleaned.isEmpty()) remove(safeTerm) else put(safeTerm, cleaned)
+            updateActiveClassSheet(st) { current ->
+                val safeTerm = term.coerceIn(1, 3)
+                val cleaned = fromBn(rawDays).filter { it.isDigit() }
+                val nextMap = current.sharedWorkingDaysByTerm.toMutableMap().apply {
+                    if (cleaned.isEmpty()) remove(safeTerm) else put(safeTerm, cleaned)
+                }
+                current.copy(sharedWorkingDaysByTerm = nextMap)
             }
-            st.copy(classSheetResult = current.copy(sharedWorkingDaysByTerm = nextMap))
         }
     }
 
     fun updateClassSheetMonthWorkingDays(month: Int, rawDays: String) {
         _aiState.update { st ->
-            val current = st.classSheetResult ?: return@update st
-            val safeMonth = month.coerceIn(1, 12)
-            val cleaned = fromBn(rawDays).filter { it.isDigit() }
-                .toIntOrNull()?.coerceIn(0, 31)?.takeIf { it > 0 }?.toString().orEmpty()
-            val nextMap = current.monthlyWorkingDays.toMutableMap().apply {
-                if (cleaned.isEmpty()) remove(safeMonth) else put(safeMonth, cleaned)
+            updateActiveClassSheet(st) { current ->
+                val safeMonth = month.coerceIn(1, 12)
+                val cleaned = fromBn(rawDays).filter { it.isDigit() }
+                    .toIntOrNull()?.coerceIn(0, 31)?.takeIf { it > 0 }?.toString().orEmpty()
+                val nextMap = current.monthlyWorkingDays.toMutableMap().apply {
+                    if (cleaned.isEmpty()) remove(safeMonth) else put(safeMonth, cleaned)
+                }
+                val nextRows = current.rows.map { r ->
+                    ScanConstraintSolver.reconcileInterdependencies(
+                        row = r,
+                        cls = current.cls,
+                        subKey = current.subKey,
+                        scope = current.scope,
+                        sheetKind = current.sheetKind,
+                        monthlyWorkingDays = nextMap,
+                        hasRollColumn = current.hasRollColumn,
+                        hasNameColumn = current.hasNameColumn
+                    )
+                }
+                current.copy(monthlyWorkingDays = nextMap, rows = nextRows)
             }
-            val nextRows = current.rows.map { r ->
-                ScanConstraintSolver.reconcileInterdependencies(
-                    row = r,
-                    cls = current.cls,
-                    subKey = current.subKey,
-                    scope = current.scope,
-                    sheetKind = current.sheetKind,
-                    monthlyWorkingDays = nextMap,
-                    hasRollColumn = current.hasRollColumn,
-                    hasNameColumn = current.hasNameColumn
-                )
-            }
-            st.copy(classSheetResult = current.copy(monthlyWorkingDays = nextMap, rows = nextRows))
         }
     }
 
     fun toggleScannedRowSelected(rowId: String) {
         _aiState.update { st ->
-            val current = st.classSheetResult ?: return@update st
-            st.copy(
-                classSheetResult = current.copy(
+            updateActiveClassSheet(st) { current ->
+                current.copy(
                     rows = current.rows.map { r -> if (r.id == rowId) r.copy(selected = !r.selected) else r }
                 )
-            )
+            }
         }
     }
 
     fun setAllScannedRowsSelected(selected: Boolean) {
         _aiState.update { st ->
-            val current = st.classSheetResult ?: return@update st
-            st.copy(
-                classSheetResult = current.copy(
+            updateActiveClassSheet(st) { current ->
+                current.copy(
                     rows = current.rows.map { r -> r.copy(selected = selected) }
                 )
-            )
+            }
         }
     }
 
@@ -5893,177 +6019,181 @@ class ResultMakerViewModel(
         verifyField: String? = null
     ) {
         _aiState.update { st ->
-            val current = st.classSheetResult ?: return@update st
-            val nextRows = current.rows.map { r ->
-                if (r.id != rowId) r
-                else {
-                    val editedKey = markEntry?.first
-                    val editedVal = markEntry?.second
+            updateActiveClassSheet(st) { current ->
+                val nextRows = current.rows.map { r ->
+                    if (r.id != rowId) r
+                    else {
+                        val editedKey = markEntry?.first
+                        val editedVal = markEntry?.second
 
-                    var nextMarks = r.marksText
-                    var nextCont = r.sheetContinuousTotal
-                    var nextGrand = r.sheetGrandTotal
-                    var nextRemark = r.remark
-                    var nextTraits = r.traitValues
-                    val nextDeduced = r.deducedFields.toMutableMap()
-                    val nextResolved = r.resolvedFields.toMutableSet()
+                        var nextMarks = r.marksText
+                        var nextCont = r.sheetContinuousTotal
+                        var nextGrand = r.sheetGrandTotal
+                        var nextRemark = r.remark
+                        var nextTraits = r.traitValues
+                        val nextDeduced = r.deducedFields.toMutableMap()
+                        val nextResolved = r.resolvedFields.toMutableSet()
 
-                    if (rollText != null) nextResolved.add("roll")
-                    if (name != null) nextResolved.add("name")
+                        if (rollText != null) nextResolved.add("roll")
+                        if (name != null) nextResolved.add("name")
 
-                    if (editedKey != null && editedVal != null) {
-                        when {
-                            editedKey == "REMARK" -> {
-                                nextRemark = editedVal
-                                nextResolved.add("remark")
-                            }
-                            editedKey.startsWith("TRAIT:") -> {
-                                val tKey = editedKey.removePrefix("TRAIT:")
-                                nextTraits = r.traitValues.toMutableMap().apply {
-                                    if (editedVal.isEmpty()) remove(tKey) else put(tKey, editedVal)
+                        if (editedKey != null && editedVal != null) {
+                            when {
+                                editedKey == "REMARK" -> {
+                                    nextRemark = editedVal
+                                    nextResolved.add("remark")
                                 }
-                                nextResolved.add(tKey)
-                            }
-                            editedKey == "CONT" -> nextCont = editedVal.ifBlank { null }
-                            editedKey == "GRAND" -> nextGrand = editedVal.ifBlank { null }
-                            else -> {
-                                nextMarks = r.marksText.toMutableMap().apply {
-                                    if (editedVal.isEmpty()) remove(editedKey) else put(editedKey, editedVal)
+                                editedKey.startsWith("TRAIT:") -> {
+                                    val tKey = editedKey.removePrefix("TRAIT:")
+                                    nextTraits = r.traitValues.toMutableMap().apply {
+                                        if (editedVal.isEmpty()) remove(tKey) else put(tKey, editedVal)
+                                    }
+                                    nextResolved.add(tKey)
                                 }
-                            }
-                        }
-                        if (editedKey != "REMARK" && !editedKey.startsWith("TRAIT:")) {
-                            // ব্যবহারকারী নিজে এডিট করলে আগের অনুমান মুছে নতুন হিসাব চালু হবে
-                            nextDeduced.remove(editedKey)
-                            nextResolved.add(editedKey)
-                            nextResolved.remove("arithmetic")
-
-                            if (current.sheetKind == ClassSheetKind.THREE_TERM_MARKS &&
-                                (editedKey.startsWith("T1_") || editedKey.startsWith("T2_") || editedKey.startsWith("T3_"))
-                            ) {
-                                val termPrefix = editedKey.substringBefore('_')
-                                nextResolved.remove("arithmetic_${termPrefix.lowercase()}")
-                                listOf("${termPrefix}_CONT", "${termPrefix}_WR", "${termPrefix}_TOTAL").forEach { sib ->
-                                    if (sib != editedKey && sib in nextDeduced) {
-                                        nextMarks = nextMarks.toMutableMap().apply { remove(sib) }
-                                        nextDeduced.remove(sib)
-                                        nextResolved.remove(sib)
+                                editedKey == "CONT" -> nextCont = editedVal.ifBlank { null }
+                                editedKey == "GRAND" -> nextGrand = editedVal.ifBlank { null }
+                                else -> {
+                                    nextMarks = r.marksText.toMutableMap().apply {
+                                        if (editedVal.isEmpty()) remove(editedKey) else put(editedKey, editedVal)
                                     }
                                 }
-                            } else {
-                                // আগে থেকে স্বয়ংক্রিয় হিসাবকৃত CONT/GRAND থাকলে সেগুলো পুনরায় হিসাবের সুযোগ দিন
-                                if (editedKey != "CONT" && "CONT" in nextDeduced) {
-                                    nextCont = null
-                                    nextDeduced.remove("CONT")
-                                    nextResolved.remove("CONT")
-                                }
-                                if (editedKey != "GRAND" && "GRAND" in nextDeduced) {
-                                    nextGrand = null
-                                    nextDeduced.remove("GRAND")
-                                    nextResolved.remove("GRAND")
-                                }
-                                // যদি user CONT বা GRAND এডিট করেন এবং WR স্বয়ংক্রিয় অনুমান ছিল, তবে পুনরায় অনুমান করুন
-                                if ((editedKey == "CONT" || editedKey == "GRAND") && "WR" in nextDeduced) {
-                                    nextMarks = nextMarks.toMutableMap().apply { remove("WR") }
-                                    nextDeduced.remove("WR")
-                                    nextResolved.remove("WR")
-                                }
-                                // মাসিক উপস্থিতিতে কোনো মাস এডিট করলে আগের অনুমিত মোট মুছে পুনরায় যোগ করুন
-                                if (current.sheetKind == ClassSheetKind.MONTHLY_ATTENDANCE &&
-                                    editedKey in BlankSheetCatalog.MONTHLY_ATTENDANCE_IDS &&
-                                    BlankSheetCatalog.MONTHLY_TOTAL_ID in nextDeduced
+                            }
+                            if (editedKey != "REMARK" && !editedKey.startsWith("TRAIT:")) {
+                                // ব্যবহারকারী নিজে এডিট করলে আগের অনুমান মুছে নতুন হিসাব চালু হবে
+                                nextDeduced.remove(editedKey)
+                                nextResolved.add(editedKey)
+                                nextResolved.remove("arithmetic")
+
+                                if (current.sheetKind == ClassSheetKind.THREE_TERM_MARKS &&
+                                    (editedKey.startsWith("T1_") || editedKey.startsWith("T2_") || editedKey.startsWith("T3_"))
                                 ) {
-                                    nextMarks = nextMarks.toMutableMap().apply { remove(BlankSheetCatalog.MONTHLY_TOTAL_ID) }
-                                    nextDeduced.remove(BlankSheetCatalog.MONTHLY_TOTAL_ID)
-                                    nextResolved.remove(BlankSheetCatalog.MONTHLY_TOTAL_ID)
+                                    val termPrefix = editedKey.substringBefore('_')
+                                    nextResolved.remove("arithmetic_${termPrefix.lowercase()}")
+                                    listOf("${termPrefix}_CONT", "${termPrefix}_WR", "${termPrefix}_TOTAL").forEach { sib ->
+                                        if (sib != editedKey && sib in nextDeduced) {
+                                            nextMarks = nextMarks.toMutableMap().apply { remove(sib) }
+                                            nextDeduced.remove(sib)
+                                            nextResolved.remove(sib)
+                                        }
+                                    }
+                                } else {
+                                    // আগে থেকে স্বয়ংক্রিয় হিসাবকৃত CONT/GRAND থাকলে সেগুলো পুনরায় হিসাবের সুযোগ দিন
+                                    if (editedKey != "CONT" && "CONT" in nextDeduced) {
+                                        nextCont = null
+                                        nextDeduced.remove("CONT")
+                                        nextResolved.remove("CONT")
+                                    }
+                                    if (editedKey != "GRAND" && "GRAND" in nextDeduced) {
+                                        nextGrand = null
+                                        nextDeduced.remove("GRAND")
+                                        nextResolved.remove("GRAND")
+                                    }
+                                    // যদি user CONT বা GRAND এডিট করেন এবং WR স্বয়ংক্রিয় অনুমান ছিল, তবে পুনরায় অনুমান করুন
+                                    if ((editedKey == "CONT" || editedKey == "GRAND") && "WR" in nextDeduced) {
+                                        nextMarks = nextMarks.toMutableMap().apply { remove("WR") }
+                                        nextDeduced.remove("WR")
+                                        nextResolved.remove("WR")
+                                    }
+                                    // মাসিক উপস্থিতিতে কোনো মাস এডিট করলে আগের অনুমিত মোট মুছে পুনরায় যোগ করুন
+                                    if (current.sheetKind == ClassSheetKind.MONTHLY_ATTENDANCE &&
+                                        editedKey in BlankSheetCatalog.MONTHLY_ATTENDANCE_IDS &&
+                                        BlankSheetCatalog.MONTHLY_TOTAL_ID in nextDeduced
+                                    ) {
+                                        nextMarks = nextMarks.toMutableMap().apply { remove(BlankSheetCatalog.MONTHLY_TOTAL_ID) }
+                                        nextDeduced.remove(BlankSheetCatalog.MONTHLY_TOTAL_ID)
+                                        nextResolved.remove(BlankSheetCatalog.MONTHLY_TOTAL_ID)
+                                    }
                                 }
                             }
                         }
-                    }
 
-                    var nextUseScannedName = r.useScannedNameForExisting
-                    if (verifyField == "toggle_use_scanned_name") {
-                        nextUseScannedName = !nextUseScannedName
-                    } else if (verifyField != null) {
-                        nextResolved.add(verifyField)
-                    }
+                        var nextUseScannedName = r.useScannedNameForExisting
+                        if (verifyField == "toggle_use_scanned_name") {
+                            nextUseScannedName = !nextUseScannedName
+                        } else if (verifyField != null) {
+                            nextResolved.add(verifyField)
+                        }
 
-                    val updatedRow = r.copy(
-                        rollText = rollText ?: r.rollText,
-                        name = name ?: r.name,
-                        marksText = nextMarks,
-                        sheetContinuousTotal = nextCont,
-                        sheetGrandTotal = nextGrand,
-                        remark = nextRemark,
-                        traitValues = nextTraits,
-                        resolvedFields = nextResolved,
-                        deducedFields = nextDeduced,
-                        useScannedNameForExisting = nextUseScannedName
-                    )
-                    if (editedKey != null) {
-                        ScanConstraintSolver.reconcileInterdependencies(
-                            row = updatedRow,
-                            cls = current.cls,
-                            subKey = current.subKey,
-                            scope = current.scope,
-                            sheetKind = current.sheetKind,
-                            monthlyWorkingDays = current.monthlyWorkingDays,
-                            hasRollColumn = current.hasRollColumn,
-                            hasNameColumn = current.hasNameColumn
+                        val updatedRow = r.copy(
+                            rollText = rollText ?: r.rollText,
+                            name = name ?: r.name,
+                            marksText = nextMarks,
+                            sheetContinuousTotal = nextCont,
+                            sheetGrandTotal = nextGrand,
+                            remark = nextRemark,
+                            traitValues = nextTraits,
+                            resolvedFields = nextResolved,
+                            deducedFields = nextDeduced,
+                            useScannedNameForExisting = nextUseScannedName
                         )
-                    } else {
-                        updatedRow
+                        if (editedKey != null) {
+                            ScanConstraintSolver.reconcileInterdependencies(
+                                row = updatedRow,
+                                cls = current.cls,
+                                subKey = current.subKey,
+                                scope = current.scope,
+                                sheetKind = current.sheetKind,
+                                monthlyWorkingDays = current.monthlyWorkingDays,
+                                hasRollColumn = current.hasRollColumn,
+                                hasNameColumn = current.hasNameColumn
+                            )
+                        } else {
+                            updatedRow
+                        }
                     }
                 }
+                current.copy(rows = nextRows)
             }
-            st.copy(classSheetResult = current.copy(rows = nextRows))
         }
     }
 
     fun addBlankScannedRow() {
         _aiState.update { st ->
-            val current = st.classSheetResult ?: return@update st
-            val maxRoll = current.rows.mapNotNull { fromBn(it.rollText.trim()).toIntOrNull() }.maxOrNull() ?: 0
-            val newRow = ScannedStudentRow(
-                rollText = if (current.hasRollColumn) (maxRoll + 1).toString() else "",
-                name = "",
-                marksText = emptyMap()
-            )
-            st.copy(classSheetResult = current.copy(rows = current.rows + newRow))
+            updateActiveClassSheet(st) { current ->
+                val maxRoll = current.rows.mapNotNull { fromBn(it.rollText.trim()).toIntOrNull() }.maxOrNull() ?: 0
+                val newRow = ScannedStudentRow(
+                    rollText = if (current.hasRollColumn) (maxRoll + 1).toString() else "",
+                    name = "",
+                    marksText = emptyMap()
+                )
+                current.copy(rows = current.rows + newRow)
+            }
         }
     }
 
     fun removeScannedRow(rowId: String) {
         _aiState.update { st ->
-            val current = st.classSheetResult ?: return@update st
-            st.copy(classSheetResult = current.copy(rows = current.rows.filterNot { it.id == rowId }))
+            updateActiveClassSheet(st) { current ->
+                current.copy(rows = current.rows.filterNot { it.id == rowId })
+            }
         }
     }
 
     fun markAllScannedIssuesVerified() {
         _aiState.update { st ->
-            val current = st.classSheetResult ?: return@update st
-            val extraThreeTerm = (1..3).flatMap { t ->
-                listOf("T${t}_CONT", "T${t}_WR", "T${t}_TOTAL", "arithmetic_t$t")
+            updateActiveClassSheet(st) { current ->
+                val extraThreeTerm = (1..3).flatMap { t ->
+                    listOf("T${t}_CONT", "T${t}_WR", "T${t}_TOTAL", "arithmetic_t$t")
+                }
+                val extraTraits = (1..3).flatMap { t ->
+                    listOf("DAYS_$t", "PRES_$t", "ACT_$t", "DISC_$t", "COND_$t", "REM_$t")
+                }
+                val extraMonthly = BlankSheetCatalog.MONTHLY_ATTENDANCE_IDS + BlankSheetCatalog.MONTHLY_TOTAL_ID
+                val extraCustom = (0 until 15).map { "CUS_$it" }
+                val baseVerifyKeys = setOf(
+                    "roll", "name", "remark", "TB", "ACT", "LANG", "CT", "WR", "TOTAL", "CONT", "GRAND", "arithmetic"
+                ) + extraThreeTerm + extraTraits + extraMonthly + extraCustom
+                val nextRows = current.rows.map { r ->
+                    val allKeys = r.aiIssues.keys + baseVerifyKeys
+                    r.copy(resolvedFields = r.resolvedFields + allKeys)
+                }
+                current.copy(rows = nextRows)
             }
-            val extraTraits = (1..3).flatMap { t ->
-                listOf("DAYS_$t", "PRES_$t", "ACT_$t", "DISC_$t", "COND_$t", "REM_$t")
-            }
-            val extraMonthly = BlankSheetCatalog.MONTHLY_ATTENDANCE_IDS + BlankSheetCatalog.MONTHLY_TOTAL_ID
-            val extraCustom = (0 until 15).map { "CUS_$it" }
-            val baseVerifyKeys = setOf(
-                "roll", "name", "remark", "TB", "ACT", "LANG", "CT", "WR", "TOTAL", "CONT", "GRAND", "arithmetic"
-            ) + extraThreeTerm + extraTraits + extraMonthly + extraCustom
-            val nextRows = current.rows.map { r ->
-                val allKeys = r.aiIssues.keys + baseVerifyKeys
-                r.copy(resolvedFields = r.resolvedFields + allKeys)
-            }
-            st.copy(classSheetResult = current.copy(rows = nextRows))
         }
     }
 
     fun dismissClassSheetPreview() {
-        _aiState.update { it.copy(classSheetResult = null) }
+        _aiState.update { it.copy(classSheetResult = null, scannedGroups = emptyList(), activeGroupKey = null) }
     }
 
     private fun findExistingStudentIndex(list: List<Student>, cls: Int, roll: Int?, name: String): Int {
@@ -6165,9 +6295,14 @@ class ResultMakerViewModel(
 
     fun commitScannedClassSheet(alsoSyncToResultCard: Boolean = false) {
         if (!ensureYearUnlockedForEdit()) return
-        val sheet = _aiState.value.classSheetResult ?: return
+        val stateSnapshot = _aiState.value
+        val sheet = stateSnapshot.classSheetResult ?: return
         val school = activeSchool.value ?: return
-        if (_aiState.value.savingClassSheet) return
+        if (stateSnapshot.savingClassSheet) return
+        val targetGroupKey = stateSnapshot.activeGroupKey
+        val targetGroupPageIds = targetGroupKey?.let { gk ->
+            stateSnapshot.scannedGroups.find { it.groupKey == gk }?.pageIds?.toSet()
+        }
 
         val perm = school.permissionsFor(currentUserId)
         val cls = sheet.cls.coerceIn(1, 20)
@@ -6379,14 +6514,22 @@ class ResultMakerViewModel(
                     cloudRepo.syncBatchStudents(school.id, prevList, out, deleteRemoved = false)
                         .onSuccess {
                             _selectedClass.value = cls
+                            val label = "$recordTitle (${bn(savedRows.size.toString())} জন)"
                             markConfirmedPagesForCurrentScan(
-                                labelBn = "$recordTitle (${bn(savedRows.size.toString())} জন)",
+                                labelBn = label,
                                 rowCount = savedRows.size,
-                                sourceType = "AI_CLASS_SHEET"
+                                sourceType = "AI_CLASS_SHEET",
+                                explicitPageIds = targetGroupPageIds
                             )
-                            _aiState.update { it.copy(savingClassSheet = false, classSheetResult = null) }
+                            val remainingUnsaved = completeCommittedGroupInState(
+                                savedGroupKey = targetGroupKey,
+                                savedSummaryBn = label
+                            )
+                            val extraGroupNote = if (remainingUnsaved > 0) {
+                                " — বাকি ${bn(remainingUnsaved.toString())}টি গ্রুপ পরবর্তী প্রিভিউতে"
+                            } else ""
                             showUndoableMessage(
-                                msg = "আলাদা জমা ও রিজাল্ট কার্ডে (${bn(syncedStudentCount.toString())} জন) সংরক্ষিত হয়েছে",
+                                msg = "আলাদা জমা ও রিজাল্ট কার্ডে (${bn(syncedStudentCount.toString())} জন) সংরক্ষিত হয়েছে$extraGroupNote",
                                 snapshot = BatchCommitUndoSnapshot(
                                     schoolId = school.id,
                                     prevStudents = prevList,
@@ -6401,14 +6544,22 @@ class ResultMakerViewModel(
                         }
                 }
             } else {
+                val label = "$recordTitle (${bn(savedRows.size.toString())} জন)"
                 markConfirmedPagesForCurrentScan(
-                    labelBn = "$recordTitle (${bn(savedRows.size.toString())} জন)",
+                    labelBn = label,
                     rowCount = savedRows.size,
-                    sourceType = "AI_CLASS_SHEET"
+                    sourceType = "AI_CLASS_SHEET",
+                    explicitPageIds = targetGroupPageIds
                 )
-                _aiState.update { it.copy(classSheetResult = null) }
+                val remainingUnsaved = completeCommittedGroupInState(
+                    savedGroupKey = targetGroupKey,
+                    savedSummaryBn = label
+                )
+                val extraGroupNote = if (remainingUnsaved > 0) {
+                    " — বাকি ${bn(remainingUnsaved.toString())}টি গ্রুপ পরবর্তী প্রিভিউতে"
+                } else ""
                 showUndoableMessage(
-                    msg = "$recordTitle আলাদা জমা হয়েছে (${bn(savedRows.size.toString())} জন) — ফাঁকা ফর্মের 'জমা' থেকে দেখতে পারবেন",
+                    msg = "$recordTitle আলাদা জমা হয়েছে (${bn(savedRows.size.toString())} জন)$extraGroupNote — ফাঁকা ফর্মের 'জমা' থেকে দেখতে পারবেন",
                     snapshot = BatchCommitUndoSnapshot(
                         schoolId = school.id,
                         prevStudents = null,
@@ -6625,18 +6776,24 @@ class ResultMakerViewModel(
                 .onSuccess {
                     _selectedClass.value = cls
                     val totalConfirmedRows = addedCount + updatedCount
+                    val label = "${classNameBn(cls, settings.value)} (${bn(totalConfirmedRows.toString())} জন)"
                     markConfirmedPagesForCurrentScan(
-                        labelBn = "${classNameBn(cls, settings.value)} (${bn(totalConfirmedRows.toString())} জন)",
+                        labelBn = label,
                         rowCount = totalConfirmedRows,
-                        sourceType = "AI_CLASS_SHEET"
+                        sourceType = "AI_CLASS_SHEET",
+                        explicitPageIds = targetGroupPageIds
                     )
-                    _aiState.update { it.copy(savingClassSheet = false, classSheetResult = null) }
+                    val remainingUnsaved = completeCommittedGroupInState(
+                        savedGroupKey = targetGroupKey,
+                        savedSummaryBn = label
+                    )
                     val msg = buildString {
                         append("স্ক্যান ডেটা সংরক্ষিত: ")
                         if (addedCount > 0) append("নতুন ${bn(addedCount.toString())} জন")
                         if (addedCount > 0 && updatedCount > 0) append(", ")
                         if (updatedCount > 0) append("হালনাগাদ ${bn(updatedCount.toString())} জন")
                         if (skippedNoPerm > 0) append(" (${bn(skippedNoPerm.toString())} জন নতুন বাদ পড়েছে)")
+                        if (remainingUnsaved > 0) append(" — বাকি ${bn(remainingUnsaved.toString())}টি গ্রুপ পরবর্তী প্রিভিউতে")
                     }
                     showUndoableMessage(
                         msg = msg,
@@ -6720,18 +6877,70 @@ class ResultMakerViewModel(
         return updated
     }
 
+    private fun completeCommittedGroupInState(
+        savedGroupKey: String?,
+        savedSummaryBn: String
+    ): Int {
+        var remainingUnsavedCount = 0
+        var nextFocusPageId: String? = null
+        _aiState.update { cur ->
+            val groups = cur.scannedGroups
+            if (groups.size <= 1 || savedGroupKey == null) {
+                remainingUnsavedCount = 0
+                cur.copy(
+                    savingClassSheet = false,
+                    classSheetResult = null,
+                    scannedGroups = emptyList(),
+                    activeGroupKey = null
+                )
+            } else {
+                val updatedGroups = groups.map { g ->
+                    if (g.groupKey == savedGroupKey) {
+                        g.copy(isSaved = true, savedSummaryBn = savedSummaryBn)
+                    } else g
+                }
+                val unsaved = updatedGroups.filter { !it.isSaved }
+                remainingUnsavedCount = unsaved.size
+                val nextGroup = unsaved.firstOrNull()
+                if (nextGroup != null) {
+                    nextFocusPageId = nextGroup.pageIds.firstOrNull()
+                    cur.copy(
+                        savingClassSheet = false,
+                        scannedGroups = updatedGroups,
+                        activeGroupKey = nextGroup.groupKey,
+                        classSheetResult = nextGroup.sheet
+                    )
+                } else {
+                    cur.copy(
+                        savingClassSheet = false,
+                        classSheetResult = null,
+                        scannedGroups = emptyList(),
+                        activeGroupKey = null
+                    )
+                }
+            }
+        }
+        val focusId = nextFocusPageId
+        if (focusId != null && _aiState.value.queuedPages.any { it.id == focusId }) {
+            focusQueuedPage(focusId)
+        }
+        return remainingUnsavedCount
+    }
+
     private fun markConfirmedPagesForCurrentScan(
         labelBn: String,
         rowCount: Int,
-        sourceType: String
+        sourceType: String,
+        explicitPageIds: Set<String>? = null
     ) {
         val st = _aiState.value
         val queue = st.queuedPages
         if (queue.isEmpty()) return
-        val targetIds = queue.filter { it.status == QueuedPageStatus.DONE }.map { it.id }.toSet()
-            .ifEmpty {
-                listOfNotNull(st.activePageId ?: queue.firstOrNull()?.id).toSet()
-            }
+        val targetIds = explicitPageIds?.takeIf { it.isNotEmpty() }
+            ?: queue.filter { it.status == QueuedPageStatus.DONE }.map { it.id }.toSet()
+                .ifEmpty {
+                    listOfNotNull(st.activePageId ?: queue.firstOrNull()?.id).toSet()
+                }
         if (targetIds.isEmpty()) return
 
         _aiState.update { cur ->

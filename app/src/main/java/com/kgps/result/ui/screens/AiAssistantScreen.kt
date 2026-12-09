@@ -169,6 +169,7 @@ import com.kgps.result.ai.ModelRateUsageSnapshot
 import com.kgps.result.ai.MultiPageScanQueue
 import com.kgps.result.ai.NormalizedCropQuad
 import com.kgps.result.ai.RowValidationReport
+import com.kgps.result.ai.ScannedSheetGroup
 import com.kgps.result.ai.ScannedStudentRow
 import com.kgps.result.ai.VisionFilterMode
 import com.kgps.result.ai.VisionImageOptimizer
@@ -272,6 +273,7 @@ fun AiAssistantScreen(
     onRemoveScannedRow: (rowId: String) -> Unit,
     onMarkAllScannedIssuesVerified: () -> Unit,
     onDismissClassSheetPreview: () -> Unit,
+    onSelectScannedGroup: (String) -> Unit = {},
     onCommitClassSheet: (alsoSyncToResultCard: Boolean) -> Unit
 ) {
     val context = LocalContext.current
@@ -310,6 +312,7 @@ fun AiAssistantScreen(
     var unreviewedPendingCount by remember { mutableStateOf(0) }
     var alsoSyncToResultCard by remember(
         state.classSheetResult == null,
+        state.activeGroupKey,
         state.classSheetResult?.sheetKind,
         state.classSheetResult?.isSample
     ) { mutableStateOf(false) }
@@ -1216,6 +1219,18 @@ fun AiAssistantScreen(
                     }
                 }
 
+                    // Multi-group switcher when a mixed batch contains different classes/terms/subjects
+                    if (state.scannedGroups.size > 1 && state.classSheetResult != null) {
+                        ScannedGroupSwitcherBar(
+                            groups = state.scannedGroups,
+                            activeGroupKey = state.activeGroupKey,
+                            onSelectGroup = { key ->
+                                showOnlyIssues = false
+                                onSelectScannedGroup(key)
+                            }
+                        )
+                    }
+
                     // Class Sheet Interactive Preview & Manual Correction
                     state.classSheetResult?.let { sheet ->
                         ClassSheetPreviewSection(
@@ -1950,6 +1965,178 @@ private fun AiModelPickerDialog(
     )
 }
 
+
+@Composable
+private fun ScannedGroupSwitcherBar(
+    groups: List<ScannedSheetGroup>,
+    activeGroupKey: String?,
+    onSelectGroup: (String) -> Unit
+) {
+    val unsavedCount = groups.count { !it.isSaved }
+    val activeGroup = groups.find { it.groupKey == activeGroupKey }
+    Card(
+        colors = CardDefaults.cardColors(containerColor = TealSoft.copy(alpha = 0.72f)),
+        border = BorderStroke(1.dp, TealContainer),
+        shape = RoundedCornerShape(11.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("ai_scanned_group_switcher")
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        Icons.Rounded.AutoAwesome,
+                        contentDescription = null,
+                        tint = TealDark,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Text(
+                        text = "ভিন্ন শ্রেণি/বিষয় গ্রুপ (${bn(groups.size.toString())}টি)",
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = TealDark,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Surface(
+                    color = if (unsavedCount == 0) EmeraldSoft else AmberBg,
+                    border = BorderStroke(1.dp, if (unsavedCount == 0) EmeraldGrade.copy(alpha = 0.45f) else AmberBorder),
+                    shape = RoundedCornerShape(999.dp)
+                ) {
+                    Text(
+                        text = if (unsavedCount == 0) "সব সংরক্ষিত" else "বাকি ${bn(unsavedCount.toString())}টি",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (unsavedCount == 0) EmeraldGrade else AmberNotice,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                groups.forEachIndexed { idx, group ->
+                    val isActive = group.groupKey == activeGroupKey
+                    val sheet = group.sheet
+                    val subLabel = remember(sheet.cls, sheet.subKey, sheet.sheetKind, sheet.sheetTitle) {
+                        when (sheet.sheetKind) {
+                            ClassSheetKind.ATTENDANCE_TRAITS -> "উপস্থিতি"
+                            ClassSheetKind.MONTHLY_ATTENDANCE -> "মাসিক"
+                            ClassSheetKind.CUSTOM_FORM -> sheet.sheetTitle.ifBlank { "কাস্টম ফর্ম" }
+                            ClassSheetKind.THREE_TERM_MARKS,
+                            ClassSheetKind.SINGLE_TERM_MARKS -> {
+                                subjectsFor(sheet.cls.coerceIn(1, 20), RELIGIONS.first())
+                                    .find { it.key == sheet.subKey }?.bn
+                                    ?: sheet.subKey.ifBlank { "বিষয়" }
+                            }
+                        }
+                    }
+                    val termLabel = if (sheet.sheetKind == ClassSheetKind.SINGLE_TERM_MARKS && sheet.term in 1..3) {
+                        " · ${termOrdinalBn(sheet.term)}"
+                    } else ""
+                    val pageLabel = group.pageNumbers.joinToString(",") { bn(it.toString()) }
+                    val chipBg = when {
+                        isActive -> TealPrimary
+                        group.isSaved -> EmeraldSoft
+                        else -> MaterialTheme.colorScheme.surface
+                    }
+                    val chipBorder = when {
+                        isActive -> TealDark
+                        group.isSaved -> EmeraldGrade.copy(alpha = 0.6f)
+                        else -> SlateOutline
+                    }
+                    val titleColor = when {
+                        isActive -> Color.White
+                        group.isSaved -> EmeraldGrade
+                        else -> SlateText
+                    }
+                    val subTextColor = when {
+                        isActive -> Color.White.copy(alpha = 0.88f)
+                        group.isSaved -> EmeraldGrade.copy(alpha = 0.85f)
+                        else -> SlateMuted
+                    }
+                    Surface(
+                        color = chipBg,
+                        border = BorderStroke(if (isActive) 1.5.dp else 1.dp, chipBorder),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier
+                            .clickable { onSelectGroup(group.groupKey) }
+                            .testTag("ai_scanned_group_chip_$idx")
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                            verticalArrangement = Arrangement.spacedBy(1.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                if (group.isSaved) {
+                                    Icon(
+                                        Icons.Rounded.CheckCircle,
+                                        contentDescription = "সংরক্ষিত",
+                                        tint = if (isActive) Color.White else EmeraldGrade,
+                                        modifier = Modifier.size(12.dp)
+                                    )
+                                }
+                                Text(
+                                    text = "${classShortBn(sheet.cls)}$termLabel · $subLabel",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = titleColor,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Text(
+                                text = "পাতা $pageLabel · ${bn(sheet.rows.size.toString())} জন" +
+                                    if (group.isSaved) " · সংরক্ষিত" else "",
+                                fontSize = 9.5.sp,
+                                color = subTextColor,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (activeGroup?.isSaved == true) {
+                Surface(
+                    color = EmeraldSoft,
+                    border = BorderStroke(1.dp, EmeraldGrade.copy(alpha = 0.45f)),
+                    shape = RoundedCornerShape(7.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "✓ এই গ্রুপটি ইতিমধ্যে সংরক্ষিত হয়েছে${activeGroup.savedSummaryBn?.let { " ($it)" }.orEmpty()} — প্রয়োজন হলে সম্পাদনা করে আবার সংরক্ষণ করতে পারবেন।",
+                        fontSize = 10.sp,
+                        color = EmeraldGrade,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+            }
+        }
+    }
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable

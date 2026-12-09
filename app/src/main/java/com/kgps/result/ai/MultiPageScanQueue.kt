@@ -204,4 +204,75 @@ object MultiPageScanQueue {
             summary = summary
         )
     }
+
+    fun buildGroupKey(sheet: ExtractedClassSheet): String {
+        val safeCls = sheet.cls.coerceIn(1, 20)
+        val effectiveTerm = when (sheet.sheetKind) {
+            ClassSheetKind.THREE_TERM_MARKS,
+            ClassSheetKind.ATTENDANCE_TRAITS -> 0
+            ClassSheetKind.MONTHLY_ATTENDANCE,
+            ClassSheetKind.CUSTOM_FORM -> if (sheet.hideTermInHeader) 0 else sheet.term.coerceIn(1, 3)
+            ClassSheetKind.SINGLE_TERM_MARKS -> sheet.term.coerceIn(1, 3)
+        }
+        val effectiveSub = when (sheet.sheetKind) {
+            ClassSheetKind.ATTENDANCE_TRAITS,
+            ClassSheetKind.MONTHLY_ATTENDANCE,
+            ClassSheetKind.CUSTOM_FORM -> ""
+            ClassSheetKind.SINGLE_TERM_MARKS,
+            ClassSheetKind.THREE_TERM_MARKS -> sheet.subKey.trim().uppercase()
+        }
+        val effectiveTitle = if (sheet.sheetKind == ClassSheetKind.CUSTOM_FORM) {
+            sheet.sheetTitle.trim().lowercase()
+        } else {
+            ""
+        }
+        return "${sheet.sheetKind.name}|$safeCls|$effectiveTerm|$effectiveSub|$effectiveTitle"
+    }
+
+    fun groupExtractedClassSheets(
+        pages: List<QueuedScanPage>,
+        existingGroups: List<ScannedSheetGroup> = emptyList()
+    ): List<ScannedSheetGroup> {
+        val entriesByKey = linkedMapOf<String, MutableList<Pair<Int, QueuedScanPage>>>()
+        pages.forEachIndexed { idx, page ->
+            val sheet = page.extractedClassSheet ?: return@forEachIndexed
+            val key = buildGroupKey(sheet)
+            entriesByKey.getOrPut(key) { mutableListOf() }.add((idx + 1) to page)
+        }
+        if (entriesByKey.isEmpty()) return emptyList()
+
+        val existingByKey = existingGroups.associateBy { it.groupKey }
+        return entriesByKey.mapNotNull { (key, pageEntries) ->
+            val pageIds = pageEntries.map { it.second.id }
+            val pageNumbers = pageEntries.map { it.first }
+            val existing = existingByKey[key]
+            if (existing != null && existing.pageIds == pageIds) {
+                existing.copy(pageNumbers = pageNumbers)
+            } else {
+                val merged = mergeExtractedClassSheets(
+                    pageEntries.mapNotNull { (pageNum, page) ->
+                        page.extractedClassSheet?.let { sheet -> pageNum to sheet }
+                    }
+                ) ?: return@mapNotNull null
+                ScannedSheetGroup(
+                    groupKey = key,
+                    pageIds = pageIds,
+                    pageNumbers = pageNumbers,
+                    sheet = merged,
+                    isSaved = existing?.isSaved == true && existing.pageIds == pageIds,
+                    savedSummaryBn = if (existing?.isSaved == true && existing.pageIds == pageIds) existing.savedSummaryBn else null
+                )
+            }
+        }
+    }
 }
+
+data class ScannedSheetGroup(
+    val groupKey: String,
+    val pageIds: List<String>,
+    val pageNumbers: List<Int>,
+    val sheet: ExtractedClassSheet,
+    val isSaved: Boolean = false,
+    val savedSummaryBn: String? = null
+)
+
