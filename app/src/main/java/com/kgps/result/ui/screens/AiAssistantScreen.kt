@@ -7,6 +7,7 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -2100,326 +2101,367 @@ private fun ClassSheetPreviewSection(
                 )
             }
 
-            // Sheet Format Switcher (১ প্রান্তিক / ৩ প্রান্তিক / উপস্থিতি / মাসিক / কাস্টম)
-            Surface(
-                color = SlateSurfaceVariant,
-                border = BorderStroke(1.dp, SlateOutline),
-                shape = RoundedCornerShape(8.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .alpha(if (editMode) 1f else 0.78f)
-            ) {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(2.dp),
-                    horizontalArrangement = Arrangement.spacedBy(3.dp)
-                ) {
-                    listOf(
-                        ClassSheetKind.SINGLE_TERM_MARKS to "১ প্রান্তিক",
-                        ClassSheetKind.THREE_TERM_MARKS to "৩ প্রান্তিক",
-                        ClassSheetKind.ATTENDANCE_TRAITS to "উপস্থিতি",
-                        ClassSheetKind.MONTHLY_ATTENDANCE to "মাসিক",
-                        ClassSheetKind.CUSTOM_FORM to "কাস্টম"
-                    ).forEach { (kindOpt, label) ->
-                        val selectedKind = sheet.sheetKind == kindOpt
-                        Surface(
-                            color = if (selectedKind) TealPrimary else Color.Transparent,
-                            shape = RoundedCornerShape(6.dp),
-                            modifier = Modifier
-                                .clickable(enabled = editMode) { onUpdateSheetKind(kindOpt) }
-                                .testTag("preview_kind_${kindOpt.name.lowercase()}_btn")
-                        ) {
-                            Text(
-                                label,
-                                fontSize = 10.sp,
-                                fontWeight = if (selectedKind) FontWeight.Bold else FontWeight.Medium,
-                                color = if (selectedKind) Color.White else SlateText,
-                                textAlign = TextAlign.Center,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Target Class / Term / Subject Override Row
             val showTermPicker = sheet.sheetKind == ClassSheetKind.SINGLE_TERM_MARKS ||
                 sheet.sheetKind == ClassSheetKind.MONTHLY_ATTENDANCE ||
                 sheet.sheetKind == ClassSheetKind.CUSTOM_FORM
             val showSubjectPicker = sheet.sheetKind == ClassSheetKind.SINGLE_TERM_MARKS ||
                 sheet.sheetKind == ClassSheetKind.THREE_TERM_MARKS
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Box(Modifier.weight(1f)) {
-                    OutlinedButton(
-                        onClick = { clsDrop = true },
-                        enabled = editMode,
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(8.dp),
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-                    ) {
-                        Text("${classNameBn(sheet.cls)} শ্রেণি", fontSize = 11.5.sp, maxLines = 1, modifier = Modifier.weight(1f))
-                        Icon(Icons.Rounded.ArrowDropDown, contentDescription = null, modifier = Modifier.size(16.dp))
-                    }
-                    DropdownMenu(expanded = clsDrop, onDismissRequest = { clsDrop = false }) {
-                        permissions.effectiveClasses().forEach { c ->
-                            val isClsSel = sheet.cls == c
-                            DropdownMenuItem(
-                                modifier = Modifier.background(if (isClsSel) TealContainer else Color.Transparent),
-                                text = {
-                                    Text(
-                                        "${classNameBn(c)} শ্রেণি",
-                                        fontWeight = if (isClsSel) FontWeight.Bold else FontWeight.Normal,
-                                        color = if (isClsSel) TealDark else SlateText
-                                    )
-                                },
-                                trailingIcon = if (isClsSel) {
-                                    { Icon(Icons.Rounded.Check, contentDescription = null, tint = TealDark, modifier = Modifier.size(16.dp)) }
-                                } else null,
-                                onClick = {
-                                    val newSubs = subjectsFor(c, RELIGIONS.first())
-                                    val nextSub = if (newSubs.any { it.key == sheet.subKey }) sheet.subKey else newSubs.first().key
-                                    val argTerm = if (sheet.hideTermInHeader) -1 else sheet.term
-                                    onUpdateMeta(c, argTerm, nextSub)
-                                    clsDrop = false
-                                }
-                            )
-                        }
-                    }
-                }
-                if (showTermPicker) {
+            val kindLabelBn = when (sheet.sheetKind) {
+                ClassSheetKind.SINGLE_TERM_MARKS -> "১ প্রান্তিক"
+                ClassSheetKind.THREE_TERM_MARKS -> "৩ প্রান্তিক"
+                ClassSheetKind.ATTENDANCE_TRAITS -> "উপস্থিতি ও গুণাবলী"
+                ClassSheetKind.MONTHLY_ATTENDANCE -> "মাসিক উপস্থিতি"
+                ClassSheetKind.CUSTOM_FORM -> "কাস্টম ফর্ম"
+            }
+
+            if (!editMode) {
+                val termPart = if (showTermPicker) {
                     val isNoTerm = sheet.hideTermInHeader || sheet.term !in 1..3
-                    Box(Modifier.weight(1f)) {
-                        OutlinedButton(
-                            onClick = { termDrop = true },
-                            enabled = editMode,
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(8.dp),
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-                        ) {
-                            Text(
-                                if (isNoTerm) "প্রান্তিক ছাড়া" else termNameBn(sheet.term),
-                                fontSize = 11.5.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Icon(Icons.Rounded.ArrowDropDown, contentDescription = null, modifier = Modifier.size(16.dp))
-                        }
-                        DropdownMenu(expanded = termDrop, onDismissRequest = { termDrop = false }) {
-                            if (sheet.sheetKind == ClassSheetKind.MONTHLY_ATTENDANCE || sheet.sheetKind == ClassSheetKind.CUSTOM_FORM) {
-                                DropdownMenuItem(
-                                    modifier = Modifier.background(if (isNoTerm) TealContainer else Color.Transparent),
-                                    text = {
-                                        Text(
-                                            "প্রান্তিক ছাড়া",
-                                            fontWeight = if (isNoTerm) FontWeight.Bold else FontWeight.Normal,
-                                            color = if (isNoTerm) TealDark else SlateText
-                                        )
-                                    },
-                                    trailingIcon = if (isNoTerm) {
-                                        { Icon(Icons.Rounded.Check, contentDescription = null, tint = TealDark, modifier = Modifier.size(16.dp)) }
-                                    } else null,
-                                    onClick = { onUpdateMeta(sheet.cls, -1, sheet.subKey); termDrop = false }
-                                )
-                            }
-                            (1..3).forEach { t ->
-                                val isTermSel = !sheet.hideTermInHeader && sheet.term == t
-                                DropdownMenuItem(
-                                    modifier = Modifier.background(if (isTermSel) TealContainer else Color.Transparent),
-                                    text = {
-                                        Text(
-                                            termNameBn(t),
-                                            fontWeight = if (isTermSel) FontWeight.Bold else FontWeight.Normal,
-                                            color = if (isTermSel) TealDark else SlateText
-                                        )
-                                    },
-                                    trailingIcon = if (isTermSel) {
-                                        { Icon(Icons.Rounded.Check, contentDescription = null, tint = TealDark, modifier = Modifier.size(16.dp)) }
-                                    } else null,
-                                    onClick = { onUpdateMeta(sheet.cls, t, sheet.subKey); termDrop = false }
-                                )
-                            }
-                        }
+                    " · ${if (isNoTerm) "প্রান্তিক ছাড়া" else termNameBn(sheet.term)}"
+                } else ""
+                val subPart = if (showSubjectPicker) " · ${activeSub.bn}" else ""
+                val scopePart = if (sheet.sheetKind == ClassSheetKind.SINGLE_TERM_MARKS && activeSub.written > 0) {
+                    val sc = when (sheet.scope) {
+                        ClassSheetImportScope.BOTH -> "ধারা.+সাম."
+                        ClassSheetImportScope.CONT_ONLY -> "শুধু ধারা."
+                        ClassSheetImportScope.WR_ONLY -> "শুধু সাম."
+                        ClassSheetImportScope.AUTO -> "স্বয়ংক্রিয়"
                     }
-                }
-                if (showSubjectPicker) {
-                    Box(Modifier.weight(1.2f)) {
-                        OutlinedButton(
-                            onClick = { subDrop = true },
-                            enabled = editMode,
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(8.dp),
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-                        ) {
-                            Text(activeSub.bn, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                            Icon(Icons.Rounded.ArrowDropDown, contentDescription = null, modifier = Modifier.size(16.dp))
-                        }
-                        DropdownMenu(expanded = subDrop, onDismissRequest = { subDrop = false }) {
-                            subList.forEach { s ->
-                                val isSubSel = sheet.subKey == s.key
-                                DropdownMenuItem(
-                                    modifier = Modifier.background(if (isSubSel) TealContainer else Color.Transparent),
-                                    text = {
-                                        Text(
-                                            s.bn,
-                                            fontWeight = if (isSubSel) FontWeight.Bold else FontWeight.Normal,
-                                            color = if (isSubSel) TealDark else SlateText
-                                        )
-                                    },
-                                    trailingIcon = if (isSubSel) {
-                                        { Icon(Icons.Rounded.Check, contentDescription = null, tint = TealDark, modifier = Modifier.size(16.dp)) }
-                                    } else null,
-                                    onClick = { onUpdateMeta(sheet.cls, sheet.term, s.key); subDrop = false }
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            if (sheet.sheetKind == ClassSheetKind.ATTENDANCE_TRAITS) {
+                    " · $sc"
+                } else ""
                 Surface(
                     color = SlateSurfaceVariant,
                     border = BorderStroke(1.dp, SlateOutline),
-                    shape = RoundedCornerShape(8.dp),
+                    shape = RoundedCornerShape(7.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            "মোট কার্যদিবস (সবার জন্য প্রযোজ্য হলে লিখুন)",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = TealDark
-                        )
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            (1..3).forEach { t ->
-                                EditableCellField(
-                                    value = sheet.sharedWorkingDaysByTerm[t] ?: "",
-                                    onValueChange = { onUpdateSharedWorkingDays(t, it) },
-                                    label = "${termOrdinalBn(t)} কার্যদিবস",
-                                    confidence = if ((sheet.sharedWorkingDaysByTerm[t] ?: "").isNotBlank()) FieldConfidence.SURE else FieldConfidence.NEUTRAL,
-                                    hardError = null,
-                                    uncertainWarning = null,
-                                    deducedHint = null,
-                                    onVerify = {},
-                                    isNumeric = true,
-                                    enabled = editMode,
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                        }
-                    }
+                    Text(
+                        text = "$kindLabelBn · ${classNameBn(sheet.cls)} শ্রেণি$termPart$subPart$scopePart",
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = TealDark,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.5.dp)
+                    )
                 }
             }
 
-            if (sheet.sheetKind == ClassSheetKind.MONTHLY_ATTENDANCE) {
-                val activeMonths = remember(sheet.templateColumnIds, sheet.monthlyWorkingDays, sheet.rows) {
-                    val fromTpl = sheet.templateColumnIds.mapNotNull { BlankSheetCatalog.monthFromColId(it) }
-                    val fromRows = sheet.rows.flatMap { r -> r.marksText.keys.mapNotNull { BlankSheetCatalog.monthFromColId(it) } }
-                    val fromWd = sheet.monthlyWorkingDays.keys
-                    (fromTpl + fromRows + fromWd).distinct().sorted().ifEmpty { (1..5).toList() }
-                }
-                val totalWorkingDays = remember(activeMonths, sheet.monthlyWorkingDays) {
-                    activeMonths.sumOf { m ->
-                        fromBn(sheet.monthlyWorkingDays[m].orEmpty()).filter { it.isDigit() }.toIntOrNull() ?: 0
-                    }
-                }
-                Surface(
-                    color = SlateSurfaceVariant,
-                    border = BorderStroke(1.dp, SlateOutline),
-                    shape = RoundedCornerShape(8.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            AnimatedVisibility(visible = editMode) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    // Sheet Format Switcher (১ প্রান্তিক / ৩ প্রান্তিক / উপস্থিতি / মাসিক / কাস্টম)
+                    Surface(
+                        color = SlateSurfaceVariant,
+                        border = BorderStroke(1.dp, SlateOutline),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                            Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                                .padding(2.dp),
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
                         ) {
-                            Text(
-                                "মাসের কার্যদিবস (ঐচ্ছিক)",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = TealDark
-                            )
-                            if (totalWorkingDays > 0) {
-                                Surface(color = TealContainer, shape = RoundedCornerShape(5.dp)) {
+                            listOf(
+                                ClassSheetKind.SINGLE_TERM_MARKS to "১ প্রান্তিক",
+                                ClassSheetKind.THREE_TERM_MARKS to "৩ প্রান্তিক",
+                                ClassSheetKind.ATTENDANCE_TRAITS to "উপস্থিতি",
+                                ClassSheetKind.MONTHLY_ATTENDANCE to "মাসিক",
+                                ClassSheetKind.CUSTOM_FORM to "কাস্টম"
+                            ).forEach { (kindOpt, label) ->
+                                val selectedKind = sheet.sheetKind == kindOpt
+                                Surface(
+                                    color = if (selectedKind) TealPrimary else Color.Transparent,
+                                    shape = RoundedCornerShape(6.dp),
+                                    modifier = Modifier
+                                        .clickable(enabled = editMode) { onUpdateSheetKind(kindOpt) }
+                                        .testTag("preview_kind_${kindOpt.name.lowercase()}_btn")
+                                ) {
                                     Text(
-                                        text = "মোট কা: ${bn(totalWorkingDays.toString())} দিন",
+                                        label,
                                         fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = TealDark,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        fontWeight = if (selectedKind) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (selectedKind) Color.White else SlateText,
+                                        textAlign = TextAlign.Center,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
                                     )
                                 }
                             }
                         }
-                        FlowRow(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                            verticalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            activeMonths.forEach { m ->
-                                val wdVal = sheet.monthlyWorkingDays[m].orEmpty()
-                                EditableCellField(
-                                    value = wdVal,
-                                    onValueChange = { onUpdateMonthWorkingDays(m, it) },
-                                    label = BlankSheetCatalog.MONTH_SHORT_NAMES_BN[m - 1],
-                                    confidence = if (wdVal.isNotBlank()) FieldConfidence.SURE else FieldConfidence.NEUTRAL,
-                                    hardError = null,
-                                    uncertainWarning = null,
-                                    deducedHint = null,
-                                    onVerify = {},
-                                    isNumeric = true,
+                    }
+
+                    // Target Class / Term / Subject Override Row
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Box(Modifier.weight(1f)) {
+                            OutlinedButton(
+                                onClick = { clsDrop = true },
+                                enabled = editMode,
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(8.dp),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                            ) {
+                                Text("${classNameBn(sheet.cls)} শ্রেণি", fontSize = 11.5.sp, maxLines = 1, modifier = Modifier.weight(1f))
+                                Icon(Icons.Rounded.ArrowDropDown, contentDescription = null, modifier = Modifier.size(16.dp))
+                            }
+                            DropdownMenu(expanded = clsDrop, onDismissRequest = { clsDrop = false }) {
+                                permissions.effectiveClasses().forEach { c ->
+                                    val isClsSel = sheet.cls == c
+                                    DropdownMenuItem(
+                                        modifier = Modifier.background(if (isClsSel) TealContainer else Color.Transparent),
+                                        text = {
+                                            Text(
+                                                "${classNameBn(c)} শ্রেণি",
+                                                fontWeight = if (isClsSel) FontWeight.Bold else FontWeight.Normal,
+                                                color = if (isClsSel) TealDark else SlateText
+                                            )
+                                        },
+                                        trailingIcon = if (isClsSel) {
+                                            { Icon(Icons.Rounded.Check, contentDescription = null, tint = TealDark, modifier = Modifier.size(16.dp)) }
+                                        } else null,
+                                        onClick = {
+                                            val newSubs = subjectsFor(c, RELIGIONS.first())
+                                            val nextSub = if (newSubs.any { it.key == sheet.subKey }) sheet.subKey else newSubs.first().key
+                                            val argTerm = if (sheet.hideTermInHeader) -1 else sheet.term
+                                            onUpdateMeta(c, argTerm, nextSub)
+                                            clsDrop = false
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                        if (showTermPicker) {
+                            val isNoTerm = sheet.hideTermInHeader || sheet.term !in 1..3
+                            Box(Modifier.weight(1f)) {
+                                OutlinedButton(
+                                    onClick = { termDrop = true },
                                     enabled = editMode,
-                                    modifier = Modifier.width(62.dp)
-                                )
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(8.dp),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                                ) {
+                                    Text(
+                                        if (isNoTerm) "প্রান্তিক ছাড়া" else termNameBn(sheet.term),
+                                        fontSize = 11.5.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Icon(Icons.Rounded.ArrowDropDown, contentDescription = null, modifier = Modifier.size(16.dp))
+                                }
+                                DropdownMenu(expanded = termDrop, onDismissRequest = { termDrop = false }) {
+                                    if (sheet.sheetKind == ClassSheetKind.MONTHLY_ATTENDANCE || sheet.sheetKind == ClassSheetKind.CUSTOM_FORM) {
+                                        DropdownMenuItem(
+                                            modifier = Modifier.background(if (isNoTerm) TealContainer else Color.Transparent),
+                                            text = {
+                                                Text(
+                                                    "প্রান্তিক ছাড়া",
+                                                    fontWeight = if (isNoTerm) FontWeight.Bold else FontWeight.Normal,
+                                                    color = if (isNoTerm) TealDark else SlateText
+                                                )
+                                            },
+                                            trailingIcon = if (isNoTerm) {
+                                                { Icon(Icons.Rounded.Check, contentDescription = null, tint = TealDark, modifier = Modifier.size(16.dp)) }
+                                            } else null,
+                                            onClick = { onUpdateMeta(sheet.cls, -1, sheet.subKey); termDrop = false }
+                                        )
+                                    }
+                                    (1..3).forEach { t ->
+                                        val isTermSel = !sheet.hideTermInHeader && sheet.term == t
+                                        DropdownMenuItem(
+                                            modifier = Modifier.background(if (isTermSel) TealContainer else Color.Transparent),
+                                            text = {
+                                                Text(
+                                                    termNameBn(t),
+                                                    fontWeight = if (isTermSel) FontWeight.Bold else FontWeight.Normal,
+                                                    color = if (isTermSel) TealDark else SlateText
+                                                )
+                                            },
+                                            trailingIcon = if (isTermSel) {
+                                                { Icon(Icons.Rounded.Check, contentDescription = null, tint = TealDark, modifier = Modifier.size(16.dp)) }
+                                            } else null,
+                                            onClick = { onUpdateMeta(sheet.cls, t, sheet.subKey); termDrop = false }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        if (showSubjectPicker) {
+                            Box(Modifier.weight(1.2f)) {
+                                OutlinedButton(
+                                    onClick = { subDrop = true },
+                                    enabled = editMode,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(8.dp),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                                ) {
+                                    Text(activeSub.bn, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                    Icon(Icons.Rounded.ArrowDropDown, contentDescription = null, modifier = Modifier.size(16.dp))
+                                }
+                                DropdownMenu(expanded = subDrop, onDismissRequest = { subDrop = false }) {
+                                    subList.forEach { s ->
+                                        val isSubSel = sheet.subKey == s.key
+                                        DropdownMenuItem(
+                                            modifier = Modifier.background(if (isSubSel) TealContainer else Color.Transparent),
+                                            text = {
+                                                Text(
+                                                    s.bn,
+                                                    fontWeight = if (isSubSel) FontWeight.Bold else FontWeight.Normal,
+                                                    color = if (isSubSel) TealDark else SlateText
+                                                )
+                                            },
+                                            trailingIcon = if (isSubSel) {
+                                                { Icon(Icons.Rounded.Check, contentDescription = null, tint = TealDark, modifier = Modifier.size(16.dp)) }
+                                            } else null,
+                                            onClick = { onUpdateMeta(sheet.cls, sheet.term, s.key); subDrop = false }
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
-                }
-            }
 
-            if (sheet.sheetKind == ClassSheetKind.SINGLE_TERM_MARKS && activeSub.written > 0) {
-                Surface(
-                    color = SlateSurfaceVariant,
-                    border = BorderStroke(1.dp, SlateOutline),
-                    shape = RoundedCornerShape(8.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .alpha(if (editMode) 1f else 0.78f)
-                ) {
-                    Row(
-                        Modifier.fillMaxWidth().padding(2.dp),
-                        horizontalArrangement = Arrangement.spacedBy(3.dp)
-                    ) {
-                        listOf(
-                            ClassSheetImportScope.BOTH to "ধারাবাহিক + সামষ্টিক",
-                            ClassSheetImportScope.CONT_ONLY to "শুধু ধারাবাহিক",
-                            ClassSheetImportScope.WR_ONLY to "শুধু সামষ্টিক"
-                        ).forEach { (scOpt, scLabel) ->
-                            val selectedSc = sheet.scope == scOpt
-                            Surface(
-                                color = if (selectedSc) TealPrimary else Color.Transparent,
-                                shape = RoundedCornerShape(6.dp),
-                                modifier = Modifier
-                                    .weight(if (scOpt == ClassSheetImportScope.BOTH) 1.25f else 1f)
-                                    .clickable(enabled = editMode) { onUpdateScope(scOpt) }
-                            ) {
+                    if (sheet.sheetKind == ClassSheetKind.ATTENDANCE_TRAITS) {
+                        Surface(
+                            color = SlateSurfaceVariant,
+                            border = BorderStroke(1.dp, SlateOutline),
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text(
-                                    scLabel,
-                                    fontSize = 10.sp,
-                                    fontWeight = if (selectedSc) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (selectedSc) Color.White else SlateText,
-                                    textAlign = TextAlign.Center,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)
+                                    "মোট কার্যদিবস (সবার জন্য প্রযোজ্য হলে লিখুন)",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = TealDark
                                 )
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    (1..3).forEach { t ->
+                                        EditableCellField(
+                                            value = sheet.sharedWorkingDaysByTerm[t] ?: "",
+                                            onValueChange = { onUpdateSharedWorkingDays(t, it) },
+                                            label = "${termOrdinalBn(t)} কার্যদিবস",
+                                            confidence = if ((sheet.sharedWorkingDaysByTerm[t] ?: "").isNotBlank()) FieldConfidence.SURE else FieldConfidence.NEUTRAL,
+                                            hardError = null,
+                                            uncertainWarning = null,
+                                            deducedHint = null,
+                                            onVerify = {},
+                                            isNumeric = true,
+                                            enabled = editMode,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (sheet.sheetKind == ClassSheetKind.MONTHLY_ATTENDANCE) {
+                        val activeMonths = remember(sheet.templateColumnIds, sheet.monthlyWorkingDays, sheet.rows) {
+                            val fromTpl = sheet.templateColumnIds.mapNotNull { BlankSheetCatalog.monthFromColId(it) }
+                            val fromRows = sheet.rows.flatMap { r -> r.marksText.keys.mapNotNull { BlankSheetCatalog.monthFromColId(it) } }
+                            val fromWd = sheet.monthlyWorkingDays.keys
+                            (fromTpl + fromRows + fromWd).distinct().sorted().ifEmpty { (1..5).toList() }
+                        }
+                        val totalWorkingDays = remember(activeMonths, sheet.monthlyWorkingDays) {
+                            activeMonths.sumOf { m ->
+                                fromBn(sheet.monthlyWorkingDays[m].orEmpty()).filter { it.isDigit() }.toIntOrNull() ?: 0
+                            }
+                        }
+                        Surface(
+                            color = SlateSurfaceVariant,
+                            border = BorderStroke(1.dp, SlateOutline),
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        "মাসের কার্যদিবস (ঐচ্ছিক)",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = TealDark
+                                    )
+                                    if (totalWorkingDays > 0) {
+                                        Surface(color = TealContainer, shape = RoundedCornerShape(5.dp)) {
+                                            Text(
+                                                text = "মোট কা: ${bn(totalWorkingDays.toString())} দিন",
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = TealDark,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                                FlowRow(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    activeMonths.forEach { m ->
+                                        val wdVal = sheet.monthlyWorkingDays[m].orEmpty()
+                                        EditableCellField(
+                                            value = wdVal,
+                                            onValueChange = { onUpdateMonthWorkingDays(m, it) },
+                                            label = BlankSheetCatalog.MONTH_SHORT_NAMES_BN[m - 1],
+                                            confidence = if (wdVal.isNotBlank()) FieldConfidence.SURE else FieldConfidence.NEUTRAL,
+                                            hardError = null,
+                                            uncertainWarning = null,
+                                            deducedHint = null,
+                                            onVerify = {},
+                                            isNumeric = true,
+                                            enabled = editMode,
+                                            modifier = Modifier.width(62.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (sheet.sheetKind == ClassSheetKind.SINGLE_TERM_MARKS && activeSub.written > 0) {
+                        Surface(
+                            color = SlateSurfaceVariant,
+                            border = BorderStroke(1.dp, SlateOutline),
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                Modifier.fillMaxWidth().padding(2.dp),
+                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                listOf(
+                                    ClassSheetImportScope.BOTH to "ধারাবাহিক + সামষ্টিক",
+                                    ClassSheetImportScope.CONT_ONLY to "শুধু ধারাবাহিক",
+                                    ClassSheetImportScope.WR_ONLY to "শুধু সামষ্টিক"
+                                ).forEach { (scOpt, scLabel) ->
+                                    val selectedSc = sheet.scope == scOpt
+                                    Surface(
+                                        color = if (selectedSc) TealPrimary else Color.Transparent,
+                                        shape = RoundedCornerShape(6.dp),
+                                        modifier = Modifier
+                                            .weight(if (scOpt == ClassSheetImportScope.BOTH) 1.25f else 1f)
+                                            .clickable(enabled = editMode) { onUpdateScope(scOpt) }
+                                    ) {
+                                        Text(
+                                            scLabel,
+                                            fontSize = 10.sp,
+                                            fontWeight = if (selectedSc) FontWeight.Bold else FontWeight.Medium,
+                                            color = if (selectedSc) Color.White else SlateText,
+                                            textAlign = TextAlign.Center,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                }
                             }
                         }
                     }

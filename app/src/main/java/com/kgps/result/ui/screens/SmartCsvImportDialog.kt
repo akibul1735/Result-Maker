@@ -1011,27 +1011,32 @@ fun SmartCsvImportDialog(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(start = if (inPreview) 4.dp else 12.dp, end = 4.dp, top = 4.dp, bottom = 2.dp),
+                                .padding(
+                                    start = if (inPreview) 2.dp else 12.dp,
+                                    end = 4.dp,
+                                    top = if (inPreview) 2.dp else 4.dp,
+                                    bottom = if (inPreview) 2.dp else 2.dp
+                                ),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 modifier = Modifier.weight(1f)
                             ) {
                                 if (inPreview) {
                                     IconButton(
                                         onClick = { inPreview = false },
                                         modifier = Modifier
-                                            .size(40.dp)
+                                            .size(36.dp)
                                             .testTag("csv_preview_back_btn")
                                     ) {
                                         Icon(
                                             Icons.AutoMirrored.Rounded.ArrowBack,
                                             contentDescription = "পেছনে যান",
                                             tint = SlateText,
-                                            modifier = Modifier.size(20.dp)
+                                            modifier = Modifier.size(19.dp)
                                         )
                                     }
                                 } else {
@@ -1042,32 +1047,26 @@ fun SmartCsvImportDialog(
                                         modifier = Modifier.size(19.dp)
                                     )
                                 }
-                                Column {
-                                    Text(
-                                        if (inPreview) "ভ্যালিডেশন ও চূড়ান্ত প্রিভিউ" else "স্মার্ট AI ও CSV ইমপোর্ট",
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 15.5.sp,
-                                        color = TealDark,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    if (inPreview) {
-                                        Text(
-                                            "${bn(validationReport.totalRows.toString())} জন শিক্ষার্থী যাচাইকৃত",
-                                            fontSize = 11.sp,
-                                            color = SlateMuted,
-                                            maxLines = 1
-                                        )
-                                    }
-                                }
+                                Text(
+                                    text = if (inPreview) {
+                                        "প্রিভিউ (${bn(validationReport.totalRows.toString())} জন যাচাইকৃত)"
+                                    } else {
+                                        "স্মার্ট AI ও CSV ইমপোর্ট"
+                                    },
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = if (inPreview) 14.sp else 15.5.sp,
+                                    color = TealDark,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                             IconButton(
                                 onClick = onDismiss,
                                 modifier = Modifier
-                                    .size(40.dp)
+                                    .size(if (inPreview) 36.dp else 40.dp)
                                     .testTag("csv_dialog_close_btn")
                             ) {
-                                Icon(Icons.Rounded.Close, contentDescription = "বন্ধ করুন", tint = SlateText, modifier = Modifier.size(20.dp))
+                                Icon(Icons.Rounded.Close, contentDescription = "বন্ধ করুন", tint = SlateText, modifier = Modifier.size(19.dp))
                             }
                         }
 
@@ -1409,20 +1408,20 @@ fun SmartCsvImportDialog(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 7.dp),
+                                .padding(horizontal = 10.dp, vertical = 5.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             if (inPreview) {
                                 OutlinedButton(
                                     onClick = { inPreview = false },
-                                    shape = RoundedCornerShape(10.dp),
-                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                    shape = RoundedCornerShape(9.dp),
+                                    contentPadding = PaddingValues(horizontal = 11.dp, vertical = 4.dp),
                                     modifier = Modifier
-                                        .heightIn(min = 42.dp)
+                                        .heightIn(min = 38.dp)
                                         .testTag("csv_prev_step_btn")
                                 ) {
-                                    Text("← ফিরে যান", fontSize = 12.5.sp)
+                                    Text("← ফিরে যান", fontSize = 12.sp)
                                 }
                                 Spacer(Modifier.width(8.dp))
                                 val selectedValidCount = finalSummary?.let { it.addedCount + it.updatedCount } ?: 0
@@ -1433,11 +1432,11 @@ fun SmartCsvImportDialog(
                                     onClick = { if (finalSummary != null) onImported(finalSummary) },
                                     enabled = canSave,
                                     colors = ButtonDefaults.buttonColors(containerColor = TealPrimary),
-                                    shape = RoundedCornerShape(10.dp),
-                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                                    shape = RoundedCornerShape(9.dp),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                                     modifier = Modifier
                                         .weight(1f)
-                                        .heightIn(min = 42.dp)
+                                        .heightIn(min = 38.dp)
                                         .testTag("csv_confirm_import_btn")
                                 ) {
                                     Text(
@@ -1446,7 +1445,7 @@ fun SmartCsvImportDialog(
                                         } else {
                                             "চূড়ান্ত সেভ"
                                         },
-                                        fontSize = 13.sp,
+                                        fontSize = 12.5.sp,
                                         fontWeight = FontWeight.Bold
                                     )
                                 }

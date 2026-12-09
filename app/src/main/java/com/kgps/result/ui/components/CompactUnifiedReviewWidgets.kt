@@ -140,21 +140,21 @@ fun CompactPinnedPhotoBar(
     Surface(
         color = SlateSurfaceVariant,
         border = BorderStroke(1.dp, if (pinned) TealPrimary.copy(alpha = 0.5f) else SlateOutline),
-        shape = RoundedCornerShape(9.dp),
+        shape = RoundedCornerShape(8.dp),
         modifier = modifier.fillMaxWidth()
     ) {
-        Column(modifier = Modifier.padding(horizontal = 7.dp, vertical = 5.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Column(modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.5.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    border = BorderStroke(1.dp, SlateOutline),
+                    shape = RoundedCornerShape(5.dp),
+                    border = BorderStroke(0.8.dp, SlateOutline),
                     color = Color.White,
                     modifier = Modifier
-                        .size(width = 34.dp, height = 28.dp)
+                        .size(width = 30.dp, height = 24.dp)
                         .clickable { onOpenFullScreen() }
                         .testTag("${testTagPrefix}_thumb_btn")
                 ) {
@@ -167,83 +167,85 @@ fun CompactPinnedPhotoBar(
                         )
                     } else {
                         Box(contentAlignment = Alignment.Center) {
-                            Icon(Icons.Rounded.ZoomIn, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(15.dp))
+                            Icon(Icons.Rounded.ZoomIn, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(14.dp))
                         }
                     }
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = if (photos.size > 1) "${active.label} (${bn((safeIdx + 1).toString())}/${bn(photos.size.toString())})" else active.label,
-                        fontSize = 11.sp,
+                        fontSize = 10.5.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = SlateText,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Text(
-                        text = if (pinned) "ডাবল-ট্যাপ বা টেনে জুম করুন" else "পাশে পিন বা জুম-স্বাইপ করুন",
-                        fontSize = 9.5.sp,
-                        color = SlateMuted,
-                        maxLines = 1
-                    )
+                    if (pinned) {
+                        Text(
+                            text = "ডাবল-ট্যাপ বা টেনে জুম করুন",
+                            fontSize = 9.sp,
+                            color = SlateMuted,
+                            maxLines = 1
+                        )
+                    }
                 }
                 if (photos.size > 1) {
                     Surface(
                         onClick = { if (safeIdx > 0) onSelectIndex(safeIdx - 1) },
                         enabled = safeIdx > 0,
                         color = Color.White,
-                        shape = RoundedCornerShape(6.dp),
+                        shape = RoundedCornerShape(5.dp),
                         border = BorderStroke(1.dp, SlateOutline)
                     ) {
                         Icon(
                             Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
                             contentDescription = "আগের ছবি",
                             tint = if (safeIdx > 0) SlateText else SlateMuted.copy(alpha = 0.4f),
-                            modifier = Modifier.padding(2.dp).size(18.dp)
+                            modifier = Modifier.padding(1.5.dp).size(16.dp)
                         )
                     }
                     Surface(
                         onClick = { if (safeIdx < photos.lastIndex) onSelectIndex(safeIdx + 1) },
                         enabled = safeIdx < photos.lastIndex,
                         color = Color.White,
-                        shape = RoundedCornerShape(6.dp),
+                        shape = RoundedCornerShape(5.dp),
                         border = BorderStroke(1.dp, SlateOutline)
                     ) {
                         Icon(
                             Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                             contentDescription = "পরের ছবি",
                             tint = if (safeIdx < photos.lastIndex) SlateText else SlateMuted.copy(alpha = 0.4f),
-                            modifier = Modifier.padding(2.dp).size(18.dp)
+                            modifier = Modifier.padding(1.5.dp).size(16.dp)
                         )
                     }
                 }
                 Surface(
                     onClick = onOpenFullScreen,
                     color = Color.White,
-                    shape = RoundedCornerShape(6.dp),
+                    shape = RoundedCornerShape(5.dp),
                     border = BorderStroke(1.dp, SlateOutline),
                     modifier = Modifier.testTag("${testTagPrefix}_zoom_btn")
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                        modifier = Modifier.padding(horizontal = 5.5.dp, vertical = 3.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        horizontalArrangement = Arrangement.spacedBy(2.5.dp)
                     ) {
-                        Icon(Icons.Rounded.ZoomIn, contentDescription = "ফুলস্ক্রিন", tint = TealPrimary, modifier = Modifier.size(13.dp))
-                        Text("জুম", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = TealDark)
+                        Icon(Icons.Rounded.ZoomIn, contentDescription = "ফুলস্ক্রিন", tint = TealPrimary, modifier = Modifier.size(12.dp))
+                        Text("জুম", fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold, color = TealDark)
                     }
                 }
                 Surface(
                     onClick = onTogglePinned,
                     color = if (pinned) TealPrimary else Color.White,
-                    shape = RoundedCornerShape(6.dp),
+                    shape = RoundedCornerShape(5.dp),
                     border = BorderStroke(1.dp, if (pinned) TealPrimary else SlateOutline),
                     modifier = Modifier.testTag("${testTagPrefix}_pin_btn")
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                        modifier = Modifier.padding(horizontal = 5.5.dp, vertical = 3.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        horizontalArrangement = Arrangement.spacedBy(2.5.dp)
                     ) {
                         Icon(
                             Icons.Rounded.PushPin,
@@ -1017,38 +1019,38 @@ fun CompactSaveImpactBar(
     Surface(
         color = SlateBg,
         border = BorderStroke(1.dp, SlateOutline),
-        shape = RoundedCornerShape(7.dp),
+        shape = RoundedCornerShape(6.dp),
         modifier = modifier.fillMaxWidth()
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 8.dp, vertical = 4.dp),
+                .padding(horizontal = 8.dp, vertical = 2.5.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(7.dp)
         ) {
-            Text("সেভ প্রভাব:", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = SlateMuted)
+            Text("সেভ:", fontSize = 9.5.sp, fontWeight = FontWeight.Bold, color = SlateMuted)
             if (addedCount > 0) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Box(Modifier.size(6.dp).clip(CircleShape).background(EmeraldGrade))
-                    Text("নতুন ${bn(addedCount.toString())}", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = EmeraldGrade)
+                    Box(Modifier.size(5.dp).clip(CircleShape).background(EmeraldGrade))
+                    Text("নতুন ${bn(addedCount.toString())}", fontSize = 9.5.sp, fontWeight = FontWeight.Bold, color = EmeraldGrade)
                 }
             }
             if (updatedCount > 0) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Box(Modifier.size(6.dp).clip(CircleShape).background(TealPrimary))
-                    Text("আপডেট ${bn(updatedCount.toString())}", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = TealDark)
+                    Box(Modifier.size(5.dp).clip(CircleShape).background(TealPrimary))
+                    Text("আপডেট ${bn(updatedCount.toString())}", fontSize = 9.5.sp, fontWeight = FontWeight.Bold, color = TealDark)
                 }
             }
             if (skippedCount > 0) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Box(Modifier.size(6.dp).clip(CircleShape).background(AmberNotice))
-                    Text("বাদ ${bn(skippedCount.toString())}", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = AmberNotice)
+                    Box(Modifier.size(5.dp).clip(CircleShape).background(AmberNotice))
+                    Text("বাদ ${bn(skippedCount.toString())}", fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold, color = AmberNotice)
                 }
             }
             if (addedCount == 0 && updatedCount == 0 && skippedCount == 0) {
-                Text("কোনো পরিবর্তিত সারি নির্বাচিত নেই", fontSize = 10.sp, color = SlateMuted)
+                Text("কোনো পরিবর্তিত সারি নির্বাচিত নেই", fontSize = 9.5.sp, color = SlateMuted)
             }
         }
     }
