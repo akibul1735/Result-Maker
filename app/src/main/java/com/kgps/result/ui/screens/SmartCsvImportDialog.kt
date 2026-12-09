@@ -1,6 +1,5 @@
 package com.kgps.result.ui.screens
 
-import android.app.Activity
 import android.graphics.Bitmap
 import android.net.Uri
 import android.widget.Toast
@@ -77,7 +76,6 @@ import com.kgps.result.CsvRowStatus
 import com.kgps.result.Repo
 import com.kgps.result.Settings
 import com.kgps.result.Student
-import com.kgps.result.ai.MlKitDocumentScannerHelper
 import com.kgps.result.ai.NormalizedCropQuad
 import com.kgps.result.ai.SheetQrScanner
 import com.kgps.result.ai.SheetScanDetection
@@ -496,7 +494,7 @@ fun SmartCsvImportDialog(
                         photoId = nextQueueId,
                         useOriginal = true,
                         autoDetect = true,
-                        title = "গ্যালারি ছবি ক্রপ (${bn(currentNumber.toString())}/${bn(totalQueue.toString())})"
+                        title = "ছবি ক্রপ ও সোজা (${bn(currentNumber.toString())}/${bn(totalQueue.toString())})"
                     )
                 }
             } catch (e: CancellationException) {
@@ -583,12 +581,13 @@ fun SmartCsvImportDialog(
                         val pagePrefix = if (totalToAdd > 1) {
                             "পাতা ${bn((idx + 1).toString())}/${bn(totalToAdd.toString())} · "
                         } else ""
+                        val effectiveFilter = if (fromDocumentScanner) VisionFilterMode.ORIGINAL else filterMode
                         val prepared = ExternalAiBridgeHelper.prepareShareableSheetImage(
                             context = ctx,
                             sourceUri = sourceUri,
                             maxDim = if (fromDocumentScanner) 2200 else 2400,
-                            documentClean = filterMode.isEnhanced,
-                            filterMode = filterMode,
+                            documentClean = effectiveFilter.isEnhanced,
+                            filterMode = effectiveFilter,
                             skipAutoPreprocess = fromDocumentScanner,
                             onStepProgress = { msg ->
                                 scope.launch(Dispatchers.Main) {
@@ -713,9 +712,9 @@ fun SmartCsvImportDialog(
                     pendingCropQueueTotal = queueIds.size
                     val firstId = queueIds.first()
                     val firstTitle = if (queueIds.size > 1) {
-                        "গ্যালারি ছবি ক্রপ (${bn("1")}/${bn(queueIds.size.toString())})"
+                        "ছবি ক্রপ ও সোজা (${bn("1")}/${bn(queueIds.size.toString())})"
                     } else {
-                        "গ্যালারি ছবি ক্রপ (৪-কোণা মিলিয়ে নিন)"
+                        "ছবি ক্রপ ও সোজা (৪-কোণা মিলিয়ে নিন)"
                     }
                     openCropPhoto(
                         photoId = firstId,
@@ -733,10 +732,6 @@ fun SmartCsvImportDialog(
                 scanProgressStepBn = null
             }
         }
-    }
-
-    LaunchedEffect(Unit) {
-        MlKitDocumentScannerHelper.prewarmScanner(ctx)
     }
 
     // Multi-select zero-permission Photo Picker primary, with OpenMultipleDocuments fallback
@@ -770,38 +765,6 @@ fun SmartCsvImportDialog(
         }.onFailure {
             runCatching { sheetMultiGalleryFallback.launch(arrayOf("image/*")) }
                 .onFailure { err -> onError("গ্যালারি খোলা যায়নি: ${err.message ?: "ত্রুটি"}") }
-        }
-    }
-
-    val sheetDocScannerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartIntentSenderForResult()
-    ) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            val uris = MlKitDocumentScannerHelper.extractScannedPageUris(result.data)
-            if (uris.isNotEmpty()) addAndScanSheetUris(uris, fromDocumentScanner = true)
-        }
-    }
-
-    val launchSheetCamera: () -> Unit = {
-        val remaining = (ExternalAiBridgeHelper.MAX_ATTACHED_PHOTOS - attachedPhotos.size).coerceAtLeast(0)
-        if (remaining <= 0) {
-            Toast.makeText(
-                ctx,
-                "সর্বোচ্চ ${bn(ExternalAiBridgeHelper.MAX_ATTACHED_PHOTOS.toString())}টি ছবি যুক্ত করা যাবে",
-                Toast.LENGTH_SHORT
-            ).show()
-        } else {
-            MlKitDocumentScannerHelper.launchDocumentScanner(
-                context = ctx,
-                launcher = sheetDocScannerLauncher,
-                pageLimit = remaining,
-                galleryImportAllowed = true,
-                onPreparingStatus = { scanProgressStepBn = it },
-                onUnsupportedOrError = {
-                    scanProgressStepBn = null
-                    launchManualSheetCamera()
-                }
-            )
         }
     }
 
@@ -1253,7 +1216,7 @@ fun SmartCsvImportDialog(
                                     awaitingAiReturnFrom = awaitingAiReturnFrom,
                                     detectedClipboardCsv = detectedClipboardCsv,
                                     detectedClipboardRowCount = detectedClipboardRowCount,
-                                    onScanCamera = launchSheetCamera,
+                                    onScanCamera = launchManualSheetCamera,
                                     onScanGallery = launchSheetGallery,
                                     onSelectPhoto = { selectedPhotoId = it },
                                     onToggleDocumentClean = { enabled -> selectFilterMode(VisionFilterMode.fromBoolean(enabled)) },

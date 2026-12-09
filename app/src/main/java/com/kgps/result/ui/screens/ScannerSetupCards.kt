@@ -692,7 +692,7 @@ internal fun ScannerPhotoAndActionCard(
             }
             if (queuedPages.isEmpty() && !loadingImage) {
                 Text(
-                    text = "ক্যামেরা (ML Kit) বা গ্যালারি থেকে ছবি নিলেই ধাপে ধাপে অটো-ক্রপ, সোজা, ছায়া পরিষ্কার ও QR স্ক্যান হবে।",
+                    text = "ক্যামেরা বা গ্যালারি থেকে ছবি নিলেই ক্রপ ও সোজা করে নম্বর স্পষ্ট ফিল্টার ও QR স্ক্যান হবে।",
                     fontSize = 10.5.sp,
                     lineHeight = 14.sp,
                     color = SlateMuted

@@ -18,6 +18,8 @@ import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.Preview
 import androidx.camera.core.SurfaceOrientedMeteringPointFactory
+import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import java.util.concurrent.TimeUnit
@@ -148,6 +150,7 @@ fun BatchDocumentCameraDialog(
     var imageCapture by remember { mutableStateOf<ImageCapture?>(null) }
     var boundCamera by remember { mutableStateOf<Camera?>(null) }
     var cameraProviderRef by remember { mutableStateOf<ProcessCameraProvider?>(null) }
+    var previewViewRef by remember { mutableStateOf<PreviewView?>(null) }
     var focusTapPoint by remember { mutableStateOf<Offset?>(null) }
 
     LaunchedEffect(focusTapPoint) {
@@ -218,6 +221,9 @@ fun BatchDocumentCameraDialog(
 
         isCapturing = true
         cameraError = null
+        previewViewRef?.display?.rotation?.let { rot ->
+            runCatching { capture.targetRotation = rot }
+        }
         val seq = ++shotSeq
         val photoFile = File(
             context.cacheDir,
@@ -519,6 +525,7 @@ fun BatchDocumentCameraDialog(
                                         event.action == MotionEvent.ACTION_DOWN
                                     }
                                 }
+                                previewViewRef = previewView
                                 val providerFuture = ProcessCameraProvider.getInstance(ctx)
                                 providerFuture.addListener(
                                     {
@@ -528,13 +535,20 @@ fun BatchDocumentCameraDialog(
                                             val previewUseCase = Preview.Builder().build().also {
                                                 it.surfaceProvider = previewView.surfaceProvider
                                             }
+                                            val resolutionSelector = ResolutionSelector.Builder()
+                                                .setResolutionStrategy(ResolutionStrategy.HIGHEST_AVAILABLE_STRATEGY)
+                                                .build()
                                             val captureUseCase = ImageCapture.Builder()
                                                 .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
+                                                .setResolutionSelector(resolutionSelector)
                                                 .setFlashMode(
                                                     if (flashEnabled) ImageCapture.FLASH_MODE_ON
                                                     else ImageCapture.FLASH_MODE_OFF
                                                 )
                                                 .build()
+                                            previewView.display?.rotation?.let { rot ->
+                                                runCatching { captureUseCase.targetRotation = rot }
+                                            }
                                             provider.unbindAll()
                                             val cam = provider.bindToLifecycle(
                                                 lifecycleOwner,
@@ -601,8 +615,8 @@ fun BatchDocumentCameraDialog(
                                 text = when {
                                     cameraError != null -> cameraError!!
                                     captureMode == CameraCaptureMode.BATCH ->
-                                        "সব পাতা তুলে শেষে 'সম্পন্ন' চাপুন (${bn(capturedShots.size.toString())}/${bn(safeMaxPhotos.toString())}টি)"
-                                    else -> "নম্বরপত্রটি ফ্রেমের ভেতর রেখে ছবি তুলুন"
+                                        "প্রতি পাতা তুলতে নিচের বাটনে চাপুন, শেষে 'সম্পন্ন' (${bn(capturedShots.size.toString())}/${bn(safeMaxPhotos.toString())}টি)"
+                                    else -> "ছবি ফ্রেমে রেখে নিচের ক্যামেরা বাটনে চাপুন"
                                 },
                                 color = if (cameraError != null) Color(0xFFFF8A80) else Color.White,
                                 fontSize = 11.sp,

@@ -3425,7 +3425,7 @@ class ResultMakerViewModel(
         }
         loadImageJob = viewModelScope.launch {
             try {
-                val filterMode = _aiState.value.filterMode
+                val filterMode = if (fromDocumentScanner) VisionFilterMode.ORIGINAL else _aiState.value.filterMode
                 val schoolId = activeSchool.value?.id?.trim().orEmpty()
                 val addedPages = mutableListOf<QueuedScanPage>()
                 var firstMasterForFocus: Bitmap? = null
@@ -6161,7 +6161,7 @@ class ResultMakerViewModel(
                         val master = autoPrepared?.bitmap ?: decoded
                         val didAuto = (autoPrepared?.anyAutoTransformApplied == true) && (master !== decoded)
                         val cleanedFlag = fromDocumentScanner || didAuto
-                        val filter = if (dark) VisionFilterMode.ORIGINAL else VisionFilterMode.DOCUMENT_CLEAN
+                        val filter = if (dark || fromDocumentScanner) VisionFilterMode.ORIGINAL else VisionFilterMode.DOCUMENT_CLEAN
                         val disp = VisionImageOptimizer.buildFilteredBitmap(master, filter, 2048)
                         val cropSrc = VisionImageOptimizer.scaleDownIfNeeded(master, 2048)
                         val origSrc = VisionImageOptimizer.scaleDownIfNeeded(decoded, 2048)

@@ -1,6 +1,5 @@
 package com.kgps.result.ui.screens
 
-import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
 import androidx.activity.compose.BackHandler
@@ -51,7 +50,6 @@ import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.CropFree
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.DocumentScanner
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Info
@@ -107,7 +105,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.core.content.FileProvider
 import com.kgps.result.BirthCertScanModalState
 import com.kgps.result.RELIGIONS
 import com.kgps.result.Settings
@@ -116,13 +113,14 @@ import com.kgps.result.activeClassIds
 import com.kgps.result.ai.BirthCertFormat
 import com.kgps.result.ai.BirthCertPostProcessor
 import com.kgps.result.ai.ExtractedBirthCertificate
-import com.kgps.result.ai.MlKitDocumentScannerHelper
 import com.kgps.result.ai.NormalizedCropQuad
 import com.kgps.result.ai.VisionFilterMode
 import com.kgps.result.bn
 import com.kgps.result.classNameBn
 import com.kgps.result.cloud.TeacherPermissions
 import com.kgps.result.fromBn
+import com.kgps.result.ui.components.BatchDocumentCameraDialog
+import com.kgps.result.ui.components.CameraCaptureMode
 import com.kgps.result.ui.components.ImageCropDialog
 import com.kgps.result.ui.theme.AmberBg
 import com.kgps.result.ui.theme.AmberBorder
@@ -141,12 +139,6 @@ import com.kgps.result.ui.theme.TealPrimary
 import com.kgps.result.ui.theme.TealSoft
 import com.kgps.result.ui.theme.appFilterChipBorder
 import com.kgps.result.ui.theme.appFilterChipColors
-import java.io.File
-
-private fun createTempBirthCertUri(context: Context): Uri {
-    val imgFile = File(context.cacheDir, "birth_cert_${System.currentTimeMillis()}.jpg")
-    return FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", imgFile)
-}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -192,16 +184,12 @@ fun BirthCertScanDialog(
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
 
-    var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
+    var showManualCameraDialog by remember { mutableStateOf(false) }
     var showPasteTextBox by remember { mutableStateOf(false) }
     var pasteTextInput by remember { mutableStateOf("") }
     var showAddressSection by remember { mutableStateOf(false) }
     var showFullScreenImage by remember { mutableStateOf(false) }
     var showCropDialog by remember { mutableStateOf(false) }
-
-    LaunchedEffect(Unit) {
-        MlKitDocumentScannerHelper.prewarmScanner(context)
-    }
 
     LaunchedEffect(state.selectedBitmap?.takeIf { !it.isRecycled } == null) {
         if (state.selectedBitmap?.takeIf { !it.isRecycled } == null) {
@@ -309,32 +297,6 @@ fun BirthCertScanDialog(
             if (dup.religion in RELIGIONS) {
                 selectedReligion = dup.religion
             }
-        }
-    }
-
-    val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { success ->
-        val uri = pendingCameraUri
-        pendingCameraUri = null
-        if (success && uri != null) {
-            onPickImageUri(uri)
-        }
-    }
-
-    fun launchFallbackCamera() {
-        runCatching { createTempBirthCertUri(context) }
-            .onSuccess { uri ->
-                pendingCameraUri = uri
-                runCatching { cameraLauncher.launch(uri) }
-                    .onFailure { pendingCameraUri = null }
-            }
-    }
-
-    val documentScannerLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.StartIntentSenderForResult()
-    ) { result ->
-        val uri = MlKitDocumentScannerHelper.extractScannedPageUris(result.data).firstOrNull()
-        if (uri != null) {
-            onPickScannedUri(uri)
         }
     }
 
@@ -491,39 +453,17 @@ fun BirthCertScanDialog(
                             modifier = Modifier.padding(8.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Button(
-                                onClick = {
-                                    onClearError()
-                                    MlKitDocumentScannerHelper.launchDocumentScanner(
-                                        context = context,
-                                        launcher = documentScannerLauncher,
-                                        pageLimit = 1,
-                                        galleryImportAllowed = true,
-                                        onUnsupportedOrError = { launchFallbackCamera() }
-                                    )
-                                },
-                                colors = ButtonDefaults.buttonColors(containerColor = TealPrimary),
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                                shape = RoundedCornerShape(9.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .defaultMinSize(minHeight = 48.dp)
-                                    .testTag("birth_cert_mlkit_scanner_btn")
-                            ) {
-                                Icon(Icons.Rounded.DocumentScanner, contentDescription = null, modifier = Modifier.size(17.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("স্মার্ট ডক স্ক্যানার (ক্যামেরা ও গ্যালারি)", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                            }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                OutlinedButton(
+                                Button(
                                     onClick = {
                                         onClearError()
-                                        launchFallbackCamera()
+                                        showManualCameraDialog = true
                                     },
-                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = TealPrimary),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                                     shape = RoundedCornerShape(9.dp),
                                     modifier = Modifier
                                         .weight(1f)
@@ -532,7 +472,7 @@ fun BirthCertScanDialog(
                                 ) {
                                     Icon(Icons.Rounded.CameraAlt, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(4.dp))
-                                    Text("ক্যামেরা", fontSize = 11.5.sp, maxLines = 1)
+                                    Text("ক্যামেরা", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                                 }
                                 OutlinedButton(
                                     onClick = {
@@ -1434,6 +1374,18 @@ fun BirthCertScanDialog(
         )
     }
 
+    if (showManualCameraDialog) {
+        BatchDocumentCameraDialog(
+            maxPhotos = 1,
+            initialMode = CameraCaptureMode.SINGLE,
+            onPhotosCaptured = { capturedUris ->
+                showManualCameraDialog = false
+                capturedUris.firstOrNull()?.let { onPickImageUri(it) }
+            },
+            onDismiss = { showManualCameraDialog = false }
+        )
+    }
+
     val initialCropBitmap = if (state.needsInitialGalleryCrop && !state.loadingImage) {
         state.originalCropBitmap?.takeIf { !it.isRecycled }
             ?: state.cropSourceBitmap?.takeIf { !it.isRecycled }
@@ -1447,7 +1399,7 @@ fun BirthCertScanDialog(
                 canRestoreOriginal = false,
                 initialFilterMode = state.filterMode,
                 autoDetectOnOpen = true,
-                titleOverride = "গ্যালারি ছবি ক্রপ (৪-কোণা মিলিয়ে নিন)",
+                titleOverride = "ছবি ক্রপ ও সোজা (৪-কোণা মিলিয়ে নিন)",
                 onRotate90 = onRotateImage,
                 onRestoreOriginal = {
                     onRestoreOriginal()

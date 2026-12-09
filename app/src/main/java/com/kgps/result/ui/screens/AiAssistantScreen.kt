@@ -1,6 +1,5 @@
 package com.kgps.result.ui.screens
 
-import android.app.Activity
 import android.graphics.Bitmap
 import android.net.Uri
 import android.widget.Toast
@@ -163,7 +162,6 @@ import com.kgps.result.ai.ExtractedMarksheet
 import com.kgps.result.ai.FieldConfidence
 import com.kgps.result.ai.GeminiApiConfig
 import com.kgps.result.ai.GeminiQuotaTracker
-import com.kgps.result.ai.MlKitDocumentScannerHelper
 import com.kgps.result.ai.ModelRateUsageSnapshot
 import com.kgps.result.ai.MultiPageScanQueue
 import com.kgps.result.ai.NormalizedCropQuad
@@ -384,8 +382,6 @@ fun AiAssistantScreen(
         autoFilledFromScan = true
     }
 
-    var scannerPreparingStepBn by remember { mutableStateOf<String?>(null) }
-
     val photoPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickMultipleVisualMedia(MultiPageScanQueue.MAX_QUEUED_PAGES)
     ) { uris ->
@@ -409,44 +405,6 @@ fun AiAssistantScreen(
         } else {
             showBatchCameraDialog = true
         }
-    }
-
-    val documentScannerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartIntentSenderForResult()
-    ) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            val uris = MlKitDocumentScannerHelper.extractScannedPageUris(result.data)
-            if (uris.isNotEmpty()) {
-                onPickScannedMarksheetUris(uris)
-            }
-        }
-    }
-
-    val launchSmartDocumentScanner: () -> Unit = {
-        val remainingSlots = (MultiPageScanQueue.MAX_QUEUED_PAGES - state.queuedPages.size).coerceAtLeast(0)
-        if (remainingSlots <= 0) {
-            Toast.makeText(
-                context,
-                "সর্বোচ্চ ${bn(MultiPageScanQueue.MAX_QUEUED_PAGES.toString())}টি পাতা কিউ করা যাবে",
-                Toast.LENGTH_SHORT
-            ).show()
-        } else {
-            MlKitDocumentScannerHelper.launchDocumentScanner(
-                context = context,
-                launcher = documentScannerLauncher,
-                pageLimit = remainingSlots,
-                galleryImportAllowed = true,
-                onPreparingStatus = { scannerPreparingStepBn = it },
-                onUnsupportedOrError = {
-                    scannerPreparingStepBn = null
-                    launchManualScannerCamera()
-                }
-            )
-        }
-    }
-
-    LaunchedEffect(Unit) {
-        MlKitDocumentScannerHelper.prewarmScanner(context)
     }
 
     val sortedStudents = remember(students) {
@@ -1073,15 +1031,15 @@ fun AiAssistantScreen(
                         scanDelaySec = scanDelaySec,
                         preparedStatsLabel = preparedStatsInfo?.first,
                         preparedStatsGood = preparedStatsInfo?.second == true,
-                        loadingImage = state.loadingImage || scannerPreparingStepBn != null,
-                        loadingStepBn = scannerPreparingStepBn ?: state.loadingStepBn,
+                        loadingImage = state.loadingImage,
+                        loadingStepBn = state.loadingStepBn,
                         analyzingImage = state.analyzingImage,
                         queuedPages = state.queuedPages,
                         activePageId = state.activePageId,
                         multiScanProgress = state.multiScanProgress,
                         onLaunchCamera = {
                             activeConfigMenu = null
-                            launchSmartDocumentScanner()
+                            launchManualScannerCamera()
                         },
                         onLaunchGallery = {
                             activeConfigMenu = null
@@ -1415,9 +1373,9 @@ fun AiAssistantScreen(
             if (idx >= 0) idx + 1 else 1
         }
         val galleryTitle = if (state.pendingGalleryCropPageIds.size > 1 || galleryTotal > 1) {
-            "গ্যালারি ছবি ক্রপ (${bn(galleryDoneIndex.toString())}/${bn(galleryTotal.toString())})"
+            "ছবি ক্রপ ও সোজা (${bn(galleryDoneIndex.toString())}/${bn(galleryTotal.toString())})"
         } else {
-            "গ্যালারি ছবি ক্রপ (৪-কোণা মিলিয়ে নিন)"
+            "ছবি ক্রপ ও সোজা (৪-কোণা মিলিয়ে নিন)"
         }
         androidx.compose.runtime.key(activeGalleryCropId) {
             ImageCropDialog(
