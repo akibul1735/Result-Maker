@@ -19,9 +19,11 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -29,6 +31,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -87,6 +90,7 @@ import androidx.compose.ui.unit.sp
 import com.kgps.result.Repo
 import com.kgps.result.Student
 import com.kgps.result.bn
+import com.kgps.result.termOrdinalBn
 import com.kgps.result.ui.theme.AmberBg
 import com.kgps.result.ui.theme.AmberBorder
 import com.kgps.result.ui.theme.AmberNotice
@@ -104,6 +108,7 @@ import com.kgps.result.ui.theme.TealDark
 import com.kgps.result.ui.theme.TealPrimary
 import com.kgps.result.ui.theme.TealSoft
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 enum class ReviewViewMode(val id: String, val labelBn: String) {
     CARD("card", "কার্ড"),
@@ -548,7 +553,7 @@ fun CompactFocusReviewBanner(
     }
 }
 
-const val MIN_TABLE_ZOOM = 0.60f
+const val MIN_TABLE_ZOOM = 0.50f
 const val MAX_TABLE_ZOOM = 1.60f
 
 @Composable
@@ -626,9 +631,9 @@ fun CompactTableZoomControls(
     modifier: Modifier = Modifier,
     testTagPrefix: String = "table_zoom"
 ) {
-    val canZoomOut = zoom > MIN_TABLE_ZOOM + 0.03f
-    val canZoomIn = zoom < MAX_TABLE_ZOOM - 0.03f
-    val pct = (zoom * 100f).toInt().coerceIn(60, 160)
+    val canZoomOut = zoom > MIN_TABLE_ZOOM + 0.02f
+    val canZoomIn = zoom < MAX_TABLE_ZOOM - 0.02f
+    val pct = (zoom * 100f).roundToInt().coerceIn(50, 160)
 
     Surface(
         color = Color.White,
@@ -642,7 +647,7 @@ fun CompactTableZoomControls(
             horizontalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             Surface(
-                onClick = { onZoomChange((zoom - 0.15f).coerceIn(MIN_TABLE_ZOOM, MAX_TABLE_ZOOM)) },
+                onClick = { onZoomChange((zoom - 0.10f).coerceIn(MIN_TABLE_ZOOM, MAX_TABLE_ZOOM)) },
                 enabled = canZoomOut,
                 color = if (canZoomOut) SlateSurfaceVariant else Color.Transparent,
                 shape = RoundedCornerShape(5.dp),
@@ -659,7 +664,7 @@ fun CompactTableZoomControls(
             }
             Surface(
                 onClick = { onZoomChange(1.0f) },
-                color = if (abs(zoom - 1f) > 0.04f) TealSoft else Color.Transparent,
+                color = if (abs(zoom - 1f) > 0.03f) TealSoft else Color.Transparent,
                 shape = RoundedCornerShape(5.dp),
                 modifier = Modifier.testTag("${testTagPrefix}_reset_btn")
             ) {
@@ -667,13 +672,13 @@ fun CompactTableZoomControls(
                     text = "${bn(pct.toString())}%",
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
-                    color = if (abs(zoom - 1f) > 0.04f) TealDark else SlateText,
+                    color = if (abs(zoom - 1f) > 0.03f) TealDark else SlateText,
                     maxLines = 1,
                     modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
                 )
             }
             Surface(
-                onClick = { onZoomChange((zoom + 0.15f).coerceIn(MIN_TABLE_ZOOM, MAX_TABLE_ZOOM)) },
+                onClick = { onZoomChange((zoom + 0.10f).coerceIn(MIN_TABLE_ZOOM, MAX_TABLE_ZOOM)) },
                 enabled = canZoomIn,
                 color = if (canZoomIn) SlateSurfaceVariant else Color.Transparent,
                 shape = RoundedCornerShape(5.dp),
@@ -785,11 +790,11 @@ fun CompactTableCellInput(
         isWarning -> AmberNotice
         else -> SlateText
     }
-    val minH = (30f * zoom).coerceIn(22f, 46f).dp
-    val hPad = (4.5f * zoom).coerceIn(3f, 8f).dp
-    val vPad = (4.5f * zoom).coerceIn(2.5f, 8f).dp
-    val txtSp = (11.5f * zoom).coerceIn(8f, 16.5f).sp
-    val phSp = (10f * zoom).coerceIn(7.5f, 14f).sp
+    val minH = (28f * zoom).coerceIn(19f, 44f).dp
+    val hPad = (4.5f * zoom).coerceIn(2f, 8f).dp
+    val vPad = (4f * zoom).coerceIn(1.5f, 7.5f).dp
+    val txtSp = (11.5f * zoom).coerceIn(6.5f, 16.5f).sp
+    val phSp = (10f * zoom).coerceIn(6f, 14f).sp
 
     Surface(
         color = bg,
@@ -834,6 +839,170 @@ fun CompactTableCellInput(
                     inner()
                 }
             )
+        }
+    }
+}
+
+data class CompactGridCell(
+    val label: String,
+    val value: String,
+    val isHighlighted: Boolean = false,
+    val isAutoCalculated: Boolean = false,
+    val isSure: Boolean = false,
+    val isError: Boolean = false,
+    val isWarning: Boolean = false,
+    val weight: Float = 1f
+)
+
+@Composable
+fun CompactStructuredGridRow(
+    termBadge: String? = null,
+    cells: List<CompactGridCell>,
+    modifier: Modifier = Modifier
+) {
+    if (cells.isEmpty()) return
+    Surface(
+        color = Color.White,
+        shape = RoundedCornerShape(6.dp),
+        border = BorderStroke(0.75.dp, SlateOutline),
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Min),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (!termBadge.isNullOrBlank()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .background(TealSoft)
+                        .widthIn(min = 30.dp)
+                        .padding(horizontal = 6.dp, vertical = 3.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = termBadge,
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = TealDark,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .width(0.75.dp)
+                        .fillMaxHeight()
+                        .background(TealPrimary.copy(alpha = 0.25f))
+                )
+            }
+            cells.forEachIndexed { idx, cell ->
+                val cellBg = when {
+                    cell.isError -> RoseBg
+                    cell.isWarning -> AmberBg
+                    cell.isHighlighted -> TealContainer.copy(alpha = 0.65f)
+                    cell.isSure -> EmeraldSoft.copy(alpha = 0.48f)
+                    else -> Color.White
+                }
+                val labelColor = when {
+                    cell.isError -> RoseDanger
+                    cell.isWarning -> AmberNotice
+                    cell.isHighlighted -> TealDark
+                    else -> SlateMuted
+                }
+                val valueColor = when {
+                    cell.isError -> RoseDanger
+                    cell.isWarning -> AmberNotice
+                    cell.isHighlighted -> TealDark
+                    cell.isSure -> EmeraldGrade
+                    else -> SlateText
+                }
+                Column(
+                    modifier = Modifier
+                        .weight(cell.weight.coerceAtLeast(0.4f))
+                        .fillMaxHeight()
+                        .background(cellBg)
+                        .padding(horizontal = 4.dp, vertical = 3.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Text(
+                        text = if (cell.isAutoCalculated) "${cell.label}*" else cell.label,
+                        fontSize = 8.5.sp,
+                        lineHeight = 10.sp,
+                        fontWeight = if (cell.isHighlighted) FontWeight.Bold else FontWeight.Medium,
+                        color = labelColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = cell.value.ifBlank { "—" },
+                        fontSize = 10.5.sp,
+                        lineHeight = 12.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = valueColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (idx < cells.lastIndex) {
+                    Box(
+                        modifier = Modifier
+                            .width(0.75.dp)
+                            .fillMaxHeight()
+                            .background(SlateOutline)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun CompactWorkingDaysStrip(
+    daysByTerm: List<Pair<Int, String>>,
+    modifier: Modifier = Modifier
+) {
+    if (daysByTerm.isEmpty()) return
+    Surface(
+        color = SlateSurfaceVariant,
+        shape = RoundedCornerShape(6.dp),
+        border = BorderStroke(0.75.dp, SlateOutline),
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 7.dp, vertical = 3.5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(
+                text = "কার্যদিবস",
+                fontSize = 9.sp,
+                fontWeight = FontWeight.Bold,
+                color = TealDark,
+                maxLines = 1
+            )
+            daysByTerm.forEach { (term, days) ->
+                val clean = days.trim().takeIf { it.isNotBlank() && !Repo.isBlankOrDashPlaceholder(it) }
+                Surface(
+                    color = Color.White,
+                    shape = RoundedCornerShape(4.dp),
+                    border = BorderStroke(0.6.dp, SlateOutline)
+                ) {
+                    Text(
+                        text = "${termOrdinalBn(term)}: ${clean?.let { bn(it) } ?: "—"}",
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (clean != null) SlateText else SlateMuted,
+                        maxLines = 1,
+                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
+                    )
+                }
+            }
         }
     }
 }

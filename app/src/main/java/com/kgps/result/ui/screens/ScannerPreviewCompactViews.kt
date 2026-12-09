@@ -9,9 +9,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -177,13 +180,13 @@ internal fun ScannerCompactTableSection(
                             }
                         }
                         if (showContinuous) {
-                            add(ScannerTableColSpec("CONT", "ধারাবাহিক (${bn(activeSub.comps.sumOf { it.max }.toString())})", 84.dp, isNumeric = true, isContField = true))
+                            add(ScannerTableColSpec("CONT", "ধারা. (${bn(activeSub.comps.sumOf { it.max }.toString())})", 68.dp, isNumeric = true, isContField = true))
                         }
                         if (showWritten) {
-                            add(ScannerTableColSpec("WR", "সামষ্টিক (${bn(activeSub.written.toString())})", 80.dp, isNumeric = true))
+                            add(ScannerTableColSpec("WR", "সাম. (${bn(activeSub.written.toString())})", 66.dp, isNumeric = true))
                         }
                         if (showGrand) {
-                            add(ScannerTableColSpec("GRAND", "মোট (${bn(activeSub.max.toString())})", 68.dp, isNumeric = true, isGrandField = true))
+                            add(ScannerTableColSpec("GRAND", "মোট (${bn(activeSub.max.toString())})", 62.dp, isNumeric = true, isGrandField = true))
                         }
                     }
                 }
@@ -193,12 +196,12 @@ internal fun ScannerCompactTableSection(
                     (1..3).forEach { t ->
                         val tp = termOrdinalBn(t)
                         if (!isArt) {
-                            add(ScannerTableColSpec("T${t}_CONT", "$tp ধারাবাহিক", 80.dp, isNumeric = true))
+                            add(ScannerTableColSpec("T${t}_CONT", "$tp ধারা.", 64.dp, isNumeric = true))
                             if (activeSub.written > 0) {
-                                add(ScannerTableColSpec("T${t}_WR", "$tp সামষ্টিক", 76.dp, isNumeric = true))
+                                add(ScannerTableColSpec("T${t}_WR", "$tp সাম.", 64.dp, isNumeric = true))
                             }
                         }
-                        add(ScannerTableColSpec("T${t}_TOTAL", "$tp মোট", 66.dp, isNumeric = true))
+                        add(ScannerTableColSpec("T${t}_TOTAL", "$tp মোট", 58.dp, isNumeric = true))
                     }
                 }
             }
@@ -251,16 +254,16 @@ internal fun ScannerCompactTableSection(
         }
     }
 
-    val checkW = (40f * tableZoom).coerceIn(28f, 60f).dp
-    val statusW = (38f * tableZoom).coerceIn(28f, 58f).dp
-    val rollW = (50f * tableZoom).coerceIn(36f, 78f).dp
-    val nameW = (124f * tableZoom).coerceIn(84f, 190f).dp
-    val hPad = (6f * tableZoom).coerceIn(4f, 10f).dp
-    val vPad = (5f * tableZoom).coerceIn(3f, 8f).dp
-    val gap = (5f * tableZoom).coerceIn(3f, 8f).dp
-    val hdrSp = (9.5f * tableZoom).coerceIn(7.5f, 14f).sp
-    val hdrLine = (11.5f * tableZoom).coerceIn(9f, 16.5f).sp
-    val badgeSp = (9f * tableZoom).coerceIn(7f, 13f).sp
+    val checkW = (24f * tableZoom).coerceIn(14f, 38f).dp
+    val statusW = (34f * tableZoom).coerceIn(22f, 54f).dp
+    val rollW = (44f * tableZoom).coerceIn(24f, 70f).dp
+    val nameW = (96f * tableZoom).coerceIn(52f, 160f).dp
+    val hPad = (5f * tableZoom).coerceIn(2.5f, 9f).dp
+    val vPad = (5f * tableZoom).coerceIn(2.5f, 8f).dp
+    val gap = (3.5f * tableZoom).coerceIn(2f, 7f).dp
+    val hdrSp = (9.5f * tableZoom).coerceIn(6.5f, 14f).sp
+    val hdrLine = (11.5f * tableZoom).coerceIn(8f, 16.5f).sp
+    val badgeSp = (8.5f * tableZoom).coerceIn(6f, 12.5f).sp
 
     Surface(
         color = Color.White,
@@ -297,39 +300,60 @@ internal fun ScannerCompactTableSection(
             }
             HorizontalDivider(color = SlateOutline)
 
-            // Sticky Header Row
+            // Sticky Header Row: Frozen Check + Status + Roll + Name on left | Scrollable data columns on right
             Surface(color = TealSoft, modifier = Modifier.fillMaxWidth()) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .horizontalScroll(hScroll)
-                        .padding(horizontal = hPad, vertical = vPad),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(gap)
+                        .height(IntrinsicSize.Min),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("নির্বাচন", fontSize = hdrSp, fontWeight = FontWeight.Bold, color = TealDark, textAlign = TextAlign.Center, modifier = Modifier.width(checkW))
-                    Text("অবস্থা", fontSize = hdrSp, fontWeight = FontWeight.Bold, color = TealDark, textAlign = TextAlign.Center, modifier = Modifier.width(statusW))
-                    if (showRollCol) {
-                        Text("রোল", fontSize = hdrSp, fontWeight = FontWeight.Bold, color = TealDark, textAlign = TextAlign.Center, modifier = Modifier.width(rollW))
+                    Row(
+                        modifier = Modifier.padding(horizontal = hPad, vertical = vPad),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(gap)
+                    ) {
+                        Text("✓", fontSize = hdrSp, fontWeight = FontWeight.Bold, color = TealDark, textAlign = TextAlign.Center, modifier = Modifier.width(checkW))
+                        Text("অবস্থা", fontSize = hdrSp, fontWeight = FontWeight.Bold, color = TealDark, textAlign = TextAlign.Center, maxLines = 1, modifier = Modifier.width(statusW))
+                        if (showRollCol) {
+                            Text("রোল", fontSize = hdrSp, fontWeight = FontWeight.Bold, color = TealDark, textAlign = TextAlign.Center, modifier = Modifier.width(rollW))
+                        }
+                        if (showNameCol) {
+                            Text("নাম", fontSize = hdrSp, fontWeight = FontWeight.Bold, color = TealDark, maxLines = 1, modifier = Modifier.width(nameW))
+                        }
                     }
-                    if (showNameCol) {
-                        Text("শিক্ষার্থীর নাম", fontSize = hdrSp, fontWeight = FontWeight.Bold, color = TealDark, modifier = Modifier.width(nameW))
-                    }
-                    dynamicCols.forEach { col ->
-                        Text(
-                            text = col.labelBn,
-                            fontSize = hdrSp,
-                            lineHeight = hdrLine,
-                            fontWeight = FontWeight.Bold,
-                            color = TealDark,
-                            textAlign = TextAlign.Center,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.width(col.widthDp * tableZoom)
+                    if (dynamicCols.isNotEmpty() || editMode) {
+                        Box(
+                            modifier = Modifier
+                                .width(1.5.dp)
+                                .fillMaxHeight()
+                                .background(TealPrimary.copy(alpha = 0.30f))
                         )
-                    }
-                    if (editMode) {
-                        Spacer(Modifier.width((26f * tableZoom).dp))
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .horizontalScroll(hScroll)
+                                .padding(horizontal = hPad, vertical = vPad),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(gap)
+                        ) {
+                            dynamicCols.forEach { col ->
+                                Text(
+                                    text = col.labelBn,
+                                    fontSize = hdrSp,
+                                    lineHeight = hdrLine,
+                                    fontWeight = FontWeight.Bold,
+                                    color = TealDark,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.width((col.widthDp.value * tableZoom).coerceIn(28f, 200f).dp)
+                                )
+                            }
+                            if (editMode) {
+                                Spacer(Modifier.width((24f * tableZoom).coerceIn(18f, 34f).dp))
+                            }
+                        }
                     }
                 }
             }
@@ -372,123 +396,146 @@ internal fun ScannerCompactTableSection(
                         .fillMaxWidth()
                         .background(rowBg)
                 ) {
+                    val rowVPad = (3.5f * tableZoom).coerceIn(1.5f, 6f).dp
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .horizontalScroll(hScroll)
-                            .padding(horizontal = hPad, vertical = (4f * tableZoom).coerceIn(2.5f, 6.5f).dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(gap)
+                            .height(IntrinsicSize.Min),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Box(modifier = Modifier.width(checkW), contentAlignment = Alignment.Center) {
-                            Checkbox(
-                                checked = row.selected,
-                                onCheckedChange = { if (editMode) onToggleRowSelected(row.id) },
-                                enabled = editMode,
-                                modifier = Modifier
-                                    .scale((0.84f * tableZoom).coerceIn(0.62f, 1.05f))
-                                    .size(22.dp)
-                            )
-                        }
-                        val (stLabel, stColor, stBg) = when {
-                            isNewUnauthorized -> Triple("অনু!", RoseDanger, RoseBg)
-                            report.hasHardError -> Triple("ত্রুটি", RoseDanger, RoseBg)
-                            sheet.sheetKind == ClassSheetKind.MONTHLY_ATTENDANCE || sheet.sheetKind == ClassSheetKind.CUSTOM_FORM ->
-                                Triple("জমা", TealDark, TealSoft)
-                            matchedExisting != null -> Triple("আপ", TealDark, TealSoft)
-                            else -> Triple("নতুন", EmeraldGrade, EmeraldSoft)
-                        }
-                        Surface(
-                            color = stBg,
-                            shape = RoundedCornerShape(5.dp),
-                            modifier = Modifier.width(statusW)
+                        // Frozen Left Pane: Check + Status + Roll + Name
+                        Row(
+                            modifier = Modifier.padding(horizontal = hPad, vertical = rowVPad),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(gap)
                         ) {
-                            Text(
-                                text = stLabel,
-                                fontSize = badgeSp,
-                                fontWeight = FontWeight.Bold,
-                                color = stColor,
-                                textAlign = TextAlign.Center,
-                                maxLines = 1,
-                                modifier = Modifier.padding(vertical = 3.dp)
-                            )
-                        }
-
-                        if (showRollCol) {
-                            val rConf = report.fieldConfidences["roll"] ?: FieldConfidence.SURE
-                            val rErr = report.hardErrors["roll"] != null
-                            val rWarn = !rErr && (report.uncertainWarnings["roll"] != null || rConf == FieldConfidence.SUSPECT)
-                            CompactTableCellInput(
-                                value = row.rollText,
-                                onValueChange = { onUpdateRowField(row.id, it, null, null, null) },
-                                isNumeric = true,
-                                isError = rErr,
-                                isWarning = rWarn,
-                                isSure = !rErr && !rWarn && rConf == FieldConfidence.SURE && row.rollText.isNotBlank(),
-                                readOnly = !editMode,
-                                enabled = editMode,
-                                zoom = tableZoom,
-                                placeholder = "রোল",
-                                modifier = Modifier.width(rollW)
-                            )
-                        }
-
-                        if (showNameCol) {
-                            val hasDbName = matchedExisting != null && matchedExisting.name.isNotBlank()
-                            val useDbName = hasDbName && !row.useScannedNameForExisting
-                            val displayedName = if (useDbName) matchedExisting!!.name else row.name
-                            val nConf = report.fieldConfidences["name"] ?: FieldConfidence.SURE
-                            val nErr = !useDbName && report.hardErrors["name"] != null
-                            val nWarn = !useDbName && !nErr && (report.uncertainWarnings["name"] != null || nConf == FieldConfidence.SUSPECT)
-                            CompactTableCellInput(
-                                value = displayedName,
-                                onValueChange = { if (!useDbName) onUpdateRowField(row.id, null, it, null, null) },
-                                isNumeric = false,
-                                isError = nErr,
-                                isWarning = nWarn,
-                                isSure = useDbName || (!nErr && !nWarn && nConf == FieldConfidence.SURE && displayedName.isNotBlank()),
-                                readOnly = useDbName || !editMode,
-                                enabled = editMode && !useDbName,
-                                zoom = tableZoom,
-                                centered = false,
-                                placeholder = "নাম",
-                                modifier = Modifier.width(nameW)
-                            )
-                        }
-
-                        dynamicCols.forEach { col ->
-                            val rawVal = when {
-                                col.isContField -> row.sheetContinuousTotal.orEmpty()
-                                col.isGrandField -> row.sheetGrandTotal.orEmpty()
-                                col.isTraitField -> row.traitValues[col.key].orEmpty()
-                                else -> row.marksText[col.key].orEmpty()
+                            Box(modifier = Modifier.width(checkW), contentAlignment = Alignment.Center) {
+                                Checkbox(
+                                    checked = row.selected,
+                                    onCheckedChange = { if (editMode) onToggleRowSelected(row.id) },
+                                    enabled = editMode,
+                                    modifier = Modifier
+                                        .scale((0.80f * tableZoom).coerceIn(0.50f, 1.05f))
+                                        .size((20f * tableZoom).coerceIn(13f, 26f).dp)
+                                )
                             }
-                            val fConf = report.fieldConfidences[col.key] ?: FieldConfidence.NEUTRAL
-                            val fErr = report.hardErrors[col.key] != null
-                            val fWarn = !fErr && (report.uncertainWarnings[col.key] != null || fConf == FieldConfidence.SUSPECT || col.key in report.mismatchFields)
-                            val updateKey = if (col.isTraitField) "TRAIT:${col.key}" else col.key
-                            CompactTableCellInput(
-                                value = rawVal,
-                                onValueChange = { v -> onUpdateRowField(row.id, null, null, updateKey to v, null) },
-                                isNumeric = col.isNumeric,
-                                isError = fErr,
-                                isWarning = fWarn,
-                                isSure = !fErr && !fWarn && fConf == FieldConfidence.SURE && rawVal.isNotBlank(),
-                                readOnly = !editMode,
-                                enabled = editMode,
-                                zoom = tableZoom,
-                                centered = col.isNumeric || col.isTraitField,
-                                placeholder = "—",
-                                modifier = Modifier.width(col.widthDp * tableZoom)
-                            )
+                            val (stLabel, stColor, stBg) = when {
+                                isNewUnauthorized -> Triple("অনু!", RoseDanger, RoseBg)
+                                report.hasHardError -> Triple("ত্রু", RoseDanger, RoseBg)
+                                sheet.sheetKind == ClassSheetKind.MONTHLY_ATTENDANCE || sheet.sheetKind == ClassSheetKind.CUSTOM_FORM ->
+                                    Triple("জমা", TealDark, TealSoft)
+                                matchedExisting != null -> Triple("আপ", TealDark, TealSoft)
+                                else -> Triple("নতু", EmeraldGrade, EmeraldSoft)
+                            }
+                            Surface(
+                                color = stBg,
+                                shape = RoundedCornerShape(4.dp),
+                                modifier = Modifier.width(statusW)
+                            ) {
+                                Text(
+                                    text = stLabel,
+                                    fontSize = badgeSp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = stColor,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 1,
+                                    modifier = Modifier.padding(vertical = 2.5.dp)
+                                )
+                            }
+
+                            if (showRollCol) {
+                                val rConf = report.fieldConfidences["roll"] ?: FieldConfidence.SURE
+                                val rErr = report.hardErrors["roll"] != null
+                                val rWarn = !rErr && (report.uncertainWarnings["roll"] != null || rConf == FieldConfidence.SUSPECT)
+                                CompactTableCellInput(
+                                    value = row.rollText,
+                                    onValueChange = { onUpdateRowField(row.id, it, null, null, null) },
+                                    isNumeric = true,
+                                    isError = rErr,
+                                    isWarning = rWarn,
+                                    isSure = !rErr && !rWarn && rConf == FieldConfidence.SURE && row.rollText.isNotBlank(),
+                                    readOnly = !editMode,
+                                    enabled = editMode,
+                                    zoom = tableZoom,
+                                    placeholder = "রোল",
+                                    modifier = Modifier.width(rollW)
+                                )
+                            }
+
+                            if (showNameCol) {
+                                val hasDbName = matchedExisting != null && matchedExisting.name.isNotBlank()
+                                val useDbName = hasDbName && !row.useScannedNameForExisting
+                                val displayedName = if (useDbName) matchedExisting.name else row.name
+                                val nConf = report.fieldConfidences["name"] ?: FieldConfidence.SURE
+                                val nErr = !useDbName && report.hardErrors["name"] != null
+                                val nWarn = !useDbName && !nErr && (report.uncertainWarnings["name"] != null || nConf == FieldConfidence.SUSPECT)
+                                CompactTableCellInput(
+                                    value = displayedName,
+                                    onValueChange = { if (!useDbName) onUpdateRowField(row.id, null, it, null, null) },
+                                    isNumeric = false,
+                                    isError = nErr,
+                                    isWarning = nWarn,
+                                    isSure = useDbName || (!nErr && !nWarn && nConf == FieldConfidence.SURE && displayedName.isNotBlank()),
+                                    readOnly = useDbName || !editMode,
+                                    enabled = editMode && !useDbName,
+                                    zoom = tableZoom,
+                                    centered = false,
+                                    placeholder = "নাম",
+                                    modifier = Modifier.width(nameW)
+                                )
+                            }
                         }
 
-                        if (editMode) {
-                            IconButton(
-                                onClick = { onRemoveRow(row.id) },
-                                modifier = Modifier.size((26f * tableZoom).coerceIn(22f, 34f).dp)
+                        if (dynamicCols.isNotEmpty() || editMode) {
+                            Box(
+                                modifier = Modifier
+                                    .width(1.5.dp)
+                                    .fillMaxHeight()
+                                    .background(TealPrimary.copy(alpha = 0.25f))
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .horizontalScroll(hScroll)
+                                    .padding(horizontal = hPad, vertical = rowVPad),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(gap)
                             ) {
-                                Icon(Icons.Rounded.DeleteOutline, contentDescription = "সারি মুছুন", tint = SlateMuted, modifier = Modifier.size(15.dp))
+                                dynamicCols.forEach { col ->
+                                    val rawVal = when {
+                                        col.isContField -> row.sheetContinuousTotal.orEmpty()
+                                        col.isGrandField -> row.sheetGrandTotal.orEmpty()
+                                        col.isTraitField -> row.traitValues[col.key].orEmpty()
+                                        else -> row.marksText[col.key].orEmpty()
+                                    }
+                                    val fConf = report.fieldConfidences[col.key] ?: FieldConfidence.NEUTRAL
+                                    val fErr = report.hardErrors[col.key] != null
+                                    val fWarn = !fErr && (report.uncertainWarnings[col.key] != null || fConf == FieldConfidence.SUSPECT || col.key in report.mismatchFields)
+                                    val updateKey = if (col.isTraitField) "TRAIT:${col.key}" else col.key
+                                    CompactTableCellInput(
+                                        value = rawVal,
+                                        onValueChange = { v -> onUpdateRowField(row.id, null, null, updateKey to v, null) },
+                                        isNumeric = col.isNumeric,
+                                        isError = fErr,
+                                        isWarning = fWarn,
+                                        isSure = !fErr && !fWarn && fConf == FieldConfidence.SURE && rawVal.isNotBlank(),
+                                        readOnly = !editMode,
+                                        enabled = editMode,
+                                        zoom = tableZoom,
+                                        centered = col.isNumeric || col.isTraitField,
+                                        placeholder = "—",
+                                        modifier = Modifier.width((col.widthDp.value * tableZoom).coerceIn(28f, 200f).dp)
+                                    )
+                                }
+
+                                if (editMode) {
+                                    IconButton(
+                                        onClick = { onRemoveRow(row.id) },
+                                        modifier = Modifier.size((24f * tableZoom).coerceIn(18f, 34f).dp)
+                                    ) {
+                                        Icon(Icons.Rounded.DeleteOutline, contentDescription = "সারি মুছুন", tint = SlateMuted, modifier = Modifier.size(14.dp))
+                                    }
+                                }
                             }
                         }
                     }

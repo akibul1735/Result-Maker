@@ -138,12 +138,15 @@ import com.kgps.result.ui.components.BiometricDeleteConfirmDialog
 import com.kgps.result.ui.components.CameraCaptureMode
 import com.kgps.result.ui.components.CompactEditModeButton
 import com.kgps.result.ui.components.CompactFocusReviewBanner
+import com.kgps.result.ui.components.CompactGridCell
 import com.kgps.result.ui.components.CompactMetricFilterChip
 import com.kgps.result.ui.components.CompactPinnedPhotoBar
 import com.kgps.result.ui.components.CompactReviewPhotoItem
 import com.kgps.result.ui.components.CompactSaveImpactBar
 import com.kgps.result.ui.components.CompactSmartSuggestionPill
+import com.kgps.result.ui.components.CompactStructuredGridRow
 import com.kgps.result.ui.components.CompactViewModeSwitch
+import com.kgps.result.ui.components.CompactWorkingDaysStrip
 import com.kgps.result.ui.components.FullScreenImagePage
 import com.kgps.result.ui.components.FullScreenImagePagerDialog
 import com.kgps.result.ui.components.OrderedThreeModelsCard
@@ -2670,6 +2673,7 @@ private fun ClassSheetPreviewSection(
                         scope = sheet.scope,
                         sheetKind = sheet.sheetKind,
                         monthlyWorkingDays = sheet.monthlyWorkingDays,
+                        sharedWorkingDaysByTerm = sheet.sharedWorkingDaysByTerm,
                         customColumnTitles = sheet.customColumnTitles,
                         hasRollColumn = sheet.hasRollColumn,
                         hasNameColumn = sheet.hasNameColumn,
@@ -2732,6 +2736,7 @@ private fun ClassSheetPreviewSection(
                         scope = sheet.scope,
                         sheetKind = sheet.sheetKind,
                         monthlyWorkingDays = sheet.monthlyWorkingDays,
+                        sharedWorkingDaysByTerm = sheet.sharedWorkingDaysByTerm,
                         customColumnTitles = sheet.customColumnTitles,
                         hasRollColumn = sheet.hasRollColumn,
                         hasNameColumn = sheet.hasNameColumn,
@@ -2865,6 +2870,7 @@ private fun ScannedStudentPreviewCard(
     scope: ClassSheetImportScope,
     sheetKind: ClassSheetKind,
     monthlyWorkingDays: Map<Int, String> = emptyMap(),
+    sharedWorkingDaysByTerm: Map<Int, String> = emptyMap(),
     customColumnTitles: List<String> = emptyList(),
     hasRollColumn: Boolean = true,
     hasNameColumn: Boolean = true,
@@ -2971,25 +2977,79 @@ private fun ScannedStudentPreviewCard(
                     }
                 }
 
-                data class ScanMiniChip(val label: String, val value: String, val fieldKey: String, val isTotal: Boolean = false)
-                val chips = buildList {
+                fun fieldFlags(fieldKey: String, hasVal: Boolean): Triple<Boolean, Boolean, Boolean> {
+                    val isErr = report.hardErrors[fieldKey] != null
+                    val isWarn = !isErr && (
+                        report.uncertainWarnings[fieldKey] != null ||
+                            report.fieldConfidences[fieldKey] == FieldConfidence.SUSPECT ||
+                            fieldKey in report.mismatchFields
+                        )
+                    val isSure = !isErr && !isWarn && report.fieldConfidences[fieldKey] == FieldConfidence.SURE && hasVal
+                    return Triple(isErr, isWarn, isSure)
+                }
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 19.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
                     when (sheetKind) {
                         ClassSheetKind.SINGLE_TERM_MARKS -> {
                             val showContinuous = scope != ClassSheetImportScope.WR_ONLY
                             val showWritten = activeSub.written > 0 && scope != ClassSheetImportScope.CONT_ONLY
                             val showGrand = scope == ClassSheetImportScope.BOTH
+                            val termBadge = activeTerm.takeIf { it in 1..3 }?.let { termOrdinalBn(it) }
+
                             if (isArt) {
-                                add(ScanMiniChip("শিল্পকলা", row.marksText["TOTAL"]?.takeIf { it.isNotBlank() } ?: "—", "TOTAL"))
-                                if (showGrand) {
-                                    add(ScanMiniChip("মোট", row.sheetGrandTotal?.takeIf { it.isNotBlank() } ?: (report.calculatedGrandTotal?.let { bn(fmtEn(it)) } ?: "—"), "GRAND", isTotal = true))
+                                val totRaw = row.marksText["TOTAL"]?.trim().orEmpty()
+                                val totDisp = totRaw.takeIf { it.isNotBlank() }?.let { bn(it) } ?: "—"
+                                val (tErr, tWarn, tSure) = fieldFlags("TOTAL", totRaw.isNotBlank())
+                                val grandRaw = row.sheetGrandTotal?.trim().orEmpty()
+                                val grandCalc = report.calculatedGrandTotal
+                                val grandDisp = grandRaw.takeIf { it.isNotBlank() }?.let { bn(it) }
+                                    ?: grandCalc?.let { fmt(it) } ?: "—"
+                                val (gErr, gWarn, gSure) = fieldFlags("GRAND", grandDisp != "—")
+                                val cells = buildList {
+                                    add(CompactGridCell("শিল্পকলা", totDisp, isError = tErr, isWarning = tWarn, isSure = tSure))
+                                    if (showGrand) {
+                                        add(
+                                            CompactGridCell(
+                                                label = "মোট",
+                                                value = grandDisp,
+                                                isHighlighted = true,
+                                                isAutoCalculated = grandRaw.isBlank() && grandCalc != null,
+                                                isError = gErr,
+                                                isWarning = gWarn,
+                                                isSure = gSure
+                                            )
+                                        )
+                                    }
                                 }
+                                CompactStructuredGridRow(termBadge = termBadge, cells = cells)
                             } else if (report.isGrandTotalOnlyMode) {
-                                add(ScanMiniChip("মোট", row.sheetGrandTotal?.takeIf { it.isNotBlank() } ?: "—", "GRAND", isTotal = true))
+                                val grandRaw = row.sheetGrandTotal?.trim().orEmpty()
+                                val grandDisp = grandRaw.takeIf { it.isNotBlank() }?.let { bn(it) } ?: "—"
+                                val (gErr, gWarn, gSure) = fieldFlags("GRAND", grandRaw.isNotBlank())
+                                CompactStructuredGridRow(
+                                    termBadge = termBadge,
+                                    cells = listOf(
+                                        CompactGridCell(
+                                            label = "মোট",
+                                            value = grandDisp,
+                                            isHighlighted = true,
+                                            isError = gErr,
+                                            isWarning = gWarn,
+                                            isSure = gSure
+                                        )
+                                    )
+                                )
                             } else {
                                 if (showContinuous) {
-                                    activeSub.comps.forEach { c ->
-                                        val v = row.marksText[c.key]
-                                        if (!v.isNullOrBlank() || report.hardErrors[c.key] != null || report.uncertainWarnings[c.key] != null) {
+                                    val bdChips = activeSub.comps.mapNotNull { c ->
+                                        val v = row.marksText[c.key]?.trim().orEmpty()
+                                        val hasIssue = report.hardErrors[c.key] != null || report.uncertainWarnings[c.key] != null
+                                        if (v.isNotBlank() || hasIssue) {
                                             val lbl = when (c.key) {
                                                 "TB" -> "পাঠ্য"
                                                 "ACT" -> "সক্রি"
@@ -2997,147 +3057,229 @@ private fun ScannedStudentPreviewCard(
                                                 "CT" -> "টেস্ট"
                                                 else -> c.key
                                             }
-                                            add(ScanMiniChip(lbl, v?.takeIf { it.isNotBlank() } ?: "—", c.key))
+                                            Triple(lbl, v.ifBlank { "—" }, c.key)
+                                        } else null
+                                    }
+                                    if (bdChips.isNotEmpty()) {
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                                        ) {
+                                            bdChips.forEach { (lbl, valTxt, fk) ->
+                                                val (bErr, bWarn, _) = fieldFlags(fk, valTxt != "—")
+                                                Surface(
+                                                    color = when {
+                                                        bErr -> RoseBg
+                                                        bWarn -> AmberBg
+                                                        else -> SlateSurfaceVariant
+                                                    },
+                                                    shape = RoundedCornerShape(4.dp),
+                                                    border = BorderStroke(0.6.dp, if (bErr) RoseDanger.copy(alpha = 0.5f) else if (bWarn) AmberBorder else SlateOutline)
+                                                ) {
+                                                    Text(
+                                                        text = "$lbl: ${bn(valTxt)}",
+                                                        fontSize = 8.5.sp,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        color = if (bErr) RoseDanger else if (bWarn) AmberNotice else SlateText,
+                                                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                                                    )
+                                                }
+                                            }
                                         }
                                     }
-                                    val contVal = row.sheetContinuousTotal?.takeIf { it.isNotBlank() } ?: (report.calculatedContinuous?.let { bn(fmtEn(it)) } ?: "—")
-                                    add(ScanMiniChip("ধারাবাহিক", contVal, "CONT"))
                                 }
-                                if (showWritten) {
-                                    add(ScanMiniChip("সামষ্টিক", row.marksText["WR"]?.takeIf { it.isNotBlank() } ?: "—", "WR"))
+
+                                val contRaw = row.sheetContinuousTotal?.trim().orEmpty()
+                                val contCalc = report.calculatedContinuous
+                                val contAuto = contRaw.isBlank() && contCalc != null
+                                val contDisp = contRaw.takeIf { it.isNotBlank() }?.let { bn(it) }
+                                    ?: contCalc?.let { fmt(it) } ?: "—"
+                                val (cErr, cWarn, cSure) = fieldFlags("CONT", contDisp != "—")
+
+                                val wrRaw = row.marksText["WR"]?.trim().orEmpty()
+                                val wrDisp = wrRaw.takeIf { it.isNotBlank() }?.let { bn(it) } ?: "—"
+                                val (wErr, wWarn, wSure) = fieldFlags("WR", wrRaw.isNotBlank())
+
+                                val grandRaw = row.sheetGrandTotal?.trim().orEmpty()
+                                val grandCalc = report.calculatedGrandTotal
+                                val grandAuto = grandRaw.isBlank() && grandCalc != null
+                                val grandDisp = grandRaw.takeIf { it.isNotBlank() }?.let { bn(it) }
+                                    ?: grandCalc?.let { fmt(it) } ?: "—"
+                                val (gErr, gWarn, gSure) = fieldFlags("GRAND", grandDisp != "—")
+
+                                val cells = buildList {
+                                    if (showContinuous) {
+                                        add(CompactGridCell("ধারা.", contDisp, isAutoCalculated = contAuto, isError = cErr, isWarning = cWarn, isSure = cSure))
+                                    }
+                                    if (showWritten) {
+                                        add(CompactGridCell("সাম.", wrDisp, isError = wErr, isWarning = wWarn, isSure = wSure))
+                                    }
+                                    if (showGrand || (showContinuous && showWritten)) {
+                                        add(CompactGridCell("মোট", grandDisp, isHighlighted = true, isAutoCalculated = grandAuto, isError = gErr, isWarning = gWarn, isSure = gSure))
+                                    }
                                 }
-                                if (showGrand) {
-                                    val grandVal = row.sheetGrandTotal?.takeIf { it.isNotBlank() } ?: (report.calculatedGrandTotal?.let { bn(fmtEn(it)) } ?: "—")
-                                    add(ScanMiniChip("মোট", grandVal, "GRAND", isTotal = true))
-                                }
+                                CompactStructuredGridRow(termBadge = termBadge, cells = cells)
                             }
                         }
+
                         ClassSheetKind.THREE_TERM_MARKS -> {
                             (1..3).forEach { t ->
                                 val kCont = "T${t}_CONT"
                                 val kWr = "T${t}_WR"
                                 val kTot = "T${t}_TOTAL"
-                                val cVal = row.marksText[kCont].orEmpty()
-                                val wVal = row.marksText[kWr].orEmpty()
-                                val totVal = row.marksText[kTot].orEmpty()
-                                val hasAnyTerm = cVal.isNotBlank() || wVal.isNotBlank() || totVal.isNotBlank() ||
-                                    report.hardErrors[kCont] != null || report.hardErrors[kWr] != null || report.hardErrors[kTot] != null
-                                if (hasAnyTerm) {
-                                    val tp = termOrdinalBn(t)
-                                    if (!isArt && cVal.isNotBlank()) add(ScanMiniChip("$tp ধা", cVal, kCont))
-                                    if (!isArt && activeSub.written > 0 && wVal.isNotBlank()) add(ScanMiniChip("$tp সা", wVal, kWr))
-                                    add(ScanMiniChip("$tp মোট", totVal.ifBlank { "—" }, kTot, isTotal = true))
-                                }
-                            }
-                        }
-                        ClassSheetKind.ATTENDANCE_TRAITS -> {
-                            val visibleTerms = if (hasOtherTermTraitData || activeTerm !in 1..3) listOf(1, 2, 3) else listOf(activeTerm.coerceIn(1, 3))
-                            visibleTerms.forEach { t ->
-                                val p = if (visibleTerms.size > 1) "${termOrdinalBn(t)} " else ""
-                                listOf(
-                                    "PRES_$t" to "${p}উপস্থিত",
-                                    "ACT_$t" to "${p}সহপাঠ",
-                                    "DISC_$t" to "${p}শৃঙ্খলা",
-                                    "COND_$t" to "${p}আচরণ",
-                                    "DAYS_$t" to "${p}কার্য"
-                                ).forEach { (k, lbl) ->
-                                    val v = row.traitValues[k].orEmpty()
-                                    if (v.isNotBlank() || report.hardErrors[k] != null || report.uncertainWarnings[k] != null) {
-                                        add(ScanMiniChip(lbl, v.ifBlank { "—" }, k))
+                                val cRaw = row.marksText[kCont]?.trim().orEmpty()
+                                val wRaw = row.marksText[kWr]?.trim().orEmpty()
+                                val totRaw = row.marksText[kTot]?.trim().orEmpty()
+
+                                val cNum = cRaw.takeIf { it.isNotBlank() }?.let { fromBn(it).toDoubleOrNull() }
+                                val wNum = wRaw.takeIf { it.isNotBlank() }?.let { fromBn(it).toDoubleOrNull() }
+                                val calcTot = if (totRaw.isBlank() && (cNum != null || wNum != null)) {
+                                    (cNum ?: 0.0) + (wNum ?: 0.0)
+                                } else null
+                                val totAuto = totRaw.isBlank() && calcTot != null
+                                val totDisp = totRaw.takeIf { it.isNotBlank() }?.let { bn(it) }
+                                    ?: calcTot?.let { fmt(it) } ?: "—"
+
+                                val (cErr, cWarn, cSure) = fieldFlags(kCont, cRaw.isNotBlank())
+                                val (wErr, wWarn, wSure) = fieldFlags(kWr, wRaw.isNotBlank())
+                                val (tErr, tWarn, tSure) = fieldFlags(kTot, totDisp != "—")
+
+                                val cells = buildList {
+                                    if (!isArt) {
+                                        add(CompactGridCell("ধারা.", cRaw.takeIf { it.isNotBlank() }?.let { bn(it) } ?: "—", isError = cErr, isWarning = cWarn, isSure = cSure))
+                                        if (activeSub.written > 0) {
+                                            add(CompactGridCell("সাম.", wRaw.takeIf { it.isNotBlank() }?.let { bn(it) } ?: "—", isError = wErr, isWarning = wWarn, isSure = wSure))
+                                        }
                                     }
+                                    add(
+                                        CompactGridCell(
+                                            label = "মোট",
+                                            value = totDisp,
+                                            isHighlighted = true,
+                                            isAutoCalculated = totAuto,
+                                            isError = tErr,
+                                            isWarning = tWarn,
+                                            isSure = tSure
+                                        )
+                                    )
+                                }
+                                CompactStructuredGridRow(termBadge = termOrdinalBn(t), cells = cells)
+                            }
+                        }
+
+                        ClassSheetKind.ATTENDANCE_TRAITS -> {
+                            val visibleTerms = if (hasOtherTermTraitData || activeTerm !in 1..3) {
+                                listOf(1, 2, 3)
+                            } else {
+                                listOf(activeTerm.coerceIn(1, 3))
+                            }
+                            val wdList = visibleTerms.mapNotNull { t ->
+                                val eff = row.traitValues["DAYS_$t"]?.trim()?.takeIf { it.isNotBlank() }
+                                    ?: sharedWorkingDaysByTerm[t]?.trim()?.takeIf { it.isNotBlank() }
+                                if (eff != null || visibleTerms.size > 1) t to (eff ?: "—") else null
+                            }
+                            if (wdList.isNotEmpty()) {
+                                CompactWorkingDaysStrip(daysByTerm = wdList)
+                            }
+                            visibleTerms.forEach { t ->
+                                val specs = listOf(
+                                    "PRES_$t" to "উপস্থিতি",
+                                    "ACT_$t" to "সক্রিয়তা",
+                                    "DISC_$t" to "শৃঙ্খলা",
+                                    "COND_$t" to "আচরণ"
+                                )
+                                val tCells = specs.map { (key, lbl) ->
+                                    val raw = row.traitValues[key]?.trim().orEmpty()
+                                    val (err, warn, sure) = fieldFlags(key, raw.isNotBlank())
+                                    CompactGridCell(
+                                        label = lbl,
+                                        value = if (raw.isNotBlank()) bn(raw) else "—",
+                                        isError = err,
+                                        isWarning = warn,
+                                        isSure = sure
+                                    )
+                                }
+                                CompactStructuredGridRow(termBadge = termOrdinalBn(t), cells = tCells)
+                                val rem = row.traitValues["REM_$t"]?.trim().orEmpty()
+                                if (rem.isNotBlank()) {
+                                    Text(
+                                        text = "${termOrdinalBn(t)} মন্তব্য: $rem",
+                                        fontSize = 9.sp,
+                                        color = SlateMuted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
                             }
                         }
+
                         ClassSheetKind.MONTHLY_ATTENDANCE -> {
                             val detectedMonths = run {
                                 val fromRow = row.marksText.keys.mapNotNull { BlankSheetCatalog.monthFromColId(it) }
                                 val fromWd = monthlyWorkingDays.keys
                                 (fromRow + fromWd).distinct().sorted().ifEmpty { (1..5).toList() }
                             }
-                            detectedMonths.forEach { m ->
+                            val monthCells = detectedMonths.mapNotNull { m ->
                                 val k = BlankSheetCatalog.monthColId(m)
-                                val v = row.marksText[k].orEmpty()
-                                if (v.isNotBlank() || report.hardErrors[k] != null || report.uncertainWarnings[k] != null) {
-                                    add(ScanMiniChip(BlankSheetCatalog.MONTH_SHORT_NAMES_BN[m - 1], v.ifBlank { "—" }, k))
-                                }
+                                val raw = row.marksText[k]?.trim().orEmpty()
+                                val hasIssue = report.hardErrors[k] != null || report.uncertainWarnings[k] != null
+                                if (raw.isNotBlank() || hasIssue) {
+                                    val (err, warn, sure) = fieldFlags(k, raw.isNotBlank())
+                                    CompactGridCell(
+                                        label = BlankSheetCatalog.MONTH_SHORT_NAMES_BN[m - 1],
+                                        value = if (raw.isNotBlank()) bn(raw) else "—",
+                                        isError = err,
+                                        isWarning = warn,
+                                        isSure = sure
+                                    )
+                                } else null
                             }
                             val totKey = BlankSheetCatalog.MONTHLY_TOTAL_ID
-                            val totVal = row.marksText[totKey]?.takeIf { it.isNotBlank() }
-                                ?: report.calculatedGrandTotal?.toInt()?.let { bn(it.toString()) }
-                                ?: "—"
-                            add(ScanMiniChip("মোট", totVal, totKey, isTotal = true))
+                            val totRaw = row.marksText[totKey]?.trim().orEmpty()
+                            val totCalc = report.calculatedGrandTotal
+                            val totDisp = totRaw.takeIf { it.isNotBlank() }?.let { bn(it) }
+                                ?: totCalc?.let { fmt(it) } ?: "—"
+                            val (tErr, tWarn, tSure) = fieldFlags(totKey, totDisp != "—")
+                            val totalCell = CompactGridCell(
+                                label = "মোট",
+                                value = totDisp,
+                                isHighlighted = true,
+                                isAutoCalculated = totRaw.isBlank() && totCalc != null,
+                                isError = tErr,
+                                isWarning = tWarn,
+                                isSure = tSure
+                            )
+                            val allCells = monthCells + totalCell
+                            allCells.chunked(4).forEach { chunk ->
+                                CompactStructuredGridRow(cells = chunk)
+                            }
                         }
+
                         ClassSheetKind.CUSTOM_FORM -> {
                             val customKeys = run {
                                 val fromRow = row.marksText.keys.filter { it.startsWith("CUS_") }
                                 val fromTitles = customColumnTitles.indices.map { idx -> "CUS_$idx" }
                                 (fromTitles + fromRow).distinct().sortedBy { it.removePrefix("CUS_").toIntOrNull() ?: 999 }
                             }
-                            customKeys.forEach { k ->
-                                val v = row.marksText[k].orEmpty()
-                                if (v.isNotBlank() || report.hardErrors[k] != null || report.uncertainWarnings[k] != null) {
+                            val customCells = customKeys.mapNotNull { k ->
+                                val raw = row.marksText[k]?.trim().orEmpty()
+                                val hasIssue = report.hardErrors[k] != null || report.uncertainWarnings[k] != null
+                                if (raw.isNotBlank() || hasIssue) {
                                     val idx = k.removePrefix("CUS_").toIntOrNull()
                                     val lbl = idx?.let { customColumnTitles.getOrNull(it) }?.takeIf { it.isNotBlank() }
                                         ?: idx?.let { "ক${bn((it + 1).toString())}" } ?: k
-                                    add(ScanMiniChip(lbl, v.ifBlank { "—" }, k))
-                                }
+                                    val (err, warn, sure) = fieldFlags(k, raw.isNotBlank())
+                                    CompactGridCell(
+                                        label = lbl.take(10),
+                                        value = if (raw.isNotBlank()) bn(raw) else "—",
+                                        isError = err,
+                                        isWarning = warn,
+                                        isSure = sure
+                                    )
+                                } else null
                             }
-                        }
-                    }
-                }
-
-                if (chips.isNotEmpty()) {
-                    FlowRow(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 19.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        verticalArrangement = Arrangement.spacedBy(3.dp)
-                    ) {
-                        chips.forEach { ch ->
-                            val isBad = report.hardErrors[ch.fieldKey] != null ||
-                                report.uncertainWarnings[ch.fieldKey] != null ||
-                                report.fieldConfidences[ch.fieldKey] == FieldConfidence.SUSPECT ||
-                                ch.fieldKey in report.mismatchFields
-                            val isSure = !isBad && report.fieldConfidences[ch.fieldKey] == FieldConfidence.SURE && ch.value != "—"
-                            val chipBg = when {
-                                isBad -> RoseBg
-                                ch.isTotal -> TealContainer
-                                isSure -> EmeraldSoft.copy(alpha = 0.72f)
-                                else -> SlateSurfaceVariant
-                            }
-                            val chipBorder = when {
-                                isBad -> RoseDanger.copy(alpha = 0.55f)
-                                ch.isTotal -> TealPrimary.copy(alpha = 0.45f)
-                                isSure -> EmeraldGrade.copy(alpha = 0.3f)
-                                else -> SlateOutline
-                            }
-                            val valColor = when {
-                                isBad -> RoseDanger
-                                ch.isTotal -> TealDark
-                                isSure -> EmeraldGrade
-                                else -> SlateText
-                            }
-                            Surface(
-                                color = chipBg,
-                                shape = RoundedCornerShape(5.dp),
-                                border = BorderStroke(0.75.dp, chipBorder)
-                            ) {
-                                Text(
-                                    text = buildAnnotatedString {
-                                        withStyle(SpanStyle(color = if (ch.isTotal) TealDark else SlateMuted, fontWeight = FontWeight.Medium)) {
-                                            append("${ch.label}: ")
-                                        }
-                                        withStyle(SpanStyle(color = valColor, fontWeight = FontWeight.Bold)) {
-                                            append(bn(ch.value))
-                                        }
-                                    },
-                                    fontSize = 9.5.sp,
-                                    lineHeight = 12.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
-                                )
+                            customCells.chunked(4).forEach { chunk ->
+                                CompactStructuredGridRow(cells = chunk)
                             }
                         }
                     }

@@ -9,9 +9,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -63,8 +66,11 @@ import com.kgps.result.classShortBn
 import com.kgps.result.fmt
 import com.kgps.result.fromBn
 import com.kgps.result.termOrdinalBn
+import com.kgps.result.ui.components.CompactGridCell
 import com.kgps.result.ui.components.CompactSmartSuggestionPill
+import com.kgps.result.ui.components.CompactStructuredGridRow
 import com.kgps.result.ui.components.CompactTableCellInput
+import com.kgps.result.ui.components.CompactWorkingDaysStrip
 import com.kgps.result.ui.components.findBestMatchingStudentByName
 import com.kgps.result.ui.theme.AmberBg
 import com.kgps.result.ui.theme.AmberBorder
@@ -103,6 +109,378 @@ internal data class CsvRowCompactSummary(
     val fieldChips: List<CsvCompactFieldChip>,
     val totalBadges: List<String>
 )
+
+internal data class CsvStructuredBreakdownItem(
+    val label: String,
+    val value: String,
+    val isWarning: Boolean = false
+)
+
+internal data class CsvStructuredMarkRow(
+    val subjectKey: String,
+    val subjectShortBn: String,
+    val term: Int?,
+    val badgeText: String,
+    val cells: List<CompactGridCell>,
+    val breakdownItems: List<CsvStructuredBreakdownItem> = emptyList(),
+    val rowTotal: Double? = null
+)
+
+internal data class CsvStructuredTraitTermRow(
+    val term: Int,
+    val termBadge: String,
+    val cells: List<CompactGridCell>,
+    val remark: String? = null
+)
+
+internal data class CsvRowStructuredSummary(
+    val markRows: List<CsvStructuredMarkRow>,
+    val workingDaysByTerm: List<Pair<Int, String>>,
+    val traitRows: List<CsvStructuredTraitTermRow>,
+    val extraChips: List<CsvCompactFieldChip>,
+    val grandTotalBadges: List<String>
+)
+
+private fun csvSpecHasWarning(row: CsvValidatedRow, spec: CsvEditableColumnSpec): Boolean {
+    return row.messages.any {
+        it.contains(spec.targetKey, ignoreCase = true) ||
+            it.contains(spec.labelBn, ignoreCase = true) ||
+            (spec.targetKey == "mobile" && it.contains("মোবাইল")) ||
+            (spec.targetKey == "religion" && it.contains("ধর্ম"))
+    }
+}
+
+private fun csvParseCleanNum(raw: String): Double? {
+    if (raw.isBlank() || Repo.isBlankOrDashPlaceholder(raw)) return null
+    val cleaned = raw.replace(Regex("\\s*(দিন|days?)\\s*$", RegexOption.IGNORE_CASE), "")
+    return fromBn(cleaned).toDoubleOrNull()
+}
+
+internal fun computeCsvRowStructuredSummary(
+    row: CsvValidatedRow,
+    extraSpecs: List<CsvEditableColumnSpec>,
+    sharedWorkingDaysByTerm: Map<Int, String> = emptyMap()
+): CsvRowStructuredSummary {
+    val breakdownLabels = mapOf(
+        "TB" to "পাঠ্য",
+        "ACT" to "সক্রি",
+        "LANG" to "ভাষা",
+        "CT" to "টেস্ট"
+    )
+    val traitPrefixes = setOf("PRES_", "ACT_", "DISC_", "COND_", "DAYS_", "REM_")
+
+    // 1. Group mark columns by (subjectKey, term?)
+    val markSpecsByBucket = linkedMapOf<Pair<String, Int?>, LinkedHashMap<String, CsvEditableColumnSpec>>()
+    val markRawByBucket = linkedMapOf<Pair<String, Int?>, LinkedHashMap<String, Pair<CsvEditableColumnSpec, String>>>()
+
+    // 2. Group trait columns by term (1..3)
+    val traitSpecsByTerm = linkedMapOf<Int, LinkedHashMap<String, CsvEditableColumnSpec>>()
+
+    // 3. Remaining fields (standard extras, custom fields, monthly attendance, remarks, etc.)
+    val otherSpecs = mutableListOf<CsvEditableColumnSpec>()
+
+    extraSpecs.forEach { spec ->
+        when {
+            spec.targetType == "mark" -> {
+                val parts = spec.targetKey.split("_")
+                val bucketKey: Pair<String, Int?>
+                val compKey: String
+                if (parts.size == 3) {
+                    bucketKey = parts[0] to parts[1].toIntOrNull()
+                    compKey = parts[2]
+                } else {
+                    bucketKey = spec.targetKey to null
+                    compKey = "TOTAL"
+                }
+                markSpecsByBucket.getOrPut(bucketKey) { linkedMapOf() }[compKey] = spec
+                val raw = row.rawCells.getOrNull(spec.colIndex)?.trim().orEmpty()
+                if (raw.isNotBlank() && !Repo.isBlankOrDashPlaceholder(raw)) {
+                    markRawByBucket.getOrPut(bucketKey) { linkedMapOf() }[compKey] = spec to raw
+                }
+            }
+            spec.targetType == "text" && traitPrefixes.any { spec.targetKey.startsWith(it) } -> {
+                val term = spec.targetKey.substringAfterLast('_').toIntOrNull()?.takeIf { it in 1..3 }
+                if (term != null) {
+                    val prefix = spec.targetKey.substringBeforeLast('_')
+                    traitSpecsByTerm.getOrPut(term) { linkedMapOf() }[prefix] = spec
+                } else {
+                    otherSpecs.add(spec)
+                }
+            }
+            else -> otherSpecs.add(spec)
+        }
+    }
+
+    // Active subjects: include buckets that have data OR share subject with an active bucket when multi-term
+    val subjectsWithData = markRawByBucket.keys.map { it.first }.toSet()
+    val distinctSubjects = markSpecsByBucket.keys.map { it.first }.filter { it in subjectsWithData }.distinct()
+    val multiSubject = distinctSubjects.size > 1
+
+    val activeMarkBuckets = markSpecsByBucket.entries.filter { (bucket, _) ->
+        markRawByBucket.containsKey(bucket) || (bucket.first in subjectsWithData && bucket.second in 1..3)
+    }
+
+    val markRows = mutableListOf<CsvStructuredMarkRow>()
+    activeMarkBuckets.forEach { (bucket, specsMap) ->
+        val subKey = bucket.first
+        val term = bucket.second
+        val rawMap = markRawByBucket[bucket].orEmpty()
+        val subShort = Repo.friendlySubjectBn(subKey).ifBlank { subKey }
+
+        // Breakdowns (TB, ACT, LANG, CT)
+        val breakdownOrder = listOf("TB", "ACT", "LANG", "CT")
+        val breakdownItems = mutableListOf<CsvStructuredBreakdownItem>()
+        var breakdownSum = 0.0
+        var hasBreakdownNumeric = false
+        breakdownOrder.forEach { ck ->
+            val entry = rawMap[ck]
+            val spec = entry?.first ?: specsMap[ck]
+            val raw = entry?.second.orEmpty()
+            val hasWarn = spec != null && csvSpecHasWarning(row, spec)
+            if (raw.isNotBlank()) {
+                val num = csvParseCleanNum(raw)
+                if (num != null) {
+                    breakdownSum += num
+                    hasBreakdownNumeric = true
+                }
+                breakdownItems.add(
+                    CsvStructuredBreakdownItem(
+                        label = breakdownLabels[ck] ?: ck,
+                        value = num?.let { fmt(it) } ?: bn(raw),
+                        isWarning = hasWarn
+                    )
+                )
+            } else if (hasWarn) {
+                breakdownItems.add(
+                    CsvStructuredBreakdownItem(
+                        label = breakdownLabels[ck] ?: ck,
+                        value = "—",
+                        isWarning = true
+                    )
+                )
+            }
+        }
+
+        val contSpec = specsMap["CONT"]
+        val contRaw = rawMap["CONT"]?.second.orEmpty()
+        val contNumDirect = if (contSpec != null && contRaw.isNotBlank()) csvParseCleanNum(contRaw) else null
+        val contAuto = contRaw.isBlank() && hasBreakdownNumeric
+        val effContNum = contNumDirect ?: if (hasBreakdownNumeric) breakdownSum else null
+        val contDisp = when {
+            contNumDirect != null -> fmt(contNumDirect)
+            contRaw.isNotBlank() -> bn(contRaw)
+            contAuto -> fmt(breakdownSum)
+            else -> "—"
+        }
+        val contWarn = (contSpec != null && csvSpecHasWarning(row, contSpec)) ||
+            (contRaw.isBlank() && breakdownItems.any { it.isWarning })
+
+        val wrSpec = specsMap["WR"]
+        val wrRaw = rawMap["WR"]?.second.orEmpty()
+        val wrNum = if (wrSpec != null && wrRaw.isNotBlank()) csvParseCleanNum(wrRaw) else null
+        val wrDisp = when {
+            wrNum != null -> fmt(wrNum)
+            wrRaw.isNotBlank() -> bn(wrRaw)
+            else -> "—"
+        }
+        val wrWarn = wrSpec != null && csvSpecHasWarning(row, wrSpec)
+
+        val totalSpec = specsMap["TOTAL"] ?: specsMap["GRAND"]
+        val totalRaw = rawMap["TOTAL"]?.second ?: rawMap["GRAND"]?.second.orEmpty()
+        val totalNumDirect = if (totalSpec != null && totalRaw.isNotBlank()) csvParseCleanNum(totalRaw) else null
+        val calcTotalNum = if (effContNum != null || wrNum != null) {
+            (effContNum ?: 0.0) + (wrNum ?: 0.0)
+        } else null
+        val totalAuto = totalRaw.isBlank() && calcTotalNum != null
+        val effTotalNum = totalNumDirect ?: calcTotalNum
+        val totalDisp = when {
+            totalNumDirect != null -> fmt(totalNumDirect)
+            totalRaw.isNotBlank() -> bn(totalRaw)
+            calcTotalNum != null -> fmt(calcTotalNum)
+            else -> "—"
+        }
+        val totalWarn = totalSpec != null && csvSpecHasWarning(row, totalSpec)
+
+        val hasContSide = contSpec != null || breakdownOrder.any { specsMap.containsKey(it) }
+        val hasWrSide = wrSpec != null
+        val cells = buildList {
+            if (!hasContSide && !hasWrSide) {
+                add(
+                    CompactGridCell(
+                        label = "মোট",
+                        value = totalDisp,
+                        isHighlighted = true,
+                        isAutoCalculated = false,
+                        isWarning = totalWarn
+                    )
+                )
+            } else {
+                if (hasContSide) {
+                    add(
+                        CompactGridCell(
+                            label = "ধারা.",
+                            value = contDisp,
+                            isAutoCalculated = contAuto,
+                            isWarning = contWarn
+                        )
+                    )
+                }
+                if (hasWrSide) {
+                    add(
+                        CompactGridCell(
+                            label = "সাম.",
+                            value = wrDisp,
+                            isWarning = wrWarn
+                        )
+                    )
+                }
+                add(
+                    CompactGridCell(
+                        label = "মোট",
+                        value = totalDisp,
+                        isHighlighted = true,
+                        isAutoCalculated = totalAuto,
+                        isWarning = totalWarn
+                    )
+                )
+            }
+        }
+
+        val badgeText = when {
+            multiSubject && term in 1..3 -> "$subShort · ${termOrdinalBn(term!!)}"
+            multiSubject -> subShort
+            term in 1..3 -> termOrdinalBn(term!!)
+            else -> subShort
+        }
+
+        markRows.add(
+            CsvStructuredMarkRow(
+                subjectKey = subKey,
+                subjectShortBn = subShort,
+                term = term,
+                badgeText = badgeText,
+                cells = cells,
+                breakdownItems = breakdownItems,
+                rowTotal = effTotalNum
+            )
+        )
+    }
+
+    // Traits & Working Days
+    val traitKeysOrdered = listOf("PRES" to "উপস্থিতি", "ACT" to "সক্রিয়তা", "DISC" to "শৃঙ্খলা", "COND" to "আচরণ")
+    val termsWithAnyTraitData = traitSpecsByTerm.entries.filter { (_, specMap) ->
+        specMap.entries.any { (prefix, spec) ->
+            prefix in setOf("PRES", "ACT", "DISC", "COND", "DAYS", "REM") &&
+                row.rawCells.getOrNull(spec.colIndex)?.trim()?.let { it.isNotBlank() && !Repo.isBlankOrDashPlaceholder(it) } == true
+        }
+    }.map { it.key }.toSet()
+
+    val hasTraitGridCols = traitSpecsByTerm.values.any { specMap ->
+        specMap.keys.any { it in setOf("PRES", "ACT", "DISC", "COND") }
+    }
+    val traitRows = mutableListOf<CsvStructuredTraitTermRow>()
+    val workingDaysByTerm = mutableListOf<Pair<Int, String>>()
+
+    if (hasTraitGridCols || termsWithAnyTraitData.isNotEmpty() ||
+        (traitSpecsByTerm.isNotEmpty() && sharedWorkingDaysByTerm.isNotEmpty())
+    ) {
+        val visibleTraitTerms = if (traitSpecsByTerm.size >= 2) {
+            traitSpecsByTerm.keys.sorted()
+        } else {
+            traitSpecsByTerm.keys.filter { it in termsWithAnyTraitData || it in sharedWorkingDaysByTerm.keys }.sorted()
+        }
+
+        visibleTraitTerms.forEach { t ->
+            val specMap = traitSpecsByTerm[t].orEmpty()
+            val daysSpec = specMap["DAYS"]
+            val rowDaysRaw = daysSpec?.let { row.rawCells.getOrNull(it.colIndex)?.trim() }
+                ?.takeIf { it.isNotBlank() && !Repo.isBlankOrDashPlaceholder(it) }
+            val effDays = rowDaysRaw ?: sharedWorkingDaysByTerm[t]?.takeIf { it.isNotBlank() }
+            if (effDays != null || daysSpec != null) {
+                workingDaysByTerm.add(t to (effDays ?: "—"))
+            }
+
+            val hasTraitCellsInTerm = specMap.keys.any { it in setOf("PRES", "ACT", "DISC", "COND") }
+            val remSpec = specMap["REM"]
+            val remRaw = remSpec?.let { row.rawCells.getOrNull(it.colIndex)?.trim() }
+                ?.takeIf { it.isNotBlank() && !Repo.isBlankOrDashPlaceholder(it) }
+
+            if (hasTraitCellsInTerm) {
+                val tCells = traitKeysOrdered.map { (prefix, label) ->
+                    val sp = specMap[prefix]
+                    val raw = sp?.let { row.rawCells.getOrNull(it.colIndex)?.trim() }
+                        ?.takeIf { it.isNotBlank() && !Repo.isBlankOrDashPlaceholder(it) }
+                    val warn = sp != null && csvSpecHasWarning(row, sp)
+                    val disp = when {
+                        raw == null -> "—"
+                        prefix == "PRES" -> {
+                            val n = csvParseCleanNum(raw)
+                            n?.let { fmt(it) } ?: bn(raw)
+                        }
+                        else -> raw
+                    }
+                    CompactGridCell(
+                        label = label,
+                        value = disp,
+                        isWarning = warn
+                    )
+                }
+                traitRows.add(
+                    CsvStructuredTraitTermRow(
+                        term = t,
+                        termBadge = termOrdinalBn(t),
+                        cells = tCells,
+                        remark = remRaw
+                    )
+                )
+            } else if (remRaw != null) {
+                otherSpecs.add(remSpec)
+            }
+        }
+    }
+
+    // Remaining non-mark, non-trait specs as compact chips (with monthly attendance sum if applicable)
+    val extraChips = mutableListOf<CsvCompactFieldChip>()
+    var presMonthlyCount = 0
+    var presMonthlySum = 0.0
+    otherSpecs.forEach { spec ->
+        val raw = row.rawCells.getOrNull(spec.colIndex)?.trim().orEmpty()
+        if (raw.isBlank() || Repo.isBlankOrDashPlaceholder(raw)) return@forEach
+        val hasWarn = csvSpecHasWarning(row, spec)
+        val num = if (spec.isNumeric) csvParseCleanNum(raw) else null
+        val displayVal = if (spec.isNumeric && num != null) bn(raw) else raw
+        extraChips.add(
+            CsvCompactFieldChip(
+                label = spec.labelBn,
+                value = displayVal,
+                isMark = false,
+                isWarning = hasWarn
+            )
+        )
+        if (spec.targetKey.startsWith("ATT_M") && num != null && num >= 0.0) {
+            presMonthlyCount++
+            presMonthlySum += num
+        }
+    }
+
+    val grandTotalBadges = mutableListOf<String>()
+    if (markRows.size >= 2) {
+        val sum = markRows.mapNotNull { it.rowTotal }.sum()
+        if (markRows.any { it.rowTotal != null }) {
+            grandTotalBadges.add("সর্বমোট: ${fmt(sum)}")
+        }
+    } else if (presMonthlyCount >= 2) {
+        grandTotalBadges.add("মোট উপস্থিতি: ${fmt(presMonthlySum)}")
+    }
+
+    return CsvRowStructuredSummary(
+        markRows = markRows,
+        workingDaysByTerm = workingDaysByTerm,
+        traitRows = traitRows,
+        extraChips = extraChips,
+        grandTotalBadges = grandTotalBadges
+    )
+}
 
 internal fun computeCsvRowCompactSummary(
     row: CsvValidatedRow,
@@ -258,6 +636,7 @@ internal fun CompactCsvEditableRowCard(
     skipDuplicates: Boolean,
     editableColumns: List<CsvEditableColumnSpec>,
     existingStudents: List<Student>,
+    sharedWorkingDaysByTerm: Map<Int, String> = emptyMap(),
     forceExpanded: Boolean,
     editMode: Boolean,
     onToggle: () -> Unit,
@@ -310,9 +689,14 @@ internal fun CompactCsvEditableRowCard(
             it.targetType == "standard" && (it.targetKey == "roll" || it.targetKey == "name" || it.targetKey == "cls")
         }
     }
-    val compactSummary = remember(row.rawCells, row.messages, extraSpecs) {
-        computeCsvRowCompactSummary(row, extraSpecs)
+    val compactSummary = remember(row.rawCells, row.messages, extraSpecs, sharedWorkingDaysByTerm) {
+        computeCsvRowStructuredSummary(row, extraSpecs, sharedWorkingDaysByTerm)
     }
+    val hasStructuredContent = compactSummary.markRows.isNotEmpty() ||
+        compactSummary.workingDaysByTerm.isNotEmpty() ||
+        compactSummary.traitRows.isNotEmpty() ||
+        compactSummary.extraChips.isNotEmpty() ||
+        compactSummary.grandTotalBadges.isNotEmpty()
 
     val nextFreeRoll = remember(row.resolvedCls, existingStudents, row.resolvedRoll) {
         val cls = row.resolvedCls
@@ -416,68 +800,130 @@ internal fun CompactCsvEditableRowCard(
                 }
             }
 
-            // Compact wrapped view showing ALL scanned fields across multiple rows + Total when applicable
-            if (!expanded && (compactSummary.fieldChips.isNotEmpty() || compactSummary.totalBadges.isNotEmpty())) {
-                FlowRow(
+            // Structured compact view: Marks (ধারা. | সাম. | মোট), 3-Term rows, Working Days + Traits grid, and Extra Chips
+            if (!expanded && hasStructuredContent) {
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(start = 26.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
-                    compactSummary.fieldChips.forEach { chip ->
-                        val chipBg = when {
-                            chip.isWarning -> AmberBg
-                            chip.isMark -> EmeraldSoft.copy(alpha = 0.72f)
-                            else -> SlateSurfaceVariant
-                        }
-                        val chipBorder = when {
-                            chip.isWarning -> AmberBorder
-                            chip.isMark -> EmeraldGrade.copy(alpha = 0.25f)
-                            else -> SlateOutline
-                        }
-                        val valueColor = when {
-                            chip.isWarning -> AmberNotice
-                            chip.isMark -> TealDark
-                            else -> SlateText
-                        }
-                        Surface(
-                            color = chipBg,
-                            shape = RoundedCornerShape(5.dp),
-                            border = BorderStroke(0.75.dp, chipBorder)
-                        ) {
+                    if (compactSummary.markRows.isNotEmpty()) {
+                        val singleSubjectSingleRow = compactSummary.markRows.size == 1 &&
+                            compactSummary.markRows.first().term == null
+                        val singleSubjectName = compactSummary.markRows
+                            .map { it.subjectShortBn }
+                            .distinct()
+                            .singleOrNull()
+                        if (singleSubjectName != null && !singleSubjectSingleRow && compactSummary.markRows.first().term in 1..3) {
                             Text(
-                                text = buildAnnotatedString {
-                                    withStyle(SpanStyle(color = SlateMuted, fontWeight = FontWeight.Medium)) {
-                                        append("${chip.label}: ")
-                                    }
-                                    withStyle(SpanStyle(color = valueColor, fontWeight = FontWeight.Bold)) {
-                                        append(chip.value)
-                                    }
-                                },
-                                fontSize = 9.5.sp,
-                                lineHeight = 12.sp,
+                                text = "বিষয়: $singleSubjectName",
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = TealDark,
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        compactSummary.markRows.forEach { mRow ->
+                            if (mRow.breakdownItems.isNotEmpty()) {
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    mRow.breakdownItems.forEach { bd ->
+                                        Surface(
+                                            color = if (bd.isWarning) AmberBg else SlateSurfaceVariant,
+                                            shape = RoundedCornerShape(4.dp),
+                                            border = BorderStroke(0.6.dp, if (bd.isWarning) AmberBorder else SlateOutline)
+                                        ) {
+                                            Text(
+                                                text = "${bd.label}: ${bd.value}",
+                                                fontSize = 8.5.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = if (bd.isWarning) AmberNotice else SlateText,
+                                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            CompactStructuredGridRow(
+                                termBadge = mRow.badgeText,
+                                cells = mRow.cells
                             )
                         }
                     }
-                    compactSummary.totalBadges.forEach { totText ->
-                        Surface(
-                            color = TealContainer,
-                            shape = RoundedCornerShape(5.dp),
-                            border = BorderStroke(0.85.dp, TealPrimary.copy(alpha = 0.45f))
-                        ) {
+
+                    if (compactSummary.workingDaysByTerm.isNotEmpty()) {
+                        CompactWorkingDaysStrip(daysByTerm = compactSummary.workingDaysByTerm)
+                    }
+
+                    compactSummary.traitRows.forEach { tRow ->
+                        CompactStructuredGridRow(
+                            termBadge = tRow.termBadge,
+                            cells = tRow.cells
+                        )
+                        if (!tRow.remark.isNullOrBlank()) {
                             Text(
-                                text = totText,
-                                fontSize = 9.5.sp,
-                                lineHeight = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = TealDark,
+                                text = "${tRow.termBadge} মন্তব্য: ${tRow.remark}",
+                                fontSize = 9.sp,
+                                color = SlateMuted,
                                 maxLines = 1,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                overflow = TextOverflow.Ellipsis
                             )
+                        }
+                    }
+
+                    if (compactSummary.extraChips.isNotEmpty() || compactSummary.grandTotalBadges.isNotEmpty()) {
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            compactSummary.extraChips.forEach { chip ->
+                                val chipBg = if (chip.isWarning) AmberBg else SlateSurfaceVariant
+                                val chipBorder = if (chip.isWarning) AmberBorder else SlateOutline
+                                val valueColor = if (chip.isWarning) AmberNotice else SlateText
+                                Surface(
+                                    color = chipBg,
+                                    shape = RoundedCornerShape(5.dp),
+                                    border = BorderStroke(0.75.dp, chipBorder)
+                                ) {
+                                    Text(
+                                        text = buildAnnotatedString {
+                                            withStyle(SpanStyle(color = SlateMuted, fontWeight = FontWeight.Medium)) {
+                                                append("${chip.label}: ")
+                                            }
+                                            withStyle(SpanStyle(color = valueColor, fontWeight = FontWeight.Bold)) {
+                                                append(chip.value)
+                                            }
+                                        },
+                                        fontSize = 9.5.sp,
+                                        lineHeight = 12.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                            compactSummary.grandTotalBadges.forEach { totText ->
+                                Surface(
+                                    color = TealContainer,
+                                    shape = RoundedCornerShape(5.dp),
+                                    border = BorderStroke(0.85.dp, TealPrimary.copy(alpha = 0.45f))
+                                ) {
+                                    Text(
+                                        text = totText,
+                                        fontSize = 9.5.sp,
+                                        lineHeight = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = TealDark,
+                                        maxLines = 1,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -604,7 +1050,7 @@ internal fun CompactCsvEditableRowCard(
                         Text(msg, fontSize = 10.sp, color = msgColor, lineHeight = 13.sp)
                     }
                 }
-            } else if (compactSummary.fieldChips.isEmpty()) {
+            } else if (!hasStructuredContent) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(3.dp),
@@ -651,16 +1097,14 @@ internal fun CompactCsvEditableRowCard(
                         if (showRollMatchSuggestion) {
                             val matchedStu = nameMatchedStudent
                             val rSpec = rollSpec
-                            if (matchedStu != null && rSpec != null) {
-                                CompactSmartSuggestionPill(
-                                    label = "প্রস্তাব: রোল ${bn(matchedStu.roll.toString())} (${matchedStu.name.take(12)})",
-                                    onClick = {
-                                        onEditCell(row.dataRowIndex, rSpec.colIndex, matchedStu.roll.toString())
-                                    },
-                                    accentColor = TealPrimary,
-                                    bgColor = TealSoft
-                                )
-                            }
+                            CompactSmartSuggestionPill(
+                                label = "প্রস্তাব: রোল ${bn(matchedStu.roll.toString())} (${matchedStu.name.take(12)})",
+                                onClick = {
+                                    onEditCell(row.dataRowIndex, rSpec.colIndex, matchedStu.roll.toString())
+                                },
+                                accentColor = TealPrimary,
+                                bgColor = TealSoft
+                            )
                         }
                         if (hasRelWarn) {
                             relSpec?.let { rSpec ->
@@ -681,19 +1125,38 @@ internal fun CompactCsvEditableRowCard(
     }
 }
 
+private fun csvColDisplayWidth(col: CsvEditableColumnSpec, tableZoom: Float): Dp {
+    return when {
+        col.targetType == "standard" && col.targetKey == "roll" -> (44f * tableZoom).coerceIn(24f, 72f).dp
+        col.targetType == "standard" && col.targetKey == "name" -> (96f * tableZoom).coerceIn(52f, 160f).dp
+        else -> (col.widthDp.value * tableZoom).coerceIn(28f, 210f).dp
+    }
+}
+
 @Composable
 internal fun CsvCompactTableHeaderRow(
     editableColumns: List<CsvEditableColumnSpec>,
     horizontalScrollState: androidx.compose.foundation.ScrollState,
     tableZoom: Float = 1f
 ) {
-    val hdrSp = (9.5f * tableZoom).coerceIn(7.5f, 14f).sp
-    val hdrLine = (11.5f * tableZoom).coerceIn(9f, 16.5f).sp
-    val checkW = (24f * tableZoom).coerceIn(18f, 38f).dp
-    val statusW = (44f * tableZoom).coerceIn(32f, 68f).dp
-    val hPad = (6f * tableZoom).coerceIn(4f, 10f).dp
-    val vPad = (5f * tableZoom).coerceIn(3f, 8f).dp
-    val gap = (4f * tableZoom).coerceIn(2.5f, 7f).dp
+    val hdrSp = (9.5f * tableZoom).coerceIn(6.5f, 14f).sp
+    val hdrLine = (11.5f * tableZoom).coerceIn(8f, 16.5f).sp
+    val checkW = (22f * tableZoom).coerceIn(13f, 36f).dp
+    val statusW = (36f * tableZoom).coerceIn(22f, 58f).dp
+    val hPad = (5f * tableZoom).coerceIn(2.5f, 9f).dp
+    val vPad = (5f * tableZoom).coerceIn(2.5f, 8f).dp
+    val gap = (3.5f * tableZoom).coerceIn(2f, 7f).dp
+
+    val frozenCols = remember(editableColumns) {
+        editableColumns.filter {
+            it.targetType == "standard" && (it.targetKey == "roll" || it.targetKey == "name")
+        }.sortedBy { if (it.targetKey == "roll") 0 else 1 }
+    }
+    val scrollableCols = remember(editableColumns) {
+        editableColumns.filterNot {
+            it.targetType == "standard" && (it.targetKey == "roll" || it.targetKey == "name")
+        }
+    }
 
     Surface(
         color = SlateSurfaceVariant,
@@ -704,39 +1167,75 @@ internal fun CsvCompactTableHeaderRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .horizontalScroll(horizontalScrollState)
-                .padding(horizontal = hPad, vertical = vPad),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(gap)
+                .height(IntrinsicSize.Min),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                "✓",
-                fontSize = hdrSp,
-                fontWeight = FontWeight.Bold,
-                color = TealDark,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.width(checkW)
-            )
-            Text(
-                "অবস্থা",
-                fontSize = hdrSp,
-                fontWeight = FontWeight.Bold,
-                color = TealDark,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.width(statusW)
-            )
-            editableColumns.forEach { col ->
+            // Frozen Left Pane: Check + Status + Roll + Name
+            Row(
+                modifier = Modifier.padding(horizontal = hPad, vertical = vPad),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(gap)
+            ) {
                 Text(
-                    col.labelBn,
+                    "✓",
                     fontSize = hdrSp,
-                    lineHeight = hdrLine,
                     fontWeight = FontWeight.Bold,
                     color = TealDark,
-                    textAlign = if (col.isNumeric || col.targetKey == "cls") TextAlign.Center else TextAlign.Start,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.width(col.widthDp * tableZoom)
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.width(checkW)
                 )
+                Text(
+                    "অবস্থা",
+                    fontSize = hdrSp,
+                    fontWeight = FontWeight.Bold,
+                    color = TealDark,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    modifier = Modifier.width(statusW)
+                )
+                frozenCols.forEach { col ->
+                    Text(
+                        col.labelBn,
+                        fontSize = hdrSp,
+                        lineHeight = hdrLine,
+                        fontWeight = FontWeight.Bold,
+                        color = TealDark,
+                        textAlign = if (col.isNumeric) TextAlign.Center else TextAlign.Start,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.width(csvColDisplayWidth(col, tableZoom))
+                    )
+                }
+            }
+            if (scrollableCols.isNotEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .width(1.5.dp)
+                        .fillMaxHeight()
+                        .background(TealPrimary.copy(alpha = 0.30f))
+                )
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .horizontalScroll(horizontalScrollState)
+                        .padding(horizontal = hPad, vertical = vPad),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(gap)
+                ) {
+                    scrollableCols.forEach { col ->
+                        Text(
+                            col.labelBn,
+                            fontSize = hdrSp,
+                            lineHeight = hdrLine,
+                            fontWeight = FontWeight.Bold,
+                            color = TealDark,
+                            textAlign = if (col.isNumeric || col.targetKey == "cls") TextAlign.Center else TextAlign.Start,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.width(csvColDisplayWidth(col, tableZoom))
+                        )
+                    }
+                }
             }
         }
     }
@@ -781,13 +1280,56 @@ internal fun CsvCompactTableDataRow(
         else -> "নতু"
     }
 
-    val checkW = (24f * tableZoom).coerceIn(18f, 38f).dp
-    val statusW = (44f * tableZoom).coerceIn(32f, 68f).dp
-    val hPad = (6f * tableZoom).coerceIn(4f, 10f).dp
-    val vPad = (3f * tableZoom).coerceIn(2f, 6f).dp
-    val gap = (4f * tableZoom).coerceIn(2.5f, 7f).dp
-    val badgeSp = (8.5f * tableZoom).coerceIn(7f, 12.5f).sp
-    val msgSp = (9.5f * tableZoom).coerceIn(7.5f, 13f).sp
+    val checkW = (22f * tableZoom).coerceIn(13f, 36f).dp
+    val statusW = (36f * tableZoom).coerceIn(22f, 58f).dp
+    val hPad = (5f * tableZoom).coerceIn(2.5f, 9f).dp
+    val vPad = (3f * tableZoom).coerceIn(1.5f, 6f).dp
+    val gap = (3.5f * tableZoom).coerceIn(2f, 7f).dp
+    val badgeSp = (8.5f * tableZoom).coerceIn(6f, 12.5f).sp
+    val msgSp = (9.5f * tableZoom).coerceIn(7f, 13f).sp
+
+    val frozenCols = remember(editableColumns) {
+        editableColumns.filter {
+            it.targetType == "standard" && (it.targetKey == "roll" || it.targetKey == "name")
+        }.sortedBy { if (it.targetKey == "roll") 0 else 1 }
+    }
+    val scrollableCols = remember(editableColumns) {
+        editableColumns.filterNot {
+            it.targetType == "standard" && (it.targetKey == "roll" || it.targetKey == "name")
+        }
+    }
+
+    @Composable
+    fun renderCsvCell(col: CsvEditableColumnSpec) {
+        val valStr = row.rawCells.getOrNull(col.colIndex).orEmpty()
+        val cellErr = isError && (
+            (col.targetKey == "roll" && row.resolvedRoll == null) ||
+                (col.targetKey == "cls" && row.resolvedCls == null) ||
+                (col.targetKey == "name" && row.resolvedName.isBlank() && row.resolvedRoll == null)
+            )
+        val cellWarn = !cellErr && row.messages.any {
+            it.contains(col.targetKey, ignoreCase = true) ||
+                it.contains(col.labelBn, ignoreCase = true) ||
+                (col.targetKey == "roll" && isDupBlocked) ||
+                (col.targetKey == "mobile" && it.contains("মোবাইল")) ||
+                (col.targetKey == "religion" && it.contains("ধর্ম"))
+        }
+        CompactTableCellInput(
+            value = valStr,
+            onValueChange = { newTxt ->
+                onEditCell?.invoke(row.dataRowIndex, col.colIndex, newTxt)
+            },
+            isNumeric = col.isNumeric,
+            isError = cellErr,
+            isWarning = cellWarn,
+            isSure = !cellErr && !cellWarn && !isDupBlocked && valStr.isNotBlank(),
+            readOnly = !editMode || onEditCell == null,
+            enabled = editMode && onEditCell != null,
+            zoom = tableZoom,
+            centered = col.isNumeric || col.targetKey == "cls",
+            modifier = Modifier.width(csvColDisplayWidth(col, tableZoom))
+        )
+    }
 
     Column(
         modifier = Modifier
@@ -797,72 +1339,67 @@ internal fun CsvCompactTableDataRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .horizontalScroll(horizontalScrollState)
-                .padding(horizontal = hPad, vertical = vPad),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(gap)
+                .height(IntrinsicSize.Min),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(modifier = Modifier.width(checkW), contentAlignment = Alignment.Center) {
-                Checkbox(
-                    checked = isInteractive && selected,
-                    onCheckedChange = { if (editMode && isInteractive) onToggle() },
-                    enabled = editMode && isInteractive,
-                    modifier = Modifier
-                        .size(24.dp)
-                        .scale((0.8f * tableZoom).coerceIn(0.6f, 1.05f))
-                        .testTag("csv_table_check_${row.dataRowIndex}")
-                )
-            }
-            Surface(
-                color = statusDotColor.copy(alpha = 0.14f),
-                shape = RoundedCornerShape(4.dp),
-                modifier = Modifier.width(statusW)
+            // Frozen Left Pane: Check + Status + Roll + Name
+            Row(
+                modifier = Modifier.padding(horizontal = hPad, vertical = vPad),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(gap)
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 3.dp, vertical = 3.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center
+                Box(modifier = Modifier.width(checkW), contentAlignment = Alignment.Center) {
+                    Checkbox(
+                        checked = isInteractive && selected,
+                        onCheckedChange = { if (editMode && isInteractive) onToggle() },
+                        enabled = editMode && isInteractive,
+                        modifier = Modifier
+                            .size((22f * tableZoom).coerceIn(13f, 28f).dp)
+                            .scale((0.8f * tableZoom).coerceIn(0.50f, 1.05f))
+                            .testTag("csv_table_check_${row.dataRowIndex}")
+                    )
+                }
+                Surface(
+                    color = statusDotColor.copy(alpha = 0.14f),
+                    shape = RoundedCornerShape(4.dp),
+                    modifier = Modifier.width(statusW)
                 ) {
-                    Box(Modifier.size(5.dp).clip(CircleShape).background(statusDotColor))
-                    Spacer(Modifier.width(3.dp))
-                    Text(
-                        shortBadge,
-                        fontSize = badgeSp,
-                        fontWeight = FontWeight.Bold,
-                        color = statusDotColor,
-                        maxLines = 1
-                    )
+                    Row(
+                        modifier = Modifier.padding(horizontal = 2.dp, vertical = 2.5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        Box(Modifier.size((4.5f * tableZoom).coerceIn(3f, 6f).dp).clip(CircleShape).background(statusDotColor))
+                        Spacer(Modifier.width(2.dp))
+                        Text(
+                            shortBadge,
+                            fontSize = badgeSp,
+                            fontWeight = FontWeight.Bold,
+                            color = statusDotColor,
+                            maxLines = 1
+                        )
+                    }
                 }
+                frozenCols.forEach { col -> renderCsvCell(col) }
             }
-            editableColumns.forEach { col ->
-                val valStr = row.rawCells.getOrNull(col.colIndex).orEmpty()
-                val cellErr = isError && (
-                    (col.targetKey == "roll" && row.resolvedRoll == null) ||
-                        (col.targetKey == "cls" && row.resolvedCls == null) ||
-                        (col.targetKey == "name" && row.resolvedName.isBlank() && row.resolvedRoll == null)
-                    )
-                val cellWarn = !cellErr && row.messages.any {
-                    it.contains(col.targetKey, ignoreCase = true) ||
-                        it.contains(col.labelBn, ignoreCase = true) ||
-                        (col.targetKey == "roll" && isDupBlocked) ||
-                        (col.targetKey == "mobile" && it.contains("মোবাইল")) ||
-                        (col.targetKey == "religion" && it.contains("ধর্ম"))
-                }
-                CompactTableCellInput(
-                    value = valStr,
-                    onValueChange = { newTxt ->
-                        onEditCell?.invoke(row.dataRowIndex, col.colIndex, newTxt)
-                    },
-                    isNumeric = col.isNumeric,
-                    isError = cellErr,
-                    isWarning = cellWarn,
-                    isSure = !cellErr && !cellWarn && !isDupBlocked && valStr.isNotBlank(),
-                    readOnly = !editMode || onEditCell == null,
-                    enabled = editMode && onEditCell != null,
-                    zoom = tableZoom,
-                    centered = col.isNumeric || col.targetKey == "cls",
-                    modifier = Modifier.width(col.widthDp * tableZoom)
+
+            if (scrollableCols.isNotEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .width(1.5.dp)
+                        .fillMaxHeight()
+                        .background(TealPrimary.copy(alpha = 0.25f))
                 )
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .horizontalScroll(horizontalScrollState)
+                        .padding(horizontal = hPad, vertical = vPad),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(gap)
+                ) {
+                    scrollableCols.forEach { col -> renderCsvCell(col) }
+                }
             }
         }
         if (row.messages.isNotEmpty()) {
@@ -872,7 +1409,7 @@ internal fun CsvCompactTableDataRow(
                 color = if (isError) RoseDanger else AmberNotice,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(start = 34.dp, end = 8.dp, bottom = 3.dp)
+                modifier = Modifier.padding(start = 28.dp, end = 8.dp, bottom = 3.dp)
             )
         }
         HorizontalDivider(color = SlateOutline.copy(alpha = 0.7f))

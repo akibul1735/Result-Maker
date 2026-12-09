@@ -1200,6 +1200,7 @@ fun SmartCsvImportDialog(
                                 },
                                 columns = columns,
                                 existingStudents = students,
+                                sharedWorkingDaysByTerm = sharedWorkingDaysByTerm,
                                 onEditCell = { dataRowIdx, colIdx, newValue ->
                                     val baseRow = editedRowCells[dataRowIdx]
                                         ?: parsedSheet.rows.getOrNull(dataRowIdx + 1)
