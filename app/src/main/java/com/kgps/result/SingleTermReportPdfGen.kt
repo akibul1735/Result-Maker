@@ -690,8 +690,25 @@ object SingleTermReportPdfGen {
         drawCell(ctx, c, summary.totalObtainedText, colX[5], totalY, colW[5], totalRowH, 9.6f * tScale, false, null, f, fe, strokeW = 0.65f)
         drawCell(ctx, c, summary.totalClassHighestText, colX[6], totalY, colW[6], totalRowH, 9.4f * tScale, false, null, f, fe, strokeW = 0.65f)
 
-        // ৬. নিচে ৩-কলামের ফলাফল সারসংক্ষেপ টেবিল
-        val sumTop = max(tableBottom + 24f, 578f)
+        // ৬. যদি শুধু মূল/নির্বাচিত বিষয়ে মোট হিসাব হয়, তবে নিচে সংক্ষিপ্ত নোট
+        val coreNote = ResultRulesEngine.coreSubjectsSummaryNote(student, st.resultRules, st)
+        if (coreNote != null) {
+            drawNoteStrip(
+                ctx = ctx,
+                c = c,
+                text = coreNote,
+                l = leftX,
+                top = tableBottom + 5f,
+                w = contentW,
+                h = 22f,
+                size = 7.8f * tScale,
+                fontId = f,
+                enFontId = fe
+            )
+        }
+
+        // ৬খ. নিচে ৩-কলামের ফলাফল সারসংক্ষেপ টেবিল
+        val sumTop = max(tableBottom + (if (coreNote != null) 31f else 24f), 578f)
         val sumHdrH = 36f
         val sumValH = 28f
         val sumCols = floatArrayOf(175f, 173f, 163f)
@@ -970,5 +987,48 @@ object SingleTermReportPdfGen {
             if (cur.isNotEmpty()) out.add(cur)
         }
         return out
+    }
+
+    private fun drawNoteStrip(
+        ctx: Context?,
+        c: Canvas,
+        text: String,
+        l: Float,
+        top: Float,
+        w: Float,
+        h: Float,
+        size: Float,
+        fontId: String,
+        enFontId: String
+    ) {
+        if (text.isBlank()) return
+        val bgPaint = Paint().apply {
+            color = 0xFFF1F5F9.toInt()
+            style = Paint.Style.FILL
+        }
+        val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFF94A3B8.toInt()
+            style = Paint.Style.STROKE
+            strokeWidth = 0.55f
+        }
+        val rect = RectF(l, top, l + w, top + h)
+        c.drawRoundRect(rect, 3f, 3f, bgPaint)
+        c.drawRoundRect(rect, 3f, 3f, borderPaint)
+
+        val dp = PdfGen.dualPaint(ctx, size, false, fontId, enFontId, INK_MUTED)
+        val availW = (w - 10f).coerceAtLeast(24f)
+        val availH = (h - 3f).coerceAtLeast(10f)
+        var lines = wrapMixedText(text, dp, availW)
+        while (lines.size * (dp.textSize * 1.18f) > availH && dp.textSize > 5.0f) {
+            dp.textSize -= 0.25f
+            lines = wrapMixedText(text, dp, availW)
+        }
+        val lh = dp.textSize * 1.18f
+        val totalTextH = lines.size * lh
+        var y = top + (h - totalTextH) / 2f + dp.textSize * 0.88f
+        lines.forEach { line ->
+            PdfGen.drawMixedText(c, line, l + w / 2f, y, dp, Paint.Align.CENTER)
+            y += lh
+        }
     }
 }

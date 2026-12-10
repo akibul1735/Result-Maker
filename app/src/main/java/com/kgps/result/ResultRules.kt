@@ -589,6 +589,48 @@ object ResultRulesEngine {
         settings: Settings? = null
     ): List<Sub> = evaluatedSubjectsForClass(student.cls, student.religion, rules, settings)
 
+    fun coreSubjectsSummaryNote(
+        student: Student,
+        rules: ResultEvaluationRules,
+        settings: Settings? = null
+    ): String? {
+        if (!rules.coreSubjectsOnlyEnabled) return null
+        val allSubs = subjectsFor(student.cls, student.religion, settings)
+        val evalSubs = evaluatedSubjectsFor(student, rules, settings)
+        val evalKeys = evalSubs.map { it.key }.toSet()
+        val excludedSubs = allSubs.filter { it.key !in evalKeys }
+        if (excludedSubs.isEmpty()) return null
+
+        val evalMax = evalSubs.sumOf { it.max }
+        val evalCountBn = bn(evalSubs.size.toString())
+        val evalMaxBn = bn(evalMax.toString())
+        val prefix = if (rules.useCustomSubjectSelection) "নির্বাচিত" else "মূল"
+
+        fun shortSubName(sub: Sub): String = when (sub.key) {
+            "SOC" -> "সম. বিজ্ঞান ও বিজ্ঞান"
+            "BGW" -> "বাওবি"
+            "REL" -> "ধর্মশিক্ষা"
+            "PE" -> "স্বাস্থ্য শিক্ষা"
+            else -> sub.bn
+        }
+
+        val countPart = if (evalSubs.size <= 3) {
+            val includedNames = evalSubs.joinToString(", ") { shortSubName(it) }
+            "শুধু $prefix ${evalCountBn}টি বিষয়ে ($includedNames — পূর্ণমান $evalMaxBn) মোট ও ফলাফল গণনা হয়েছে"
+        } else {
+            "শুধু $prefix ${evalCountBn}টি বিষয়ে (পূর্ণমান $evalMaxBn) মোট ও ফলাফল গণনা হয়েছে"
+        }
+
+        val excludedPart = if (excludedSubs.size <= 2) {
+            val excludedNames = excludedSubs.joinToString(" ও ") { shortSubName(it) }
+            "$excludedNames বিষয়ের নম্বর মোটে যোগ হয়নি।"
+        } else {
+            "অন্যান্য বিষয়ের নম্বর মোটে যোগ হয়নি।"
+        }
+
+        return "নোট: $countPart; $excludedPart"
+    }
+
     fun hasEvaluatedTerm(
         student: Student,
         term: Int,

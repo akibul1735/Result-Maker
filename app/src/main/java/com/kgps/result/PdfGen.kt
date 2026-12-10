@@ -1037,7 +1037,15 @@ object PdfGen {
 
         // ---- নিচে বামে: ব্যক্তিগত ও সামাজিক গুণাবলি (width = 371) ----
         val marksBottom = ty + totalH
-        val sectionGap = 20f
+        val coreNote = ResultRulesEngine.coreSubjectsSummaryNote(s, rules, st)
+        val baseSectionGap = if (coreNote != null) 26f else 20f
+        val traitsMinH = 30f + 12f + 23f + 3f * 42f
+        val maxLeftGap = (targetBottom - marksBottom - traitsMinH).coerceAtLeast(18f)
+        val sectionGap = minOf(baseSectionGap, maxLeftGap)
+        val noteBandH = (sectionGap - 7f).coerceIn(14f, 19f)
+        if (coreNote != null) {
+            drawCoreNoteStrip(ctx, c, coreNote, lx, marksBottom + 3f, 371f, noteBandH, f, fe)
+        }
         val by = marksBottom + sectionGap
         val qw = floatArrayOf(50f, 189f, 44f, 44f, 44f)
         val qTop1H = 16f
@@ -1342,6 +1350,9 @@ object PdfGen {
         }
 
         // ---- নিচে ডানে: ঐচ্ছিক ফলাফল সারাংশ টেবিল + উপস্থিতি ----
+        if (coreNote != null) {
+            drawCoreNoteStrip(ctx, c, coreNote, rx, marksBottom + 3f, rW, noteBandH, f, fe)
+        }
         val activeSummaryCols = if (showSummaryTable) summaryColumns.distinct() else emptyList()
         val aw = floatArrayOf(125f, 82f, 82f, 82f)
 
@@ -1352,8 +1363,9 @@ object PdfGen {
         val attRowH: Float
 
         if (activeSummaryCols.isNotEmpty()) {
-            val summaryGap = 14f
-            val summaryY = marksBottom + summaryGap
+            val summaryTopGap = if (coreNote != null) sectionGap else 14f
+            val summaryGap = if (coreNote != null) 12f else 14f
+            val summaryY = marksBottom + summaryTopGap
             val sumHdrH = 25f
             val sumValH = 22f
 
@@ -1441,6 +1453,48 @@ object PdfGen {
                 cell(ctx, c, txt, ax, yy, aw[t], attRowH, 9.2f, r == 2, false, f, fe)
                 ax += aw[t]
             }
+        }
+    }
+
+    private fun drawCoreNoteStrip(
+        ctx: Context?,
+        c: Canvas,
+        text: String,
+        l: Float,
+        top: Float,
+        w: Float,
+        h: Float,
+        fontId: String,
+        enFontId: String
+    ) {
+        if (text.isBlank()) return
+        val bgPaint = Paint().apply {
+            color = 0xFFF1F5F9.toInt()
+            style = Paint.Style.FILL
+        }
+        val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFF94A3B8.toInt()
+            style = Paint.Style.STROKE
+            strokeWidth = 0.55f
+        }
+        val rect = RectF(l, top, l + w, top + h)
+        c.drawRoundRect(rect, 3f, 3f, bgPaint)
+        c.drawRoundRect(rect, 3f, 3f, borderPaint)
+
+        val dp = dualPaint(ctx, 7.0f, false, fontId, enFontId, 0xFF1E293B.toInt())
+        val availW = (w - 8f).coerceAtLeast(24f)
+        val availH = (h - 2.5f).coerceAtLeast(10f)
+        var lines = wrapMixed(text, dp, availW)
+        while (lines.size * (dp.textSize * 1.18f) > availH && dp.textSize > 4.6f) {
+            dp.textSize -= 0.2f
+            lines = wrapMixed(text, dp, availW)
+        }
+        val lh = dp.textSize * 1.18f
+        val totalTextH = lines.size * lh
+        var y = top + (h - totalTextH) / 2f + dp.textSize * 0.88f
+        lines.forEach { line ->
+            drawMixedText(c, line, l + 4f, y, dp, Paint.Align.LEFT)
+            y += lh
         }
     }
 }

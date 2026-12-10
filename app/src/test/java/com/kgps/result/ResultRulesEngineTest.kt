@@ -697,4 +697,41 @@ class ResultRulesEngineTest {
         assertEquals("১০", peTotalCell.text)
         assertFalse(peTotalCell.isFailed)
     }
+
+    @Test
+    fun rule9_coreSubjectsSummaryNote_explainsThreeAndSixSubjectTotals() {
+        val c2 = Student(id = "c2", cls = 2, roll = 1, name = "তুলি")
+        val c5 = Student(id = "c5", cls = 5, roll = 1, name = "রাফি")
+
+        val offRules = ResultEvaluationRules(coreSubjectsOnlyEnabled = false)
+        assertEquals(null, ResultRulesEngine.coreSubjectsSummaryNote(c2, offRules))
+        assertEquals(null, ResultRulesEngine.coreSubjectsSummaryNote(c5, offRules))
+
+        val coreOnRules = ResultEvaluationRules(coreSubjectsOnlyEnabled = true)
+        val noteLower = ResultRulesEngine.coreSubjectsSummaryNote(c2, coreOnRules)!!
+        assertTrue(noteLower.contains("৩টি বিষয়ে"))
+        assertTrue(noteLower.contains("বাংলা, ইংরেজি, গণিত"))
+        assertTrue(noteLower.contains("৩০০"))
+        assertTrue(noteLower.contains("যোগ হয়নি"))
+
+        val noteUpper = ResultRulesEngine.coreSubjectsSummaryNote(c5, coreOnRules)!!
+        assertTrue(noteUpper.contains("৬টি বিষয়ে"))
+        assertTrue(noteUpper.contains("৬০০"))
+        assertTrue(noteUpper.contains("স্বাস্থ্য শিক্ষা ও শিল্পকলা"))
+        assertTrue(noteUpper.contains("যোগ হয়নি"))
+
+        val customAllSelected = coreOnRules.copy(
+            useCustomSubjectSelection = true,
+            customUpperCoreKeys = setOf("BAN", "ENG", "MATH", "BGW", "SCI", "REL", "PE", "ART")
+        )
+        assertEquals(null, ResultRulesEngine.coreSubjectsSummaryNote(c5, customAllSelected))
+
+        val customFourSelected = coreOnRules.copy(
+            useCustomSubjectSelection = true,
+            customUpperCoreKeys = setOf("BAN", "ENG", "MATH", "SCI")
+        )
+        val customNote = ResultRulesEngine.coreSubjectsSummaryNote(c5, customFourSelected)!!
+        assertTrue(customNote.contains("নির্বাচিত ৪টি বিষয়ে"))
+        assertTrue(customNote.contains("৪০০"))
+    }
 }
