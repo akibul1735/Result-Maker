@@ -562,6 +562,10 @@ interface AiRepository {
 
 internal fun stripJsonFences(raw: String): String {
     var trimmed = raw.trim()
+    val fencedMatch = Regex("```(?:json|JSON)?\\s*\\n([\\s\\S]*?)```").find(trimmed)
+    if (fencedMatch != null) {
+        return fencedMatch.groupValues[1].trim()
+    }
     if (trimmed.startsWith("```")) {
         trimmed = trimmed
             .removePrefix("```json")
@@ -1654,9 +1658,16 @@ class DirectGeminiAiRepository(
         val clean = stripModelPrefix(modelId)
         if (clean.isBlank()) return
         val defaultWait = if (isZeroQuota) ZERO_QUOTA_COOLDOWN_SEC else DEFAULT_RATE_LIMIT_COOLDOWN_SEC
-        val waitSec = maxOf(retryAfterSec ?: defaultWait, if (isZeroQuota) ZERO_QUOTA_COOLDOWN_SEC else 0)
-            .coerceIn(5, ZERO_QUOTA_COOLDOWN_SEC)
+        val minWait = if (isZeroQuota) ZERO_QUOTA_COOLDOWN_SEC else 5
+        val waitSec = maxOf(retryAfterSec ?: defaultWait, minWait)
+            .coerceIn(5, if (isZeroQuota) ZERO_QUOTA_LONG_COOLDOWN_SEC else MAX_RETRY_AFTER_COOLDOWN_SEC)
         modelCooldownUntilMs[clean] = System.currentTimeMillis() + waitSec * 1000L
+    }
+
+    private fun recordNotFoundCooldown(modelId: String) {
+        val clean = stripModelPrefix(modelId)
+        if (clean.isBlank()) return
+        modelCooldownUntilMs[clean] = System.currentTimeMillis() + ZERO_QUOTA_LONG_COOLDOWN_SEC * 1000L
     }
 
     private fun recordServerBusyCooldown(modelId: String, waitSec: Int = 20) {
@@ -1695,17 +1706,29 @@ class DirectGeminiAiRepository(
             )
         }
 
+        // স্থানীয় RPM ট্র্যাকার অনুযায়ী যেসব মডেলের এখনো কোটা খালি আছে সেগুলোকে আগে রাখুন;
+        // আর সব মডেলেই সামান্য RPM বিরতি (<= ৫ সে.) বাকি থাকলে 429 এড়াতে তা অপেক্ষা করুন।
+        val rpmWaitByModel = plan.healthyModels.associateWith { m ->
+            GeminiQuotaTracker.computeWaitMsBeforeNextRequest(appContext, m)
+        }
+        val orderedCandidates = plan.healthyModels.sortedBy { m ->
+            if ((rpmWaitByModel[m] ?: 0L) <= 0L) 0 else 1
+        }
+        val firstWaitMs = rpmWaitByModel[orderedCandidates.first()] ?: 0L
+        if (firstWaitMs in 1L..5_000L) {
+            delay(firstWaitMs)
+        }
+
         val serializedBody = body.toString().toByteArray(Charsets.UTF_8)
         val isVisionOrHeavy = serializedBody.size > 80_000 || bodyHasInlineImage(body)
-        val maxAttemptsPerModel = if (isVisionOrHeavy) 1 else 2
+        val maxAttemptsPerModel = 2
         var lastError: Exception? = null
         val attemptedModels = mutableListOf<String>()
-        var consecutiveTransientRateLimits = 0
 
-        for ((idx, candidateModel) in plan.healthyModels.withIndex()) {
+        for ((idx, candidateModel) in orderedCandidates.withIndex()) {
             if (!hasNetworkTransport(appContext)) break
             if (idx > 0) {
-                delay(if (isVisionOrHeavy) 1_500L else 450L)
+                delay(if (isVisionOrHeavy) 1_200L else 450L)
             }
             attemptedModels.add(candidateModel)
             for (attempt in 0 until maxAttemptsPerModel) {
@@ -1730,26 +1753,22 @@ class DirectGeminiAiRepository(
                     if (e.httpCode == 401 || e.httpCode == 403) throw e
                     if (e.httpCode == 429) {
                         recordRateLimitCooldown(e.modelId, e.retryAfterSeconds, e.isZeroQuota)
-                        if (!e.isZeroQuota) {
-                            consecutiveTransientRateLimits++
-                            if (consecutiveTransientRateLimits >= 2) {
-                                // Stop immediately on consecutive per-minute/TPM 429s so we don't keep tripping project rate limits
-                                break
-                            }
-                        }
                         break
                     }
-                    consecutiveTransientRateLimits = 0
                     if (e.httpCode == 503) {
                         recordServerBusyCooldown(e.modelId)
                         break
                     }
-                    if (e.httpCode == 400 || e.httpCode == 404) {
+                    if (e.httpCode == 404) {
+                        recordNotFoundCooldown(e.modelId)
+                        break
+                    }
+                    if (e.httpCode == 400) {
                         break
                     }
                     val isTransient = e.httpCode in setOf(500, 502, 504)
-                    if (isTransient && attempt == 0 && maxAttemptsPerModel > 1 && idx == plan.healthyModels.lastIndex) {
-                        delay(700L)
+                    if (isTransient && attempt == 0 && idx == orderedCandidates.lastIndex) {
+                        delay(800L)
                         continue
                     }
                     break
@@ -1758,11 +1777,11 @@ class DirectGeminiAiRepository(
                         GeminiQuotaTracker.markVisionScanCompleted()
                     }
                     lastError = e
-                    if (e.isTimeout || maxAttemptsPerModel == 1) {
+                    if (e.isTimeout) {
                         break
                     }
-                    if (attempt == 0 && idx == plan.healthyModels.lastIndex && e.isConnectionError) {
-                        delay(700L)
+                    if (attempt == 0 && idx == orderedCandidates.lastIndex && e.isConnectionError) {
+                        delay(800L)
                         continue
                     }
                     break
@@ -1771,11 +1790,9 @@ class DirectGeminiAiRepository(
                         GeminiQuotaTracker.markVisionScanCompleted()
                     }
                     lastError = e
-                    if (idx == plan.healthyModels.lastIndex) throw e
                     break
                 }
             }
-            if (consecutiveTransientRateLimits >= 2) break
         }
 
         val baseErr = lastError ?: IllegalStateException("Gemini API সংযোগ ব্যর্থ হয়েছে।")
@@ -1821,7 +1838,7 @@ class DirectGeminiAiRepository(
             })
             put("generationConfig", JSONObject().apply {
                 put("temperature", if (modelMode == AiModelMode.FAST) 0.3 else 0.5)
-                put("maxOutputTokens", 1024)
+                put("maxOutputTokens", 1536)
             })
         }
 
@@ -1861,7 +1878,7 @@ class DirectGeminiAiRepository(
             })
             put("generationConfig", JSONObject().apply {
                 put("temperature", 0.35)
-                put("maxOutputTokens", 220)
+                put("maxOutputTokens", 512)
             })
         }
 
@@ -2217,7 +2234,7 @@ class DirectGeminiAiRepository(
         val payload = buildVisionJsonPayload(
             imageBase64 = encoded.base64,
             prompt = prompt,
-            maxOutputTokens = 950,
+            maxOutputTokens = 2048,
             temperature = 0.05
         )
         val (raw, usedModel) = callGenerateContentResilient(apiKey, modelId, payload)
@@ -2277,6 +2294,8 @@ class DirectGeminiAiRepository(
         private const val BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
         internal const val DEFAULT_RATE_LIMIT_COOLDOWN_SEC = 15
         internal const val ZERO_QUOTA_COOLDOWN_SEC = 45
+        internal const val MAX_RETRY_AFTER_COOLDOWN_SEC = 120
+        internal const val ZERO_QUOTA_LONG_COOLDOWN_SEC = 180
 
         internal enum class Config400Kind {
             THINKING_CONFIG,
@@ -2380,13 +2399,18 @@ class DirectGeminiAiRepository(
                     lower.contains("thinking_config") ||
                     lower.contains("thinking_budget") ||
                     lower.contains("thinkingbudget") ||
+                    lower.contains("thinking budget") ||
                     lower.contains("thinking_level") ||
                     lower.contains("thinkinglevel") ||
+                    lower.contains("thinking level") ||
                     lower.contains("thinking mode") ||
-                    lower.contains("thinking is not supported") -> Config400Kind.THINKING_CONFIG
+                    lower.contains("thinking is not supported") ||
+                    lower.contains("budget 0") -> Config400Kind.THINKING_CONFIG
                 lower.contains("responsemimetype") ||
                     lower.contains("response_mime_type") ||
                     lower.contains("json mode") ||
+                    lower.contains("structured output") ||
+                    lower.contains("response schema") ||
                     lower.contains("application/json") -> Config400Kind.RESPONSE_MIME_TYPE
                 else -> Config400Kind.OTHER
             }
@@ -2400,10 +2424,9 @@ class DirectGeminiAiRepository(
                 lower.contains("generaterequestsperday")
         }
 
-        private fun thinkingStepsForModel(cleanModel: String, body: JSONObject): List<JSONObject?> {
+        internal fun thinkingStepsForModel(cleanModel: String, body: JSONObject): List<JSONObject?> {
             val genCfg = body.optJSONObject("generationConfig")
-            val isJsonExtraction = genCfg?.optString("responseMimeType") == "application/json"
-            if (!isJsonExtraction) return listOf(null)
+            if (genCfg?.has("thinkingConfig") == true) return listOf(null)
             val lower = cleanModel.lowercase()
             return when {
                 lower.contains("2.5") -> {
@@ -2471,7 +2494,7 @@ class DirectGeminiAiRepository(
             var clearedThinkingFallback = false
             var attempts = 0
 
-            while (attempts < 3) {
+            while (attempts < 5) {
                 attempts++
                 val currentThinking = if (clearedThinkingFallback || isGemmaModel) {
                     null
@@ -2491,7 +2514,8 @@ class DirectGeminiAiRepository(
                         apiKey = apiKey,
                         cleanModel = cleanModel,
                         bodyBytes = effectiveBytes,
-                        usageContext = usageContext
+                        usageContext = usageContext,
+                        trackAttemptInQuota = (attempts == 1)
                     )
                 } catch (e: GeminiHttpException) {
                     if (e.httpCode != 400) throw e
@@ -2526,12 +2550,13 @@ class DirectGeminiAiRepository(
             apiKey: String,
             cleanModel: String,
             bodyBytes: ByteArray,
-            usageContext: Context? = null
+            usageContext: Context? = null,
+            trackAttemptInQuota: Boolean = true
         ): String {
             val isVisionOrLarge = bodyBytes.size > 80_000
             val encodedModel = URLEncoder.encode(cleanModel, "UTF-8")
             val endpoint = "$BASE_URL/models/$encodedModel:generateContent"
-            if (usageContext != null) {
+            if (usageContext != null && trackAttemptInQuota) {
                 GeminiQuotaTracker.recordRequestAttempt(usageContext, cleanModel)
             }
             val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
@@ -2689,7 +2714,9 @@ class DirectGeminiAiRepository(
             val fetchedIds = fetchedModels.map { it.id }.toSet()
             val cleanRequested = GeminiApiConfig.normalizeModelId(rawModel, fetchedIds)
             val effectiveModelId = cleanRequested.ifBlank {
-                fetchedModels.firstOrNull()?.id.orEmpty()
+                fetchedModels.firstOrNull { it.id.contains("flash-lite", ignoreCase = true) }?.id
+                    ?: fetchedModels.firstOrNull { it.id.contains("flash", ignoreCase = true) }?.id
+                    ?: fetchedModels.firstOrNull()?.id.orEmpty()
             }
             if (effectiveModelId.isBlank()) {
                 return@withContext GeminiConnectionCheckResult(
@@ -2705,12 +2732,12 @@ class DirectGeminiAiRepository(
                     put(JSONObject().apply {
                         put("role", "user")
                         put("parts", JSONArray().apply {
-                            put(JSONObject().put("text", "OK"))
+                            put(JSONObject().put("text", "Reply with OK"))
                         })
                     })
                 })
                 put("generationConfig", JSONObject().apply {
-                    put("maxOutputTokens", 8)
+                    put("maxOutputTokens", 256)
                     put("temperature", 0.0)
                 })
             }
@@ -2727,21 +2754,26 @@ class DirectGeminiAiRepository(
                     availableModels = fetchedModels
                 )
             } catch (e: Exception) {
-                val fallbackProbe = if (cleanRequested.isBlank() && e is GeminiHttpException && e.httpCode in setOf(404, 429)) {
-                    fetchedModels.firstOrNull {
-                        it.id != effectiveModelId && it.id.contains("flash", ignoreCase = true)
-                    }?.id
-                } else null
-                if (fallbackProbe != null) {
-                    val secondAttempt = runCatching {
-                        callGenerateContent(apiKey, fallbackProbe, pingPayload)
-                    }
-                    if (secondAttempt.isSuccess) {
-                        return@withContext GeminiConnectionCheckResult(
-                            ok = true,
-                            message = "API Key যাচাই সফল ($fallbackProbe)! ${bn(fetchedModels.size.toString())}টি লাইভ মডেল পাওয়া গেছে — এখন তালিকা থেকে পছন্দের ৩টি মডেল নির্বাচন করুন।",
-                            availableModels = fetchedModels
-                        )
+                val isAuthOrNetworkFail = (e is GeminiHttpException && e.httpCode in setOf(401, 403)) ||
+                    e is GeminiNetworkException
+                if (cleanRequested.isBlank() && !isAuthOrNetworkFail) {
+                    val fallbackCandidates = fetchedModels
+                        .filter {
+                            it.id != effectiveModelId &&
+                                (it.id.contains("flash", ignoreCase = true) || it.id.startsWith("gemini-", ignoreCase = true))
+                        }
+                        .take(2)
+                    for (cand in fallbackCandidates) {
+                        val probeRes = runCatching {
+                            callGenerateContent(apiKey, cand.id, pingPayload)
+                        }
+                        if (probeRes.isSuccess) {
+                            return@withContext GeminiConnectionCheckResult(
+                                ok = true,
+                                message = "API Key যাচাই সফল (${cand.id})! ${bn(fetchedModels.size.toString())}টি লাইভ মডেল পাওয়া গেছে — এখন তালিকা থেকে পছন্দের ৩টি মডেল নির্বাচন করুন।",
+                                availableModels = fetchedModels
+                            )
+                        }
                     }
                 }
                 val hint = if (fetchedModels.isNotEmpty()) {

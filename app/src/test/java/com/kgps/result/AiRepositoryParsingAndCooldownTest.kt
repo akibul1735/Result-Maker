@@ -193,4 +193,69 @@ class AiRepositoryParsingAndCooldownTest {
         val preview = Repo.friendlyCsvPreviewLabelBn("mark", "BAN_1_CONT")
         assertEquals("বাংলা (১ম) ধারাবাহিক", preview)
     }
+
+    @Test
+    fun `thinkingStepsForModel applies minimal thinking on non-JSON calls and respects explicit config`() {
+        val pingBody = JSONObject().apply {
+            put("generationConfig", JSONObject().apply {
+                put("maxOutputTokens", 256)
+                put("temperature", 0.0)
+            })
+        }
+
+        val flash25 = DirectGeminiAiRepository.thinkingStepsForModel("gemini-2.5-flash", pingBody)
+        assertEquals(1, flash25.size)
+        assertEquals(0, flash25[0]?.getInt("thinkingBudget"))
+
+        val pro25 = DirectGeminiAiRepository.thinkingStepsForModel("gemini-2.5-pro", pingBody)
+        assertEquals(1, pro25.size)
+        assertEquals(128, pro25[0]?.getInt("thinkingBudget"))
+
+        val flash3 = DirectGeminiAiRepository.thinkingStepsForModel("gemini-3-flash", pingBody)
+        assertEquals(2, flash3.size)
+        assertEquals("MINIMAL", flash3[0]?.getString("thinkingLevel"))
+        assertEquals("LOW", flash3[1]?.getString("thinkingLevel"))
+
+        val flashLite35 = DirectGeminiAiRepository.thinkingStepsForModel("gemini-3.5-flash-lite", pingBody)
+        assertEquals(2, flashLite35.size)
+        assertEquals("MINIMAL", flashLite35[0]?.getString("thinkingLevel"))
+        assertEquals("LOW", flashLite35[1]?.getString("thinkingLevel"))
+
+        val explicitBody = JSONObject().apply {
+            put("generationConfig", JSONObject().apply {
+                put("thinkingConfig", JSONObject().put("thinkingBudget", 512))
+            })
+        }
+        val explicitSteps = DirectGeminiAiRepository.thinkingStepsForModel("gemini-2.5-flash", explicitBody)
+        assertEquals(listOf<JSONObject?>(null), explicitSteps)
+    }
+
+    @Test
+    fun `classify400Error detects expanded thinking and structured output messages`() {
+        assertEquals(
+            DirectGeminiAiRepository.Companion.Config400Kind.THINKING_CONFIG,
+            DirectGeminiAiRepository.classify400Error("Invalid thinking budget specified: budget 0 is not allowed")
+        )
+        assertEquals(
+            DirectGeminiAiRepository.Companion.Config400Kind.THINKING_CONFIG,
+            DirectGeminiAiRepository.classify400Error("Unsupported thinking level for this model")
+        )
+        assertEquals(
+            DirectGeminiAiRepository.Companion.Config400Kind.RESPONSE_MIME_TYPE,
+            DirectGeminiAiRepository.classify400Error("Structured output / response schema is unavailable for this model")
+        )
+    }
+
+    @Test
+    fun `parseClassSheetJsonRobust extracts fenced json even after prose with brackets`() {
+        val rawWithProse = """
+            [নোট] নিচের অংশে JSON ফলাফল দেওয়া হলো:
+            ```json
+            {"cls":4,"term":1,"subKey":"MATH","rows":[{"roll":"01","name":"তানভীর","marks":{"WR":"60"}}]}
+            ```
+        """.trimIndent()
+        val obj = parseClassSheetJsonRobust(rawWithProse, clsHint = 4, termHint = 1, subKeyHint = "MATH")
+        assertEquals(1, obj.getJSONArray("rows").length())
+        assertEquals("তানভীর", obj.getJSONArray("rows").getJSONObject(0).getString("name"))
+    }
 }
