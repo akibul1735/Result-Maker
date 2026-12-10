@@ -94,6 +94,7 @@ import com.kgps.result.Settings
 import com.kgps.result.Student
 import com.kgps.result.TabulationConfig
 import com.kgps.result.TabulationHeaderStyle
+import com.kgps.result.TabulationLocalStore
 import com.kgps.result.TabulationNumeralMode
 import com.kgps.result.TabulationPageSize
 import com.kgps.result.TabulationPageSpec
@@ -159,11 +160,17 @@ fun TabulationPdfScreen(
             showPercentage = true,
             showGrade = true,
             showMeritRank = true,
+            showFailCount = true,
             showSummaryFooter = true
         )
     }
 
-    var config by remember(defaultConfig) { mutableStateOf(defaultConfig) }
+    var config by remember(defaultConfig) {
+        mutableStateOf(TabulationLocalStore.loadConfig(ctx, defaultConfig, allowedClasses))
+    }
+    LaunchedEffect(config) {
+        TabulationLocalStore.saveConfig(ctx, config)
+    }
     var settingsExpanded by remember { mutableStateOf(false) }
     var showFullscreen by remember { mutableStateOf(false) }
     var showResetConfirm by remember { mutableStateOf(false) }
@@ -385,7 +392,7 @@ fun TabulationPdfScreen(
                                                 val zoomChange = event.calculateZoom()
                                                 val panChange = event.calculatePan()
                                                 if (pointerCount >= 2 || previewZoomScale > 1.02f) {
-                                                    val nextScale = (previewZoomScale * zoomChange).coerceIn(1f, 4.5f)
+                                                    val nextScale = (previewZoomScale * zoomChange).coerceIn(1f, 6.0f)
                                                     if (nextScale <= 1.02f) {
                                                         previewZoomScale = 1f
                                                         previewPanOffset = Offset.Zero
@@ -420,8 +427,11 @@ fun TabulationPdfScreen(
                                     page = pageSpec,
                                     settings = settings,
                                     pageSize = config.pageSize,
-                                    renderScale = 2.2f,
+                                    renderScale = 2.8f,
                                     pageAlignment = Alignment.TopCenter,
+                                    zoomScale = previewZoomScale,
+                                    panOffset = previewPanOffset,
+                                    isActive = (pageIdx == pagerState.currentPage),
                                     modifier = Modifier.graphicsLayer(
                                         scaleX = previewZoomScale,
                                         scaleY = previewZoomScale,
@@ -772,6 +782,7 @@ fun TabulationPdfScreen(
                 Button(
                     onClick = {
                         showResetConfirm = false
+                        TabulationLocalStore.clearConfig(ctx)
                         config = defaultConfig
                         previewZoomScale = 1f
                         previewPanOffset = Offset.Zero

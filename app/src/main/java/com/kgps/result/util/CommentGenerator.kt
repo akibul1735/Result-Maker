@@ -320,8 +320,16 @@ object CommentGenerator {
 
         val allWeak = subjectEvals.isNotEmpty() && subjectEvals.all { it.percent < 40.0 }
 
-        val days = student.x["DAYS_$safeTerm"]?.let { fromBn(it).toIntOrNull() }?.takeIf { it > 0 }
-        val present = student.x["PRES_$safeTerm"]?.let { fromBn(it).toIntOrNull() }?.takeIf { it >= 0 }
+        val days = student.x["DAYS_$safeTerm"]
+            ?.let { fromBn(it).trim() }
+            ?.takeIf { it.isNotEmpty() }
+            ?.let { raw -> raw.toIntOrNull() ?: raw.toDoubleOrNull()?.roundToInt() }
+            ?.takeIf { it > 0 }
+        val present = student.x["PRES_$safeTerm"]
+            ?.let { fromBn(it).trim() }
+            ?.takeIf { it.isNotEmpty() }
+            ?.let { raw -> raw.toIntOrNull() ?: raw.toDoubleOrNull()?.roundToInt() }
+            ?.takeIf { it >= 0 }
         val attPct = if (days != null && present != null) {
             ((present.toDouble() / days.toDouble()) * 100.0).coerceIn(0.0, 100.0)
         } else null

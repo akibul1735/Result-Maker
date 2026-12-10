@@ -543,17 +543,23 @@ data class RankedStudentResult(
 
 object ResultRulesEngine {
 
+    fun coreSubjectKeysFor(
+        cls: Int,
+        rules: ResultEvaluationRules,
+        settings: Settings? = null
+    ): Set<String> = if (syllabusTierForClass(cls, settings) <= 2) {
+        rules.effectiveLowerCoreKeys()
+    } else {
+        rules.effectiveUpperCoreKeys()
+    }
+
     fun evaluatedSubjectKeysFor(
         cls: Int,
         rules: ResultEvaluationRules,
         settings: Settings? = null
     ): Set<String>? {
         if (!rules.coreSubjectsOnlyEnabled) return null
-        return if (syllabusTierForClass(cls, settings) <= 2) {
-            rules.effectiveLowerCoreKeys()
-        } else {
-            rules.effectiveUpperCoreKeys()
-        }
+        return coreSubjectKeysFor(cls, rules, settings)
     }
 
     fun isSubjectEvaluated(

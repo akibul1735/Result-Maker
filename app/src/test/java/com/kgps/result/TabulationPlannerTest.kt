@@ -220,5 +220,169 @@ class TabulationPlannerTest {
         assertEquals(1, pages.size)
         val banCells = pages[0].rows[0].subjectCells[0]
         assertTrue(banCells.all { it.text == "A" && it.isAbsent })
+        assertEquals(1, pages[0].rows[0].coreFailCount)
+        assertEquals("১", pages[0].rows[0].failCountText)
+    }
+
+    @Test
+    fun buildPages_coreFailCount_countsOnlyCoreSubjects_andFormatsByNumeralMode() {
+        val settings = Settings()
+        // Class 5: core subjects are BAN, ENG, MATH, BGW, SCI, REL (PE & ART are non-core)
+        val stuFailedOneCoreAndTwoNonCore = Student(
+            id = "fc1",
+            cls = 5,
+            roll = 1,
+            name = "নুসরাত",
+            m = mapOf(
+                mk("BAN", 1, "CONT") to 5.0, mk("BAN", 1, "WR") to 20.0,   // 25 -> FAIL (core)
+                mk("ENG", 1, "CONT") to 20.0, mk("ENG", 1, "WR") to 50.0,  // 70 -> PASS
+                mk("MATH", 1, "CONT") to 22.0, mk("MATH", 1, "WR") to 55.0,// 77 -> PASS
+                mk("BGW", 1, "CONT") to 20.0, mk("BGW", 1, "WR") to 45.0,  // 65 -> PASS
+                mk("SCI", 1, "CONT") to 20.0, mk("SCI", 1, "WR") to 45.0,  // 65 -> PASS
+                mk("REL", 1, "CONT") to 20.0, mk("REL", 1, "WR") to 45.0,  // 65 -> PASS
+                mk("PE", 1, "CONT") to 10.0,                               // 10/50 -> FAIL (non-core!)
+                mk("ART", 1, "CONT") to 12.0                               // 12/50 -> FAIL (non-core!)
+            )
+        )
+        val stuPassedAllCoreFailedNonCore = Student(
+            id = "fc2",
+            cls = 5,
+            roll = 2,
+            name = "রিফাত",
+            m = mapOf(
+                mk("BAN", 1, "CONT") to 20.0, mk("BAN", 1, "WR") to 50.0,
+                mk("ENG", 1, "CONT") to 20.0, mk("ENG", 1, "WR") to 50.0,
+                mk("MATH", 1, "CONT") to 20.0, mk("MATH", 1, "WR") to 50.0,
+                mk("BGW", 1, "CONT") to 20.0, mk("BGW", 1, "WR") to 50.0,
+                mk("SCI", 1, "CONT") to 20.0, mk("SCI", 1, "WR") to 50.0,
+                mk("REL", 1, "CONT") to 20.0, mk("REL", 1, "WR") to 50.0,
+                mk("ART", 1, "CONT") to 5.0 // non-core fail should NOT be counted
+            )
+        )
+        val stuEmpty = Student(id = "fc3", cls = 5, roll = 3, name = "ফাঁকা")
+
+        val pagesBn = TabulationPlanner.buildPages(
+            students = listOf(stuFailedOneCoreAndTwoNonCore, stuPassedAllCoreFailedNonCore, stuEmpty),
+            settings = settings,
+            config = TabulationConfig(
+                selectedClass = 5,
+                termScope = TabulationTermScope.TERM_1,
+                numeralMode = TabulationNumeralMode.BENGALI
+            )
+        )
+        assertEquals(1, pagesBn[0].rows[0].coreFailCount)
+        assertEquals("১", pagesBn[0].rows[0].failCountText)
+        assertEquals(0, pagesBn[0].rows[1].coreFailCount)
+        assertEquals("০", pagesBn[0].rows[1].failCountText)
+        assertEquals("", pagesBn[0].rows[2].failCountText)
+
+        // English numeral mode
+        val pagesEn = TabulationPlanner.buildPages(
+            students = listOf(stuFailedOneCoreAndTwoNonCore),
+            settings = settings,
+            config = TabulationConfig(
+                selectedClass = 5,
+                termScope = TabulationTermScope.TERM_1,
+                numeralMode = TabulationNumeralMode.ENGLISH
+            )
+        )
+        assertEquals("1", pagesEn[0].rows[0].failCountText)
+
+        // Class 2: core subjects are BAN, ENG, MATH (REL & ART are non-core)
+        val cls2Stu = Student(
+            id = "c2",
+            cls = 2,
+            roll = 1,
+            name = "তুলি",
+            m = mapOf(
+                mk("BAN", 1, "CONT") to 30.0, mk("BAN", 1, "WR") to 35.0,  // 65 -> PASS
+                mk("ENG", 1, "CONT") to 10.0, mk("ENG", 1, "WR") to 15.0,  // 25 -> FAIL (core)
+                mk("MATH", 1, "CONT") to 30.0, mk("MATH", 1, "WR") to 35.0,// 65 -> PASS
+                mk("REL", 1, "CONT") to 10.0,                              // 10/50 -> FAIL (non-core in cls 2)
+                mk("ART", 1, "CONT") to 10.0                               // 10/50 -> FAIL (non-core in cls 2)
+            )
+        )
+        val cls2Pages = TabulationPlanner.buildPages(
+            students = listOf(cls2Stu),
+            settings = settings,
+            config = TabulationConfig(selectedClass = 2, termScope = TabulationTermScope.TERM_1)
+        )
+        assertEquals(1, cls2Pages[0].rows[0].coreFailCount)
+        assertEquals("১", cls2Pages[0].rows[0].failCountText)
+    }
+
+    @Test
+    fun tabulationLocalStore_encodeDecode_roundTripsAllSettings() {
+        val original = TabulationConfig(
+            selectedClass = 4,
+            termScope = TabulationTermScope.FINAL_AVG,
+            subjectDisplay = TabulationSubjectDisplay.TOTAL_ONLY,
+            finalDisplay = TabulationFinalDisplay.AVG_ONLY,
+            headerStyle = TabulationHeaderStyle.VERTICAL_SUB,
+            pageSize = TabulationPageSize.LEGAL_LANDSCAPE,
+            sortOrder = TabulationSortOrder.MERIT_ASC,
+            numeralMode = TabulationNumeralMode.ENGLISH,
+            bnFontId = "nikosh",
+            enFontId = "roboto",
+            marginInches = 0.45f,
+            rowsPerPage = 30,
+            skipWrittenOnHalfSubjects = false,
+            showTotal = false,
+            showHighest = true,
+            showPercentage = false,
+            showGrade = true,
+            showMeritRank = false,
+            showFailCount = false,
+            showSummaryFooter = false,
+            customTitle = "বার্ষিক ফলাফল ২০২৬"
+        )
+        val json = TabulationLocalStore.encodeConfigJson(original)
+        val restored = TabulationLocalStore.decodeConfigJson(
+            o = json,
+            fallback = TabulationConfig(),
+            allowedClasses = listOf(1, 2, 3, 4, 5)
+        )
+        assertEquals(original, restored)
+
+        // Restricted class falls back cleanly
+        val restricted = TabulationLocalStore.decodeConfigJson(
+            o = json,
+            fallback = TabulationConfig(selectedClass = 2),
+            allowedClasses = listOf(1, 2)
+        )
+        assertEquals(2, restricted.selectedClass)
+    }
+
+    @Test
+    fun computeTabulationDetailRegion_returnsHighScalePatchWhenZoomed() {
+        val req = com.kgps.result.ui.screens.computeTabulationDetailRegion(
+            pageWidthPt = 1008f,
+            baseRenderScale = 2.8f,
+            zoomScale = 4.0f,
+            panOffset = androidx.compose.ui.geometry.Offset.Zero,
+            viewportW = 1000f,
+            viewportH = 600f,
+            paperLeft = 0f,
+            paperTop = 0f,
+            paperW = 988f,
+            paperH = 600f
+        )
+        assertTrue("Expected crisp detail patch when zoomed 4x", req != null)
+        assertTrue("Expected high target scale > baseRenderScale", req!!.targetScale > 2.8f)
+        assertTrue(req.u1 > req.u0 && req.v1 > req.v0)
+
+        val unzoomed = com.kgps.result.ui.screens.computeTabulationDetailRegion(
+            pageWidthPt = 1008f,
+            baseRenderScale = 2.8f,
+            zoomScale = 1.0f,
+            panOffset = androidx.compose.ui.geometry.Offset.Zero,
+            viewportW = 1000f,
+            viewportH = 600f,
+            paperLeft = 0f,
+            paperTop = 0f,
+            paperW = 988f,
+            paperH = 600f
+        )
+        assertEquals(null, unzoomed)
     }
 }

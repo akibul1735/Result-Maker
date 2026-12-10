@@ -320,7 +320,14 @@ fun StudentEditorScreen(
                         Icon(Icons.Rounded.Visibility, contentDescription = "প্রিভিউ দেখুন", tint = TealPrimary)
                     }
                     IconButton(
-                        onClick = { onPdf(s) },
+                        onClick = {
+                            if (s.name.isNotBlank()) {
+                                if (canEditAnything && s != initialStudent) onUpsertStudent(s)
+                                onPdf(s)
+                            } else {
+                                onShowMessage("প্রথমে শিক্ষার্থীর নাম লিখুন")
+                            }
+                        },
                         modifier = Modifier.size(48.dp).testTag("editor_pdf_btn")
                     ) {
                         Icon(Icons.Rounded.Description, contentDescription = "PDF তৈরি করুন", tint = TealPrimary)

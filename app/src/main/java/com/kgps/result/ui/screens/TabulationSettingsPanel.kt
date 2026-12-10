@@ -6,7 +6,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -73,16 +73,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -113,10 +117,12 @@ import com.kgps.result.ui.theme.TealDark
 import com.kgps.result.ui.theme.TealPrimary
 import com.kgps.result.ui.theme.TealSoft
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 private val TAB_MARGIN_OPTIONS = listOf(0.20f, 0.25f, 0.30f, 0.35f, 0.40f, 0.50f, 0.60f)
 private val TAB_ROWS_OPTIONS = listOf(12, 15, 18, 20, 22, 25, 28, 30, 35)
@@ -134,6 +140,72 @@ private fun clampTabFullscreenPan(offset: Offset, scale: Float, size: IntSize): 
     )
 }
 
+private data class TabulationDetailPatch(
+    val bitmap: ImageBitmap,
+    val u0: Float,
+    val v0: Float,
+    val u1: Float,
+    val v1: Float
+)
+
+internal data class TabulationCrispRegionRequest(
+    val u0: Float,
+    val v0: Float,
+    val u1: Float,
+    val v1: Float,
+    val targetScale: Float
+)
+
+internal fun computeTabulationDetailRegion(
+    pageWidthPt: Float,
+    baseRenderScale: Float,
+    zoomScale: Float,
+    panOffset: Offset,
+    viewportW: Float,
+    viewportH: Float,
+    paperLeft: Float,
+    paperTop: Float,
+    paperW: Float,
+    paperH: Float
+): TabulationCrispRegionRequest? {
+    if (zoomScale <= 1.12f || viewportW <= 1f || viewportH <= 1f || paperW <= 1f || paperH <= 1f) {
+        return null
+    }
+    val baseFitScale = (paperW / pageWidthPt).coerceAtLeast(0.4f)
+    val targetScale = (baseFitScale * zoomScale * 1.45f).coerceIn(baseRenderScale + 0.5f, 12.0f)
+    if (targetScale <= baseRenderScale + 0.25f) {
+        return null
+    }
+
+    val pivotX = viewportW / 2f
+    val pivotY = viewportH / 2f
+    val rawU0 = (((0f - pivotX - panOffset.x) / zoomScale + pivotX - paperLeft) / paperW).coerceIn(0f, 1f)
+    val rawU1 = (((viewportW - pivotX - panOffset.x) / zoomScale + pivotX - paperLeft) / paperW).coerceIn(0f, 1f)
+    val rawV0 = (((0f - pivotY - panOffset.y) / zoomScale + pivotY - paperTop) / paperH).coerceIn(0f, 1f)
+    val rawV1 = (((viewportH - pivotY - panOffset.y) / zoomScale + pivotY - paperTop) / paperH).coerceIn(0f, 1f)
+    if (rawU1 - rawU0 < 0.01f || rawV1 - rawV0 < 0.01f) {
+        return null
+    }
+
+    val padU = (rawU1 - rawU0) * 0.14f
+    val padV = (rawV1 - rawV0) * 0.14f
+    val mu0 = (rawU0 - padU).coerceIn(0f, 1f)
+    val mu1 = (rawU1 + padU).coerceIn(0f, 1f)
+    val mv0 = (rawV0 - padV).coerceIn(0f, 1f)
+    val mv1 = (rawV1 + padV).coerceIn(0f, 1f)
+    if (mu1 - mu0 < 0.01f || mv1 - mv0 < 0.01f) {
+        return null
+    }
+
+    return TabulationCrispRegionRequest(
+        u0 = mu0,
+        v0 = mv0,
+        u1 = mu1,
+        v1 = mv1,
+        targetScale = targetScale
+    )
+}
+
 @Composable
 internal fun TabulationRenderedPage(
     ctx: Context,
@@ -142,12 +214,16 @@ internal fun TabulationRenderedPage(
     pageSize: TabulationPageSize,
     renderScale: Float,
     modifier: Modifier = Modifier,
-    pageAlignment: Alignment = Alignment.Center
+    pageAlignment: Alignment = Alignment.Center,
+    zoomScale: Float = 1f,
+    panOffset: Offset = Offset.Zero,
+    isActive: Boolean = true
 ) {
-    val bmp by produceState<Bitmap?>(
+    val baseBmp by produceState<ImageBitmap?>(
         initialValue = null,
         key1 = page,
-        key2 = settings
+        key2 = settings,
+        key3 = renderScale
     ) {
         value = withContext(Dispatchers.Default) {
             TabulationPdfGen.renderPageBitmap(
@@ -155,9 +231,11 @@ internal fun TabulationRenderedPage(
                 page = page,
                 settings = settings,
                 scale = renderScale
-            )
+            ).asImageBitmap()
         }
     }
+
+    var detailPatch by remember(page, settings, renderScale) { mutableStateOf<TabulationDetailPatch?>(null) }
 
     val targetRatio = pageSize.widthPt.toFloat() / pageSize.heightPt.toFloat()
 
@@ -165,8 +243,68 @@ internal fun TabulationRenderedPage(
         modifier = modifier.fillMaxSize(),
         contentAlignment = pageAlignment
     ) {
-        val availableRatio = if (maxHeight.value > 0f) maxWidth.value / maxHeight.value else targetRatio
-        val paperModifier = if (availableRatio > targetRatio) {
+        val availW = constraints.maxWidth.toFloat().coerceAtLeast(1f)
+        val availH = constraints.maxHeight.toFloat().coerceAtLeast(1f)
+        val availableRatio = availW / availH
+        val isWidthConstrained = availableRatio <= targetRatio
+        val paperW = if (isWidthConstrained) availW else availH * targetRatio
+        val paperH = if (isWidthConstrained) availW / targetRatio else availH
+        val paperLeft = (availW - paperW) / 2f
+        val paperTop = if (pageAlignment == Alignment.TopCenter) 0f else (availH - paperH) / 2f
+
+        LaunchedEffect(
+            isActive,
+            zoomScale,
+            panOffset,
+            availW,
+            availH,
+            paperW,
+            paperH,
+            paperLeft,
+            paperTop,
+            page,
+            settings,
+            renderScale
+        ) {
+            val req = if (!isActive) {
+                null
+            } else {
+                computeTabulationDetailRegion(
+                    pageWidthPt = pageSize.widthPt.toFloat(),
+                    baseRenderScale = renderScale,
+                    zoomScale = zoomScale,
+                    panOffset = panOffset,
+                    viewportW = availW,
+                    viewportH = availH,
+                    paperLeft = paperLeft,
+                    paperTop = paperTop,
+                    paperW = paperW,
+                    paperH = paperH
+                )
+            }
+            if (req == null) {
+                detailPatch = null
+                return@LaunchedEffect
+            }
+            delay(65L)
+            val rendered = withContext(Dispatchers.Default) {
+                TabulationPdfGen.renderPageRegionBitmap(
+                    ctx = ctx,
+                    page = page,
+                    settings = settings,
+                    srcLeftNorm = req.u0,
+                    srcTopNorm = req.v0,
+                    srcRightNorm = req.u1,
+                    srcBottomNorm = req.v1,
+                    scale = req.targetScale
+                )?.asImageBitmap()
+            }
+            detailPatch = rendered?.let {
+                TabulationDetailPatch(bitmap = it, u0 = req.u0, v0 = req.v0, u1 = req.u1, v1 = req.v1)
+            }
+        }
+
+        val paperModifier = if (!isWidthConstrained) {
             Modifier.fillMaxHeight().aspectRatio(targetRatio)
         } else {
             Modifier.fillMaxWidth().aspectRatio(targetRatio)
@@ -177,16 +315,37 @@ internal fun TabulationRenderedPage(
             border = BorderStroke(1.dp, SlateOutline.copy(alpha = 0.9f)),
             shadowElevation = 4.dp,
             shape = RoundedCornerShape(6.dp),
-            modifier = paperModifier
+            modifier = paperModifier.semantics {
+                this.contentDescription = "ফলাফল টেবিল প্রিভিউ পৃষ্ঠা ${bn(page.pageNumber.toString())}"
+            }
         ) {
-            val loaded = bmp
+            val loaded = baseBmp
             if (loaded != null) {
-                Image(
-                    bitmap = loaded.asImageBitmap(),
-                    contentDescription = "ফলাফল টেবিল প্রিভিউ পৃষ্ঠা ${bn(page.pageNumber.toString())}",
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier.fillMaxSize()
-                )
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val cw = size.width.roundToInt().coerceAtLeast(1)
+                    val ch = size.height.roundToInt().coerceAtLeast(1)
+                    drawImage(
+                        image = loaded,
+                        dstOffset = IntOffset.Zero,
+                        dstSize = IntSize(cw, ch),
+                        filterQuality = FilterQuality.High
+                    )
+                    val patch = if (isActive && zoomScale > 1.12f) detailPatch else null
+                    if (patch != null) {
+                        val dstLeft = (patch.u0 * size.width).roundToInt()
+                        val dstTop = (patch.v0 * size.height).roundToInt()
+                        val dstRight = (patch.u1 * size.width).roundToInt()
+                        val dstBottom = (patch.v1 * size.height).roundToInt()
+                        val dw = (dstRight - dstLeft).coerceAtLeast(1)
+                        val dh = (dstBottom - dstTop).coerceAtLeast(1)
+                        drawImage(
+                            image = patch.bitmap,
+                            dstOffset = IntOffset(dstLeft, dstTop),
+                            dstSize = IntSize(dw, dh),
+                            filterQuality = FilterQuality.High
+                        )
+                    }
+                }
             } else {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(color = TealPrimary, modifier = Modifier.size(28.dp))
@@ -257,7 +416,7 @@ internal fun TabulationFullscreenDialog(
                                             fsScale = 1f
                                             fsPan = Offset.Zero
                                         } else {
-                                            fsScale = 2.2f
+                                            fsScale = 2.6f
                                         }
                                     }
                                 )
@@ -271,9 +430,14 @@ internal fun TabulationFullscreenDialog(
                                         val zoomChange = event.calculateZoom()
                                         val panChange = event.calculatePan()
                                         if (pointerCount >= 2 || fsScale > 1.02f) {
-                                            val nextScale = (fsScale * zoomChange).coerceIn(1f, 4.5f)
-                                            fsScale = nextScale
-                                            fsPan = clampTabFullscreenPan(fsPan + panChange, nextScale, fsSize)
+                                            val nextScale = (fsScale * zoomChange).coerceIn(1f, 6.0f)
+                                            if (nextScale <= 1.02f) {
+                                                fsScale = 1f
+                                                fsPan = Offset.Zero
+                                            } else {
+                                                fsScale = nextScale
+                                                fsPan = clampTabFullscreenPan(fsPan + panChange, nextScale, fsSize)
+                                            }
                                             if (pointerCount >= 2 || abs(zoomChange - 1f) > 0.01f) {
                                                 event.changes.forEach { it.consume() }
                                             }
@@ -288,7 +452,10 @@ internal fun TabulationFullscreenDialog(
                             page = pageSpec,
                             settings = settings,
                             pageSize = pageSize,
-                            renderScale = 2.6f,
+                            renderScale = 3.0f,
+                            zoomScale = fsScale,
+                            panOffset = fsPan,
+                            isActive = (pageIdx == fsPagerState.currentPage),
                             modifier = Modifier.graphicsLayer(
                                 scaleX = fsScale,
                                 scaleY = fsScale,
@@ -627,7 +794,8 @@ internal fun TabulationUnifiedSettingsPanel(
             Triple("সর্বোচ্চ", config.showHighest, "tab_col_highest") to { v: Boolean -> config.copy(showHighest = v) },
             Triple("শতকরা (%)", config.showPercentage, "tab_col_pct") to { v: Boolean -> config.copy(showPercentage = v) },
             Triple("গ্রেড", config.showGrade, "tab_col_grade") to { v: Boolean -> config.copy(showGrade = v) },
-            Triple("মেধাক্রম", config.showMeritRank, "tab_col_merit") to { v: Boolean -> config.copy(showMeritRank = v) }
+            Triple("মেধাক্রম", config.showMeritRank, "tab_col_merit") to { v: Boolean -> config.copy(showMeritRank = v) },
+            Triple("ফেইল কাউন্ট", config.showFailCount, "tab_col_fail_count") to { v: Boolean -> config.copy(showFailCount = v) }
         )
         Row(
             modifier = Modifier

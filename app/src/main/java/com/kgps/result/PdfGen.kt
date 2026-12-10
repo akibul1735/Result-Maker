@@ -742,7 +742,7 @@ object PdfGen {
             val y = 66f + (t - 1) * 66f
             x = bx0
             cell(ctx, c, tl[t - 1], x, y, bCw[0], 66f, 8f, true, false, f, fe); x += bCw[0]
-            box(ctx, c, s.x["REM_$t"] ?: "", x, y, bCw[1], 66f, 7.5f, f, fe); x += bCw[1]
+            box(ctx, c, TeacherRemarkEngine.resolveTermRemark(s, t, st), x, y, bCw[1], 66f, 7.5f, f, fe); x += bCw[1]
             for (i in 2..4) {
                 cell(ctx, c, "", x, y, bCw[i], 66f, 9f, false, false, f, fe)
                 val sigBmp = when {

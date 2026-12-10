@@ -129,4 +129,39 @@ class TeacherRemarkEngineTest {
         assertTrue(attendance.isNotEmpty() && attendance.all { it.category == RemarkCategory.ATTENDANCE })
         assertTrue(traits.isNotEmpty() && traits.all { it.category == RemarkCategory.TRAITS })
     }
+
+    @Test
+    fun `resolveTermRemark auto-generates when marks traits and attendance exist without stored REM`() {
+        val student = Student(
+            id = "bulk-1",
+            cls = 3,
+            roll = 4,
+            name = "মাহি",
+            m = mapOf(
+                "BAN_1_TB" to 9.0, "BAN_1_ACT" to 5.0, "BAN_1_LANG" to 5.0, "BAN_1_CT" to 9.0, "BAN_1_WR" to 60.0,
+                "ENG_1_TB" to 8.0, "ENG_1_ACT" to 4.0, "ENG_1_LANG" to 4.0, "ENG_1_CT" to 8.0, "ENG_1_WR" to 54.0,
+                "MATH_1_TB" to 9.0, "MATH_1_ACT" to 5.0, "MATH_1_LANG" to 5.0, "MATH_1_CT" to 9.0, "MATH_1_WR" to 62.0
+            ),
+            x = mapOf(
+                "DAYS_1" to " ৬০ ",
+                "PRES_1" to "৫৬.০",
+                "ACT_1" to "ক",
+                "DISC_1" to "ক",
+                "COND_1" to "খ"
+            )
+        )
+        val settings = Settings()
+
+        val resolved = TeacherRemarkEngine.resolveTermRemark(student, term = 1, settings = settings)
+        assertTrue("Result card remark should auto-generate when REM_1 is missing", resolved.isNotBlank())
+        assertTrue(
+            "Whitespace-padded attendance should still be reflected in generated remark: $resolved",
+            resolved.contains("উপস্থিতি")
+        )
+        assertEquals("", TeacherRemarkEngine.resolveTermRemark(student, term = 2, settings = settings))
+
+        val manualOverride = "শ্রেণিকক্ষে অত্যন্ত ভদ্র ও নিয়মিত।"
+        val withManualRemark = student.copy(x = student.x + ("REM_1" to manualOverride))
+        assertEquals(manualOverride, TeacherRemarkEngine.resolveTermRemark(withManualRemark, term = 1, settings = settings))
+    }
 }

@@ -229,6 +229,16 @@ object TeacherRemarkEngine {
         return CommentGenerator.generateComment(student, term, rules = rules, settings = settings)
     }
 
+    fun resolveTermRemark(
+        student: Student,
+        term: Int,
+        settings: Settings = Settings()
+    ): String {
+        val stored = student.x["REM_$term"]?.trim().orEmpty()
+        if (stored.isNotEmpty()) return stored
+        return autoPrefillIfApplicable(student, term, settings.resultRules, settings).orEmpty()
+    }
+
     fun getRankedAlternatives(
         student: Student,
         term: Int,

@@ -62,6 +62,7 @@ data class TabulationConfig(
     val showPercentage: Boolean = true,
     val showGrade: Boolean = true,
     val showMeritRank: Boolean = true,
+    val showFailCount: Boolean = true,
     val showSummaryFooter: Boolean = true,
     val customTitle: String = ""
 ) {
@@ -104,6 +105,8 @@ data class TabulationStudentRow(
     val pctText: String,
     val gradeText: String,
     val meritRankText: String,
+    val coreFailCount: Int = 0,
+    val failCountText: String = "",
     val isPromoted: Boolean,
     val hasAnyData: Boolean
 )
@@ -230,11 +233,15 @@ object TabulationPlanner {
             TabulationSortOrder.MERIT_ASC -> rankedList.map { it.student }
         }
 
+        val coreKeys = ResultRulesEngine.coreSubjectKeysFor(cls, rules, settings)
+
         val rows = orderedStudents.map { student ->
             val ranked = rankedById[student.id]
             val eval = ranked?.eval
             val anyData = eval?.hasAnyData == true
-            val studentSubsByKey = subjectsFor(cls, student.religion, settings).associateBy { it.key }
+            val studentSubs = subjectsFor(cls, student.religion, settings)
+            val studentSubsByKey = studentSubs.associateBy { it.key }
+            val coreSubs = studentSubs.filter { it.key in coreKeys }
 
             val subjectCells = subjectGroups.map { grp ->
                 val sub = studentSubsByKey[grp.key]
@@ -345,6 +352,19 @@ object TabulationPlanner {
                 ""
             }
 
+            val coreFailCount = if (!anyData || !rules.subjectPassRuleEnabled) {
+                0
+            } else {
+                coreSubs.count { sub ->
+                    if (scopedTerm in 1..3) {
+                        ResultRulesEngine.isSubjectTermFailed(student, sub, scopedTerm, rules)
+                    } else {
+                        ResultRulesEngine.isSubjectAnnualFailed(student, sub, activeTerms, rules)
+                    }
+                }
+            }
+            val failCountText = if (anyData) formatDigits(coreFailCount.toString(), config.numeralMode) else ""
+
             TabulationStudentRow(
                 student = student,
                 rollText = formatDigits(student.roll.toString(), config.numeralMode),
@@ -354,6 +374,8 @@ object TabulationPlanner {
                 pctText = pctText,
                 gradeText = gradeText,
                 meritRankText = meritText,
+                coreFailCount = coreFailCount,
+                failCountText = failCountText,
                 isPromoted = eval?.isPromoted == true,
                 hasAnyData = anyData
             )

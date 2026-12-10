@@ -64,10 +64,58 @@ object TabulationPdfGen {
     ): Bitmap {
         val w = page.config.pageSize.widthPt
         val h = page.config.pageSize.heightPt
-        val bmp = Bitmap.createBitmap((w * scale).toInt(), (h * scale).toInt(), Bitmap.Config.ARGB_8888)
+        val maxDim = 3072f
+        val clampRatio = minOf(1f, maxDim / (w * scale), maxDim / (h * scale))
+        val effScale = (scale * clampRatio).coerceAtLeast(1f)
+        val bmp = Bitmap.createBitmap(
+            (w * effScale).toInt().coerceAtLeast(1),
+            (h * effScale).toInt().coerceAtLeast(1),
+            Bitmap.Config.ARGB_8888
+        )
         val c = Canvas(bmp)
         c.drawColor(Color.WHITE)
-        c.scale(scale, scale)
+        c.scale(effScale, effScale)
+        drawPage(ctx, c, page, settings)
+        return bmp
+    }
+
+    fun renderPageRegionBitmap(
+        ctx: Context,
+        page: TabulationPageSpec,
+        settings: Settings,
+        srcLeftNorm: Float,
+        srcTopNorm: Float,
+        srcRightNorm: Float,
+        srcBottomNorm: Float,
+        scale: Float
+    ): Bitmap? {
+        val u0 = srcLeftNorm.coerceIn(0f, 1f)
+        val v0 = srcTopNorm.coerceIn(0f, 1f)
+        val u1 = srcRightNorm.coerceIn(0f, 1f)
+        val v1 = srcBottomNorm.coerceIn(0f, 1f)
+        if (u1 - u0 < 0.01f || v1 - v0 < 0.01f) return null
+
+        val pageW = page.config.pageSize.widthPt.toFloat()
+        val pageH = page.config.pageSize.heightPt.toFloat()
+        val srcX = u0 * pageW
+        val srcY = v0 * pageH
+        val srcW = (u1 - u0) * pageW
+        val srcH = (v1 - v0) * pageH
+
+        val rawW = (srcW * scale).toInt().coerceAtLeast(1)
+        val rawH = (srcH * scale).toInt().coerceAtLeast(1)
+        val maxDim = 3072f
+        val clampRatio = minOf(1f, maxDim / rawW.toFloat(), maxDim / rawH.toFloat())
+        val effScale = (scale * clampRatio).coerceAtLeast(1f)
+
+        val bmpW = (srcW * effScale).toInt().coerceAtLeast(1)
+        val bmpH = (srcH * effScale).toInt().coerceAtLeast(1)
+        val bmp = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawColor(Color.WHITE)
+        c.scale(effScale, effScale)
+        c.translate(-srcX, -srcY)
+        c.clipRect(srcX, srcY, srcX + srcW, srcY + srcH)
         drawPage(ctx, c, page, settings)
         return bmp
     }
@@ -201,6 +249,7 @@ object TabulationPdfGen {
             if (cfg.showPercentage) add(SummaryColSpec("PCT", "শতকরা\n(%)", if (cfg.pageSize == TabulationPageSize.LEGAL_LANDSCAPE) 34f else 28f))
             if (cfg.showGrade) add(SummaryColSpec("GRADE", "গ্রেড", if (cfg.pageSize == TabulationPageSize.LEGAL_LANDSCAPE) 28f else 23f))
             if (cfg.showMeritRank) add(SummaryColSpec("RANK", "মেধা\nক্রম", if (cfg.pageSize == TabulationPageSize.LEGAL_LANDSCAPE) 30f else 25f))
+            if (cfg.showFailCount) add(SummaryColSpec("FAIL_COUNT", "ফেইল\nকাউন্ট", if (cfg.pageSize == TabulationPageSize.LEGAL_LANDSCAPE) 30f else 26f))
         }
 
         val totalSubCols = page.subjectGroups.sumOf { it.subCols.size }.coerceAtLeast(1)
@@ -333,13 +382,17 @@ object TabulationPdfGen {
                     "PCT" -> row.pctText
                     "GRADE" -> row.gradeText
                     "RANK" -> row.meritRankText
+                    "FAIL_COUNT" -> row.failCountText
                     else -> ""
                 }
-                val isBold = sc.id == "TOTAL" || sc.id == "GRADE" || sc.id == "RANK"
-                val ink = if (!row.isPromoted && row.hasAnyData && (sc.id == "GRADE" || sc.id == "TOTAL")) {
-                    INK_FAIL
-                } else {
-                    INK_DARK
+                val isBold = sc.id == "TOTAL" ||
+                    sc.id == "GRADE" ||
+                    sc.id == "RANK" ||
+                    (sc.id == "FAIL_COUNT" && row.coreFailCount > 0)
+                val ink = when {
+                    sc.id == "FAIL_COUNT" && row.coreFailCount > 0 -> INK_FAIL
+                    !row.isPromoted && row.hasAnyData && (sc.id == "GRADE" || sc.id == "TOTAL") -> INK_FAIL
+                    else -> INK_DARK
                 }
                 drawCenteredCell(ctx, c, txt, x, ry, sc.width, rowH, dataFontBase, isBold, bnFont, enFont, ink)
                 x += sc.width
