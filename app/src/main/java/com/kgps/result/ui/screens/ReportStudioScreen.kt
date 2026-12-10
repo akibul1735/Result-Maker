@@ -104,6 +104,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.kgps.result.AdmitCardLocalStore
+import com.kgps.result.DocPreviewTheme
 import com.kgps.result.PdfGen
 import com.kgps.result.ReportCardDesign
 import com.kgps.result.ReportSummaryColumn
@@ -120,6 +121,7 @@ import com.kgps.result.fromBn
 import com.kgps.result.sortClassIds
 import com.kgps.result.termNameBn
 import com.kgps.result.ui.components.BatchReportDialog
+import com.kgps.result.ui.theme.AppThemeState
 import com.kgps.result.ui.theme.SlateBg
 import com.kgps.result.ui.theme.SlateMuted
 import com.kgps.result.ui.theme.SlateOutline
@@ -225,7 +227,8 @@ private data class BookletPageRenderKey(
     val showHeadmasterSignature: Boolean,
     val showClassTeacherSignature: Boolean,
     val signatureVersion: Int,
-    val baseRenderScale: Float
+    val baseRenderScale: Float,
+    val darkPreview: Boolean
 )
 
 private data class SingleTermPageRenderKey(
@@ -242,7 +245,8 @@ private data class SingleTermPageRenderKey(
     val signatureBmp: Bitmap?,
     val classTeacherSigBmp: Bitmap?,
     val customWatermarkBmp: Bitmap?,
-    val baseRenderScale: Float
+    val baseRenderScale: Float,
+    val darkPreview: Boolean
 )
 
 @Composable
@@ -291,6 +295,7 @@ fun ReportStudioScreen(
 ) {
     val ctx = LocalContext.current
     val density = LocalDensity.current
+    val isDarkPreview = AppThemeState.isDark
 
     val sorted = remember(students, settings.customClasses) {
         students.sortedWith(compareBy({ classSortOrder(it.cls, settings) }, { it.roll }))
@@ -815,7 +820,8 @@ fun ReportStudioScreen(
                                 signatureBmp = signatureBmp,
                                 classTeacherSigBmp = classTeacherSigBmp,
                                 customWatermarkBmp = customWatermarkBmp,
-                                baseRenderScale = inlineBaseScale
+                                baseRenderScale = inlineBaseScale,
+                                darkPreview = isDarkPreview
                             )
                             Box(
                                 modifier = Modifier
@@ -842,7 +848,8 @@ fun ReportStudioScreen(
                                             showClassTeacherSignature = singleTermShowClassTeacherSignature,
                                             classTeacherSignatureBitmap = classTeacherSigBmp,
                                             fontConfig = singleTermFontConfig,
-                                            scale = inlineBaseScale
+                                            scale = inlineBaseScale,
+                                            darkPreview = isDarkPreview
                                         )
                                     },
                                     renderRegionBitmap = { u0, v0, u1, v1, targetScale ->
@@ -864,13 +871,15 @@ fun ReportStudioScreen(
                                             customWatermarkBitmap = customWatermarkBmp,
                                             showClassTeacherSignature = singleTermShowClassTeacherSignature,
                                             classTeacherSignatureBitmap = classTeacherSigBmp,
-                                            fontConfig = singleTermFontConfig
+                                            fontConfig = singleTermFontConfig,
+                                            darkPreview = isDarkPreview
                                         )
                                     },
                                     zoomScale = zoomScale,
                                     panOffset = panOffset,
                                     isActive = !showFullscreenPreview,
-                                    contentDescription = "${termNameBn(singleTermReportTerm)} একক প্রান্তিক প্রতিবেদন প্রিভিউ"
+                                    contentDescription = "${termNameBn(singleTermReportTerm)} একক প্রান্তিক প্রতিবেদন প্রিভিউ",
+                                    isDarkPreview = isDarkPreview
                                 )
                             }
                         } else if (pageView != "both") {
@@ -894,7 +903,8 @@ fun ReportStudioScreen(
                                 showHeadmasterSignature = bookletShowHeadmasterSignature,
                                 showClassTeacherSignature = bookletShowClassTeacherSignature,
                                 signatureVersion = signatureVersion,
-                                baseRenderScale = inlineBaseScale
+                                baseRenderScale = inlineBaseScale,
+                                darkPreview = isDarkPreview
                             )
                             Box(
                                 modifier = Modifier
@@ -922,7 +932,8 @@ fun ReportStudioScreen(
                                             showHeadmasterSignature = bookletShowHeadmasterSignature,
                                             showClassTeacherSignature = bookletShowClassTeacherSignature,
                                             headmasterSignatureBitmap = signatureBmp,
-                                            classTeacherSignatureBitmap = classTeacherSigBmp
+                                            classTeacherSignatureBitmap = classTeacherSigBmp,
+                                            darkPreview = isDarkPreview
                                         )
                                     },
                                     renderRegionBitmap = { u0, v0, u1, v1, targetScale ->
@@ -945,13 +956,15 @@ fun ReportStudioScreen(
                                             showHeadmasterSignature = bookletShowHeadmasterSignature,
                                             showClassTeacherSignature = bookletShowClassTeacherSignature,
                                             headmasterSignatureBitmap = signatureBmp,
-                                            classTeacherSignatureBitmap = classTeacherSigBmp
+                                            classTeacherSignatureBitmap = classTeacherSigBmp,
+                                            darkPreview = isDarkPreview
                                         )
                                     },
                                     zoomScale = zoomScale,
                                     panOffset = panOffset,
                                     isActive = !showFullscreenPreview,
-                                    contentDescription = pageDesc
+                                    contentDescription = pageDesc,
+                                    isDarkPreview = isDarkPreview
                                 )
                             }
                         } else {
@@ -970,7 +983,8 @@ fun ReportStudioScreen(
                                 showHeadmasterSignature = bookletShowHeadmasterSignature,
                                 showClassTeacherSignature = bookletShowClassTeacherSignature,
                                 signatureVersion = signatureVersion,
-                                baseRenderScale = inlineBaseScale
+                                baseRenderScale = inlineBaseScale,
+                                darkPreview = isDarkPreview
                             )
                             val sheet2Key = BookletPageRenderKey(
                                 student = active,
@@ -985,7 +999,8 @@ fun ReportStudioScreen(
                                 showHeadmasterSignature = bookletShowHeadmasterSignature,
                                 showClassTeacherSignature = bookletShowClassTeacherSignature,
                                 signatureVersion = signatureVersion,
-                                baseRenderScale = inlineBaseScale
+                                baseRenderScale = inlineBaseScale,
+                                darkPreview = isDarkPreview
                             )
                             Box(
                                 modifier = Modifier
@@ -1023,7 +1038,8 @@ fun ReportStudioScreen(
                                                 showHeadmasterSignature = bookletShowHeadmasterSignature,
                                                 showClassTeacherSignature = bookletShowClassTeacherSignature,
                                                 headmasterSignatureBitmap = signatureBmp,
-                                                classTeacherSignatureBitmap = classTeacherSigBmp
+                                                classTeacherSignatureBitmap = classTeacherSigBmp,
+                                                darkPreview = isDarkPreview
                                             )
                                         },
                                         renderRegionBitmap = { u0, v0, u1, v1, targetScale ->
@@ -1042,7 +1058,8 @@ fun ReportStudioScreen(
                                                 showHeadmasterSignature = bookletShowHeadmasterSignature,
                                                 showClassTeacherSignature = bookletShowClassTeacherSignature,
                                                 headmasterSignatureBitmap = signatureBmp,
-                                                classTeacherSignatureBitmap = classTeacherSigBmp
+                                                classTeacherSignatureBitmap = classTeacherSigBmp,
+                                                darkPreview = isDarkPreview
                                             )
                                         },
                                         viewportSize = previewSize,
@@ -1051,6 +1068,7 @@ fun ReportStudioScreen(
                                         zoomScale = zoomScale,
                                         panOffset = panOffset,
                                         isActive = !showFullscreenPreview,
+                                        isDarkPreview = isDarkPreview,
                                         onOpenLeft = { selectPage("p4") },
                                         leftLabel = "পাতা-৪ বড় করুন",
                                         onOpenRight = { selectPage("p1") },
@@ -1072,7 +1090,8 @@ fun ReportStudioScreen(
                                                 allStudents = allSchoolStudents,
                                                 showClassHighest = includeClassHighest,
                                                 showSummaryTable = includeSummaryTable,
-                                                summaryColumns = summaryColumns
+                                                summaryColumns = summaryColumns,
+                                                darkPreview = isDarkPreview
                                             )
                                         },
                                         renderRegionBitmap = { u0, v0, u1, v1, targetScale ->
@@ -1090,7 +1109,8 @@ fun ReportStudioScreen(
                                                 allStudents = allSchoolStudents,
                                                 showClassHighest = includeClassHighest,
                                                 showSummaryTable = includeSummaryTable,
-                                                summaryColumns = summaryColumns
+                                                summaryColumns = summaryColumns,
+                                                darkPreview = isDarkPreview
                                             )
                                         },
                                         viewportSize = previewSize,
@@ -1099,6 +1119,7 @@ fun ReportStudioScreen(
                                         zoomScale = zoomScale,
                                         panOffset = panOffset,
                                         isActive = !showFullscreenPreview,
+                                        isDarkPreview = isDarkPreview,
                                         onOpenLeft = { selectPage("p2") },
                                         leftLabel = "পাতা-২ বড় করুন",
                                         onOpenRight = { selectPage("p3") },
@@ -1844,7 +1865,8 @@ fun ReportStudioScreen(
                                 showHeadmasterSignature = bookletShowHeadmasterSignature,
                                 showClassTeacherSignature = bookletShowClassTeacherSignature,
                                 signatureVersion = signatureVersion,
-                                baseRenderScale = fsBaseScale
+                                baseRenderScale = fsBaseScale,
+                                darkPreview = isDarkPreview
                             )
                             val sheet2Key = BookletPageRenderKey(
                                 student = active,
@@ -1859,7 +1881,8 @@ fun ReportStudioScreen(
                                 showHeadmasterSignature = bookletShowHeadmasterSignature,
                                 showClassTeacherSignature = bookletShowClassTeacherSignature,
                                 signatureVersion = signatureVersion,
-                                baseRenderScale = fsBaseScale
+                                baseRenderScale = fsBaseScale,
+                                darkPreview = isDarkPreview
                             )
                             Box(
                                 modifier = Modifier
@@ -1896,7 +1919,8 @@ fun ReportStudioScreen(
                                                 showHeadmasterSignature = bookletShowHeadmasterSignature,
                                                 showClassTeacherSignature = bookletShowClassTeacherSignature,
                                                 headmasterSignatureBitmap = signatureBmp,
-                                                classTeacherSignatureBitmap = classTeacherSigBmp
+                                                classTeacherSignatureBitmap = classTeacherSigBmp,
+                                                darkPreview = isDarkPreview
                                             )
                                         },
                                         renderRegionBitmap = { u0, v0, u1, v1, targetScale ->
@@ -1915,7 +1939,8 @@ fun ReportStudioScreen(
                                                 showHeadmasterSignature = bookletShowHeadmasterSignature,
                                                 showClassTeacherSignature = bookletShowClassTeacherSignature,
                                                 headmasterSignatureBitmap = signatureBmp,
-                                                classTeacherSignatureBitmap = classTeacherSigBmp
+                                                classTeacherSignatureBitmap = classTeacherSigBmp,
+                                                darkPreview = isDarkPreview
                                             )
                                         },
                                         viewportSize = fsBoxSize,
@@ -1924,7 +1949,8 @@ fun ReportStudioScreen(
                                         zoomScale = fsScale,
                                         panOffset = fsPan,
                                         isActive = true,
-                                        description = "শিট-১: ব্যাক ও ফ্রন্ট কভার"
+                                        description = "শিট-১: ব্যাক ও ফ্রন্ট কভার",
+                                        isDarkPreview = isDarkPreview
                                     )
                                     CrispSheetPaperCanvas(
                                         ratio = fullSheetRatio,
@@ -1941,7 +1967,8 @@ fun ReportStudioScreen(
                                                 allStudents = allSchoolStudents,
                                                 showClassHighest = includeClassHighest,
                                                 showSummaryTable = includeSummaryTable,
-                                                summaryColumns = summaryColumns
+                                                summaryColumns = summaryColumns,
+                                                darkPreview = isDarkPreview
                                             )
                                         },
                                         renderRegionBitmap = { u0, v0, u1, v1, targetScale ->
@@ -1959,7 +1986,8 @@ fun ReportStudioScreen(
                                                 allStudents = allSchoolStudents,
                                                 showClassHighest = includeClassHighest,
                                                 showSummaryTable = includeSummaryTable,
-                                                summaryColumns = summaryColumns
+                                                summaryColumns = summaryColumns,
+                                                darkPreview = isDarkPreview
                                             )
                                         },
                                         viewportSize = fsBoxSize,
@@ -1968,7 +1996,8 @@ fun ReportStudioScreen(
                                         zoomScale = fsScale,
                                         panOffset = fsPan,
                                         isActive = true,
-                                        description = "শিট-২: নম্বর ও চূড়ান্ত ফলাফল"
+                                        description = "শিট-২: নম্বর ও চূড়ান্ত ফলাফল",
+                                        isDarkPreview = isDarkPreview
                                     )
                                 }
                             }
@@ -1987,7 +2016,8 @@ fun ReportStudioScreen(
                                 signatureBmp = signatureBmp,
                                 classTeacherSigBmp = classTeacherSigBmp,
                                 customWatermarkBmp = customWatermarkBmp,
-                                baseRenderScale = fsBaseScale
+                                baseRenderScale = fsBaseScale,
+                                darkPreview = isDarkPreview
                             )
                             Box(
                                 modifier = Modifier
@@ -2014,7 +2044,8 @@ fun ReportStudioScreen(
                                             showClassTeacherSignature = singleTermShowClassTeacherSignature,
                                             classTeacherSignatureBitmap = classTeacherSigBmp,
                                             fontConfig = singleTermFontConfig,
-                                            scale = fsBaseScale
+                                            scale = fsBaseScale,
+                                            darkPreview = isDarkPreview
                                         )
                                     },
                                     renderRegionBitmap = { u0, v0, u1, v1, targetScale ->
@@ -2036,13 +2067,15 @@ fun ReportStudioScreen(
                                             customWatermarkBitmap = customWatermarkBmp,
                                             showClassTeacherSignature = singleTermShowClassTeacherSignature,
                                             classTeacherSignatureBitmap = classTeacherSigBmp,
-                                            fontConfig = singleTermFontConfig
+                                            fontConfig = singleTermFontConfig,
+                                            darkPreview = isDarkPreview
                                         )
                                     },
                                     zoomScale = fsScale,
                                     panOffset = fsPan,
                                     isActive = true,
-                                    contentDescription = fsTitle
+                                    contentDescription = fsTitle,
+                                    isDarkPreview = isDarkPreview
                                 )
                             }
                         } else {
@@ -2060,7 +2093,8 @@ fun ReportStudioScreen(
                                 showHeadmasterSignature = bookletShowHeadmasterSignature,
                                 showClassTeacherSignature = bookletShowClassTeacherSignature,
                                 signatureVersion = signatureVersion,
-                                baseRenderScale = fsBaseScale
+                                baseRenderScale = fsBaseScale,
+                                darkPreview = isDarkPreview
                             )
                             Box(
                                 modifier = Modifier
@@ -2088,7 +2122,8 @@ fun ReportStudioScreen(
                                             showHeadmasterSignature = bookletShowHeadmasterSignature,
                                             showClassTeacherSignature = bookletShowClassTeacherSignature,
                                             headmasterSignatureBitmap = signatureBmp,
-                                            classTeacherSignatureBitmap = classTeacherSigBmp
+                                            classTeacherSignatureBitmap = classTeacherSigBmp,
+                                            darkPreview = isDarkPreview
                                         )
                                     },
                                     renderRegionBitmap = { u0, v0, u1, v1, targetScale ->
@@ -2111,13 +2146,15 @@ fun ReportStudioScreen(
                                             showHeadmasterSignature = bookletShowHeadmasterSignature,
                                             showClassTeacherSignature = bookletShowClassTeacherSignature,
                                             headmasterSignatureBitmap = signatureBmp,
-                                            classTeacherSignatureBitmap = classTeacherSigBmp
+                                            classTeacherSignatureBitmap = classTeacherSigBmp,
+                                            darkPreview = isDarkPreview
                                         )
                                     },
                                     zoomScale = fsScale,
                                     panOffset = fsPan,
                                     isActive = true,
-                                    contentDescription = fsTitle
+                                    contentDescription = fsTitle,
+                                    isDarkPreview = isDarkPreview
                                 )
                             }
                         }
@@ -2279,6 +2316,7 @@ private fun CrispSingleReportPage(
     panOffset: Offset,
     isActive: Boolean,
     contentDescription: String,
+    isDarkPreview: Boolean = AppThemeState.isDark,
     modifier: Modifier = Modifier
 ) {
     val baseBmp by produceState<ImageBitmap?>(
@@ -2360,7 +2398,7 @@ private fun CrispSingleReportPage(
         }
 
         Surface(
-            color = Color.White,
+            color = if (isDarkPreview) Color(DocPreviewTheme.DARK_PAPER_BG) else Color.White,
             border = BorderStroke(1.dp, SlateOutline.copy(alpha = 0.9f)),
             shadowElevation = 4.dp,
             shape = RoundedCornerShape(8.dp),
@@ -2417,7 +2455,8 @@ private fun CrispSheetPaperCanvas(
     zoomScale: Float,
     panOffset: Offset,
     isActive: Boolean,
-    description: String
+    description: String,
+    isDarkPreview: Boolean = AppThemeState.isDark
 ) {
     val baseBmp by produceState<ImageBitmap?>(
         initialValue = null,
@@ -2484,7 +2523,7 @@ private fun CrispSheetPaperCanvas(
     }
 
     Surface(
-        color = Color.White,
+        color = if (isDarkPreview) Color(DocPreviewTheme.DARK_PAPER_BG) else Color.White,
         border = BorderStroke(1.dp, SlateOutline.copy(alpha = 0.9f)),
         shadowElevation = 2.dp,
         shape = RoundedCornerShape(8.dp),
@@ -2548,6 +2587,7 @@ private fun SheetOverviewCard(
     zoomScale: Float,
     panOffset: Offset,
     isActive: Boolean,
+    isDarkPreview: Boolean = AppThemeState.isDark,
     onOpenLeft: () -> Unit,
     leftLabel: String,
     onOpenRight: () -> Unit,
@@ -2572,7 +2612,8 @@ private fun SheetOverviewCard(
                 zoomScale = zoomScale,
                 panOffset = panOffset,
                 isActive = isActive,
-                description = title
+                description = title,
+                isDarkPreview = isDarkPreview
             )
             Row(
                 modifier = Modifier.fillMaxWidth(),

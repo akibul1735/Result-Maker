@@ -29,44 +29,15 @@ object BlankSheetPdfGen {
         BlankSheetOrientation.LANDSCAPE -> A4_LONG to A4_SHORT
     }
 
-    // Pure Black, White, and Ultra-Light Gray Shades Only
-    private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0xFF000000.toInt()
+    private fun makeStrokePaint(color: Int, width: Float) = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        this.color = color
         style = Paint.Style.STROKE
-        strokeWidth = 0.7f
+        strokeWidth = width
     }
 
-    private val headerStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0xFF000000.toInt()
-        style = Paint.Style.STROKE
-        strokeWidth = 1.0f
-    }
-
-    private val headerFillPaint = Paint().apply {
-        color = 0xFFF2F2F2.toInt() // ~5% very light black shade
+    private fun makeFillPaint(color: Int) = Paint().apply {
+        this.color = color
         style = Paint.Style.FILL
-    }
-
-    private val metaFillPaint = Paint().apply {
-        color = 0xFFF7F7F7.toInt() // ~3% very light black shade
-        style = Paint.Style.FILL
-    }
-
-    private val metaStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0xFF000000.toInt()
-        style = Paint.Style.STROKE
-        strokeWidth = 0.75f
-    }
-
-    private val altRowFillPaint = Paint().apply {
-        color = 0xFFFAFAFA.toInt() // ~2% ultra-light black shade
-        style = Paint.Style.FILL
-    }
-
-    private val qrBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0xFF333333.toInt()
-        style = Paint.Style.STROKE
-        strokeWidth = 0.55f
     }
 
     private fun dualTextPaint(
@@ -90,14 +61,16 @@ object BlankSheetPdfGen {
         page: BlankSheetPageSpec,
         settings: Settings,
         orientation: BlankSheetOrientation,
-        scale: Float = 2.0f
+        scale: Float = 2.0f,
+        darkPreview: Boolean = false
     ): Bitmap {
+        val pal = DocPreviewTheme.palette(darkPreview)
         val (w, h) = pageDimensions(orientation)
         val bmp = Bitmap.createBitmap((w * scale).toInt(), (h * scale).toInt(), Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
-        canvas.drawColor(Color.WHITE)
+        canvas.drawColor(pal.paperBg)
         canvas.scale(scale, scale)
-        drawPage(ctx, canvas, page, settings, orientation)
+        drawPage(ctx, canvas, page, settings, orientation, darkPreview = darkPreview)
         return bmp
     }
 
@@ -115,7 +88,7 @@ object BlankSheetPdfGen {
             pages.forEachIndexed { idx, page ->
                 val pdfPage = doc.startPage(PdfDocument.PageInfo.Builder(w, h, idx + 1).create())
                 pdfPage.canvas.drawColor(Color.WHITE)
-                drawPage(ctx, pdfPage.canvas, page, settings, orientation)
+                drawPage(ctx, pdfPage.canvas, page, settings, orientation, darkPreview = false)
                 doc.finishPage(pdfPage)
             }
             doc.writeTo(out)
@@ -189,8 +162,21 @@ object BlankSheetPdfGen {
         c: Canvas,
         page: BlankSheetPageSpec,
         st: Settings,
-        orientation: BlankSheetOrientation
+        orientation: BlankSheetOrientation,
+        darkPreview: Boolean = false
     ) {
+        val pal = DocPreviewTheme.palette(darkPreview)
+        val inkPrimary = pal.inkBlack
+        val inkSecondary = pal.inkSecondary
+        val inkMuted = pal.inkMuted
+        val borderPaint = makeStrokePaint(if (darkPreview) pal.borderMedium else 0xFF000000.toInt(), 0.7f)
+        val headerStrokePaint = makeStrokePaint(if (darkPreview) pal.borderStrong else 0xFF000000.toInt(), 1.0f)
+        val headerFillPaint = makeFillPaint(if (darkPreview) pal.headerFill else 0xFFF2F2F2.toInt())
+        val metaFillPaint = makeFillPaint(if (darkPreview) pal.metaFill else 0xFFF7F7F7.toInt())
+        val metaStrokePaint = makeStrokePaint(if (darkPreview) pal.borderStrong else 0xFF000000.toInt(), 0.75f)
+        val altRowFillPaint = makeFillPaint(if (darkPreview) pal.zebraFill else 0xFFFAFAFA.toInt())
+        val qrBorderPaint = makeStrokePaint(if (darkPreview) pal.borderMedium else 0xFF333333.toInt(), 0.55f)
+
         val (pageWInt, pageHInt) = pageDimensions(orientation)
         val pageW = pageWInt.toFloat()
         val pageH = pageHInt.toFloat()
@@ -229,17 +215,17 @@ object BlankSheetPdfGen {
             minQuietPad: Float = 2.2f
         ) {
             val qrBox = RectF(qrLeft, topY, qrLeft + boxSize, topY + boxSize)
-            val whitePaint = Paint().apply {
-                color = Color.WHITE
+            val quietPaint = Paint().apply {
+                color = pal.qrQuietZoneBg
                 style = Paint.Style.FILL
             }
             val qrModulePaint = Paint().apply {
-                color = Color.BLACK
+                color = pal.qrModuleInk
                 style = Paint.Style.FILL
                 isAntiAlias = false
             }
-            // Crisp white margin (~1.5 modules) inside thin rounded border hugs the QR closely while separating finder patterns from frame
-            c.drawRoundRect(qrBox, 2f, 2f, whitePaint)
+            // Crisp quiet margin (~1.5 modules) inside thin rounded border hugs the QR closely while separating finder patterns from frame
+            c.drawRoundRect(qrBox, 2f, 2f, quietPaint)
 
             val matrixW = matrix.width.coerceAtLeast(1)
             val matrixH = matrix.height.coerceAtLeast(1)
@@ -287,7 +273,7 @@ object BlankSheetPdfGen {
         val titleMaxW = max(95f, centerAvailW - logoReserve)
 
         val schoolName = st.school.trim().ifBlank { "প্রাথমিক বিদ্যালয়" }
-        val schoolPaint = dualTextPaint(ctx, 13.5f, bold = true, bnFontId = fontId, enFontId = enFontId, color = 0xFF000000.toInt())
+        val schoolPaint = dualTextPaint(ctx, 13.5f, bold = true, bnFontId = fontId, enFontId = enFontId, color = inkPrimary)
         PdfGen.shrinkMixedToFit(schoolPaint, schoolName, titleMaxW, step = 0.5f, minSize = 8.5f)
 
         val yearFormatted = BlankSheetCatalog.formatDigits(st.year.ifBlank { "২০২৬" }, numStyle)
@@ -300,7 +286,7 @@ object BlankSheetPdfGen {
             append("শিক্ষাবর্ষ: ")
             append(yearFormatted)
         }
-        val subPaint = dualTextPaint(ctx, 8.8f, bold = false, bnFontId = fontId, enFontId = enFontId, color = 0xFF262626.toInt())
+        val subPaint = dualTextPaint(ctx, 8.8f, bold = false, bnFontId = fontId, enFontId = enFontId, color = inkSecondary)
         PdfGen.shrinkMixedToFit(subPaint, addressAndYear, titleMaxW, step = 0.3f, minSize = 6.6f)
 
         val textBlockW = max(
@@ -312,11 +298,14 @@ object BlankSheetPdfGen {
         val textCenterX = if (logoBmp != null) {
             val textAreaStart = groupStartX + logoReserve
             val actualTextW = max(20f, groupW - logoReserve)
+            val logoPaint = Paint(Paint.FILTER_BITMAP_FLAG).apply {
+                colorFilter = DocPreviewTheme.resolveLineArtFilter(darkPreview)
+            }
             c.drawBitmap(
                 logoBmp,
                 null,
                 RectF(groupStartX, marginTop + 3f, groupStartX + logoSize, marginTop + 3f + logoSize),
-                null
+                logoPaint
             )
             textAreaStart + actualTextW / 2f
         } else {
@@ -326,7 +315,7 @@ object BlankSheetPdfGen {
         PdfGen.drawMixedText(c, schoolName, textCenterX, marginTop + 14.5f, schoolPaint, Paint.Align.CENTER)
         PdfGen.drawMixedText(c, addressAndYear, textCenterX, marginTop + 27.5f, subPaint, Paint.Align.CENTER)
 
-        // 2. Concise Bengali Class + Subject + Term Title Banner (White + Very Light Gray Shade + Black Border)
+        // 2. Concise Bengali Class + Subject + Term Title Banner
         val metaTop = if (hasAnyQr) max(marginTop + 42f, qrTop + maxTopQrBox + 4f) else marginTop + 34f
         val metaH = 24f
         val metaRect = RectF(marginX, metaTop, marginX + contentW, metaTop + metaH)
@@ -351,7 +340,7 @@ object BlankSheetPdfGen {
             bold = true,
             bnFontId = fontId,
             enFontId = enFontId,
-            color = 0xFF000000.toInt()
+            color = inkPrimary
         )
         val bannerPadX = (contentW * 0.06f).coerceIn(24f, 44f)
         val minBannerGap = 10f
@@ -459,7 +448,7 @@ object BlankSheetPdfGen {
                 "মোট কার্যদিবস —    $termParts"
             }
 
-            val wdPaint = dualTextPaint(ctx, 8.8f, bold = true, bnFontId = fontId, enFontId = enFontId, color = 0xFF000000.toInt())
+            val wdPaint = dualTextPaint(ctx, 8.8f, bold = true, bnFontId = fontId, enFontId = enFontId, color = inkPrimary)
             val maxWdTextW = max(40f, contentW - 14f)
             PdfGen.shrinkMixedToFit(wdPaint, wdText, maxWdTextW, step = 0.25f, minSize = 6.2f)
             val wdBaseline = wdTop + (wdH + wdPaint.textSize * 0.72f) / 2f
@@ -555,7 +544,7 @@ object BlankSheetPdfGen {
                 bold = true,
                 bnFontId = fontId,
                 enFontId = enFontId,
-                color = 0xFF000000.toInt()
+                color = inkPrimary
             )
             val maxLineW = max(6f, cellW - 3.0f)
             val maxBlockH = max(5f, cellH - 2.0f)
@@ -752,7 +741,7 @@ object BlankSheetPdfGen {
                         bold = isRoll,
                         bnFontId = fontId,
                         enFontId = enFontId,
-                        color = 0xFF000000.toInt()
+                        color = inkPrimary
                     )
                     val padX = if (col.align == BlankColAlign.LEFT) 5f else 3f
                     val availW = max(8f, w - padX * 2f)
@@ -786,8 +775,8 @@ object BlankSheetPdfGen {
             )
             val infoX = marginX + bottomQrSize + 8f
             val refLine = page.sheetRefCode.ifBlank { "REF:${page.barcodeText.substringBeforeLast('-')}" }
-            val refPaint = dualTextPaint(ctx, 7.2f, bold = true, bnFontId = fontId, enFontId = enFontId, color = 0xFF1A1A1A.toInt())
-            val idPaint = dualTextPaint(ctx, 6.5f, bold = false, bnFontId = fontId, enFontId = enFontId, color = 0xFF3A3A3A.toInt())
+            val refPaint = dualTextPaint(ctx, 7.2f, bold = true, bnFontId = fontId, enFontId = enFontId, color = inkPrimary)
+            val idPaint = dualTextPaint(ctx, 6.5f, bold = false, bnFontId = fontId, enFontId = enFontId, color = inkMuted)
             PdfGen.drawMixedText(c, refLine, infoX, bottomQrTop + 15.5f, refPaint, Paint.Align.LEFT)
             val tidSuffix = page.templateId.takeIf { it.isNotBlank() }?.let { "ID: $it · " }.orEmpty()
             PdfGen.drawMixedText(c, "${tidSuffix}অফলাইন ক্যাশ/ক্লাউড QR", infoX, bottomQrTop + 27.5f, idPaint, Paint.Align.LEFT)
@@ -804,16 +793,16 @@ object BlankSheetPdfGen {
                 barLeft + barW + barQuietX,
                 barTop + barH + 10.5f
             )
-            val whitePaint = Paint().apply {
-                color = Color.WHITE
+            val quietPaint = Paint().apply {
+                color = pal.qrQuietZoneBg
                 style = Paint.Style.FILL
             }
             val barPaint = Paint().apply {
-                color = Color.BLACK
+                color = pal.qrModuleInk
                 style = Paint.Style.FILL
                 isAntiAlias = false
             }
-            c.drawRect(barBox, whitePaint)
+            c.drawRect(barBox, quietPaint)
             val mw = barcodeMatrix.width.coerceAtLeast(1)
             val unitW = barW / mw.toFloat()
             var bx = 0
@@ -829,12 +818,12 @@ object BlankSheetPdfGen {
                     bx++
                 }
             }
-            val barLabelPaint = dualTextPaint(ctx, 6.2f, bold = false, bnFontId = fontId, enFontId = enFontId, color = 0xFF1A1A1A.toInt())
+            val barLabelPaint = dualTextPaint(ctx, 6.2f, bold = false, bnFontId = fontId, enFontId = enFontId, color = pal.qrModuleInk)
             PdfGen.drawMixedText(c, page.barcodeText, barLeft + barW / 2f, barTop + barH + 8.5f, barLabelPaint, Paint.Align.CENTER)
         }
 
-        val footerLeftPaint = dualTextPaint(ctx, 7.8f, bold = false, bnFontId = fontId, enFontId = enFontId, color = 0xFF262626.toInt())
-        val footerRightPaint = dualTextPaint(ctx, 8.2f, bold = false, bnFontId = fontId, enFontId = enFontId, color = 0xFF000000.toInt())
+        val footerLeftPaint = dualTextPaint(ctx, 7.8f, bold = false, bnFontId = fontId, enFontId = enFontId, color = inkSecondary)
+        val footerRightPaint = dualTextPaint(ctx, 8.2f, bold = false, bnFontId = fontId, enFontId = enFontId, color = inkPrimary)
         val pageStudentsCount = if (displayRows.any { it.isStudentRow }) {
             displayRows.count { it.isStudentRow }
         } else {
@@ -870,7 +859,7 @@ object BlankSheetPdfGen {
 
         if (hasTraitsLegend) {
             val legendText = "গুণাবলি: ক = উত্তম · খ = সন্তোষজনক · গ = উন্নতি প্রয়োজন"
-            val legendPaint = dualTextPaint(ctx, 7.6f, bold = false, bnFontId = fontId, enFontId = enFontId, color = 0xFF333333.toInt())
+            val legendPaint = dualTextPaint(ctx, 7.6f, bold = false, bnFontId = fontId, enFontId = enFontId, color = inkMuted)
             val leftW = PdfGen.measureMixedText(leftFooter, footerLeftPaint)
             val freeCenterW = contentW - leftW - rightW - 20f
             if (freeCenterW > 80f) {

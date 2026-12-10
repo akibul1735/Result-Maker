@@ -79,6 +79,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.kgps.result.DocPreviewTheme
 import com.kgps.result.SeatPlanConfig
 import com.kgps.result.SeatPlanOrientation
 import com.kgps.result.SeatPlanPageSpec
@@ -91,6 +92,7 @@ import com.kgps.result.bn
 import com.kgps.result.classNameBn
 import com.kgps.result.classShortBn
 import com.kgps.result.syllabusTierForClass
+import com.kgps.result.ui.theme.AppThemeState
 import com.kgps.result.ui.theme.SlateBg
 import com.kgps.result.ui.theme.SlateMuted
 import com.kgps.result.ui.theme.SlateOutline
@@ -123,17 +125,20 @@ internal fun SeatPlanRenderedPage(
     modifier: Modifier = Modifier,
     pageAlignment: Alignment = Alignment.Center
 ) {
+    val isDarkPreview = AppThemeState.isDark
     val bmp by produceState<Bitmap?>(
         initialValue = null,
         key1 = page,
-        key2 = settings
+        key2 = settings,
+        key3 = renderScale to isDarkPreview
     ) {
         value = withContext(Dispatchers.Default) {
             SeatPlanPdfGen.renderPageBitmap(
                 ctx = ctx,
                 page = page,
                 settings = settings,
-                scale = renderScale
+                scale = renderScale,
+                darkPreview = isDarkPreview
             )
         }
     }
@@ -156,7 +161,7 @@ internal fun SeatPlanRenderedPage(
         }
 
         Surface(
-            color = Color.White,
+            color = if (isDarkPreview) Color(DocPreviewTheme.DARK_PAPER_BG) else Color.White,
             border = BorderStroke(1.dp, SlateOutline.copy(alpha = 0.9f)),
             shadowElevation = 4.dp,
             shape = RoundedCornerShape(6.dp),

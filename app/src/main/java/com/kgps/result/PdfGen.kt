@@ -45,35 +45,48 @@ object PdfGen {
     internal const val SUBTLE_BENGALI_LETTER_SPACING_EM = 0.022f
     internal const val SUBTLE_ENGLISH_LETTER_SPACING_EM = 0.012f
 
-    private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0xFF0F172A.toInt()
-        style = Paint.Style.STROKE
-        strokeWidth = 0.75f
-    }
-    private val thickFrame = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0xFF0F172A.toInt()
-        style = Paint.Style.STROKE
-        strokeWidth = 2.4f
-    }
-    private val gray = Paint().apply {
-        color = 0xFFE2E8F0.toInt()
-        style = Paint.Style.FILL
-    }
-    private val darkFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0xFF0F172A.toInt()
-        style = Paint.Style.FILL
-    }
-    private val foldPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0xFF94A3B8.toInt()
-        style = Paint.Style.STROKE
-        strokeWidth = 1f
-        pathEffect = DashPathEffect(floatArrayOf(4f, 4f), 0f)
-    }
-    private val dottedPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0xFF334155.toInt()
-        style = Paint.Style.STROKE
-        strokeWidth = 0.85f
-        pathEffect = DashPathEffect(floatArrayOf(1.6f, 2.4f), 0f)
+    private data class BookletDrawStyle(
+        val darkPreview: Boolean,
+        val pal: DocPreviewPalette,
+        val stroke: Paint,
+        val thickFrame: Paint,
+        val gray: Paint,
+        val foldPaint: Paint,
+        val dottedPaint: Paint
+    )
+
+    private fun bookletStyle(darkPreview: Boolean): BookletDrawStyle {
+        val pal = DocPreviewTheme.palette(darkPreview)
+        return BookletDrawStyle(
+            darkPreview = darkPreview,
+            pal = pal,
+            stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = pal.borderStrong
+                style = Paint.Style.STROKE
+                strokeWidth = 0.75f
+            },
+            thickFrame = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = pal.borderStrong
+                style = Paint.Style.STROKE
+                strokeWidth = 2.4f
+            },
+            gray = Paint().apply {
+                color = pal.headerFill
+                style = Paint.Style.FILL
+            },
+            foldPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = pal.inkMuted
+                style = Paint.Style.STROKE
+                strokeWidth = 1f
+                pathEffect = DashPathEffect(floatArrayOf(4f, 4f), 0f)
+            },
+            dottedPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = pal.inkSecondary
+                style = Paint.Style.STROKE
+                strokeWidth = 0.85f
+                pathEffect = DashPathEffect(floatArrayOf(1.6f, 2.4f), 0f)
+            }
+        )
     }
 
     private val fontCache = ConcurrentHashMap<String, Typeface>()
@@ -243,17 +256,17 @@ object PdfGen {
         return out
     }
 
-    private fun drawPanelFrames(c: Canvas, showFoldGuide: Boolean) {
+    private fun drawPanelFrames(c: Canvas, showFoldGuide: Boolean, style: BookletDrawStyle) {
         if (showFoldGuide) {
-            c.drawLine(FOLD_X, 6f, FOLD_X, H - 6f, foldPaint)
+            c.drawLine(FOLD_X, 6f, FOLD_X, H - 6f, style.foldPaint)
         }
         // বাম A5 ফ্রেম (18..409)
-        c.drawRect(18f, 18f, 409f, 577f, thickFrame)
-        c.drawRect(24f, 24f, 403f, 571f, stroke)
+        c.drawRect(18f, 18f, 409f, 577f, style.thickFrame)
+        c.drawRect(24f, 24f, 403f, 571f, style.stroke)
 
         // ডান A5 ফ্রেম (433..824)
-        c.drawRect(433f, 18f, 824f, 577f, thickFrame)
-        c.drawRect(439f, 24f, 818f, 571f, stroke)
+        c.drawRect(433f, 18f, 824f, 577f, style.thickFrame)
+        c.drawRect(439f, 24f, 818f, 571f, style.stroke)
     }
 
     private fun cell(
@@ -269,10 +282,11 @@ object PdfGen {
         fill: Boolean = false,
         fontId: String = "noto_serif",
         enFontId: String = "times_new_roman",
-        textColor: Int = 0xFF0F172A.toInt()
+        style: BookletDrawStyle,
+        textColor: Int = style.pal.inkPrimary
     ) {
-        if (fill) c.drawRect(l, top, l + w, top + h, gray)
-        c.drawRect(l, top, l + w, top + h, stroke)
+        if (fill) c.drawRect(l, top, l + w, top + h, style.gray)
+        c.drawRect(l, top, l + w, top + h, style.stroke)
         if (t.isEmpty()) return
         val dp = dualPaint(ctx, size, bold, fontId, enFontId, textColor)
         val lines = t.split("\n")
@@ -297,11 +311,12 @@ object PdfGen {
         h: Float,
         size: Float = 7.2f,
         fontId: String = "noto_serif",
-        enFontId: String = "times_new_roman"
+        enFontId: String = "times_new_roman",
+        style: BookletDrawStyle
     ) {
-        c.drawRect(l, top, l + w, top + h, stroke)
+        c.drawRect(l, top, l + w, top + h, style.stroke)
         if (t.isEmpty()) return
-        val dp = dualPaint(ctx, size, false, fontId, enFontId)
+        val dp = dualPaint(ctx, size, false, fontId, enFontId, style.pal.inkPrimary)
         val availW = w - 6f
         val availH = h - 4f
         fun lineHeightFor(textSize: Float): Float =
@@ -349,16 +364,17 @@ object PdfGen {
         maxX: Float,
         fontSize: Float = 10.5f,
         fontId: String = "noto_serif",
-        enFontId: String = "times_new_roman"
+        enFontId: String = "times_new_roman",
+        style: BookletDrawStyle
     ) {
-        val lp = dualPaint(ctx, fontSize, false, fontId, enFontId)
+        val lp = dualPaint(ctx, fontSize, false, fontId, enFontId, style.pal.inkPrimary)
         drawMixedText(c, label, x, y, lp, Paint.Align.LEFT)
         val lineStart = x + measureMixedText(label, lp) + 5f
-        c.drawLine(lineStart, y + 3f, maxX, y + 3f, dottedPaint)
+        c.drawLine(lineStart, y + 3f, maxX, y + 3f, style.dottedPaint)
 
         val v = value.trim()
         if (v.isNotEmpty()) {
-            val vp = dualPaint(ctx, fontSize, true, fontId, enFontId)
+            val vp = dualPaint(ctx, fontSize, true, fontId, enFontId, style.pal.inkPrimary)
             val avail = max(20f, maxX - lineStart - 4f)
             shrinkMixedToFit(vp, v, avail, step = 0.4f, minSize = 6.5f)
             drawMixedText(c, v, lineStart + 3f, y - 0.5f, vp, Paint.Align.LEFT)
@@ -373,24 +389,32 @@ object PdfGen {
         targetH: Float,
         logoId: String,
         fontId: String,
-        enFontId: String = "times_new_roman"
+        enFontId: String = "times_new_roman",
+        style: BookletDrawStyle
     ) {
         val bmp = resolveLogoBitmap(ctx, logoId)
         if (bmp != null && bmp.width > 0 && bmp.height > 0) {
             val w = (bmp.width.toFloat() / bmp.height.toFloat()) * targetH
             val dst = RectF(cx - w / 2f, topY, cx + w / 2f, topY + targetH)
-            c.drawBitmap(bmp, null, dst, Paint(Paint.FILTER_BITMAP_FLAG))
+            val paint = Paint(Paint.FILTER_BITMAP_FLAG).apply {
+                colorFilter = if (logoId == "color") {
+                    DocPreviewTheme.resolveColorAssetFilter(style.darkPreview)
+                } else {
+                    DocPreviewTheme.resolveLineArtFilter(style.darkPreview)
+                }
+            }
+            c.drawBitmap(bmp, null, dst, paint)
             return
         }
         val cy = topY + targetH / 2f - 4f
         val r = 34f
         val sealStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xFF0F172A.toInt()
-            style = Paint.Style.STROKE
+            color = style.pal.borderStrong
+            setStyle(Paint.Style.STROKE)
             strokeWidth = 1.6f
         }
         c.drawCircle(cx, cy, r, sealStroke)
-        center(ctx, c, "প্রাথমিক শিক্ষা অধিদপ্তর", cx, cy + r + 12f, 8.5f, true, 160f, fontId, enFontId = enFontId)
+        center(ctx, c, "প্রাথমিক শিক্ষা অধিদপ্তর", cx, cy + r + 12f, 8.5f, true, 160f, fontId, style.pal.inkPrimary, enFontId = enFontId)
     }
 
     fun renderCoverBitmap(
@@ -403,11 +427,13 @@ object PdfGen {
         showHeadmasterSignature: Boolean = false,
         showClassTeacherSignature: Boolean = false,
         headmasterSignatureBitmap: Bitmap? = if (showHeadmasterSignature) AdmitCardLocalStore.loadSignatureBitmap(ctx) else null,
-        classTeacherSignatureBitmap: Bitmap? = if (showClassTeacherSignature) SignatureHubStore.loadClassTeacherSignatureBitmap(ctx, s.cls) else null
+        classTeacherSignatureBitmap: Bitmap? = if (showClassTeacherSignature) SignatureHubStore.loadClassTeacherSignatureBitmap(ctx, s.cls) else null,
+        darkPreview: Boolean = false
     ): Bitmap {
+        val pal = DocPreviewTheme.palette(darkPreview)
         val bmp = Bitmap.createBitmap((W * scale).toInt(), (H * scale).toInt(), Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
-        c.drawColor(Color.WHITE)
+        c.drawColor(pal.paperBg)
         c.scale(scale, scale)
         cover(
             ctx = ctx,
@@ -419,7 +445,8 @@ object PdfGen {
             showHeadmasterSignature = showHeadmasterSignature,
             showClassTeacherSignature = showClassTeacherSignature,
             headmasterSignatureBitmap = headmasterSignatureBitmap,
-            classTeacherSignatureBitmap = classTeacherSignatureBitmap
+            classTeacherSignatureBitmap = classTeacherSignatureBitmap,
+            darkPreview = darkPreview
         )
         return bmp
     }
@@ -433,13 +460,15 @@ object PdfGen {
         allStudents: List<Student> = listOf(s),
         showClassHighest: Boolean = false,
         showSummaryTable: Boolean = false,
-        summaryColumns: List<ReportSummaryColumn> = ReportSummaryColumn.DEFAULT_SELECTED
+        summaryColumns: List<ReportSummaryColumn> = ReportSummaryColumn.DEFAULT_SELECTED,
+        darkPreview: Boolean = false
     ): Bitmap {
+        val pal = DocPreviewTheme.palette(darkPreview)
         val bmp = Bitmap.createBitmap((W * scale).toInt(), (H * scale).toInt(), Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
-        c.drawColor(Color.WHITE)
+        c.drawColor(pal.paperBg)
         c.scale(scale, scale)
-        marks(ctx, c, s, st, showFoldGuide, allStudents, showClassHighest, showSummaryTable, summaryColumns)
+        marks(ctx, c, s, st, showFoldGuide, allStudents, showClassHighest, showSummaryTable, summaryColumns, darkPreview = darkPreview)
         return bmp
     }
 
@@ -458,7 +487,8 @@ object PdfGen {
         showHeadmasterSignature: Boolean = false,
         showClassTeacherSignature: Boolean = false,
         headmasterSignatureBitmap: Bitmap? = if (showHeadmasterSignature) AdmitCardLocalStore.loadSignatureBitmap(ctx) else null,
-        classTeacherSignatureBitmap: Bitmap? = if (showClassTeacherSignature) SignatureHubStore.loadClassTeacherSignatureBitmap(ctx, s.cls) else null
+        classTeacherSignatureBitmap: Bitmap? = if (showClassTeacherSignature) SignatureHubStore.loadClassTeacherSignatureBitmap(ctx, s.cls) else null,
+        darkPreview: Boolean = false
     ): Bitmap {
         val baseX = when (pageKey) {
             "p1", "p3" -> FOLD_X
@@ -473,9 +503,10 @@ object PdfGen {
         val effScale = (scale * clampRatio).coerceAtLeast(1f)
         val bmpW = (baseW * effScale).toInt().coerceAtLeast(1)
         val bmpH = (H * effScale).toInt().coerceAtLeast(1)
+        val pal = DocPreviewTheme.palette(darkPreview)
         val bmp = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
-        c.drawColor(Color.WHITE)
+        c.drawColor(pal.paperBg)
         c.scale(effScale, effScale)
         c.translate(-baseX, 0f)
         c.clipRect(baseX, 0f, baseX + baseW, H.toFloat())
@@ -490,10 +521,11 @@ object PdfGen {
                 showHeadmasterSignature = showHeadmasterSignature,
                 showClassTeacherSignature = showClassTeacherSignature,
                 headmasterSignatureBitmap = headmasterSignatureBitmap,
-                classTeacherSignatureBitmap = classTeacherSignatureBitmap
+                classTeacherSignatureBitmap = classTeacherSignatureBitmap,
+                darkPreview = darkPreview
             )
         } else {
-            marks(ctx, c, s, st, showFoldGuide, allStudents, showClassHighest, showSummaryTable, summaryColumns)
+            marks(ctx, c, s, st, showFoldGuide, allStudents, showClassHighest, showSummaryTable, summaryColumns, darkPreview = darkPreview)
         }
         return bmp
     }
@@ -517,7 +549,8 @@ object PdfGen {
         showHeadmasterSignature: Boolean = false,
         showClassTeacherSignature: Boolean = false,
         headmasterSignatureBitmap: Bitmap? = if (showHeadmasterSignature) AdmitCardLocalStore.loadSignatureBitmap(ctx) else null,
-        classTeacherSignatureBitmap: Bitmap? = if (showClassTeacherSignature) SignatureHubStore.loadClassTeacherSignatureBitmap(ctx, s.cls) else null
+        classTeacherSignatureBitmap: Bitmap? = if (showClassTeacherSignature) SignatureHubStore.loadClassTeacherSignatureBitmap(ctx, s.cls) else null,
+        darkPreview: Boolean = false
     ): Bitmap? {
         val u0 = srcLeftNorm.coerceIn(0f, 1f)
         val v0 = srcTopNorm.coerceIn(0f, 1f)
@@ -546,9 +579,10 @@ object PdfGen {
 
         val bmpW = (srcW * effScale).toInt().coerceAtLeast(1)
         val bmpH = (srcH * effScale).toInt().coerceAtLeast(1)
+        val pal = DocPreviewTheme.palette(darkPreview)
         val bmp = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
-        c.drawColor(Color.WHITE)
+        c.drawColor(pal.paperBg)
         c.scale(effScale, effScale)
         c.translate(-srcX, -srcY)
         c.clipRect(baseX, 0f, baseX + baseW, H.toFloat())
@@ -563,10 +597,11 @@ object PdfGen {
                 showHeadmasterSignature = showHeadmasterSignature,
                 showClassTeacherSignature = showClassTeacherSignature,
                 headmasterSignatureBitmap = headmasterSignatureBitmap,
-                classTeacherSignatureBitmap = classTeacherSignatureBitmap
+                classTeacherSignatureBitmap = classTeacherSignatureBitmap,
+                darkPreview = darkPreview
             )
         } else {
-            marks(ctx, c, s, st, showFoldGuide, allStudents, showClassHighest, showSummaryTable, summaryColumns)
+            marks(ctx, c, s, st, showFoldGuide, allStudents, showClassHighest, showSummaryTable, summaryColumns, darkPreview = darkPreview)
         }
         return bmp
     }
@@ -598,6 +633,7 @@ object PdfGen {
                     null
                 }
                 val p1 = doc.startPage(PdfDocument.PageInfo.Builder(W, H, n++).create())
+                p1.canvas.drawColor(Color.WHITE)
                 cover(
                     ctx = ctx,
                     c = p1.canvas,
@@ -608,11 +644,13 @@ object PdfGen {
                     showHeadmasterSignature = showHeadmasterSignature,
                     showClassTeacherSignature = showClassTeacherSignature,
                     headmasterSignatureBitmap = hmBmp,
-                    classTeacherSignatureBitmap = ctBmp
+                    classTeacherSignatureBitmap = ctBmp,
+                    darkPreview = false
                 )
                 doc.finishPage(p1)
 
                 val p2 = doc.startPage(PdfDocument.PageInfo.Builder(W, H, n++).create())
+                p2.canvas.drawColor(Color.WHITE)
                 marks(
                     ctx,
                     p2.canvas,
@@ -622,7 +660,8 @@ object PdfGen {
                     allStudents = allStudents,
                     showClassHighest = showClassHighest,
                     showSummaryTable = showSummaryTable,
-                    summaryColumns = summaryColumns
+                    summaryColumns = summaryColumns,
+                    darkPreview = false
                 )
                 doc.finishPage(p2)
             }
@@ -716,11 +755,14 @@ object PdfGen {
         showHeadmasterSignature: Boolean = false,
         showClassTeacherSignature: Boolean = false,
         headmasterSignatureBitmap: Bitmap? = null,
-        classTeacherSignatureBitmap: Bitmap? = null
+        classTeacherSignatureBitmap: Bitmap? = null,
+        darkPreview: Boolean = false
     ) {
+        val style = bookletStyle(darkPreview)
+        val pal = style.pal
         val f = st.pdfFont
         val fe = st.pdfEnglishFont
-        drawPanelFrames(c, showFoldGuide)
+        drawPanelFrames(c, showFoldGuide, style)
 
         // ---- বাম অর্ধেক (x: 18..409): ব্যাক কভার ----
         val bx0 = 32f
@@ -734,17 +776,17 @@ object PdfGen {
         )
         var x = bx0
         bHd.forEachIndexed { i, h ->
-            cell(ctx, c, h, x, 36f, bCw[i], 30f, 8f, true, true, f, fe)
+            cell(ctx, c, h, x, 36f, bCw[i], 30f, 8f, true, true, f, fe, style)
             x += bCw[i]
         }
         val tl = listOf("১ম\nপ্রান্তিক", "২য়\nপ্রান্তিক", "৩য়\nপ্রান্তিক")
         for (t in 1..3) {
             val y = 66f + (t - 1) * 66f
             x = bx0
-            cell(ctx, c, tl[t - 1], x, y, bCw[0], 66f, 8f, true, false, f, fe); x += bCw[0]
-            box(ctx, c, TeacherRemarkEngine.resolveTermRemark(s, t, st), x, y, bCw[1], 66f, 7.5f, f, fe); x += bCw[1]
+            cell(ctx, c, tl[t - 1], x, y, bCw[0], 66f, 8f, true, false, f, fe, style); x += bCw[0]
+            box(ctx, c, TeacherRemarkEngine.resolveTermRemark(s, t, st), x, y, bCw[1], 66f, 7.5f, f, fe, style); x += bCw[1]
             for (i in 2..4) {
-                cell(ctx, c, "", x, y, bCw[i], 66f, 9f, false, false, f, fe)
+                cell(ctx, c, "", x, y, bCw[i], 66f, 9f, false, false, f, fe, style)
                 val sigBmp = when {
                     i == 2 && s.hasTerm(t) && showClassTeacherSignature -> classTeacherSignatureBitmap
                     i == 3 && s.hasTerm(t) && showHeadmasterSignature -> headmasterSignatureBitmap
@@ -770,7 +812,10 @@ object PdfGen {
                         cxCell + drawW / 2f,
                         cyCell + drawH / 2f
                     )
-                    c.drawBitmap(sigBmp, null, dst, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+                    val sigPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+                        colorFilter = DocPreviewTheme.resolveLineArtFilter(style.darkPreview)
+                    }
+                    c.drawBitmap(sigBmp, null, dst, sigPaint)
                 }
                 x += bCw[i]
             }
@@ -781,7 +826,7 @@ object PdfGen {
         val gx = bx0 + (363f - 296f) / 2f
         x = gx
         listOf("প্রাপ্ত নম্বর", "গ্রেড", "শিখন অর্জন").forEachIndexed { i, h ->
-            cell(ctx, c, h, x, gy, gw[i], 22f, 9f, true, true, f, fe)
+            cell(ctx, c, h, x, gy, gw[i], 22f, 9f, true, true, f, fe, style)
             x += gw[i]
         }
         val scale = listOf(
@@ -793,16 +838,16 @@ object PdfGen {
         scale.forEachIndexed { r, (a, g, d) ->
             x = gx
             val y = gy + 22f + r * 23f
-            drawCellRow(ctx, c, a, g, d, x, y, gw, f, fe)
+            drawCellRow(ctx, c, a, g, d, x, y, gw, f, fe, style)
         }
 
         val tn = st.teachers[s.cls] ?: ""
         val tm = st.teacherMobiles[s.cls] ?: ""
-        dottedField(ctx, c, "শ্রেণি শিক্ষকের নাম:", tn, 32f, 438f, 240f, 9.5f, f, fe)
-        dottedField(ctx, c, "মোবাইল নম্বর:", bn(tm), 246f, 438f, 395f, 9.5f, f, fe)
+        dottedField(ctx, c, "শ্রেণি শিক্ষকের নাম:", tn, 32f, 438f, 240f, 9.5f, f, fe, style)
+        dottedField(ctx, c, "মোবাইল নম্বর:", bn(tm), 246f, 438f, 395f, 9.5f, f, fe, style)
 
         val backCx = 18f + 391f / 2f
-        c.drawLine(48f, 468f, 379f, 468f, stroke)
+        c.drawLine(48f, 468f, 379f, 468f, style.stroke)
 
         val effectiveUpazila = s.upazila.ifBlank { DEFAULT_UPAZILA }
         val effectiveDistrict = s.district.ifBlank { DEFAULT_DISTRICT }
@@ -810,9 +855,9 @@ object PdfGen {
         val fallbackAddr = listOf(effectiveUpazila, effectiveDistrict).filter { it.isNotBlank() }.joinToString(", ")
         val schoolAddr = st.schoolAddress.ifBlank { fallbackAddr }
 
-        center(ctx, c, schoolName, backCx, 496f, 12.5f, true, 350f, f, 0xFF0F172A.toInt(), fe)
+        center(ctx, c, schoolName, backCx, 496f, 12.5f, true, 350f, f, pal.inkPrimary, fe)
         if (schoolAddr.isNotBlank()) {
-            center(ctx, c, schoolAddr, backCx, 518f, 10f, false, 350f, f, 0xFF0F172A.toInt(), fe)
+            center(ctx, c, schoolAddr, backCx, 518f, 10f, false, 350f, f, pal.inkPrimary, fe)
         }
 
         // ---- ডান অর্ধেক (x: 433..824): ফ্রন্ট কভার ----
@@ -822,23 +867,23 @@ object PdfGen {
         val pillX = frontCx - pillW / 2f
         val pillY = 46f
         val pillOuter = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xFF0F172A.toInt()
-            style = Paint.Style.STROKE
+            color = pal.borderStrong
+            setStyle(Paint.Style.STROKE)
             strokeWidth = 1.6f
         }
         val pillInner = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xFF0F172A.toInt()
-            style = Paint.Style.STROKE
+            color = pal.borderStrong
+            setStyle(Paint.Style.STROKE)
             strokeWidth = 0.6f
         }
         c.drawRoundRect(RectF(pillX, pillY, pillX + pillW, pillY + pillH), 22f, 22f, pillOuter)
         c.drawRoundRect(RectF(pillX + 3f, pillY + 3f, pillX + pillW - 3f, pillY + pillH - 3f), 19f, 19f, pillInner)
-        center(ctx, c, "শিখন অগ্রগতি প্রতিবেদন", frontCx, 75f, 20f, true, 290f, f, 0xFF0F172A.toInt(), fe)
+        center(ctx, c, "শিখন অগ্রগতি প্রতিবেদন", frontCx, 75f, 20f, true, 290f, f, pal.inkPrimary, fe)
 
-        drawDpeLogo(ctx, c, frontCx, 102f, 104f, st.dpeLogo, f, fe)
+        drawDpeLogo(ctx, c, frontCx, 102f, 104f, st.dpeLogo, f, fe, style)
 
         val schoolTitle = st.school.ifBlank { "বিদ্যালয়ের নাম" }
-        val schoolPaint = dualPaint(ctx, 16.5f, true, f, fe, 0xFF0F172A.toInt())
+        val schoolPaint = dualPaint(ctx, 16.5f, true, f, fe, pal.inkPrimary)
         while (measureMixedText(schoolTitle, schoolPaint) > 354f && schoolPaint.textSize > 13.5f) {
             schoolPaint.textSize -= 0.4f
         }
@@ -859,7 +904,7 @@ object PdfGen {
         val coverAddress = st.schoolAddress.trim()
         if (showCoverAddress && coverAddress.isNotBlank()) {
             val addrSize = (renderedSchoolSize - 2f).coerceAtLeast(10f)
-            val addrPaint = dualPaint(ctx, addrSize, false, f, fe, 0xFF1E293B.toInt())
+            val addrPaint = dualPaint(ctx, addrSize, false, f, fe, pal.inkSecondary)
             val addrLines = wrapMixed(coverAddress, addrPaint, 348f).take(2)
             var addrY = headerBottomY + addrSize + 6f
             val addrLh = addrSize * 1.22f
@@ -872,25 +917,25 @@ object PdfGen {
 
         val formY0 = max(326f, headerBottomY + 40f)
         val formDy = 33f
-        dottedField(ctx, c, "শিক্ষার্থীর নাম:", s.name, 456f, formY0, 801f, 10.5f, f, fe)
+        dottedField(ctx, c, "শিক্ষার্থীর নাম:", s.name, 456f, formY0, 801f, 10.5f, f, fe, style)
 
-        dottedField(ctx, c, "শ্রেণি:", classNameBn(s.cls, st), 456f, formY0 + formDy, 574f, 10.5f, f, fe)
-        dottedField(ctx, c, "রোল/আইডি:", bn(s.roll.toString()), 582f, formY0 + formDy, 690f, 10.5f, f, fe)
-        dottedField(ctx, c, "শিক্ষাবর্ষ:", bn(st.year), 698f, formY0 + formDy, 801f, 10.5f, f, fe)
+        dottedField(ctx, c, "শ্রেণি:", classNameBn(s.cls, st), 456f, formY0 + formDy, 574f, 10.5f, f, fe, style)
+        dottedField(ctx, c, "রোল/আইডি:", bn(s.roll.toString()), 582f, formY0 + formDy, 690f, 10.5f, f, fe, style)
+        dottedField(ctx, c, "শিক্ষাবর্ষ:", bn(st.year), 698f, formY0 + formDy, 801f, 10.5f, f, fe, style)
 
         val unionText = s.union.trim()
         if (unionText.isNotBlank()) {
-            dottedField(ctx, c, "গ্রাম:", s.village, 456f, formY0 + formDy * 2, 622f, 10.5f, f, fe)
-            dottedField(ctx, c, "ইউনিয়ন:", unionText, 632f, formY0 + formDy * 2, 801f, 10.5f, f, fe)
+            dottedField(ctx, c, "গ্রাম:", s.village, 456f, formY0 + formDy * 2, 622f, 10.5f, f, fe, style)
+            dottedField(ctx, c, "ইউনিয়ন:", unionText, 632f, formY0 + formDy * 2, 801f, 10.5f, f, fe, style)
         } else {
-            dottedField(ctx, c, "গ্রাম:", s.village, 456f, formY0 + formDy * 2, 801f, 10.5f, f, fe)
+            dottedField(ctx, c, "গ্রাম:", s.village, 456f, formY0 + formDy * 2, 801f, 10.5f, f, fe, style)
         }
 
-        dottedField(ctx, c, "উপজেলা/থানা:", effectiveUpazila, 456f, formY0 + formDy * 3, 636f, 10.5f, f, fe)
-        dottedField(ctx, c, "জেলা:", effectiveDistrict, 646f, formY0 + formDy * 3, 801f, 10.5f, f, fe)
+        dottedField(ctx, c, "উপজেলা/থানা:", effectiveUpazila, 456f, formY0 + formDy * 3, 636f, 10.5f, f, fe, style)
+        dottedField(ctx, c, "জেলা:", effectiveDistrict, 646f, formY0 + formDy * 3, 801f, 10.5f, f, fe, style)
 
-        dottedField(ctx, c, "অভিভাবকের নাম:", s.guardian, 456f, formY0 + formDy * 4, 656f, 10.5f, f, fe)
-        dottedField(ctx, c, "মোবাইল:", bn(s.mobile), 664f, formY0 + formDy * 4, 801f, 10.5f, f, fe)
+        dottedField(ctx, c, "অভিভাবকের নাম:", s.guardian, 456f, formY0 + formDy * 4, 656f, 10.5f, f, fe, style)
+        dottedField(ctx, c, "মোবাইল:", bn(s.mobile), 664f, formY0 + formDy * 4, 801f, 10.5f, f, fe, style)
     }
 
     private fun drawCellRow(
@@ -903,11 +948,12 @@ object PdfGen {
         y: Float,
         gw: FloatArray,
         f: String,
-        fe: String
+        fe: String,
+        style: BookletDrawStyle
     ) {
-        cell(ctx, c, a, x, y, gw[0], 23f, 9f, false, false, f, fe)
-        cell(ctx, c, g, x + gw[0], y, gw[1], 23f, 10f, true, false, f, fe)
-        cell(ctx, c, d, x + gw[0] + gw[1], y, gw[2], 23f, 9f, false, false, f, fe)
+        cell(ctx, c, a, x, y, gw[0], 23f, 9f, false, false, f, fe, style)
+        cell(ctx, c, g, x + gw[0], y, gw[1], 23f, 10f, true, false, f, fe, style)
+        cell(ctx, c, d, x + gw[0] + gw[1], y, gw[2], 23f, 9f, false, false, f, fe, style)
     }
 
     // ================= পাতা-২: ভেতরের পাশ (বাম = ১ম+২য় ও গুণাবলি, ডান = ৩য়+চূড়ান্ত ও উপস্থিতি) =================
@@ -920,11 +966,14 @@ object PdfGen {
         allStudents: List<Student>,
         showClassHighest: Boolean,
         showSummaryTable: Boolean,
-        summaryColumns: List<ReportSummaryColumn>
+        summaryColumns: List<ReportSummaryColumn>,
+        darkPreview: Boolean = false
     ) {
+        val style = bookletStyle(darkPreview)
+        val pal = style.pal
         val f = st.pdfFont
         val fe = st.pdfEnglishFont
-        drawPanelFrames(c, showFoldGuide)
+        drawPanelFrames(c, showFoldGuide, style)
 
         val rules = st.resultRules
         val precision = rules.markDecimalPrecision
@@ -938,18 +987,18 @@ object PdfGen {
         val evalSubs = ResultRulesEngine.evaluatedSubjectsFor(s, rules, st)
         val anyData = eval.hasAnyData
         val totMax = evalSubs.sumOf { it.max }
-        val failColor = 0xFFDC2626.toInt()
-        val normalColor = 0xFF0F172A.toInt()
+        val failColor = pal.failText
+        val normalColor = pal.inkPrimary
 
         // উভয় ভেতরের পাতার শীর্ষে সংক্ষিপ্ত পরিচিতি (মাঝ বরাবর)
         val page2Cx = 18f + 391f / 2f
         val page3Cx = 433f + 391f / 2f
         val page2NameText = "শিক্ষার্থীর নাম: ${s.name}"
-        center(ctx, c, page2NameText, page2Cx, 38f, 8.8f, true, 368f, f, 0xFF334155.toInt(), fe)
+        center(ctx, c, page2NameText, page2Cx, 38f, 8.8f, true, 368f, f, pal.inkSecondary, fe)
 
         val specialSuffix = if (s.isSpecialNeeds && rules.specialNeedsRuleEnabled) "   ·   বিশেষ (৩৩%)" else ""
         val page3InfoText = "শ্রেণি: ${classNameBn(s.cls, st)}   ·   রোল/আইডি: ${bn(s.roll.toString())}$specialSuffix"
-        center(ctx, c, page3InfoText, page3Cx, 38f, 8.8f, true, 368f, f, 0xFF334155.toInt(), fe)
+        center(ctx, c, page3InfoText, page3Cx, 38f, 8.8f, true, 368f, f, pal.inkSecondary, fe)
 
         // ---- বাম ভেতরের অর্ধেক (x: 28..399) ----
         val lx = 28f
@@ -962,21 +1011,21 @@ object PdfGen {
         val rh = if (subs.size <= 7) 31f else 27.5f
         val targetBottom = 561f
 
-        cell(ctx, c, "বিষয় (পূর্ণমান)", lx, ty0, sw, hdrH, 8.5f, true, true, f, fe)
-        cell(ctx, c, "১ম প্রান্তিক", lx + sw, ty0, 3 * lcw, hdr1H, 8.5f, true, true, f, fe)
-        cell(ctx, c, "২য় প্রান্তিক", lx + sw + 3 * lcw, ty0, 3 * lcw, hdr1H, 8.5f, true, true, f, fe)
+        cell(ctx, c, "বিষয় (পূর্ণমান)", lx, ty0, sw, hdrH, 8.5f, true, true, f, fe, style)
+        cell(ctx, c, "১ম প্রান্তিক", lx + sw, ty0, 3 * lcw, hdr1H, 8.5f, true, true, f, fe, style)
+        cell(ctx, c, "২য় প্রান্তিক", lx + sw + 3 * lcw, ty0, 3 * lcw, hdr1H, 8.5f, true, true, f, fe, style)
 
         val termSubHdr = listOf("ধারাবাহিক\nনম্বর", "সামষ্টিক\nনম্বর", "মোট\nনম্বর")
         for (t in 0..1) {
             for (i in 0..2) {
-                cell(ctx, c, termSubHdr[i], lx + sw + (t * 3 + i) * lcw, ty0 + hdr1H, lcw, hdr2H, 7f, true, true, f, fe)
+                cell(ctx, c, termSubHdr[i], lx + sw + (t * 3 + i) * lcw, ty0 + hdr1H, lcw, hdr2H, 7f, true, true, f, fe, style)
             }
         }
 
         val rowsStartY = ty0 + hdrH
         subs.forEachIndexed { i, sub ->
             val ry = rowsStartY + i * rh
-            cell(ctx, c, "${sub.bn} (${bn(sub.max.toString())})", lx, ry, sw, rh, 8f, false, false, f, fe)
+            cell(ctx, c, "${sub.bn} (${bn(sub.max.toString())})", lx, ry, sw, rh, 8f, false, false, f, fe, style)
             val showAbsAsFail = ResultRulesEngine.shouldShowAbsentAsFail(s.cls, sub.key, rules, st)
             for (t in 1..2) {
                 val has = s.hasSub(sub, t)
@@ -990,8 +1039,8 @@ object PdfGen {
                 val rawTotTxt = if (subAbs) "A" else if (has) fmt(s.total(sub, t, precision), precision) else ""
                 val totTxt = if (has) ResultRulesEngine.formatTermTotalCell(rawTotTxt, subFailed, rules) else ""
 
-                cell(ctx, c, contTxt, b, ry, lcw, rh, 8f, contAbs && showAbsAsFail, false, f, fe, if (contAbs && showAbsAsFail) failColor else normalColor)
-                cell(ctx, c, wrTxt, b + lcw, ry, lcw, rh, 8f, wrAbs && showAbsAsFail, false, f, fe, if (wrAbs && showAbsAsFail) failColor else normalColor)
+                cell(ctx, c, contTxt, b, ry, lcw, rh, 8f, contAbs && showAbsAsFail, false, f, fe, style, if (contAbs && showAbsAsFail) failColor else normalColor)
+                cell(ctx, c, wrTxt, b + lcw, ry, lcw, rh, 8f, wrAbs && showAbsAsFail, false, f, fe, style, if (wrAbs && showAbsAsFail) failColor else normalColor)
                 cell(
                     ctx,
                     c,
@@ -1005,6 +1054,7 @@ object PdfGen {
                     false,
                     f,
                     fe,
+                    style,
                     if ((subFailed && rules.showFailIndicator) || (subAbs && showAbsAsFail)) failColor else normalColor
                 )
             }
@@ -1013,12 +1063,12 @@ object PdfGen {
         // বাম মোট সারি
         val ty = rowsStartY + subs.size * rh
         val totalH = 27f
-        cell(ctx, c, "সর্বমোট নম্বর (${bn(totMax.toString())})", lx, ty, sw, totalH, 8f, true, true, f, fe)
+        cell(ctx, c, "সর্বমোট নম্বর (${bn(totMax.toString())})", lx, ty, sw, totalH, 8f, true, true, f, fe, style)
         for (t in 1..2) {
             val b = lx + sw + (t - 1) * 3 * lcw
             val has = ResultRulesEngine.hasEvaluatedTerm(s, t, rules, st)
             val label = if (t == 1) "১ম প্রান্তিকে মোট" else "২য় প্রান্তিকে মোট"
-            cell(ctx, c, label, b, ty, 2 * lcw, totalH, 7.5f, true, true, f, fe)
+            cell(ctx, c, label, b, ty, 2 * lcw, totalH, 7.5f, true, true, f, fe, style)
             cell(
                 ctx,
                 c,
@@ -1031,7 +1081,8 @@ object PdfGen {
                 true,
                 true,
                 f,
-                fe
+                fe,
+                style
             )
         }
 
@@ -1044,7 +1095,7 @@ object PdfGen {
         val sectionGap = minOf(baseSectionGap, maxLeftGap)
         val noteBandH = (sectionGap - 7f).coerceIn(14f, 19f)
         if (coreNote != null) {
-            drawCoreNoteStrip(ctx, c, coreNote, lx, marksBottom + 3f, 371f, noteBandH, f, fe)
+            drawCoreNoteStrip(ctx, c, coreNote, lx, marksBottom + 3f, 371f, noteBandH, f, fe, style)
         }
         val by = marksBottom + sectionGap
         val qw = floatArrayOf(50f, 189f, 44f, 44f, 44f)
@@ -1058,24 +1109,24 @@ object PdfGen {
         val qRowH = ((targetBottom - qRowsY) / 3f).coerceAtLeast(42f)
 
         // ১. উপরের নির্দেশনামূলক ছক (আলাদা ছক)
-        cell(ctx, c, "ব্যক্তিগত ও সামাজিক গুণাবলি", lx, by, 177f, qLegendH, 8f, true, true, f, fe)
-        cell(ctx, c, "অবস্থান", lx + 177f, by, 62f, qLegendH, 8f, true, true, f, fe)
+        cell(ctx, c, "ব্যক্তিগত ও সামাজিক গুণাবলি", lx, by, 177f, qLegendH, 8f, true, true, f, fe, style)
+        cell(ctx, c, "অবস্থান", lx + 177f, by, 62f, qLegendH, 8f, true, true, f, fe, style)
         val kkgLabels = listOf("উত্তম", "সন্তোষজনক", "উন্নতি প্রয়োজন")
         val kkgCodes = listOf("ক", "খ", "গ")
         val kkgSizes = floatArrayOf(7.5f, 7.0f, 6.8f)
         for (i in 0..2) {
             val cx = lx + 239f + i * qw[2 + i]
-            cell(ctx, c, kkgLabels[i], cx, by, qw[2 + i], qTop1H, kkgSizes[i], true, true, f, fe)
-            cell(ctx, c, kkgCodes[i], cx, by + qTop1H, qw[2 + i], qTop2H, 8f, true, true, f, fe)
+            cell(ctx, c, kkgLabels[i], cx, by, qw[2 + i], qTop1H, kkgSizes[i], true, true, f, fe, style)
+            cell(ctx, c, kkgCodes[i], cx, by + qTop1H, qw[2 + i], qTop2H, 8f, true, true, f, fe, style)
         }
 
         // ২. মূল গুণাবলি ছক (মাঝখানে 12pt ফাঁকা জায়গা রেখে)
-        cell(ctx, c, "গুণাবলি", lx, qMainY, qw[0], qMainHdrH, 8.5f, true, true, f, fe)
-        cell(ctx, c, "বর্ণনা", lx + qw[0], qMainY, qw[1], qMainHdrH, 8.5f, true, true, f, fe)
+        cell(ctx, c, "গুণাবলি", lx, qMainY, qw[0], qMainHdrH, 8.5f, true, true, f, fe, style)
+        cell(ctx, c, "বর্ণনা", lx + qw[0], qMainY, qw[1], qMainHdrH, 8.5f, true, true, f, fe, style)
         val termShort = listOf("১ম প্রান্তিক", "২য় প্রান্তিক", "৩য় প্রান্তিক")
         for (i in 0..2) {
             val cx = lx + qw[0] + qw[1] + i * qw[2 + i]
-            cell(ctx, c, termShort[i], cx, qMainY, qw[2 + i], qMainHdrH, 7.4f, true, true, f, fe)
+            cell(ctx, c, termShort[i], cx, qMainY, qw[2 + i], qMainHdrH, 7.4f, true, true, f, fe, style)
         }
 
         val traits = listOf(
@@ -1086,10 +1137,10 @@ object PdfGen {
         traits.forEachIndexed { r, (lab, k, d) ->
             val yy = qRowsY + r * qRowH
             var cx = lx
-            cell(ctx, c, lab, cx, yy, qw[0], qRowH, 9f, true, false, f, fe); cx += qw[0]
-            box(ctx, c, d, cx, yy, qw[1], qRowH, 9.2f, f, fe); cx += qw[1]
+            cell(ctx, c, lab, cx, yy, qw[0], qRowH, 9f, true, false, f, fe, style); cx += qw[0]
+            box(ctx, c, d, cx, yy, qw[1], qRowH, 9.2f, f, fe, style); cx += qw[1]
             for (t in 1..3) {
-                cell(ctx, c, s.x["${k}_$t"] ?: "", cx, yy, qw[1 + t], qRowH, 10.5f, true, false, f, fe)
+                cell(ctx, c, s.x["${k}_$t"] ?: "", cx, yy, qw[1 + t], qRowH, 10.5f, true, false, f, fe, style)
                 cx += qw[1 + t]
             }
         }
@@ -1102,13 +1153,13 @@ object PdfGen {
         if (!showClassHighest) {
             val rcw = rW / 6f
 
-            cell(ctx, c, "৩য় প্রান্তিক", rx, ty0, 3 * rcw, hdr1H, 8.5f, true, true, f, fe)
-            cell(ctx, c, "চূড়ান্ত ফলাফল", rx + 3 * rcw, ty0, 3 * rcw, hdr1H, 8.5f, true, true, f, fe)
+            cell(ctx, c, "৩য় প্রান্তিক", rx, ty0, 3 * rcw, hdr1H, 8.5f, true, true, f, fe, style)
+            cell(ctx, c, "চূড়ান্ত ফলাফল", rx + 3 * rcw, ty0, 3 * rcw, hdr1H, 8.5f, true, true, f, fe, style)
 
             val finalSubHdr = listOf("প্রান্তিকের\nগড় নম্বর", "বিষয়\nগ্রেড", "সমন্বিত\nগ্রেড")
             for (i in 0..2) {
-                cell(ctx, c, termSubHdr[i], rx + i * rcw, ty0 + hdr1H, rcw, hdr2H, 7f, true, true, f, fe)
-                cell(ctx, c, finalSubHdr[i], rx + (3 + i) * rcw, ty0 + hdr1H, rcw, hdr2H, 7f, true, true, f, fe)
+                cell(ctx, c, termSubHdr[i], rx + i * rcw, ty0 + hdr1H, rcw, hdr2H, 7f, true, true, f, fe, style)
+                cell(ctx, c, finalSubHdr[i], rx + (3 + i) * rcw, ty0 + hdr1H, rcw, hdr2H, 7f, true, true, f, fe, style)
             }
 
             subs.forEachIndexed { i, sub ->
@@ -1124,8 +1175,8 @@ object PdfGen {
                 val rawTot3 = if (subAbs3) "A" else if (has3) fmt(s.total(sub, 3, precision), precision) else ""
                 val tot3 = if (has3) ResultRulesEngine.formatTermTotalCell(rawTot3, subFailed3, rules) else ""
 
-                cell(ctx, c, cont3, rx, ry, rcw, rh, 8f, contAbs3 && showAbsAsFail, false, f, fe, if (contAbs3 && showAbsAsFail) failColor else normalColor)
-                cell(ctx, c, wr3, rx + rcw, ry, rcw, rh, 8f, wrAbs3 && showAbsAsFail, false, f, fe, if (wrAbs3 && showAbsAsFail) failColor else normalColor)
+                cell(ctx, c, cont3, rx, ry, rcw, rh, 8f, contAbs3 && showAbsAsFail, false, f, fe, style, if (contAbs3 && showAbsAsFail) failColor else normalColor)
+                cell(ctx, c, wr3, rx + rcw, ry, rcw, rh, 8f, wrAbs3 && showAbsAsFail, false, f, fe, style, if (wrAbs3 && showAbsAsFail) failColor else normalColor)
                 cell(
                     ctx,
                     c,
@@ -1139,12 +1190,13 @@ object PdfGen {
                     false,
                     f,
                     fe,
+                    style,
                     if ((subFailed3 && rules.showFailIndicator) || (subAbs3 && showAbsAsFail)) failColor else normalColor
                 )
 
                 val a = ResultRulesEngine.subjectAvg(s, sub, activeTerms, precision)
-                cell(ctx, c, if (anyData) fmt(a, precision) else "", rx + 3 * rcw, ry, rcw, rh, 8.5f, true, false, f, fe)
-                cell(ctx, c, if (anyData) gradeOf(a / sub.max * 100) else "", rx + 4 * rcw, ry, rcw, rh, 9.5f, true, false, f, fe)
+                cell(ctx, c, if (anyData) fmt(a, precision) else "", rx + 3 * rcw, ry, rcw, rh, 8.5f, true, false, f, fe, style)
+                cell(ctx, c, if (anyData) gradeOf(a / sub.max * 100) else "", rx + 4 * rcw, ry, rcw, rh, 9.5f, true, false, f, fe, style)
             }
 
             cell(
@@ -1159,11 +1211,12 @@ object PdfGen {
                 true,
                 false,
                 f,
-                fe
+                fe,
+                style
             )
 
             val has3Term = ResultRulesEngine.hasEvaluatedTerm(s, 3, rules, st)
-            cell(ctx, c, "৩য় প্রান্তিকে মোট", rx, ty, 2 * rcw, totalH, 7.5f, true, true, f, fe)
+            cell(ctx, c, "৩য় প্রান্তিকে মোট", rx, ty, 2 * rcw, totalH, 7.5f, true, true, f, fe, style)
             cell(
                 ctx,
                 c,
@@ -1176,9 +1229,10 @@ object PdfGen {
                 true,
                 true,
                 f,
-                fe
+                fe,
+                style
             )
-            cell(ctx, c, "প্রান্তিকের গড় মোট", rx + 3 * rcw, ty, rcw, totalH, 7f, true, true, f, fe)
+            cell(ctx, c, "প্রান্তিকের গড় মোট", rx + 3 * rcw, ty, rcw, totalH, 7f, true, true, f, fe, style)
             cell(
                 ctx,
                 c,
@@ -1191,9 +1245,10 @@ object PdfGen {
                 true,
                 true,
                 f,
-                fe
+                fe,
+                style
             )
-            cell(ctx, c, "", rx + 5 * rcw, ty, rcw, totalH, 8f, false, true, f, fe)
+            cell(ctx, c, "", rx + 5 * rcw, ty, rcw, totalH, 8f, false, true, f, fe, style)
         } else {
             // 7 columns: 3 for ৩য় প্রান্তিক (49x3 = 147) + 4 for চূড়ান্ত ফলাফল (54+60+52+58 = 224) = 371
             val rw = floatArrayOf(49f, 49f, 49f, 54f, 60f, 52f, 58f)
@@ -1207,11 +1262,11 @@ object PdfGen {
             val term3W = rw[0] + rw[1] + rw[2] // 147
             val finalW = rw[3] + rw[4] + rw[5] + rw[6] // 224
 
-            cell(ctx, c, "৩য় প্রান্তিক", rx, ty0, term3W, hdr1H, 8.5f, true, true, f, fe)
-            cell(ctx, c, "চূড়ান্ত ফলাফল", rxCols[3], ty0, finalW, hdr1H, 8.5f, true, true, f, fe)
+            cell(ctx, c, "৩য় প্রান্তিক", rx, ty0, term3W, hdr1H, 8.5f, true, true, f, fe, style)
+            cell(ctx, c, "চূড়ান্ত ফলাফল", rxCols[3], ty0, finalW, hdr1H, 8.5f, true, true, f, fe, style)
 
             for (i in 0..2) {
-                cell(ctx, c, termSubHdr[i], rxCols[i], ty0 + hdr1H, rw[i], hdr2H, 6.8f, true, true, f, fe)
+                cell(ctx, c, termSubHdr[i], rxCols[i], ty0 + hdr1H, rw[i], hdr2H, 6.8f, true, true, f, fe, style)
             }
             val finalSubHdr4 = listOf(
                 "প্রান্তিকের\nগড় নম্বর",
@@ -1232,7 +1287,8 @@ object PdfGen {
                     true,
                     true,
                     f,
-                    fe
+                    fe,
+                    style
                 )
             }
 
@@ -1259,8 +1315,8 @@ object PdfGen {
                 val rawTot3 = if (subAbs3) "A" else if (has3) fmt(s.total(sub, 3, precision), precision) else ""
                 val tot3 = if (has3) ResultRulesEngine.formatTermTotalCell(rawTot3, subFailed3, rules) else ""
 
-                cell(ctx, c, cont3, rxCols[0], ry, rw[0], rh, 7.8f, contAbs3 && showAbsAsFail, false, f, fe, if (contAbs3 && showAbsAsFail) failColor else normalColor)
-                cell(ctx, c, wr3, rxCols[1], ry, rw[1], rh, 7.8f, wrAbs3 && showAbsAsFail, false, f, fe, if (wrAbs3 && showAbsAsFail) failColor else normalColor)
+                cell(ctx, c, cont3, rxCols[0], ry, rw[0], rh, 7.8f, contAbs3 && showAbsAsFail, false, f, fe, style, if (contAbs3 && showAbsAsFail) failColor else normalColor)
+                cell(ctx, c, wr3, rxCols[1], ry, rw[1], rh, 7.8f, wrAbs3 && showAbsAsFail, false, f, fe, style, if (wrAbs3 && showAbsAsFail) failColor else normalColor)
                 cell(
                     ctx,
                     c,
@@ -1274,6 +1330,7 @@ object PdfGen {
                     false,
                     f,
                     fe,
+                    style,
                     if ((subFailed3 && rules.showFailIndicator) || (subAbs3 && showAbsAsFail)) failColor else normalColor
                 )
 
@@ -1282,9 +1339,9 @@ object PdfGen {
                     .filter { peer -> activeTerms.any { peer.hasSub(sub, it) } }
                     .maxOfOrNull { peer -> ResultRulesEngine.subjectAvg(peer, sub, activeTerms, precision) }
 
-                cell(ctx, c, if (anyData) fmt(a, precision) else "", rxCols[3], ry, rw[3], rh, 8.2f, true, false, f, fe)
-                cell(ctx, c, if (classMaxSub != null) fmt(classMaxSub, precision) else "", rxCols[4], ry, rw[4], rh, 8.2f, true, false, f, fe)
-                cell(ctx, c, if (anyData) gradeOf(a / sub.max * 100) else "", rxCols[5], ry, rw[5], rh, 9f, true, false, f, fe)
+                cell(ctx, c, if (anyData) fmt(a, precision) else "", rxCols[3], ry, rw[3], rh, 8.2f, true, false, f, fe, style)
+                cell(ctx, c, if (classMaxSub != null) fmt(classMaxSub, precision) else "", rxCols[4], ry, rw[4], rh, 8.2f, true, false, f, fe, style)
+                cell(ctx, c, if (anyData) gradeOf(a / sub.max * 100) else "", rxCols[5], ry, rw[5], rh, 9f, true, false, f, fe, style)
             }
 
             cell(
@@ -1299,11 +1356,12 @@ object PdfGen {
                 true,
                 false,
                 f,
-                fe
+                fe,
+                style
             )
 
             val has3Term = ResultRulesEngine.hasEvaluatedTerm(s, 3, rules, st)
-            cell(ctx, c, "৩য় প্রান্তিকে মোট", rxCols[0], ty, rw[0] + rw[1], totalH, 7.2f, true, true, f, fe)
+            cell(ctx, c, "৩য় প্রান্তিকে মোট", rxCols[0], ty, rw[0] + rw[1], totalH, 7.2f, true, true, f, fe, style)
             cell(
                 ctx,
                 c,
@@ -1316,7 +1374,8 @@ object PdfGen {
                 true,
                 true,
                 f,
-                fe
+                fe,
+                style
             )
             cell(
                 ctx,
@@ -1330,7 +1389,8 @@ object PdfGen {
                 true,
                 true,
                 f,
-                fe
+                fe,
+                style
             )
             cell(
                 ctx,
@@ -1344,14 +1404,15 @@ object PdfGen {
                 true,
                 true,
                 f,
-                fe
+                fe,
+                style
             )
-            cell(ctx, c, "", rxCols[5], ty, rw[5] + rw[6], totalH, 7f, false, true, f, fe)
+            cell(ctx, c, "", rxCols[5], ty, rw[5] + rw[6], totalH, 7f, false, true, f, fe, style)
         }
 
         // ---- নিচে ডানে: ঐচ্ছিক ফলাফল সারাংশ টেবিল + উপস্থিতি ----
         if (coreNote != null) {
-            drawCoreNoteStrip(ctx, c, coreNote, rx, marksBottom + 3f, rW, noteBandH, f, fe)
+            drawCoreNoteStrip(ctx, c, coreNote, rx, marksBottom + 3f, rW, noteBandH, f, fe, style)
         }
         val activeSummaryCols = if (showSummaryTable) summaryColumns.distinct() else emptyList()
         val aw = floatArrayOf(125f, 82f, 82f, 82f)
@@ -1411,8 +1472,8 @@ object PdfGen {
                 } else {
                     normalColor
                 }
-                cell(ctx, c, hdrLabel, sx, summaryY, colW, sumHdrH, hdrFontSize, true, true, f, fe)
-                cell(ctx, c, valueLabel, sx, summaryY + sumHdrH, colW, sumValH, valFontSize, true, false, f, fe, valColor)
+                cell(ctx, c, hdrLabel, sx, summaryY, colW, sumHdrH, hdrFontSize, true, true, f, fe, style)
+                cell(ctx, c, valueLabel, sx, summaryY + sumHdrH, colW, sumValH, valFontSize, true, false, f, fe, style, valColor)
                 sx += colW
             }
 
@@ -1429,10 +1490,10 @@ object PdfGen {
             attRowH = ((targetBottom - attRowsStartY) / 3f).coerceAtLeast(42f)
         }
 
-        cell(ctx, c, "উপস্থিতি", rx, attStartY, rW, attTopH, if (activeSummaryCols.isNotEmpty()) 9f else 9.5f, true, true, f, fe)
+        cell(ctx, c, "উপস্থিতি", rx, attStartY, rW, attTopH, if (activeSummaryCols.isNotEmpty()) 9f else 9.5f, true, true, f, fe, style)
         var ax = rx
         listOf("বিবরণ", "১ম প্রান্তিক", "২য় প্রান্তিক", "৩য় প্রান্তিক").forEachIndexed { i, h ->
-            cell(ctx, c, h, ax, attStartY + attTopH, aw[i], attSubH, if (activeSummaryCols.isNotEmpty()) 8f else 8.5f, true, true, f, fe)
+            cell(ctx, c, h, ax, attStartY + attTopH, aw[i], attSubH, if (activeSummaryCols.isNotEmpty()) 8f else 8.5f, true, true, f, fe, style)
             ax += aw[i]
         }
 
@@ -1440,7 +1501,7 @@ object PdfGen {
         attLabels.forEachIndexed { r, lab ->
             val yy = attRowsStartY + r * attRowH
             ax = rx
-            cell(ctx, c, lab, ax, yy, aw[0], attRowH, 8.5f, true, false, f, fe)
+            cell(ctx, c, lab, ax, yy, aw[0], attRowH, 8.5f, true, false, f, fe, style)
             ax += aw[0]
             for (t in 1..3) {
                 val d = s.x["DAYS_$t"]?.let { fromBn(it).toDoubleOrNull() }
@@ -1450,7 +1511,7 @@ object PdfGen {
                     1 -> p?.let { fmt(it, precision) } ?: ""
                     else -> if (d != null && p != null && d > 0) "${fmt(p / d * 100, precision)}%" else ""
                 }
-                cell(ctx, c, txt, ax, yy, aw[t], attRowH, 9.2f, r == 2, false, f, fe)
+                cell(ctx, c, txt, ax, yy, aw[t], attRowH, 9.2f, r == 2, false, f, fe, style)
                 ax += aw[t]
             }
         }
@@ -1465,23 +1526,25 @@ object PdfGen {
         w: Float,
         h: Float,
         fontId: String,
-        enFontId: String
+        enFontId: String,
+        style: BookletDrawStyle
     ) {
         if (text.isBlank()) return
+        val pal = style.pal
         val bgPaint = Paint().apply {
-            color = 0xFFF1F5F9.toInt()
-            style = Paint.Style.FILL
+            color = pal.subHeaderFill
+            setStyle(Paint.Style.FILL)
         }
         val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xFF94A3B8.toInt()
-            style = Paint.Style.STROKE
+            color = pal.borderMedium
+            setStyle(Paint.Style.STROKE)
             strokeWidth = 0.55f
         }
         val rect = RectF(l, top, l + w, top + h)
         c.drawRoundRect(rect, 3f, 3f, bgPaint)
         c.drawRoundRect(rect, 3f, 3f, borderPaint)
 
-        val dp = dualPaint(ctx, 7.0f, false, fontId, enFontId, 0xFF1E293B.toInt())
+        val dp = dualPaint(ctx, 7.0f, false, fontId, enFontId, pal.inkSecondary)
         val availW = (w - 8f).coerceAtLeast(24f)
         val availH = (h - 2.5f).coerceAtLeast(10f)
         var lines = wrapMixed(text, dp, availW)

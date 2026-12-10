@@ -634,6 +634,8 @@ class ResultMakerViewModel(
 
     private val _toolReturnSection = MutableStateFlow(NavSection.DASHBOARD)
     private val _settingsReturnSection = MutableStateFlow<NavSection?>(null)
+    private val _tabulationLaunchOverride = MutableStateFlow<TabulationLaunchOverride?>(null)
+    val tabulationLaunchOverride: StateFlow<TabulationLaunchOverride?> = _tabulationLaunchOverride.asStateFlow()
 
     private val _settingsFocusRequest = MutableStateFlow<SettingsFocusRequest?>(null)
     val settingsFocusRequest: StateFlow<SettingsFocusRequest?> = _settingsFocusRequest.asStateFlow()
@@ -1551,6 +1553,7 @@ class ResultMakerViewModel(
         val cur = _currentSection.value
         val directReturn = if (cur == NavSection.SETTINGS) _settingsReturnSection.value else null
         _settingsReturnSection.value = null
+        _tabulationLaunchOverride.value = null
         val target = directReturn ?: _toolReturnSection.value
         _editingStudent.value = null
         _currentSection.value = target
@@ -1865,6 +1868,21 @@ class ResultMakerViewModel(
         }
         captureToolReturnSection()
         _editingStudent.value = null
+        _tabulationLaunchOverride.value = null
+        _currentSection.value = NavSection.TABULATION
+    }
+
+    fun openTabulationPdfFromSheet(selectedClass: Int, mode: String, term: Int) {
+        if (!activePermissions.value.canExportPdf) {
+            showMessage("PDF তৈরি করার অনুমতি আপনার নেই")
+            return
+        }
+        captureToolReturnSection()
+        _editingStudent.value = null
+        _tabulationLaunchOverride.value = TabulationLaunchOverride(
+            selectedClass = selectedClass,
+            termScope = resolveSheetTabulationTermScope(mode, term)
+        )
         _currentSection.value = NavSection.TABULATION
     }
 

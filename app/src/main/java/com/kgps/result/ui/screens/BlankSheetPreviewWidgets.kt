@@ -86,12 +86,14 @@ import com.kgps.result.BlankSheetOrientation
 import com.kgps.result.BlankSheetPageSpec
 import com.kgps.result.BlankSheetPdfGen
 import com.kgps.result.BlankSheetPlanner
+import com.kgps.result.DocPreviewTheme
 import com.kgps.result.Settings
 import com.kgps.result.Student
 import com.kgps.result.bn
 import com.kgps.result.classNameBn
 import com.kgps.result.classShortBn
 import com.kgps.result.syllabusTierForClass
+import com.kgps.result.ui.theme.AppThemeState
 import com.kgps.result.ui.theme.SlateBg
 import com.kgps.result.ui.theme.SlateMuted
 import com.kgps.result.ui.theme.SlateOutline
@@ -125,11 +127,12 @@ internal fun BlankSheetRenderedPage(
     modifier: Modifier = Modifier,
     pageAlignment: Alignment = Alignment.Center
 ) {
+    val isDarkPreview = AppThemeState.isDark
     val bmp by produceState<Bitmap?>(
         initialValue = null,
         key1 = page,
         key2 = settings,
-        key3 = orientation
+        key3 = Triple(orientation, renderScale, isDarkPreview)
     ) {
         value = withContext(Dispatchers.Default) {
             BlankSheetPdfGen.renderPageBitmap(
@@ -137,7 +140,8 @@ internal fun BlankSheetRenderedPage(
                 page = page,
                 settings = settings,
                 orientation = orientation,
-                scale = renderScale
+                scale = renderScale,
+                darkPreview = isDarkPreview
             )
         }
     }
@@ -160,7 +164,7 @@ internal fun BlankSheetRenderedPage(
         }
 
         Surface(
-            color = Color.White,
+            color = if (isDarkPreview) Color(DocPreviewTheme.DARK_PAPER_BG) else Color.White,
             border = BorderStroke(1.dp, SlateOutline.copy(alpha = 0.9f)),
             shadowElevation = 4.dp,
             shape = RoundedCornerShape(6.dp),

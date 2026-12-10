@@ -62,8 +62,10 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.kgps.result.AdmitCardPageSpec
 import com.kgps.result.AdmitCardPdfGen
+import com.kgps.result.DocPreviewTheme
 import com.kgps.result.Settings
 import com.kgps.result.bn
+import com.kgps.result.ui.theme.AppThemeState
 import com.kgps.result.ui.theme.SlateOutline
 import com.kgps.result.ui.theme.TealPrimary
 import kotlinx.coroutines.Dispatchers
@@ -94,10 +96,11 @@ internal fun AdmitCardRenderedPage(
     modifier: Modifier = Modifier,
     pageAlignment: Alignment = Alignment.Center
 ) {
+    val isDarkPreview = AppThemeState.isDark
     val bmp by produceState<Bitmap?>(
         initialValue = null,
         key1 = Triple(page, settings, signatureVersion),
-        key2 = signatureBitmap,
+        key2 = signatureBitmap to isDarkPreview,
         key3 = renderScale
     ) {
         value = withContext(Dispatchers.Default) {
@@ -106,7 +109,8 @@ internal fun AdmitCardRenderedPage(
                 page = page,
                 settings = settings,
                 signatureBitmap = signatureBitmap,
-                scale = renderScale
+                scale = renderScale,
+                darkPreview = isDarkPreview
             )
         }
     }
@@ -123,7 +127,7 @@ internal fun AdmitCardRenderedPage(
         }
 
         Surface(
-            color = Color.White,
+            color = if (isDarkPreview) Color(DocPreviewTheme.DARK_PAPER_BG) else Color.White,
             border = BorderStroke(1.dp, SlateOutline.copy(alpha = 0.9f)),
             shadowElevation = 4.dp,
             shape = RoundedCornerShape(6.dp),

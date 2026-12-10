@@ -24,8 +24,8 @@ object AdmitCardPdfGen {
     private const val A4_WIDTH = 595
     private const val A4_HEIGHT = 842
 
-    private val tableLinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0xFF000000.toInt()
+    private fun makeTableLinePaint(lineColor: Int): Paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = lineColor
         style = Paint.Style.STROKE
         strokeWidth = 0.65f
     }
@@ -41,10 +41,11 @@ object AdmitCardPdfGen {
     private fun makeBorderPaint(
         style: AdmitBorderStyle,
         dashStyle: AdmitDashStyle,
-        strokeWidth: Float
+        strokeWidth: Float,
+        borderColor: Int
     ): Paint =
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xFF000000.toInt()
+            color = borderColor
             this.style = Paint.Style.STROKE
             this.strokeWidth = if (style == AdmitBorderStyle.THICK_THIN) {
                 (strokeWidth * 1.45f).coerceAtLeast(1.1f)
@@ -61,13 +62,15 @@ object AdmitCardPdfGen {
         page: AdmitCardPageSpec,
         settings: Settings,
         signatureBitmap: Bitmap?,
-        scale: Float = 2.0f
+        scale: Float = 2.0f,
+        darkPreview: Boolean = false
     ): Bitmap {
+        val pal = DocPreviewTheme.palette(darkPreview)
         val bmp = Bitmap.createBitmap((A4_WIDTH * scale).toInt(), (A4_HEIGHT * scale).toInt(), Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
-        c.drawColor(Color.WHITE)
+        c.drawColor(pal.paperBg)
         c.scale(scale, scale)
-        drawPage(ctx, c, page, settings, signatureBitmap)
+        drawPage(ctx, c, page, settings, signatureBitmap, darkPreview = darkPreview)
         return bmp
     }
 
@@ -84,7 +87,7 @@ object AdmitCardPdfGen {
             pages.forEachIndexed { idx, page ->
                 val pdfPage = doc.startPage(PdfDocument.PageInfo.Builder(A4_WIDTH, A4_HEIGHT, idx + 1).create())
                 pdfPage.canvas.drawColor(Color.WHITE)
-                drawPage(ctx, pdfPage.canvas, page, settings, signatureBitmap)
+                drawPage(ctx, pdfPage.canvas, page, settings, signatureBitmap, darkPreview = false)
                 doc.finishPage(pdfPage)
             }
             doc.writeTo(out)
@@ -151,8 +154,14 @@ object AdmitCardPdfGen {
         c: Canvas,
         page: AdmitCardPageSpec,
         settings: Settings,
-        signatureBitmap: Bitmap?
+        signatureBitmap: Bitmap?,
+        darkPreview: Boolean = false
     ) {
+        val pal = DocPreviewTheme.palette(darkPreview)
+        val inkColor = pal.inkBlack
+        val borderColor = if (darkPreview) pal.borderStrong else 0xFF000000.toInt()
+        val linePaint = makeTableLinePaint(borderColor)
+
         val cfg = page.config
         val marginPt = cfg.safeMarginPt
         val gridLeft = marginPt
@@ -164,8 +173,8 @@ object AdmitCardPdfGen {
         val rows = cfg.safeCardsPerPage
         val cellH = gridH / rows.toFloat()
 
-        val centerDividerPaint = makeDashPaint(cfg.dashStyle, 0.7f, 0xFF1A1A1A.toInt())
-        val cutGuidePaint = makeDashPaint(cfg.dashStyle, 0.85f, 0xFF000000.toInt())
+        val centerDividerPaint = makeDashPaint(cfg.dashStyle, 0.7f, if (darkPreview) pal.borderMedium else 0xFF1A1A1A.toInt())
+        val cutGuidePaint = makeDashPaint(cfg.dashStyle, 0.85f, if (darkPreview) pal.borderMedium else 0xFF000000.toInt())
 
         // Full-width horizontal cut lines between stacked cards
         if (cfg.showCutLines) {
@@ -187,15 +196,15 @@ object AdmitCardPdfGen {
         val enFont = cfg.enFontId.ifBlank { settings.pdfEnglishFont }
 
         val insetY = (cfg.safeVerticalGapPt / 2f).coerceAtMost(cellH * 0.24f)
-        val borderPaint = makeBorderPaint(cfg.borderStyle, cfg.dashStyle, cfg.borderWeight.strokePt)
+        val borderPaint = makeBorderPaint(cfg.borderStyle, cfg.dashStyle, cfg.borderWeight.strokePt, borderColor)
         val innerSecondaryPaint = when (cfg.borderStyle) {
             AdmitBorderStyle.DOUBLE -> Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = 0xFF000000.toInt()
+                color = borderColor
                 style = Paint.Style.STROKE
                 strokeWidth = (cfg.borderWeight.strokePt * 0.7f).coerceAtLeast(0.5f)
             }
             AdmitBorderStyle.THICK_THIN -> Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = 0xFF000000.toInt()
+                color = borderColor
                 style = Paint.Style.STROKE
                 strokeWidth = (cfg.borderWeight.strokePt * 0.55f).coerceAtLeast(0.45f)
             }
@@ -203,7 +212,7 @@ object AdmitCardPdfGen {
         }
         val cornerAccentPaint = if (cfg.borderStyle == AdmitBorderStyle.CORNER_ACCENT) {
             Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = 0xFF000000.toInt()
+                color = borderColor
                 style = Paint.Style.STROKE
                 strokeWidth = (cfg.borderWeight.strokePt * 2.0f).coerceAtLeast(1.4f)
                 strokeCap = Paint.Cap.SQUARE
@@ -291,26 +300,26 @@ object AdmitCardPdfGen {
             val metaStep = (metaSize * 1.24f).coerceIn(7.8f, 19f)
 
             if (schoolName.isNotBlank()) {
-                val dp = PdfGen.dualPaint(ctx, schoolSize, cfg.headerBold, bnFont, enFont, 0xFF000000.toInt())
+                val dp = PdfGen.dualPaint(ctx, schoolSize, cfg.headerBold, bnFont, enFont, inkColor)
                 PdfGen.shrinkMixedToFit(dp, schoolName, leftW - 4f, step = 0.25f, minSize = 5.5f)
                 PdfGen.drawMixedText(c, schoolName, leftCenterX, curY, dp, Paint.Align.CENTER)
                 curY += schoolStep
             }
             if (schoolAddress.isNotBlank()) {
-                val dp = PdfGen.dualPaint(ctx, metaSize, cfg.headerBold, bnFont, enFont, 0xFF000000.toInt())
+                val dp = PdfGen.dualPaint(ctx, metaSize, cfg.headerBold, bnFont, enFont, inkColor)
                 PdfGen.shrinkMixedToFit(dp, schoolAddress, leftW - 4f, step = 0.25f, minSize = 5.2f)
                 PdfGen.drawMixedText(c, schoolAddress, leftCenterX, curY, dp, Paint.Align.CENTER)
                 curY += metaStep + (1.2f * heightScale)
             }
             if (examTitle.isNotBlank()) {
-                val dp = PdfGen.dualPaint(ctx, metaSize, cfg.headerBold, bnFont, enFont, 0xFF000000.toInt())
+                val dp = PdfGen.dualPaint(ctx, metaSize, cfg.headerBold, bnFont, enFont, inkColor)
                 PdfGen.shrinkMixedToFit(dp, examTitle, leftW - 4f, step = 0.25f, minSize = 5.2f)
                 PdfGen.drawMixedText(c, examTitle, leftCenterX, curY, dp, Paint.Align.CENTER)
                 curY += metaStep + (2.4f * heightScale)
             }
 
             // "প্রবেশপত্র" title badge
-            val badgeDp = PdfGen.dualPaint(ctx, cfg.safeBadgeFontPt * densityScale, cfg.badgeBold, bnFont, enFont, 0xFF000000.toInt()).apply {
+            val badgeDp = PdfGen.dualPaint(ctx, cfg.safeBadgeFontPt * densityScale, cfg.badgeBold, bnFont, enFont, inkColor).apply {
                 bn.isUnderlineText = cfg.badgeUnderline
                 en.isUnderlineText = cfg.badgeUnderline
             }
@@ -333,7 +342,7 @@ object AdmitCardPdfGen {
                 cfg.signatureTitleBold,
                 bnFont,
                 enFont,
-                0xFF000000.toInt()
+                inkColor
             )
             PdfGen.shrinkMixedToFit(sigLabelDp, sigLabelText, leftW * 0.54f, step = 0.2f, minSize = 5.0f)
             val sigTextW = PdfGen.measureMixedText(sigLabelText, sigLabelDp)
@@ -352,12 +361,12 @@ object AdmitCardPdfGen {
                 val labelToLineGap = cfg.safeSignatureLabelToLineGapPt * heightScale
                 val sigLineY = sigTextTopY - labelToLineGap
                 val lineHalfW = sigHalfTextW.coerceAtLeast(10f)
-                val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = 0xFF000000.toInt()
+                val sigLinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = borderColor
                     style = Paint.Style.STROKE
                     strokeWidth = 0.65f
                 }
-                c.drawLine(sigAnchorX - lineHalfW, sigLineY, sigAnchorX + lineHalfW, sigLineY, linePaint)
+                c.drawLine(sigAnchorX - lineHalfW, sigLineY, sigAnchorX + lineHalfW, sigLineY, sigLinePaint)
                 val lineToSignGap = cfg.safeSignatureLineToImageGapPt * heightScale
                 sigLineY - lineToSignGap
             } else {
@@ -386,7 +395,9 @@ object AdmitCardPdfGen {
                     clampedCenterX + halfW,
                     sigAreaBottom
                 )
-                val imgPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+                val imgPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+                    DocPreviewTheme.resolveLineArtFilter(darkPreview)?.let { colorFilter = it }
+                }
                 c.drawBitmap(signatureBitmap, null, dstRect, imgPaint)
             }
 
@@ -411,18 +422,18 @@ object AdmitCardPdfGen {
 
             drawLabelValueLine(
                 ctx, c, "নাম : ", nameVal, infoLeftX, infoStartY, infoMaxW, labelSize,
-                cfg.studentLabelBold, cfg.studentValueBold, bnFont, enFont
+                cfg.studentLabelBold, cfg.studentValueBold, bnFont, enFont, inkColor
             )
             drawLabelValueLine(
                 ctx, c, "শ্রেণি : ", clsVal, infoLeftX, infoStartY + infoStep, infoMaxW, labelSize,
-                cfg.studentLabelBold, cfg.studentValueBold, bnFont, enFont
+                cfg.studentLabelBold, cfg.studentValueBold, bnFont, enFont, inkColor
             )
             drawLabelValueLine(
                 ctx, c, "রোল : ", rollVal, infoLeftX, infoStartY + infoStep * 2f, infoMaxW, labelSize,
-                cfg.studentLabelBold, cfg.studentValueBold, bnFont, enFont
+                cfg.studentLabelBold, cfg.studentValueBold, bnFont, enFont, inkColor
             )
 
-            // --- RIGHT PANEL: Clean White Exam Routine Table + Optional Auto-Fit Note ---
+            // --- RIGHT PANEL: Clean Exam Routine Table + Optional Auto-Fit Note ---
             if (showRoutine) {
                 val rLeft = leftEndX + gapW
                 val rRight = contentRight
@@ -457,18 +468,18 @@ object AdmitCardPdfGen {
                 // Row 1: Routine Title
                 drawCenteredTableCell(
                     ctx, c, routineTitle, rLeft, rTop, rW, titleRowH,
-                    rtHdrPt, cfg.routineHeaderBold, bnFont, enFont
+                    rtHdrPt, cfg.routineHeaderBold, bnFont, enFont, linePaint, inkColor
                 )
 
                 // Row 2-3: তারিখ (2-row span), বার (2-row span), Time / বিষয়
                 val hdrTopY = rTop + titleRowH
                 drawCenteredTableCell(
                     ctx, c, "তারিখ", rLeft, hdrTopY, colDateW, subHdrTotalH,
-                    (rtHdrPt * 0.96f), cfg.routineHeaderBold, bnFont, enFont
+                    (rtHdrPt * 0.96f), cfg.routineHeaderBold, bnFont, enFont, linePaint, inkColor
                 )
                 drawCenteredTableCell(
                     ctx, c, "বার", col1End, hdrTopY, colDayW, subHdrTotalH,
-                    (rtHdrPt * 0.96f), cfg.routineHeaderBold, bnFont, enFont
+                    (rtHdrPt * 0.96f), cfg.routineHeaderBold, bnFont, enFont, linePaint, inkColor
                 )
                 val timeStr = AdmitCardPlanner.formatDigits(
                     cfg.examTimeLabel.trim().ifBlank { "দুপুর ০১:০০-০৩:৩০ টা" },
@@ -476,11 +487,11 @@ object AdmitCardPdfGen {
                 )
                 drawCenteredTableCell(
                     ctx, c, timeStr, col2End, hdrTopY, colSubjW, subHdrRowH,
-                    (rtHdrPt * 0.94f), cfg.routineHeaderBold, bnFont, enFont
+                    (rtHdrPt * 0.94f), cfg.routineHeaderBold, bnFont, enFont, linePaint, inkColor
                 )
                 drawCenteredTableCell(
                     ctx, c, "বিষয়", col2End, hdrTopY + subHdrRowH, colSubjW, subHdrRowH,
-                    (rtHdrPt * 0.96f), cfg.routineHeaderBold, bnFont, enFont
+                    (rtHdrPt * 0.96f), cfg.routineHeaderBold, bnFont, enFont, linePaint, inkColor
                 )
 
                 // Data rows
@@ -492,11 +503,11 @@ object AdmitCardPdfGen {
                     val dateTxt = entry?.date?.let { AdmitCardPlanner.formatDigits(it, cfg.numeralMode) }.orEmpty()
                     val dayTxt = entry?.day.orEmpty()
 
-                    drawCenteredTableCell(ctx, c, dateTxt, rLeft, ry, colDateW, rowH, cellTextPt, cfg.routineBodyBold, bnFont, enFont)
-                    drawCenteredTableCell(ctx, c, dayTxt, col1End, ry, colDayW, rowH, cellTextPt, cfg.routineBodyBold, bnFont, enFont)
+                    drawCenteredTableCell(ctx, c, dateTxt, rLeft, ry, colDateW, rowH, cellTextPt, cfg.routineBodyBold, bnFont, enFont, linePaint, inkColor)
+                    drawCenteredTableCell(ctx, c, dayTxt, col1End, ry, colDayW, rowH, cellTextPt, cfg.routineBodyBold, bnFont, enFont, linePaint, inkColor)
                     drawRoutineSubjectCell(
                         ctx, c, entry?.nonEmptySubjects ?: emptyList(),
-                        col2End, ry, colSubjW, rowH, cellTextPt, cfg.routineBodyBold, bnFont, enFont
+                        col2End, ry, colSubjW, rowH, cellTextPt, cfg.routineBodyBold, bnFont, enFont, linePaint, inkColor
                     )
                 }
 
@@ -512,12 +523,14 @@ object AdmitCardPdfGen {
                         h = noteRowH,
                         baseSizePt = min(rtBodyPt * 0.92f, noteRowH * 0.62f).coerceIn(5.0f, 9.5f),
                         bnFont = bnFont,
-                        enFont = enFont
+                        enFont = enFont,
+                        linePaint = linePaint,
+                        inkColor = inkColor
                     )
                 }
 
                 // Crisp outer border of routine table
-                c.drawRect(rLeft, rTop, rRight, tableDataBottom + noteRowH, tableLinePaint)
+                c.drawRect(rLeft, rTop, rRight, tableDataBottom + noteRowH, linePaint)
             }
         }
     }
@@ -534,10 +547,11 @@ object AdmitCardPdfGen {
         labelBold: Boolean,
         valueBold: Boolean,
         bnFont: String,
-        enFont: String
+        enFont: String,
+        inkColor: Int
     ) {
-        val labelDp = PdfGen.dualPaint(ctx, sizePt, labelBold, bnFont, enFont, 0xFF000000.toInt())
-        val valueDp = PdfGen.dualPaint(ctx, sizePt, valueBold, bnFont, enFont, 0xFF000000.toInt())
+        val labelDp = PdfGen.dualPaint(ctx, sizePt, labelBold, bnFont, enFont, inkColor)
+        val valueDp = PdfGen.dualPaint(ctx, sizePt, valueBold, bnFont, enFont, inkColor)
         var curSize = sizePt
         val minSize = 5.4f
         while (
@@ -564,29 +578,31 @@ object AdmitCardPdfGen {
         size: Float,
         bold: Boolean,
         bnFont: String,
-        enFont: String
+        enFont: String,
+        linePaint: Paint,
+        inkColor: Int
     ) {
         val joined = subjects.joinToString(" / ")
         if (subjects.size <= 1) {
-            drawCenteredTableCell(ctx, c, joined, x, y, w, h, size, bold, bnFont, enFont)
+            drawCenteredTableCell(ctx, c, joined, x, y, w, h, size, bold, bnFont, enFont, linePaint, inkColor)
             return
         }
         val availW = (w - 4f).coerceAtLeast(8f)
-        val probeDp = PdfGen.dualPaint(ctx, size, bold, bnFont, enFont, 0xFF000000.toInt())
+        val probeDp = PdfGen.dualPaint(ctx, size, bold, bnFont, enFont, inkColor)
         PdfGen.shrinkMixedToFit(probeDp, joined, availW, step = 0.2f, minSize = 4.6f)
         if (probeDp.textSize >= 6.4f || h < 14f) {
-            c.drawRect(x, y, x + w, y + h, tableLinePaint)
+            c.drawRect(x, y, x + w, y + h, linePaint)
             val fm = probeDp.bn.fontMetrics
             val baselineY = y + h / 2f - (fm.ascent + fm.descent) / 2f
             PdfGen.drawMixedText(c, joined, x + w / 2f, baselineY, probeDp, Paint.Align.CENTER)
         } else {
-            c.drawRect(x, y, x + w, y + h, tableLinePaint)
+            c.drawRect(x, y, x + w, y + h, linePaint)
             val line1 = subjects.first()
             val line2 = subjects.drop(1).joinToString(" / ")
             val lineSize = min(size * 0.85f, (h * 0.36f)).coerceIn(4.6f, 8.2f)
-            val dp1 = PdfGen.dualPaint(ctx, lineSize, bold, bnFont, enFont, 0xFF000000.toInt())
+            val dp1 = PdfGen.dualPaint(ctx, lineSize, bold, bnFont, enFont, inkColor)
             PdfGen.shrinkMixedToFit(dp1, line1, availW, step = 0.2f, minSize = 4.4f)
-            val dp2 = PdfGen.dualPaint(ctx, lineSize, bold, bnFont, enFont, 0xFF000000.toInt())
+            val dp2 = PdfGen.dualPaint(ctx, lineSize, bold, bnFont, enFont, inkColor)
             PdfGen.shrinkMixedToFit(dp2, line2, availW, step = 0.2f, minSize = 4.4f)
             val fm1 = dp1.bn.fontMetrics
             val fm2 = dp2.bn.fontMetrics
@@ -608,11 +624,13 @@ object AdmitCardPdfGen {
         size: Float,
         bold: Boolean,
         bnFont: String,
-        enFont: String
+        enFont: String,
+        linePaint: Paint,
+        inkColor: Int
     ) {
-        c.drawRect(x, y, x + w, y + h, tableLinePaint)
+        c.drawRect(x, y, x + w, y + h, linePaint)
         if (text.isBlank()) return
-        val dp = PdfGen.dualPaint(ctx, size, bold, bnFont, enFont, 0xFF000000.toInt())
+        val dp = PdfGen.dualPaint(ctx, size, bold, bnFont, enFont, inkColor)
         PdfGen.shrinkMixedToFit(dp, text, (w - 4f).coerceAtLeast(8f), step = 0.2f, minSize = 4.6f)
         val fm = dp.bn.fontMetrics
         val baselineY = y + h / 2f - (fm.ascent + fm.descent) / 2f
@@ -629,11 +647,13 @@ object AdmitCardPdfGen {
         h: Float,
         baseSizePt: Float,
         bnFont: String,
-        enFont: String
+        enFont: String,
+        linePaint: Paint,
+        inkColor: Int
     ) {
-        c.drawRect(x, y, x + w, y + h, tableLinePaint)
+        c.drawRect(x, y, x + w, y + h, linePaint)
         val availW = (w - 8f).coerceAtLeast(12f)
-        val probe = PdfGen.dualPaint(ctx, baseSizePt, false, bnFont, enFont, 0xFF000000.toInt())
+        val probe = PdfGen.dualPaint(ctx, baseSizePt, false, bnFont, enFont, inkColor)
         PdfGen.shrinkMixedToFit(probe, text, availW, step = 0.2f, minSize = 4.2f)
         val words = text.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
         if (probe.textSize >= 6.0f || words.size <= 2 || h < 13f) {
@@ -655,9 +675,9 @@ object AdmitCardPdfGen {
             val line1 = words.take(splitIdx).joinToString(" ")
             val line2 = words.drop(splitIdx).joinToString(" ")
             val linePt = min(baseSizePt * 0.86f, h * 0.36f).coerceIn(4.2f, 7.8f)
-            val dp1 = PdfGen.dualPaint(ctx, linePt, false, bnFont, enFont, 0xFF000000.toInt())
+            val dp1 = PdfGen.dualPaint(ctx, linePt, false, bnFont, enFont, inkColor)
             PdfGen.shrinkMixedToFit(dp1, line1, availW, step = 0.2f, minSize = 4.0f)
-            val dp2 = PdfGen.dualPaint(ctx, linePt, false, bnFont, enFont, 0xFF000000.toInt())
+            val dp2 = PdfGen.dualPaint(ctx, linePt, false, bnFont, enFont, inkColor)
             PdfGen.shrinkMixedToFit(dp2, line2, availW, step = 0.2f, minSize = 4.0f)
             val fm1 = dp1.bn.fontMetrics
             val fm2 = dp2.bn.fontMetrics

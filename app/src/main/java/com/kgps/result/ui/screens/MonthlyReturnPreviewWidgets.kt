@@ -59,6 +59,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -98,6 +99,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.kgps.result.DocPreviewTheme
 import com.kgps.result.MonthlyReturnImportOptions
 import com.kgps.result.MonthlyReturnPdfGen
 import com.kgps.result.RETURN_MONTH_NAMES_BN
@@ -112,6 +114,7 @@ import com.kgps.result.security.BiometricVerificationResult
 import com.kgps.result.ui.theme.AmberBg
 import com.kgps.result.ui.theme.AmberBorder
 import com.kgps.result.ui.theme.AmberNotice
+import com.kgps.result.ui.theme.AppThemeState
 import com.kgps.result.ui.theme.RoseBg
 import com.kgps.result.ui.theme.RoseDanger
 import com.kgps.result.ui.theme.SlateBg
@@ -162,23 +165,25 @@ internal fun MonthlyReturnRenderedPage(
     panOffset: Offset = Offset.Zero,
     isActivePage: Boolean = true
 ) {
+    val isDarkPreview = AppThemeState.isDark
     val baseBmp by produceState<ImageBitmap?>(
         initialValue = null,
         key1 = resolved,
         key2 = pageIndex,
-        key3 = renderScale
+        key3 = renderScale to isDarkPreview
     ) {
         value = withContext(Dispatchers.Default) {
             MonthlyReturnPdfGen.renderPageBitmap(
                 ctx = ctx,
                 resolved = resolved,
                 pageIndex = pageIndex,
-                scale = renderScale
+                scale = renderScale,
+                darkPreview = isDarkPreview
             ).asImageBitmap()
         }
     }
 
-    var detailPatch by remember(resolved, pageIndex) { mutableStateOf<ReturnDetailPatch?>(null) }
+    var detailPatch by remember(resolved, pageIndex, isDarkPreview) { mutableStateOf<ReturnDetailPatch?>(null) }
 
     BoxWithConstraints(
         modifier = modifier
@@ -216,7 +221,8 @@ internal fun MonthlyReturnRenderedPage(
             paperTop,
             resolved,
             pageIndex,
-            renderScale
+            renderScale,
+            isDarkPreview
         ) {
             if (!isActivePage || zoomScale <= 1.2f || paperW <= 1f || paperH <= 1f) {
                 detailPatch = null
@@ -257,7 +263,8 @@ internal fun MonthlyReturnRenderedPage(
                     srcTopNorm = mv0,
                     srcRightNorm = mu1,
                     srcBottomNorm = mv1,
-                    scale = targetScale
+                    scale = targetScale,
+                    darkPreview = isDarkPreview
                 )?.asImageBitmap()
             }
             detailPatch = rendered?.let {
@@ -272,7 +279,7 @@ internal fun MonthlyReturnRenderedPage(
         }
 
         Surface(
-            color = Color.White,
+            color = if (isDarkPreview) Color(DocPreviewTheme.DARK_PAPER_BG) else Color.White,
             border = BorderStroke(1.dp, SlateOutline.copy(alpha = 0.9f)),
             shadowElevation = 4.dp,
             shape = RoundedCornerShape(6.dp),
@@ -830,7 +837,7 @@ internal fun MonthlyReturnFullResetDialog(
     ) {
         Surface(
             shape = RoundedCornerShape(18.dp),
-            color = Color.White,
+            color = MaterialTheme.colorScheme.surface,
             tonalElevation = 4.dp,
             modifier = Modifier
                 .fillMaxWidth()

@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
@@ -618,251 +619,23 @@ fun BulkSheetScreen(
             .padding(horizontal = 6.dp, vertical = 2.dp),
         verticalArrangement = Arrangement.spacedBy(3.dp)
     ) {
-        // Ultra-Compact 2-Row Toolbar
+        // Compact Single-Row Top Toolbar with pinned far-right Edit button
         Surface(
             color = MaterialTheme.colorScheme.surface,
             border = BorderStroke(1.dp, SlateOutline),
-            shape = RoundedCornerShape(9.dp)
+            shape = RoundedCornerShape(9.dp),
+            modifier = Modifier.fillMaxWidth().testTag("sheet_top_toolbar")
         ) {
-            Column(
-                Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                // Row 1: Class + Term + NavDir + Digit Switch + PDF + Edit (far right)
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .weight(1f)
-                            .horizontalScroll(rememberScrollState()),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Box {
-                            Surface(
-                                onClick = { classMenuOpen = true },
-                                shape = RoundedCornerShape(7.dp),
-                                color = MaterialTheme.colorScheme.surface,
-                                border = BorderStroke(1.dp, SlateOutline),
-                                modifier = Modifier.height(28.dp).testTag("sheet_class_dropdown")
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(start = 7.dp, end = 3.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = if (activeCls > 0) "${classShortBn(activeCls, settings)} শ্রেণি" else classShortBn(activeCls, settings),
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = SlateText,
-                                        maxLines = 1,
-                                        softWrap = false
-                                    )
-                                    Icon(Icons.Rounded.ArrowDropDown, contentDescription = null, modifier = Modifier.size(15.dp), tint = SlateMuted)
-                                }
-                            }
-                            DropdownMenu(expanded = classMenuOpen, onDismissRequest = { classMenuOpen = false }) {
-                                allowedClasses.forEach { c ->
-                                    val count = students.count { it.cls == c }
-                                    val isSelected = c == activeCls
-                                    DropdownMenuItem(
-                                        modifier = Modifier.background(if (isSelected) TealContainer else Color.Transparent),
-                                        text = {
-                                            Text(
-                                                "${classNameBn(c, settings)} শ্রেণি (${bn(count.toString())} জন)",
-                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                                color = if (isSelected) TealDark else SlateText
-                                            )
-                                        },
-                                        trailingIcon = if (isSelected) {
-                                            { Icon(Icons.Rounded.Check, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(16.dp)) }
-                                        } else null,
-                                        onClick = { onSelectClass(c); classMenuOpen = false }
-                                    )
-                                }
-                            }
-                        }
-
-                        if (mode !in listOf("info", "three_term", "final_view")) {
-                            Box {
-                                Surface(
-                                    onClick = { termMenuOpen = true },
-                                    shape = RoundedCornerShape(7.dp),
-                                    color = MaterialTheme.colorScheme.surface,
-                                    border = BorderStroke(1.dp, SlateOutline),
-                                    modifier = Modifier.height(28.dp).testTag("sheet_term_dropdown")
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(start = 7.dp, end = 3.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(
-                                            termNameBn(term),
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = SlateText,
-                                            maxLines = 1,
-                                            softWrap = false
-                                        )
-                                        Icon(Icons.Rounded.ArrowDropDown, contentDescription = null, modifier = Modifier.size(15.dp), tint = SlateMuted)
-                                    }
-                                }
-                                DropdownMenu(expanded = termMenuOpen, onDismissRequest = { termMenuOpen = false }) {
-                                    (1..3).forEach { t ->
-                                        val isSelected = t == term
-                                        DropdownMenuItem(
-                                            modifier = Modifier.background(if (isSelected) TealContainer else Color.Transparent),
-                                            text = {
-                                                Text(
-                                                    termNameBn(t),
-                                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                                    color = if (isSelected) TealDark else SlateText
-                                                )
-                                            },
-                                            trailingIcon = if (isSelected) {
-                                                { Icon(Icons.Rounded.Check, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(16.dp)) }
-                                            } else null,
-                                            onClick = { onChangeTerm(t); termMenuOpen = false }
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    if (mode !in listOf("traits", "remarks", "final_view")) {
-                        Surface(
-                            onClick = { onChangeNavDir(if (navDir == "down") "right" else "down") },
-                            shape = RoundedCornerShape(7.dp),
-                            color = MaterialTheme.colorScheme.surface,
-                            border = BorderStroke(1.dp, SlateOutline),
-                            modifier = Modifier.height(28.dp).testTag("sheet_nav_dir_chip")
-                        ) {
-                            Box(
-                                modifier = Modifier.padding(horizontal = 6.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    if (navDir == "down") "↓ নিচে" else "→ ডানে",
-                                    fontSize = 10.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = SlateText,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            }
-                        }
-                    }
-
-                    // Compact Digit Toggle (০-৯ | 0-9)
-                    Surface(
-                        shape = RoundedCornerShape(7.dp),
-                        color = SlateBg,
-                        border = BorderStroke(1.dp, SlateOutline),
-                        modifier = Modifier.height(28.dp)
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxHeight()
-                                    .background(if (useBnDigits) TealPrimary else Color.Transparent)
-                                    .clickable { onChangeUseBnDigits(true) }
-                                    .padding(horizontal = 5.dp)
-                                    .testTag("sheet_digit_bn_chip"),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    "০-৯",
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (useBnDigits) Color.White else SlateMuted
-                                )
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxHeight()
-                                    .background(if (!useBnDigits) TealPrimary else Color.Transparent)
-                                    .clickable { onChangeUseBnDigits(false) }
-                                    .padding(horizontal = 5.dp)
-                                    .testTag("sheet_digit_en_chip"),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    "0-9",
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (!useBnDigits) Color.White else SlateMuted
-                                )
-                            }
-                        }
-                    }
-
-                    if (permissions.canExportPdf) {
-                        Surface(
-                            onClick = onClassPdf,
-                            shape = RoundedCornerShape(7.dp),
-                            color = MaterialTheme.colorScheme.surface,
-                            border = BorderStroke(1.dp, SlateOutline),
-                            modifier = Modifier.size(28.dp).testTag("sheet_pdf_btn")
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    Icons.Rounded.Description,
-                                    contentDescription = "শ্রেণির PDF",
-                                    tint = TealPrimary,
-                                    modifier = Modifier.size(15.dp)
-                                )
-                            }
-                        }
-                    }
-
-                    if (canPasteCurrentSheet) {
-                        Surface(
-                            onClick = {
-                                if (isEditMode) {
-                                    focusManager.clearFocus(force = true)
-                                    isEditMode = false
-                                    onShowMessage("এডিট মোড বন্ধ করা হয়েছে")
-                                } else {
-                                    isEditMode = true
-                                }
-                            },
-                            color = if (isEditMode) TealPrimary else TealSoft,
-                            border = BorderStroke(1.dp, if (isEditMode) TealPrimary else TealContainer),
-                            shape = RoundedCornerShape(7.dp),
-                            modifier = Modifier.height(28.dp).testTag("sheet_edit_toggle_btn")
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(3.dp)
-                            ) {
-                                Icon(
-                                    if (isEditMode) Icons.Rounded.Check else Icons.Rounded.Edit,
-                                    contentDescription = if (isEditMode) "এডিট সম্পন্ন" else "এডিট চালু",
-                                    tint = if (isEditMode) Color.White else TealPrimary,
-                                    modifier = Modifier.size(13.dp)
-                                )
-                                Text(
-                                    if (isEditMode) "সম্পন্ন" else "এডিট",
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (isEditMode) Color.White else TealPrimary,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // Row 2: Mode Dropdown + Subject Dropdown + Context Quick Actions + AI Scan / Tabulation / Paste
                 Row(
                     modifier = Modifier
-                        .fillMaxWidth()
+                        .weight(1f)
                         .horizontalScroll(rememberScrollState()),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -919,53 +692,6 @@ fun BulkSheetScreen(
                                     } else null,
                                     onClick = { onChangeMode(id); modeMenuOpen = false }
                                 )
-                            }
-                        }
-                    }
-
-                    if (mode in listOf("subject", "term_summary", "three_term") && activeSub != null) {
-                        Box {
-                            Surface(
-                                onClick = { subjectMenuOpen = true },
-                                shape = RoundedCornerShape(7.dp),
-                                color = MaterialTheme.colorScheme.surface,
-                                border = BorderStroke(1.dp, SlateOutline),
-                                modifier = Modifier.height(28.dp).testTag("sheet_subject_dropdown")
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(start = 7.dp, end = 3.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        activeSub.bn + if (!permissions.canEditSubject(activeSub.key)) " (দেখা)" else "",
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        color = SlateText,
-                                        maxLines = 1,
-                                        softWrap = false
-                                    )
-                                    Icon(Icons.Rounded.ArrowDropDown, contentDescription = null, modifier = Modifier.size(15.dp), tint = SlateMuted)
-                                }
-                            }
-                            DropdownMenu(expanded = subjectMenuOpen, onDismissRequest = { subjectMenuOpen = false }) {
-                                visibleSubs.forEach { s ->
-                                    val editableSub = permissions.canEditSubject(s.key)
-                                    val isSelected = subKey == s.key
-                                    DropdownMenuItem(
-                                        modifier = Modifier.background(if (isSelected) TealContainer else Color.Transparent),
-                                        text = {
-                                            Text(
-                                                "${s.bn} (${fmtSheetDigits(s.max.toString())})" + if (!editableSub) " · শুধু দেখা" else "",
-                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                                color = if (isSelected) TealDark else if (editableSub) SlateText else SlateMuted
-                                            )
-                                        },
-                                        trailingIcon = if (isSelected) {
-                                            { Icon(Icons.Rounded.Check, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(16.dp)) }
-                                        } else null,
-                                        onClick = { onChangeSubKey(s.key); subjectMenuOpen = false }
-                                    )
-                                }
                             }
                         }
                     }
@@ -1154,6 +880,72 @@ fun BulkSheetScreen(
                         }
                     }
 
+                    if (mode !in listOf("traits", "remarks", "final_view")) {
+                        Surface(
+                            onClick = { onChangeNavDir(if (navDir == "down") "right" else "down") },
+                            shape = RoundedCornerShape(7.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, SlateOutline),
+                            modifier = Modifier.height(28.dp).testTag("sheet_nav_dir_chip")
+                        ) {
+                            Box(
+                                modifier = Modifier.padding(horizontal = 6.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    if (navDir == "down") "↓ নিচে" else "→ ডানে",
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = SlateText,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
+                    }
+
+                    // Compact Digit Toggle (০-৯ | 0-9)
+                    Surface(
+                        shape = RoundedCornerShape(7.dp),
+                        color = SlateBg,
+                        border = BorderStroke(1.dp, SlateOutline),
+                        modifier = Modifier.height(28.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxHeight()
+                                    .background(if (useBnDigits) TealPrimary else Color.Transparent)
+                                    .clickable { onChangeUseBnDigits(true) }
+                                    .padding(horizontal = 5.dp)
+                                    .testTag("sheet_digit_bn_chip"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    "০-৯",
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (useBnDigits) Color.White else SlateMuted
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxHeight()
+                                    .background(if (!useBnDigits) TealPrimary else Color.Transparent)
+                                    .clickable { onChangeUseBnDigits(false) }
+                                    .padding(horizontal = 5.dp)
+                                    .testTag("sheet_digit_en_chip"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    "0-9",
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (!useBnDigits) Color.White else SlateMuted
+                                )
+                            }
+                        }
+                    }
 
                     if (isEditMode && canPasteCurrentSheet) {
                         Surface(
@@ -1247,42 +1039,100 @@ fun BulkSheetScreen(
                             }
                         }
                     }
+
+                    if (permissions.canExportPdf) {
+                        Surface(
+                            onClick = onClassPdf,
+                            shape = RoundedCornerShape(7.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, SlateOutline),
+                            modifier = Modifier.size(28.dp).testTag("sheet_pdf_btn")
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    Icons.Rounded.Description,
+                                    contentDescription = "শ্রেণির PDF",
+                                    tint = TealPrimary,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            }
+                        }
+                    }
                 }
 
-                // Show notice bar only for read-only subject permission or traits long-press tip
-                if (!traitBatchSelectMode && !attBatchFillMode) {
-                    if (mode in listOf("subject", "term_summary", "three_term") && activeSub != null && !permissions.canEditSubject(activeSub.key)) {
-                        Surface(
-                            color = AmberBg,
-                            shape = RoundedCornerShape(6.dp),
-                            modifier = Modifier.fillMaxWidth()
+                if (canPasteCurrentSheet) {
+                    Surface(
+                        onClick = {
+                            if (isEditMode) {
+                                focusManager.clearFocus(force = true)
+                                isEditMode = false
+                                onShowMessage("এডিট মোড বন্ধ করা হয়েছে")
+                            } else {
+                                isEditMode = true
+                            }
+                        },
+                        color = if (isEditMode) TealPrimary else TealSoft,
+                        border = BorderStroke(1.dp, if (isEditMode) TealPrimary else TealContainer),
+                        shape = RoundedCornerShape(7.dp),
+                        modifier = Modifier.height(28.dp).testTag("sheet_edit_toggle_btn")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
                         ) {
-                            Text(
-                                "\"${activeSub.bn}\" বিষয়ে শুধুমাত্র দেখার অনুমতি আছে",
-                                fontSize = 10.sp,
-                                color = AmberNotice,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                            Icon(
+                                if (isEditMode) Icons.Rounded.Check else Icons.Rounded.Edit,
+                                contentDescription = if (isEditMode) "এডিট সম্পন্ন" else "এডিট চালু",
+                                tint = if (isEditMode) Color.White else TealPrimary,
+                                modifier = Modifier.size(13.dp)
                             )
-                        }
-                    } else if (isEditMode && mode == "traits") {
-                        Surface(
-                            color = TealSoft,
-                            shape = RoundedCornerShape(6.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
                             Text(
-                                "ঘরে ০.৫ সে. চেপে ধরে ক/খ/গ বাছাই করুন অথবা 'ব্যাচ সিলেক্ট' চাপুন",
-                                fontSize = 10.sp,
-                                color = TealPrimary,
-                                fontWeight = FontWeight.Medium,
+                                if (isEditMode) "সম্পন্ন" else "এডিট",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (isEditMode) Color.White else TealPrimary,
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                softWrap = false
                             )
                         }
                     }
+                }
+            }
+        }
+
+        // Notice strip outside top toolbar so top bar remains strictly 1 row
+        if (!traitBatchSelectMode && !attBatchFillMode) {
+            if (mode in listOf("subject", "term_summary", "three_term") && activeSub != null && !permissions.canEditSubject(activeSub.key)) {
+                Surface(
+                    color = AmberBg,
+                    shape = RoundedCornerShape(6.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        "\"${activeSub.bn}\" বিষয়ে শুধুমাত্র দেখার অনুমতি আছে",
+                        fontSize = 10.sp,
+                        color = AmberNotice,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                    )
+                }
+            } else if (isEditMode && mode == "traits") {
+                Surface(
+                    color = TealSoft,
+                    shape = RoundedCornerShape(6.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        "ঘরে ০.৫ সে. চেপে ধরে ক/খ/গ বাছাই করুন অথবা 'ব্যাচ সিলেক্ট' চাপুন",
+                        fontSize = 10.sp,
+                        color = TealPrimary,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                    )
                 }
             }
         }
@@ -2680,6 +2530,185 @@ fun BulkSheetScreen(
                                     }
                                 }
                                 HorizontalDivider(color = SlateOutline)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Single bottom selector row: শ্রেণি, প্রান্তিক, বিষয়
+        val showTermSelector = mode !in listOf("info", "three_term", "final_view")
+        val showSubjectSelector = mode in listOf("subject", "term_summary", "three_term") && activeSub != null
+        Surface(
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, SlateOutline),
+            shape = RoundedCornerShape(9.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("sheet_bottom_selector_bar")
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Box(
+                    modifier = if (!showTermSelector && !showSubjectSelector) {
+                        Modifier.wrapContentWidth()
+                    } else {
+                        Modifier.weight(1f)
+                    }
+                ) {
+                    Surface(
+                        onClick = { classMenuOpen = true },
+                        shape = RoundedCornerShape(7.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, SlateOutline),
+                        modifier = Modifier
+                            .then(if (!showTermSelector && !showSubjectSelector) Modifier.wrapContentWidth() else Modifier.fillMaxWidth())
+                            .height(34.dp)
+                            .testTag("sheet_class_dropdown")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(start = 8.dp, end = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = if (activeCls > 0) "${classShortBn(activeCls, settings)} শ্রেণি" else classShortBn(activeCls, settings),
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = SlateText,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = showTermSelector || showSubjectSelector)
+                            )
+                            Icon(Icons.Rounded.ArrowDropDown, contentDescription = null, modifier = Modifier.size(16.dp), tint = SlateMuted)
+                        }
+                    }
+                    DropdownMenu(expanded = classMenuOpen, onDismissRequest = { classMenuOpen = false }) {
+                        allowedClasses.forEach { c ->
+                            val count = students.count { it.cls == c }
+                            val isSelected = c == activeCls
+                            DropdownMenuItem(
+                                modifier = Modifier.background(if (isSelected) TealContainer else Color.Transparent),
+                                text = {
+                                    Text(
+                                        "${classNameBn(c, settings)} শ্রেণি (${bn(count.toString())} জন)",
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                        color = if (isSelected) TealDark else SlateText
+                                    )
+                                },
+                                trailingIcon = if (isSelected) {
+                                    { Icon(Icons.Rounded.Check, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(16.dp)) }
+                                } else null,
+                                onClick = { onSelectClass(c); classMenuOpen = false }
+                            )
+                        }
+                    }
+                }
+
+                if (showTermSelector) {
+                    Box(modifier = Modifier.weight(1f)) {
+                        Surface(
+                            onClick = { termMenuOpen = true },
+                            shape = RoundedCornerShape(7.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, SlateOutline),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(34.dp)
+                                .testTag("sheet_term_dropdown")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(start = 8.dp, end = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    termNameBn(term),
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = SlateText,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Icon(Icons.Rounded.ArrowDropDown, contentDescription = null, modifier = Modifier.size(16.dp), tint = SlateMuted)
+                            }
+                        }
+                        DropdownMenu(expanded = termMenuOpen, onDismissRequest = { termMenuOpen = false }) {
+                            (1..3).forEach { t ->
+                                val isSelected = t == term
+                                DropdownMenuItem(
+                                    modifier = Modifier.background(if (isSelected) TealContainer else Color.Transparent),
+                                    text = {
+                                        Text(
+                                            termNameBn(t),
+                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                            color = if (isSelected) TealDark else SlateText
+                                        )
+                                    },
+                                    trailingIcon = if (isSelected) {
+                                        { Icon(Icons.Rounded.Check, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(16.dp)) }
+                                    } else null,
+                                    onClick = { onChangeTerm(t); termMenuOpen = false }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (showSubjectSelector && activeSub != null) {
+                    Box(modifier = Modifier.weight(1.25f)) {
+                        Surface(
+                            onClick = { subjectMenuOpen = true },
+                            shape = RoundedCornerShape(7.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, SlateOutline),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(34.dp)
+                                .testTag("sheet_subject_dropdown")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(start = 8.dp, end = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    activeSub.bn + if (!permissions.canEditSubject(activeSub.key)) " (দেখা)" else "",
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = SlateText,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Icon(Icons.Rounded.ArrowDropDown, contentDescription = null, modifier = Modifier.size(16.dp), tint = SlateMuted)
+                            }
+                        }
+                        DropdownMenu(expanded = subjectMenuOpen, onDismissRequest = { subjectMenuOpen = false }) {
+                            visibleSubs.forEach { s ->
+                                val editableSub = permissions.canEditSubject(s.key)
+                                val isSelected = subKey == s.key
+                                DropdownMenuItem(
+                                    modifier = Modifier.background(if (isSelected) TealContainer else Color.Transparent),
+                                    text = {
+                                        Text(
+                                            "${s.bn} (${fmtSheetDigits(s.max.toString())})" + if (!editableSub) " · শুধু দেখা" else "",
+                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                            color = if (isSelected) TealDark else if (editableSub) SlateText else SlateMuted
+                                        )
+                                    },
+                                    trailingIcon = if (isSelected) {
+                                        { Icon(Icons.Rounded.Check, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(16.dp)) }
+                                    } else null,
+                                    onClick = { onChangeSubKey(s.key); subjectMenuOpen = false }
+                                )
                             }
                         }
                     }

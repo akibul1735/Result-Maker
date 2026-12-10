@@ -93,6 +93,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.kgps.result.BENGALI_PDF_FONT_LIST
+import com.kgps.result.DocPreviewTheme
 import com.kgps.result.ENGLISH_PDF_FONT_LIST
 import com.kgps.result.PdfGen
 import com.kgps.result.Settings
@@ -108,6 +109,7 @@ import com.kgps.result.TabulationSubjectDisplay
 import com.kgps.result.TabulationTermScope
 import com.kgps.result.bn
 import com.kgps.result.classShortBn
+import com.kgps.result.ui.theme.AppThemeState
 import com.kgps.result.ui.theme.SlateBg
 import com.kgps.result.ui.theme.SlateMuted
 import com.kgps.result.ui.theme.SlateOutline
@@ -219,23 +221,25 @@ internal fun TabulationRenderedPage(
     panOffset: Offset = Offset.Zero,
     isActive: Boolean = true
 ) {
+    val isDarkPreview = AppThemeState.isDark
     val baseBmp by produceState<ImageBitmap?>(
         initialValue = null,
         key1 = page,
         key2 = settings,
-        key3 = renderScale
+        key3 = renderScale to isDarkPreview
     ) {
         value = withContext(Dispatchers.Default) {
             TabulationPdfGen.renderPageBitmap(
                 ctx = ctx,
                 page = page,
                 settings = settings,
-                scale = renderScale
+                scale = renderScale,
+                darkPreview = isDarkPreview
             ).asImageBitmap()
         }
     }
 
-    var detailPatch by remember(page, settings, renderScale) { mutableStateOf<TabulationDetailPatch?>(null) }
+    var detailPatch by remember(page, settings, renderScale, isDarkPreview) { mutableStateOf<TabulationDetailPatch?>(null) }
 
     val targetRatio = pageSize.widthPt.toFloat() / pageSize.heightPt.toFloat()
 
@@ -264,7 +268,8 @@ internal fun TabulationRenderedPage(
             paperTop,
             page,
             settings,
-            renderScale
+            renderScale,
+            isDarkPreview
         ) {
             val req = if (!isActive) {
                 null
@@ -296,7 +301,8 @@ internal fun TabulationRenderedPage(
                     srcTopNorm = req.v0,
                     srcRightNorm = req.u1,
                     srcBottomNorm = req.v1,
-                    scale = req.targetScale
+                    scale = req.targetScale,
+                    darkPreview = isDarkPreview
                 )?.asImageBitmap()
             }
             detailPatch = rendered?.let {
@@ -311,7 +317,7 @@ internal fun TabulationRenderedPage(
         }
 
         Surface(
-            color = Color.White,
+            color = if (isDarkPreview) Color(DocPreviewTheme.DARK_PAPER_BG) else Color.White,
             border = BorderStroke(1.dp, SlateOutline.copy(alpha = 0.9f)),
             shadowElevation = 4.dp,
             shape = RoundedCornerShape(6.dp),

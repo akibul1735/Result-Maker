@@ -29,9 +29,9 @@ object SeatPlanPdfGen {
         SeatPlanOrientation.LANDSCAPE -> A4_LONG to A4_SHORT
     }
 
-    private fun makeBorderPaint(style: SeatPlanBorderStyle, strokeWidth: Float): Paint =
+    private fun makeBorderPaint(style: SeatPlanBorderStyle, strokeWidth: Float, strokeColor: Int): Paint =
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xFF000000.toInt()
+            color = strokeColor
             this.style = Paint.Style.STROKE
             this.strokeWidth = strokeWidth
             if (style == SeatPlanBorderStyle.DASHED) {
@@ -39,8 +39,8 @@ object SeatPlanPdfGen {
             }
         }
 
-    private val cutGuidePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0xFF1A1A1A.toInt()
+    private fun makeCutGuidePaint(strokeColor: Int): Paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = strokeColor
         style = Paint.Style.STROKE
         strokeWidth = 0.75f
         pathEffect = DashPathEffect(floatArrayOf(3.5f, 3.0f), 0f)
@@ -50,14 +50,16 @@ object SeatPlanPdfGen {
         ctx: Context,
         page: SeatPlanPageSpec,
         settings: Settings,
-        scale: Float = 2.0f
+        scale: Float = 2.0f,
+        darkPreview: Boolean = false
     ): Bitmap {
+        val pal = DocPreviewTheme.palette(darkPreview)
         val (w, h) = pageDimensions(page.config.orientation)
         val bmp = Bitmap.createBitmap((w * scale).toInt(), (h * scale).toInt(), Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
-        canvas.drawColor(Color.WHITE)
+        canvas.drawColor(pal.paperBg)
         canvas.scale(scale, scale)
-        drawPage(ctx, canvas, page, settings)
+        drawPage(ctx, canvas, page, settings, darkPreview = darkPreview)
         return bmp
     }
 
@@ -74,7 +76,7 @@ object SeatPlanPdfGen {
                 val (w, h) = pageDimensions(page.config.orientation)
                 val pdfPage = doc.startPage(PdfDocument.PageInfo.Builder(w, h, idx + 1).create())
                 pdfPage.canvas.drawColor(Color.WHITE)
-                drawPage(ctx, pdfPage.canvas, page, settings)
+                drawPage(ctx, pdfPage.canvas, page, settings, darkPreview = false)
                 doc.finishPage(pdfPage)
             }
             doc.writeTo(out)
@@ -142,8 +144,14 @@ object SeatPlanPdfGen {
         ctx: Context?,
         c: Canvas,
         page: SeatPlanPageSpec,
-        settings: Settings
+        settings: Settings,
+        darkPreview: Boolean = false
     ) {
+        val pal = DocPreviewTheme.palette(darkPreview)
+        val inkColor = pal.inkBlack
+        val borderColor = if (darkPreview) pal.borderStrong else 0xFF000000.toInt()
+        val cutGuidePaint = makeCutGuidePaint(if (darkPreview) pal.borderMedium else 0xFF1A1A1A.toInt())
+
         val cfg = page.config
         val (w, h) = pageDimensions(cfg.orientation)
         val marginPt = cfg.safeMarginPt
@@ -182,9 +190,9 @@ object SeatPlanPdfGen {
         val insetX = (cfg.safeHorizontalGapPt / 2f).coerceAtMost(cellW * 0.28f)
         val insetY = (cfg.safeVerticalGapPt / 2f).coerceAtMost(cellH * 0.28f)
 
-        val borderPaint = makeBorderPaint(cfg.borderStyle, cfg.borderWeight.strokePt)
+        val borderPaint = makeBorderPaint(cfg.borderStyle, cfg.borderWeight.strokePt, borderColor)
         val innerDoublePaint = if (cfg.borderStyle == SeatPlanBorderStyle.DOUBLE) {
-            makeBorderPaint(SeatPlanBorderStyle.SOLID, (cfg.borderWeight.strokePt * 0.7f).coerceAtLeast(0.5f))
+            makeBorderPaint(SeatPlanBorderStyle.SOLID, (cfg.borderWeight.strokePt * 0.7f).coerceAtLeast(0.5f), borderColor)
         } else {
             null
         }
@@ -253,7 +261,7 @@ object SeatPlanPdfGen {
                         bold = entry.isBold,
                         bnFontId = bnFont,
                         enFontId = enFont,
-                        textColor = 0xFF000000.toInt()
+                        textColor = inkColor
                     )
                     PdfGen.shrinkMixedToFit(dp, entry.text, headerInnerW, step = 0.25f, minSize = 5.5f)
                     PdfGen.drawMixedText(c, entry.text, centerX, curY, dp, Paint.Align.CENTER)
@@ -274,7 +282,7 @@ object SeatPlanPdfGen {
                     bold = cfg.boldClassRoll,
                     bnFontId = bnFont,
                     enFontId = enFont,
-                    textColor = 0xFF000000.toInt()
+                    textColor = inkColor
                 )
                 val metaPaintRight = PdfGen.dualPaint(
                     ctx = ctx,
@@ -282,7 +290,7 @@ object SeatPlanPdfGen {
                     bold = cfg.boldClassRoll,
                     bnFontId = bnFont,
                     enFontId = enFont,
-                    textColor = 0xFF000000.toInt()
+                    textColor = inkColor
                 )
                 PdfGen.shrinkMixedToFit(metaPaintLeft, classLabel, innerW * 0.55f, step = 0.2f, minSize = 5.5f)
                 PdfGen.shrinkMixedToFit(metaPaintRight, rollLabel, innerW * 0.42f, step = 0.2f, minSize = 5.5f)
@@ -298,7 +306,7 @@ object SeatPlanPdfGen {
                     bold = cfg.boldStudentName,
                     bnFontId = bnFont,
                     enFontId = enFont,
-                    textColor = 0xFF000000.toInt()
+                    textColor = inkColor
                 )
                 PdfGen.shrinkMixedToFit(namePaint, nameText, innerW, step = 0.25f, minSize = 5.5f)
                 PdfGen.drawMixedText(c, nameText, innerLeft, nameY, namePaint, Paint.Align.LEFT)

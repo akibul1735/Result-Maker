@@ -94,6 +94,7 @@ import com.kgps.result.Settings
 import com.kgps.result.Student
 import com.kgps.result.TabulationConfig
 import com.kgps.result.TabulationHeaderStyle
+import com.kgps.result.TabulationLaunchOverride
 import com.kgps.result.TabulationLocalStore
 import com.kgps.result.TabulationNumeralMode
 import com.kgps.result.TabulationPageSize
@@ -126,6 +127,7 @@ fun TabulationPdfScreen(
     onExportPdf: (pages: List<TabulationPageSpec>, fileName: String) -> Unit,
     onPrint: (pages: List<TabulationPageSpec>, jobName: String) -> Unit,
     onBack: (() -> Unit)? = null,
+    launchOverride: TabulationLaunchOverride? = null,
     modifier: Modifier = Modifier
 ) {
     val ctx = LocalContext.current
@@ -165,11 +167,26 @@ fun TabulationPdfScreen(
         )
     }
 
-    var config by remember(defaultConfig) {
-        mutableStateOf(TabulationLocalStore.loadConfig(ctx, defaultConfig, allowedClasses))
+    val initialConfig = remember(defaultConfig, launchOverride) {
+        val stored = TabulationLocalStore.loadConfig(ctx, defaultConfig, allowedClasses)
+        if (launchOverride == null) {
+            stored
+        } else {
+            val targetCls = launchOverride.selectedClass.takeIf { it in allowedClasses } ?: stored.selectedClass
+            stored.copy(
+                selectedClass = targetCls,
+                termScope = launchOverride.termScope
+            )
+        }
     }
-    LaunchedEffect(config) {
-        TabulationLocalStore.saveConfig(ctx, config)
+
+    var config by remember(initialConfig) {
+        mutableStateOf(initialConfig)
+    }
+    LaunchedEffect(config, initialConfig, launchOverride) {
+        if (launchOverride == null || config != initialConfig) {
+            TabulationLocalStore.saveConfig(ctx, config)
+        }
     }
     var settingsExpanded by remember { mutableStateOf(false) }
     var showFullscreen by remember { mutableStateOf(false) }

@@ -20,48 +20,25 @@ import kotlin.math.min
 
 object TabulationPdfGen {
 
-    private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0xFF334155.toInt()
+    private fun makeStrokePaint(color: Int, width: Float) = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        this.color = color
         style = Paint.Style.STROKE
-        strokeWidth = 0.65f
+        strokeWidth = width
     }
 
-    private val strongBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0xFF0F172A.toInt()
-        style = Paint.Style.STROKE
-        strokeWidth = 0.95f
-    }
-
-    private val headerBgPaint = Paint().apply {
-        color = 0xFFE2E8F0.toInt()
+    private fun makeFillPaint(color: Int) = Paint().apply {
+        this.color = color
         style = Paint.Style.FILL
     }
-
-    private val subHeaderBgPaint = Paint().apply {
-        color = 0xFFF1F5F9.toInt()
-        style = Paint.Style.FILL
-    }
-
-    private val zebraBgPaint = Paint().apply {
-        color = 0xFFF8FAFC.toInt()
-        style = Paint.Style.FILL
-    }
-
-    private val summaryBgPaint = Paint().apply {
-        color = 0xFFCCFBF1.toInt()
-        style = Paint.Style.FILL
-    }
-
-    private const val INK_DARK = 0xFF0F172A.toInt()
-    private const val INK_MUTED = 0xFF475569.toInt()
-    private const val INK_FAIL = 0xFFDC2626.toInt()
 
     fun renderPageBitmap(
         ctx: Context,
         page: TabulationPageSpec,
         settings: Settings,
-        scale: Float = 2.0f
+        scale: Float = 2.0f,
+        darkPreview: Boolean = false
     ): Bitmap {
+        val pal = DocPreviewTheme.palette(darkPreview)
         val w = page.config.pageSize.widthPt
         val h = page.config.pageSize.heightPt
         val maxDim = 3072f
@@ -73,9 +50,9 @@ object TabulationPdfGen {
             Bitmap.Config.ARGB_8888
         )
         val c = Canvas(bmp)
-        c.drawColor(Color.WHITE)
+        c.drawColor(pal.paperBg)
         c.scale(effScale, effScale)
-        drawPage(ctx, c, page, settings)
+        drawPage(ctx, c, page, settings, darkPreview = darkPreview)
         return bmp
     }
 
@@ -87,8 +64,10 @@ object TabulationPdfGen {
         srcTopNorm: Float,
         srcRightNorm: Float,
         srcBottomNorm: Float,
-        scale: Float
+        scale: Float,
+        darkPreview: Boolean = false
     ): Bitmap? {
+        val pal = DocPreviewTheme.palette(darkPreview)
         val u0 = srcLeftNorm.coerceIn(0f, 1f)
         val v0 = srcTopNorm.coerceIn(0f, 1f)
         val u1 = srcRightNorm.coerceIn(0f, 1f)
@@ -112,11 +91,11 @@ object TabulationPdfGen {
         val bmpH = (srcH * effScale).toInt().coerceAtLeast(1)
         val bmp = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
-        c.drawColor(Color.WHITE)
+        c.drawColor(pal.paperBg)
         c.scale(effScale, effScale)
         c.translate(-srcX, -srcY)
         c.clipRect(srcX, srcY, srcX + srcW, srcY + srcH)
-        drawPage(ctx, c, page, settings)
+        drawPage(ctx, c, page, settings, darkPreview = darkPreview)
         return bmp
     }
 
@@ -134,7 +113,7 @@ object TabulationPdfGen {
                 val h = page.config.pageSize.heightPt
                 val pdfPage = doc.startPage(PdfDocument.PageInfo.Builder(w, h, idx + 1).create())
                 pdfPage.canvas.drawColor(Color.WHITE)
-                drawPage(ctx, pdfPage.canvas, page, settings)
+                drawPage(ctx, pdfPage.canvas, page, settings, darkPreview = false)
                 doc.finishPage(pdfPage)
             }
             doc.writeTo(out)
@@ -209,8 +188,20 @@ object TabulationPdfGen {
         ctx: Context?,
         c: Canvas,
         page: TabulationPageSpec,
-        settings: Settings
+        settings: Settings,
+        darkPreview: Boolean = false
     ) {
+        val pal = DocPreviewTheme.palette(darkPreview)
+        val borderPaint = makeStrokePaint(pal.borderMedium, 0.65f)
+        val strongBorderPaint = makeStrokePaint(pal.borderStrong, 0.95f)
+        val headerBgPaint = makeFillPaint(pal.headerFill)
+        val subHeaderBgPaint = makeFillPaint(pal.subHeaderFill)
+        val zebraBgPaint = makeFillPaint(pal.zebraFill)
+        val summaryBgPaint = makeFillPaint(if (darkPreview) pal.softTealFill else 0xFFCCFBF1.toInt())
+        val inkDark = pal.inkPrimary
+        val inkMuted = if (darkPreview) pal.inkMuted else 0xFF475569.toInt()
+        val inkFail = pal.failText
+
         val cfg = page.config
         val w = cfg.pageSize.widthPt.toFloat()
         val h = cfg.pageSize.heightPt.toFloat()
@@ -227,13 +218,13 @@ object TabulationPdfGen {
         // 1. Page Header
         val schoolTitle = settings.school.ifBlank { "প্রাথমিক বিদ্যালয়" } +
             settings.schoolAddress.trim().takeIf { it.isNotEmpty() }?.let { " — $it" }.orEmpty()
-        val schoolDp = PdfGen.dualPaint(ctx, 11.2f, true, bnFont, enFont, INK_DARK)
+        val schoolDp = PdfGen.dualPaint(ctx, 11.2f, true, bnFont, enFont, inkDark)
         PdfGen.shrinkMixedToFit(schoolDp, schoolTitle, tableW, step = 0.25f, minSize = 7.5f)
         PdfGen.drawMixedText(c, schoolTitle, left + tableW / 2f, top + 12f, schoolDp, Paint.Align.CENTER)
 
         val pageLabel = "পৃষ্ঠা ${TabulationPlanner.formatDigits(page.pageNumber.toString(), cfg.numeralMode)}/${TabulationPlanner.formatDigits(page.totalPages.toString(), cfg.numeralMode)}"
         val subHeaderLine = "${page.classNameBn} · ${page.scopeTitleBn}   ($pageLabel)"
-        val subDp = PdfGen.dualPaint(ctx, 9.2f, false, bnFont, enFont, INK_MUTED)
+        val subDp = PdfGen.dualPaint(ctx, 9.2f, false, bnFont, enFont, inkMuted)
         PdfGen.shrinkMixedToFit(subDp, subHeaderLine, tableW, step = 0.2f, minSize = 6.5f)
         PdfGen.drawMixedText(c, subHeaderLine, left + tableW / 2f, top + 25f, subDp, Paint.Align.CENTER)
 
@@ -290,11 +281,11 @@ object TabulationPdfGen {
 
         var curX = left
         // রোল
-        drawCenteredCell(ctx, c, "রোল", curX, tableTop, rollW, totalHdrH, 7.5f, true, bnFont, enFont, INK_DARK)
+        drawCenteredCell(ctx, c, "রোল", curX, tableTop, rollW, totalHdrH, 7.5f, true, bnFont, enFont, inkDark, borderPaint)
         curX += rollW
 
         // নাম
-        drawCenteredCell(ctx, c, "শিক্ষার্থীর নাম", curX, tableTop, nameW, totalHdrH, 8.0f, true, bnFont, enFont, INK_DARK)
+        drawCenteredCell(ctx, c, "শিক্ষার্থীর নাম", curX, tableTop, nameW, totalHdrH, 8.0f, true, bnFont, enFont, inkDark, borderPaint)
         curX += nameW
 
         // Subject groups + sub-columns
@@ -307,30 +298,30 @@ object TabulationPdfGen {
                 } else {
                     "${grp.shortTitleBn} ($maxStr)"
                 }
-                drawCenteredCell(ctx, c, subjHeaderText, curX, tableTop, grpW, hdr1H, 7.2f, true, bnFont, enFont, INK_DARK)
+                drawCenteredCell(ctx, c, subjHeaderText, curX, tableTop, grpW, hdr1H, 7.2f, true, bnFont, enFont, inkDark, borderPaint)
                 var subX = curX
                 grp.subCols.forEach { subCol ->
                     if (cfg.headerStyle == TabulationHeaderStyle.VERTICAL_SUB) {
                         drawVerticalHeaderCell(
-                            ctx, c, subCol.fullBn, subX, tableTop + hdr1H, subColW, hdr2H, 6.8f, bnFont, enFont
+                            ctx, c, subCol.fullBn, subX, tableTop + hdr1H, subColW, hdr2H, 6.8f, bnFont, enFont, inkDark, borderPaint
                         )
                     } else {
                         drawCenteredCell(
-                            ctx, c, subCol.shortBn, subX, tableTop + hdr1H, subColW, hdr2H, 6.6f, true, bnFont, enFont, INK_DARK
+                            ctx, c, subCol.shortBn, subX, tableTop + hdr1H, subColW, hdr2H, 6.6f, true, bnFont, enFont, inkDark, borderPaint
                         )
                     }
                     subX += subColW
                 }
             } else {
                 val multilineSubj = "${grp.shortTitleBn}\n($maxStr)"
-                drawMultilineCenteredCell(ctx, c, multilineSubj, curX, tableTop, grpW, totalHdrH, 7.2f, true, bnFont, enFont, INK_DARK)
+                drawMultilineCenteredCell(ctx, c, multilineSubj, curX, tableTop, grpW, totalHdrH, 7.2f, true, bnFont, enFont, inkDark, borderPaint)
             }
             curX += grpW
         }
 
         // Right Summary Headers
         summaryCols.forEach { sc ->
-            drawMultilineCenteredCell(ctx, c, sc.headerBn, curX, tableTop, sc.width, totalHdrH, 7.0f, true, bnFont, enFont, INK_DARK)
+            drawMultilineCenteredCell(ctx, c, sc.headerBn, curX, tableTop, sc.width, totalHdrH, 7.0f, true, bnFont, enFont, inkDark, borderPaint)
             curX += sc.width
         }
 
@@ -352,23 +343,23 @@ object TabulationPdfGen {
 
             var x = left
             // Roll
-            drawCenteredCell(ctx, c, row.rollText, x, ry, rollW, rowH, dataFontBase, true, bnFont, enFont, INK_DARK)
+            drawCenteredCell(ctx, c, row.rollText, x, ry, rollW, rowH, dataFontBase, true, bnFont, enFont, inkDark, borderPaint)
             x += rollW
 
             // Name (left aligned with gentle shrink)
-            drawLeftCell(ctx, c, row.student.name, x, ry, nameW, rowH, dataFontBase + 0.3f, false, bnFont, enFont, INK_DARK)
+            drawLeftCell(ctx, c, row.student.name, x, ry, nameW, rowH, dataFontBase + 0.3f, false, bnFont, enFont, inkDark, borderPaint)
             x += nameW
 
             // Subject marks
             row.subjectCells.forEach { cells ->
                 cells.forEach { cell ->
                     val ink = when {
-                        cell.isAbsent || cell.isFailed -> INK_FAIL
-                        else -> INK_DARK
+                        cell.isAbsent || cell.isFailed -> inkFail
+                        else -> inkDark
                     }
                     drawCenteredCell(
                         ctx, c, cell.text, x, ry, subColW, rowH,
-                        dataFontBase, cell.isBold, bnFont, enFont, ink
+                        dataFontBase, cell.isBold, bnFont, enFont, ink, borderPaint
                     )
                     x += subColW
                 }
@@ -390,11 +381,11 @@ object TabulationPdfGen {
                     sc.id == "RANK" ||
                     (sc.id == "FAIL_COUNT" && row.coreFailCount > 0)
                 val ink = when {
-                    sc.id == "FAIL_COUNT" && row.coreFailCount > 0 -> INK_FAIL
-                    !row.isPromoted && row.hasAnyData && (sc.id == "GRADE" || sc.id == "TOTAL") -> INK_FAIL
-                    else -> INK_DARK
+                    sc.id == "FAIL_COUNT" && row.coreFailCount > 0 -> inkFail
+                    !row.isPromoted && row.hasAnyData && (sc.id == "GRADE" || sc.id == "TOTAL") -> inkFail
+                    else -> inkDark
                 }
-                drawCenteredCell(ctx, c, txt, x, ry, sc.width, rowH, dataFontBase, isBold, bnFont, enFont, ink)
+                drawCenteredCell(ctx, c, txt, x, ry, sc.width, rowH, dataFontBase, isBold, bnFont, enFont, ink, borderPaint)
                 x += sc.width
             }
 
@@ -429,7 +420,7 @@ object TabulationPdfGen {
                 append("   |   পাসের হার: ${st.passRateText}")
                 append("   |   সর্বোচ্চ গড়: ${st.highestTotalText}")
             }
-            val fDp = PdfGen.dualPaint(ctx, 8.0f, true, bnFont, enFont, INK_DARK)
+            val fDp = PdfGen.dualPaint(ctx, 8.0f, true, bnFont, enFont, inkDark)
             PdfGen.shrinkMixedToFit(fDp, footerText, tableW - 12f, step = 0.2f, minSize = 6.0f)
             val fm = fDp.bn.fontMetrics
             val ty = fTop + fH / 2f - (fm.ascent + fm.descent) / 2f
@@ -449,7 +440,8 @@ object TabulationPdfGen {
         bold: Boolean,
         bnFont: String,
         enFont: String,
-        color: Int
+        color: Int,
+        borderPaint: Paint
     ) {
         c.drawRect(x, y, x + w, y + h, borderPaint)
         if (text.isBlank()) return
@@ -473,13 +465,14 @@ object TabulationPdfGen {
         bold: Boolean,
         bnFont: String,
         enFont: String,
-        color: Int
+        color: Int,
+        borderPaint: Paint
     ) {
         c.drawRect(x, y, x + w, y + h, borderPaint)
         if (text.isBlank()) return
         val lines = text.split('\n').filter { it.isNotBlank() }
         if (lines.size <= 1) {
-            drawCenteredCell(ctx, c, text, x, y, w, h, size, bold, bnFont, enFont, color)
+            drawCenteredCell(ctx, c, text, x, y, w, h, size, bold, bnFont, enFont, color, borderPaint)
             return
         }
         val dp = PdfGen.dualPaint(ctx, size, bold, bnFont, enFont, color)
@@ -509,7 +502,8 @@ object TabulationPdfGen {
         bold: Boolean,
         bnFont: String,
         enFont: String,
-        color: Int
+        color: Int,
+        borderPaint: Paint
     ) {
         c.drawRect(x, y, x + w, y + h, borderPaint)
         if (text.isBlank()) return
@@ -530,11 +524,13 @@ object TabulationPdfGen {
         h: Float,
         size: Float,
         bnFont: String,
-        enFont: String
+        enFont: String,
+        inkColor: Int,
+        borderPaint: Paint
     ) {
         c.drawRect(x, y, x + w, y + h, borderPaint)
         if (text.isBlank()) return
-        val dp = PdfGen.dualPaint(ctx, size, true, bnFont, enFont, INK_DARK)
+        val dp = PdfGen.dualPaint(ctx, size, true, bnFont, enFont, inkColor)
         PdfGen.shrinkMixedToFit(dp, text, (h - 4f).coerceAtLeast(12f), step = 0.2f, minSize = 4.6f)
         val fm = dp.bn.fontMetrics
         c.save()

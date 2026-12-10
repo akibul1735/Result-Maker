@@ -431,3 +431,16 @@ object TabulationPlanner {
         }
     }
 }
+
+data class TabulationLaunchOverride(
+    val selectedClass: Int,
+    val termScope: TabulationTermScope
+)
+
+fun resolveSheetTabulationTermScope(mode: String, term: Int): TabulationTermScope = when {
+    mode == "three_term" || mode == "final_view" -> TabulationTermScope.FINAL_AVG
+    term == 1 -> TabulationTermScope.TERM_1
+    term == 2 -> TabulationTermScope.TERM_2
+    else -> TabulationTermScope.TERM_3
+}
+

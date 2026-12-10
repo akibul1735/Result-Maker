@@ -61,12 +61,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.kgps.result.DocPreviewTheme
 import com.kgps.result.Settings
 import com.kgps.result.Student
 import com.kgps.result.TestimonialCustomAssets
 import com.kgps.result.TestimonialPageSpec
 import com.kgps.result.TestimonialPdfGen
 import com.kgps.result.bn
+import com.kgps.result.ui.theme.AppThemeState
 import com.kgps.result.ui.theme.SlateOutline
 import com.kgps.result.ui.theme.TealPrimary
 import kotlinx.coroutines.Dispatchers
@@ -89,11 +91,12 @@ internal fun TestimonialRenderedPage(
     modifier: Modifier = Modifier,
     pageAlignment: Alignment = Alignment.Center
 ) {
+    val isDarkPreview = AppThemeState.isDark
     val bmp by produceState<Bitmap?>(
         initialValue = null,
         key1 = Triple(page, signatureBitmap, customAssets),
         key2 = Triple(settings, students, signatureVersion),
-        key3 = renderScale
+        key3 = renderScale to isDarkPreview
     ) {
         value = withContext(Dispatchers.Default) {
             TestimonialPdfGen.renderPageBitmap(
@@ -103,7 +106,8 @@ internal fun TestimonialRenderedPage(
                 students = students,
                 signatureBitmap = signatureBitmap,
                 customAssets = customAssets,
-                scale = renderScale
+                scale = renderScale,
+                darkPreview = isDarkPreview
             )
         }
     }
@@ -121,7 +125,7 @@ internal fun TestimonialRenderedPage(
         }
 
         Surface(
-            color = Color.White,
+            color = if (isDarkPreview) Color(DocPreviewTheme.DARK_PAPER_BG) else Color.White,
             border = BorderStroke(1.dp, SlateOutline.copy(alpha = 0.9f)),
             shadowElevation = 4.dp,
             shape = RoundedCornerShape(6.dp),

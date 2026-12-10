@@ -861,6 +861,7 @@ fun ResultMakerWorkspace(
     val bookletShowHeadmasterSignature by vm.bookletShowHeadmasterSignature.collectAsStateWithLifecycle()
     val bookletShowClassTeacherSignature by vm.bookletShowClassTeacherSignature.collectAsStateWithLifecycle()
     val bulkSheetState by vm.bulkSheetState.collectAsStateWithLifecycle()
+    val tabulationLaunchOverride by vm.tabulationLaunchOverride.collectAsStateWithLifecycle()
     val signatureVersion by vm.signatureVersion.collectAsStateWithLifecycle()
     val settingsFocusRequest by vm.settingsFocusRequest.collectAsStateWithLifecycle()
     val multiYearState by vm.multiYearState.collectAsStateWithLifecycle()
@@ -1548,7 +1549,13 @@ fun ResultMakerWorkspace(
                                     onBatchPatchRemarks = vm::batchUpdateRemarks,
                                     onShowMessage = vm::showMessage,
                                     onAiScan = vm::openAiScanner,
-                                    onOpenTabulationPdf = vm::openTabulationPdf
+                                    onOpenTabulationPdf = {
+                                        vm.openTabulationPdfFromSheet(
+                                            selectedClass = cls,
+                                            mode = bulkSheetState.mode,
+                                            term = bulkSheetState.term
+                                        )
+                                    }
                                 )
 
                                 NavSection.OFFICE_HUB -> OfficeHubScreen(
@@ -1618,6 +1625,7 @@ fun ResultMakerWorkspace(
                                     singleTermFontConfig = singleTermFontConfig,
                                     bookletShowHeadmasterSignature = bookletShowHeadmasterSignature,
                                     bookletShowClassTeacherSignature = bookletShowClassTeacherSignature,
+                                    tabulationLaunchOverride = tabulationLaunchOverride,
                                     signatureVersion = signatureVersion,
                                     onPrintReportsByDesign = printReportsByDesign,
                                     onMakePdf = makePdf,
@@ -2488,6 +2496,7 @@ private fun WorkspaceSecondaryToolSection(
     singleTermFontConfig: SingleTermFontConfig,
     bookletShowHeadmasterSignature: Boolean,
     bookletShowClassTeacherSignature: Boolean,
+    tabulationLaunchOverride: TabulationLaunchOverride?,
     signatureVersion: Int,
     onPrintReportsByDesign: (List<Student>, String) -> Unit,
     onMakePdf: (List<Student>, String) -> Unit,
@@ -2722,6 +2731,7 @@ private fun WorkspaceSecondaryToolSection(
                             }
                         },
                         onBack = { vm.navigateBackFromTool() },
+                        launchOverride = tabulationLaunchOverride,
                         modifier = Modifier.fillMaxSize()
                     )
                 }

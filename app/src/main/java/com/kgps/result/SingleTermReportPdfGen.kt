@@ -194,15 +194,17 @@ object SingleTermReportPdfGen {
         customWatermarkBitmap: Bitmap? = SignatureHubStore.loadSingleTermWatermarkBitmap(ctx),
         showClassTeacherSignature: Boolean = true,
         classTeacherSignatureBitmap: Bitmap? = SignatureHubStore.loadClassTeacherSignatureBitmap(ctx, student.cls),
-        fontConfig: SingleTermFontConfig = SingleTermFontConfig()
+        fontConfig: SingleTermFontConfig = SingleTermFontConfig(),
+        darkPreview: Boolean = false
     ): Bitmap {
+        val pal = DocPreviewTheme.palette(darkPreview)
         val bmp = Bitmap.createBitmap(
             (W * scale).toInt(),
             (H * scale).toInt(),
             Bitmap.Config.ARGB_8888
         )
         val c = Canvas(bmp)
-        c.drawColor(Color.WHITE)
+        c.drawColor(pal.paperBg)
         c.scale(scale, scale)
         drawSingleTermPage(
             ctx = ctx,
@@ -218,7 +220,8 @@ object SingleTermReportPdfGen {
             customWatermarkBitmap = customWatermarkBitmap,
             showClassTeacherSignature = showClassTeacherSignature,
             classTeacherSignatureBitmap = classTeacherSignatureBitmap,
-            fontConfig = fontConfig
+            fontConfig = fontConfig,
+            darkPreview = darkPreview
         )
         return bmp
     }
@@ -241,8 +244,10 @@ object SingleTermReportPdfGen {
         customWatermarkBitmap: Bitmap? = SignatureHubStore.loadSingleTermWatermarkBitmap(ctx),
         showClassTeacherSignature: Boolean = true,
         classTeacherSignatureBitmap: Bitmap? = SignatureHubStore.loadClassTeacherSignatureBitmap(ctx, student.cls),
-        fontConfig: SingleTermFontConfig = SingleTermFontConfig()
+        fontConfig: SingleTermFontConfig = SingleTermFontConfig(),
+        darkPreview: Boolean = false
     ): Bitmap? {
+        val pal = DocPreviewTheme.palette(darkPreview)
         val u0 = srcLeftNorm.coerceIn(0f, 1f)
         val v0 = srcTopNorm.coerceIn(0f, 1f)
         val u1 = srcRightNorm.coerceIn(0f, 1f)
@@ -264,7 +269,7 @@ object SingleTermReportPdfGen {
         val bmpH = (srcH * effScale).toInt().coerceAtLeast(1)
         val bmp = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
-        c.drawColor(Color.WHITE)
+        c.drawColor(pal.paperBg)
         c.scale(effScale, effScale)
         c.translate(-srcX, -srcY)
         drawSingleTermPage(
@@ -281,7 +286,8 @@ object SingleTermReportPdfGen {
             customWatermarkBitmap = customWatermarkBitmap,
             showClassTeacherSignature = showClassTeacherSignature,
             classTeacherSignatureBitmap = classTeacherSignatureBitmap,
-            fontConfig = fontConfig
+            fontConfig = fontConfig,
+            darkPreview = darkPreview
         )
         return bmp
     }
@@ -329,7 +335,8 @@ object SingleTermReportPdfGen {
                     customWatermarkBitmap = customWatermarkBitmap,
                     showClassTeacherSignature = showClassTeacherSignature,
                     classTeacherSignatureBitmap = ctSigBmp,
-                    fontConfig = fontConfig
+                    fontConfig = fontConfig,
+                    darkPreview = false
                 )
                 doc.finishPage(page)
             }
@@ -428,8 +435,15 @@ object SingleTermReportPdfGen {
         customWatermarkBitmap: Bitmap? = null,
         showClassTeacherSignature: Boolean = true,
         classTeacherSignatureBitmap: Bitmap? = null,
-        fontConfig: SingleTermFontConfig = SingleTermFontConfig()
+        fontConfig: SingleTermFontConfig = SingleTermFontConfig(),
+        darkPreview: Boolean = false
     ) {
+        val pal = DocPreviewTheme.palette(darkPreview)
+        val inkDark = if (darkPreview) pal.inkPrimary else INK_DARK
+        val inkMuted = if (darkPreview) pal.inkSecondary else INK_MUTED
+        val inkFail = if (darkPreview) pal.failText else INK_FAIL
+        val gridStroke = if (darkPreview) pal.borderMedium else INK_DARK
+
         val safeTerm = term.coerceIn(1, 3)
         val f = st.pdfFont.ifBlank { "noto_serif" }
         val fe = st.pdfEnglishFont.ifBlank { "times_new_roman" }
@@ -440,7 +454,7 @@ object SingleTermReportPdfGen {
         val fScale = fontConfig.safeFooterScale
 
         // ১. অলঙ্কৃত পোর্ট্রেট বর্ডার ফ্রেম (ব্যবহারকারীর ৩০০ ডিপিআই নমুনা বর্ডার)
-        drawOrnamentalPortraitFrame(ctx, c)
+        drawOrnamentalPortraitFrame(ctx, c, darkPreview)
 
         val leftX = 42f
         val rightX = W - 42f
@@ -448,12 +462,12 @@ object SingleTermReportPdfGen {
         val cx = W / 2f
 
         // ২. শীর্ষ সরকারি ও বিদ্যালয়ের শিরোনাম
-        drawCenterText(ctx, c, "গণপ্রজাতন্ত্রী বাংলাদেশ সরকার", cx, 45f, 9.5f * hScale, false, 360f, f, fe, INK_MUTED)
-        drawCenterText(ctx, c, "প্রাথমিক শিক্ষা অধিদপ্তর", cx, 58.5f, 9.5f * hScale, false, 360f, f, fe, INK_MUTED)
-        drawCenterText(ctx, c, "প্রাথমিক ও গণশিক্ষা মন্ত্রণালয়", cx, 72f, 9.5f * hScale, false, 360f, f, fe, INK_MUTED)
+        drawCenterText(ctx, c, "গণপ্রজাতন্ত্রী বাংলাদেশ সরকার", cx, 45f, 9.5f * hScale, false, 360f, f, fe, inkMuted)
+        drawCenterText(ctx, c, "প্রাথমিক শিক্ষা অধিদপ্তর", cx, 58.5f, 9.5f * hScale, false, 360f, f, fe, inkMuted)
+        drawCenterText(ctx, c, "প্রাথমিক ও গণশিক্ষা মন্ত্রণালয়", cx, 72f, 9.5f * hScale, false, 360f, f, fe, inkMuted)
 
         val schoolName = st.school.trim().ifBlank { "সরকারি প্রাথমিক বিদ্যালয়" }
-        drawCenterText(ctx, c, schoolName, cx, 95f, 19.2f * hScale, true, contentW - 8f, f, fe, INK_DARK)
+        drawCenterText(ctx, c, schoolName, cx, 95f, 19.2f * hScale, true, contentW - 8f, f, fe, inkDark)
 
         val legendW = 146f
         val legendX = rightX - legendW
@@ -470,11 +484,11 @@ object SingleTermReportPdfGen {
         val addressLine = st.schoolAddress.trim().ifBlank { fallbackAddr }
         val estd = establishedYear.trim()
         if (addressLine.isNotBlank()) {
-            drawCenterText(ctx, c, addressLine, cx, 112f, 9.4f * hScale, false, centerStripMaxW, f, fe, INK_MUTED)
+            drawCenterText(ctx, c, addressLine, cx, 112f, 9.4f * hScale, false, centerStripMaxW, f, fe, inkMuted)
         }
         if (estd.isNotBlank()) {
             val estdY = if (addressLine.isNotBlank()) 125.5f else 114f
-            drawCenterText(ctx, c, "স্থাপিত: ${bn(estd)}", cx, estdY, 9.4f * hScale, false, centerStripMaxW, f, fe, INK_MUTED)
+            drawCenterText(ctx, c, "স্থাপিত: ${bn(estd)}", cx, estdY, 9.4f * hScale, false, centerStripMaxW, f, fe, inkMuted)
         }
 
         // ৩. মাঝখানে প্রান্তিক মূল্যায়নের ক্যাপসুল ব্যানার ও ডানে গ্রেড স্কেল সারণি
@@ -484,7 +498,7 @@ object SingleTermReportPdfGen {
         val bannerH = 44f
         val bannerRect = RectF(bannerLeft, bannerTop, bannerLeft + bannerW, bannerTop + bannerH)
         val bannerStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = INK_DARK
+            color = if (darkPreview) pal.borderStrong else INK_DARK
             style = Paint.Style.STROKE
             strokeWidth = 1.65f
         }
@@ -501,7 +515,7 @@ object SingleTermReportPdfGen {
             bannerW - 18f,
             f,
             fe,
-            INK_DARK
+            inkDark
         )
         drawCenterText(
             ctx,
@@ -514,16 +528,16 @@ object SingleTermReportPdfGen {
             bannerW - 18f,
             f,
             fe,
-            INK_DARK
+            inkDark
         )
 
         // ডান পাশের অবস্থানগত মান নির্দেশিকা বক্স
         val lCols = floatArrayOf(24f, 48f, 74f)
         val lHdrH = 22f
         val lRowH = 15.5f
-        drawCell(ctx, c, "ক্র.নং", legendX, legendY, lCols[0], lHdrH, 6.8f * hScale, true, null, f, fe, strokeW = 0.65f)
-        drawCell(ctx, c, "শতকরা\nনম্বর", legendX + lCols[0], legendY, lCols[1], lHdrH, 6.8f * hScale, true, null, f, fe, strokeW = 0.65f)
-        drawCell(ctx, c, "অবস্থানগত মান", legendX + lCols[0] + lCols[1], legendY, lCols[2], lHdrH, 6.8f * hScale, true, null, f, fe, strokeW = 0.65f)
+        drawCell(ctx, c, "ক্র.নং", legendX, legendY, lCols[0], lHdrH, 6.8f * hScale, true, null, f, fe, textColor = inkDark, strokeW = 0.65f, strokeColor = gridStroke)
+        drawCell(ctx, c, "শতকরা\nনম্বর", legendX + lCols[0], legendY, lCols[1], lHdrH, 6.8f * hScale, true, null, f, fe, textColor = inkDark, strokeW = 0.65f, strokeColor = gridStroke)
+        drawCell(ctx, c, "অবস্থানগত মান", legendX + lCols[0] + lCols[1], legendY, lCols[2], lHdrH, 6.8f * hScale, true, null, f, fe, textColor = inkDark, strokeW = 0.65f, strokeColor = gridStroke)
 
         val legendRows = listOf(
             Triple("১", "৮০-১০০%", "অতি উত্তম"),
@@ -533,9 +547,9 @@ object SingleTermReportPdfGen {
         )
         legendRows.forEachIndexed { idx, (sl, range, pos) ->
             val ry = legendY + lHdrH + idx * lRowH
-            drawCell(ctx, c, sl, legendX, ry, lCols[0], lRowH, 6.8f * hScale, false, null, f, fe, strokeW = 0.65f)
-            drawCell(ctx, c, range, legendX + lCols[0], ry, lCols[1], lRowH, 6.8f * hScale, false, null, f, fe, strokeW = 0.65f)
-            drawCell(ctx, c, pos, legendX + lCols[0] + lCols[1], ry, lCols[2], lRowH, 6.8f * hScale, false, null, f, fe, strokeW = 0.65f)
+            drawCell(ctx, c, sl, legendX, ry, lCols[0], lRowH, 6.8f * hScale, false, null, f, fe, textColor = inkDark, strokeW = 0.65f, strokeColor = gridStroke)
+            drawCell(ctx, c, range, legendX + lCols[0], ry, lCols[1], lRowH, 6.8f * hScale, false, null, f, fe, textColor = inkDark, strokeW = 0.65f, strokeColor = gridStroke)
+            drawCell(ctx, c, pos, legendX + lCols[0] + lCols[1], ry, lCols[2], lRowH, 6.8f * hScale, false, null, f, fe, textColor = inkDark, strokeW = 0.65f, strokeColor = gridStroke)
         }
 
         // ৪. শিক্ষার্থীর তথ্য সারি (নাম, শ্রেণি, রোল নম্বর, শিক্ষাবর্ষ — মাঝে পাশাপাশি বিন্যাস)
@@ -550,7 +564,7 @@ object SingleTermReportPdfGen {
         val rollLabel = "রোল নম্বর: $rollText"
         val yearLabel = "শিক্ষাবর্ষ: $yearText"
 
-        val infoPaint = PdfGen.dualPaint(ctx, 10.0f * sScale, true, f, fe, INK_DARK)
+        val infoPaint = PdfGen.dualPaint(ctx, 10.0f * sScale, true, f, fe, inkDark)
         var itemGap = 14f
         val maxRowW = contentW - 4f
         fun measureRowTotal(gap: Float): Float =
@@ -608,6 +622,11 @@ object SingleTermReportPdfGen {
                 val wmRect = RectF(wmCx - wmW / 2f, wmCy - wmH / 2f, wmCx + wmW / 2f, wmCy + wmH / 2f)
                 val wmPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
                     alpha = (watermarkConfig.safeAlpha * 255f).roundToInt().coerceIn(8, 130)
+                    colorFilter = if (resolvedCustomWm == null && st.dpeLogo == "color") {
+                        DocPreviewTheme.resolveColorAssetFilter(darkPreview)
+                    } else {
+                        DocPreviewTheme.resolveLineArtFilter(darkPreview)
+                    }
                 }
                 c.save()
                 c.clipRect(24f, 24f, W - 24f, H - 24f)
@@ -646,49 +665,55 @@ object SingleTermReportPdfGen {
                 h = hdrH,
                 size = 8.4f * tScale,
                 bold = false,
-                fillColor = null,
+                fillColor = if (darkPreview) pal.headerFill else null,
                 fontId = f,
                 enFontId = fe,
-                strokeW = 0.65f
+                textColor = inkDark,
+                strokeW = 0.65f,
+                strokeColor = gridStroke
             )
         }
 
         // বিষয়ভিত্তিক সারি
         summary.rows.forEachIndexed { idx, row ->
             val ry = tableTop + hdrH + idx * rowH
-            drawCell(ctx, c, bn(row.serialNo.toString()), colX[0], ry, colW[0], rowH, 9.2f * tScale, false, null, f, fe, strokeW = 0.65f)
-            drawWrappedLeftCell(ctx, c, row.subject.bn, colX[1], ry, colW[1], rowH, 9.0f * tScale, false, f, fe, strokeW = 0.65f)
-            drawCell(ctx, c, bn(row.fullMarks.toString()), colX[2], ry, colW[2], rowH, 9.2f * tScale, false, null, f, fe, strokeW = 0.65f)
+            drawCell(ctx, c, bn(row.serialNo.toString()), colX[0], ry, colW[0], rowH, 9.2f * tScale, false, null, f, fe, textColor = inkDark, strokeW = 0.65f, strokeColor = gridStroke)
+            drawWrappedLeftCell(ctx, c, row.subject.bn, colX[1], ry, colW[1], rowH, 9.0f * tScale, false, f, fe, textColor = inkDark, strokeW = 0.65f, strokeColor = gridStroke)
+            drawCell(ctx, c, bn(row.fullMarks.toString()), colX[2], ry, colW[2], rowH, 9.2f * tScale, false, null, f, fe, textColor = inkDark, strokeW = 0.65f, strokeColor = gridStroke)
             drawCell(
                 ctx, c, row.continuousText, colX[3], ry, colW[3], rowH, 9.2f * tScale,
                 row.contAbsent, null, f, fe,
-                textColor = if (row.contAbsent) INK_FAIL else INK_DARK,
-                strokeW = 0.65f
+                textColor = if (row.contAbsent) inkFail else inkDark,
+                strokeW = 0.65f,
+                strokeColor = gridStroke
             )
             drawCell(
                 ctx, c, row.summativeText, colX[4], ry, colW[4], rowH, 9.2f * tScale,
                 row.summativeAbsent, null, f, fe,
-                textColor = if (row.summativeAbsent) INK_FAIL else INK_DARK,
-                strokeW = 0.65f
+                textColor = if (row.summativeAbsent) inkFail else inkDark,
+                strokeW = 0.65f,
+                strokeColor = gridStroke
             )
             drawCell(
                 ctx, c, row.totalText, colX[5], ry, colW[5], rowH, 9.3f * tScale,
                 row.totalFailedOrAbsent, null, f, fe,
-                textColor = if (row.totalFailedOrAbsent) INK_FAIL else INK_DARK,
-                strokeW = 0.65f
+                textColor = if (row.totalFailedOrAbsent) inkFail else inkDark,
+                strokeW = 0.65f,
+                strokeColor = gridStroke
             )
-            drawCell(ctx, c, row.classHighestText, colX[6], ry, colW[6], rowH, 9.2f * tScale, false, null, f, fe, strokeW = 0.65f)
+            drawCell(ctx, c, row.classHighestText, colX[6], ry, colW[6], rowH, 9.2f * tScale, false, null, f, fe, textColor = inkDark, strokeW = 0.65f, strokeColor = gridStroke)
         }
 
-        // সর্বমোট সারি (সাদা ঘর, মাঝখানে 'সর্বমোট =' লেখা)
+        // সর্বমোট সারি
         val totalY = tableTop + hdrH + bodyHeight
         val mergedLabelW = colW[0] + colW[1]
-        drawCell(ctx, c, "সর্বমোট =", colX[0], totalY, mergedLabelW, totalRowH, 9.4f * tScale, false, null, f, fe, align = Paint.Align.CENTER, strokeW = 0.65f)
-        drawCell(ctx, c, bn(summary.totalFullMarks.toString()), colX[2], totalY, colW[2], totalRowH, 9.4f * tScale, false, null, f, fe, strokeW = 0.65f)
-        drawCell(ctx, c, summary.totalContinuousText, colX[3], totalY, colW[3], totalRowH, 9.4f * tScale, false, null, f, fe, strokeW = 0.65f)
-        drawCell(ctx, c, summary.totalSummativeText, colX[4], totalY, colW[4], totalRowH, 9.4f * tScale, false, null, f, fe, strokeW = 0.65f)
-        drawCell(ctx, c, summary.totalObtainedText, colX[5], totalY, colW[5], totalRowH, 9.6f * tScale, false, null, f, fe, strokeW = 0.65f)
-        drawCell(ctx, c, summary.totalClassHighestText, colX[6], totalY, colW[6], totalRowH, 9.4f * tScale, false, null, f, fe, strokeW = 0.65f)
+        val totalFill = if (darkPreview) pal.subHeaderFill else null
+        drawCell(ctx, c, "সর্বমোট =", colX[0], totalY, mergedLabelW, totalRowH, 9.4f * tScale, false, totalFill, f, fe, textColor = inkDark, align = Paint.Align.CENTER, strokeW = 0.65f, strokeColor = gridStroke)
+        drawCell(ctx, c, bn(summary.totalFullMarks.toString()), colX[2], totalY, colW[2], totalRowH, 9.4f * tScale, false, totalFill, f, fe, textColor = inkDark, strokeW = 0.65f, strokeColor = gridStroke)
+        drawCell(ctx, c, summary.totalContinuousText, colX[3], totalY, colW[3], totalRowH, 9.4f * tScale, false, totalFill, f, fe, textColor = inkDark, strokeW = 0.65f, strokeColor = gridStroke)
+        drawCell(ctx, c, summary.totalSummativeText, colX[4], totalY, colW[4], totalRowH, 9.4f * tScale, false, totalFill, f, fe, textColor = inkDark, strokeW = 0.65f, strokeColor = gridStroke)
+        drawCell(ctx, c, summary.totalObtainedText, colX[5], totalY, colW[5], totalRowH, 9.6f * tScale, false, totalFill, f, fe, textColor = inkDark, strokeW = 0.65f, strokeColor = gridStroke)
+        drawCell(ctx, c, summary.totalClassHighestText, colX[6], totalY, colW[6], totalRowH, 9.4f * tScale, false, totalFill, f, fe, textColor = inkDark, strokeW = 0.65f, strokeColor = gridStroke)
 
         // ৬. যদি শুধু মূল/নির্বাচিত বিষয়ে মোট হিসাব হয়, তবে নিচে সংক্ষিপ্ত নোট
         val coreNote = ResultRulesEngine.coreSubjectsSummaryNote(student, st.resultRules, st)
@@ -703,7 +728,8 @@ object SingleTermReportPdfGen {
                 h = 22f,
                 size = 7.8f * tScale,
                 fontId = f,
-                enFontId = fe
+                enFontId = fe,
+                darkPreview = darkPreview
             )
         }
 
@@ -719,8 +745,8 @@ object SingleTermReportPdfGen {
             "শ্রেণিতে মেধাক্রম" to summary.meritRankText
         ).forEachIndexed { idx, (hdr, value) ->
             val cw = sumCols[idx]
-            drawCell(ctx, c, hdr, sx, sumTop, cw, sumHdrH, 9.0f * tScale, false, null, f, fe, strokeW = 0.65f)
-            drawCell(ctx, c, value, sx, sumTop + sumHdrH, cw, sumValH, 10.4f * tScale, false, null, f, fe, strokeW = 0.65f)
+            drawCell(ctx, c, hdr, sx, sumTop, cw, sumHdrH, 9.0f * tScale, false, if (darkPreview) pal.headerFill else null, f, fe, textColor = inkDark, strokeW = 0.65f, strokeColor = gridStroke)
+            drawCell(ctx, c, value, sx, sumTop + sumHdrH, cw, sumValH, 10.4f * tScale, false, null, f, fe, textColor = inkDark, strokeW = 0.65f, strokeColor = gridStroke)
             sx += cw
         }
 
@@ -732,7 +758,7 @@ object SingleTermReportPdfGen {
         val customHmTitle = hubPrefs?.headTeacherTitle?.trim()?.takeIf { it.isNotBlank() && it != "প্রধান শিক্ষক" }
 
         val sigDashPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = INK_DARK
+            color = inkDark
             style = Paint.Style.STROKE
             strokeWidth = 0.85f
             pathEffect = DashPathEffect(floatArrayOf(2.4f, 2.2f), 0f)
@@ -761,7 +787,10 @@ object SingleTermReportPdfGen {
                 leftSigCx + drawW / 2f,
                 sigLineY - 2f
             )
-            c.drawBitmap(resolvedCtSig, null, sigRect, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+            val sigPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+                colorFilter = DocPreviewTheme.resolveLineArtFilter(darkPreview)
+            }
+            c.drawBitmap(resolvedCtSig, null, sigRect, sigPaint)
         }
         c.drawLine(leftSigLeft, sigLineY, leftSigRight, sigLineY, sigDashPaint)
         drawCenterText(
@@ -775,7 +804,7 @@ object SingleTermReportPdfGen {
             148f,
             f,
             fe,
-            INK_DARK
+            inkDark
         )
 
         val rightSigLeft = W - 186f
@@ -799,7 +828,10 @@ object SingleTermReportPdfGen {
                 rightSigCx + drawW / 2f,
                 sigLineY - 2f
             )
-            c.drawBitmap(signatureBitmap, null, sigRect, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+            val sigPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+                colorFilter = DocPreviewTheme.resolveLineArtFilter(darkPreview)
+            }
+            c.drawBitmap(signatureBitmap, null, sigRect, sigPaint)
         }
         c.drawLine(rightSigLeft, sigLineY, rightSigRight, sigLineY, sigDashPaint)
         drawCenterText(
@@ -813,7 +845,7 @@ object SingleTermReportPdfGen {
             148f,
             f,
             fe,
-            INK_DARK
+            inkDark
         )
     }
 
@@ -840,24 +872,28 @@ object SingleTermReportPdfGen {
         return decoded
     }
 
-    private fun drawOrnamentalPortraitFrame(ctx: Context?, c: Canvas) {
+    private fun drawOrnamentalPortraitFrame(ctx: Context?, c: Canvas, darkPreview: Boolean = false) {
+        val pal = DocPreviewTheme.palette(darkPreview)
         val borderBmp = getOrLoadBorderBitmap(ctx)
         if (borderBmp != null && borderBmp.width > 0 && borderBmp.height > 0) {
             val dst = RectF(6f, 6f, W - 6f, H - 6f)
-            val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+                colorFilter = DocPreviewTheme.resolveLineArtFilter(darkPreview)
+            }
             c.drawBitmap(borderBmp, null, dst, paint)
             return
         }
 
         // ব্যাকআপ ভেক্টর বর্ডার (যখন রিসোর্স কনটেক্সট অনুপলব্ধ থাকে)
+        val frameColor = if (darkPreview) pal.borderStrong else INK_DARK
         val outerRect = RectF(16f, 16f, W - 16f, H - 16f)
         val outerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = INK_DARK
+            color = frameColor
             style = Paint.Style.STROKE
             strokeWidth = 1.2f
         }
         val innerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = INK_DARK
+            color = frameColor
             style = Paint.Style.STROKE
             strokeWidth = 0.75f
         }
@@ -902,7 +938,8 @@ object SingleTermReportPdfGen {
         enFontId: String,
         textColor: Int = INK_DARK,
         align: Paint.Align = Paint.Align.CENTER,
-        strokeW: Float = 0.65f
+        strokeW: Float = 0.65f,
+        strokeColor: Int = INK_DARK
     ) {
         if (fillColor != null) {
             c.drawRect(l, top, l + w, top + h, Paint().apply {
@@ -911,7 +948,7 @@ object SingleTermReportPdfGen {
             })
         }
         c.drawRect(l, top, l + w, top + h, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = INK_DARK
+            color = strokeColor
             style = Paint.Style.STROKE
             strokeWidth = strokeW
         })
@@ -947,15 +984,17 @@ object SingleTermReportPdfGen {
         bold: Boolean,
         fontId: String,
         enFontId: String,
-        strokeW: Float = 0.65f
+        textColor: Int = INK_DARK,
+        strokeW: Float = 0.65f,
+        strokeColor: Int = INK_DARK
     ) {
         c.drawRect(l, top, l + w, top + h, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = INK_DARK
+            color = strokeColor
             style = Paint.Style.STROKE
             strokeWidth = strokeW
         })
         if (text.isEmpty()) return
-        val dp = PdfGen.dualPaint(ctx, size, bold, fontId, enFontId, INK_DARK)
+        val dp = PdfGen.dualPaint(ctx, size, bold, fontId, enFontId, textColor)
         val availW = (w - 10f).coerceAtLeast(24f)
         val availH = (h - 4f).coerceAtLeast(12f)
         var lines = wrapMixedText(text, dp, availW)
@@ -999,15 +1038,17 @@ object SingleTermReportPdfGen {
         h: Float,
         size: Float,
         fontId: String,
-        enFontId: String
+        enFontId: String,
+        darkPreview: Boolean = false
     ) {
         if (text.isBlank()) return
+        val pal = DocPreviewTheme.palette(darkPreview)
         val bgPaint = Paint().apply {
-            color = 0xFFF1F5F9.toInt()
+            color = if (darkPreview) pal.subHeaderFill else 0xFFF1F5F9.toInt()
             style = Paint.Style.FILL
         }
         val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xFF94A3B8.toInt()
+            color = if (darkPreview) pal.borderMedium else 0xFF94A3B8.toInt()
             style = Paint.Style.STROKE
             strokeWidth = 0.55f
         }
@@ -1015,7 +1056,7 @@ object SingleTermReportPdfGen {
         c.drawRoundRect(rect, 3f, 3f, bgPaint)
         c.drawRoundRect(rect, 3f, 3f, borderPaint)
 
-        val dp = PdfGen.dualPaint(ctx, size, false, fontId, enFontId, INK_MUTED)
+        val dp = PdfGen.dualPaint(ctx, size, false, fontId, enFontId, if (darkPreview) pal.inkSecondary else INK_MUTED)
         val availW = (w - 10f).coerceAtLeast(24f)
         val availH = (h - 3f).coerceAtLeast(10f)
         var lines = wrapMixedText(text, dp, availW)
