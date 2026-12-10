@@ -1,10 +1,13 @@
 package com.kgps.result.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -25,6 +28,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -70,12 +74,14 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
@@ -85,6 +91,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -415,8 +424,62 @@ fun DashboardScreen(
         spec.onClick()
     }
 
+    var showFloatingScopeBar by remember { mutableStateOf(true) }
+    val compactListState = rememberLazyListState()
+    val wideLeftScrollState = rememberScrollState()
+    val wideRightScrollState = rememberScrollState()
+
+    LaunchedEffect(classFilter, termFilter, activeAnalyticsTab) {
+        showFloatingScopeBar = true
+    }
+
+    LaunchedEffect(compactListState) {
+        snapshotFlow {
+            compactListState.firstVisibleItemIndex == 0 && compactListState.firstVisibleItemScrollOffset <= 10
+        }.collect { atTop ->
+            if (atTop) showFloatingScopeBar = true
+        }
+    }
+
+    LaunchedEffect(wideLeftScrollState, wideRightScrollState) {
+        snapshotFlow { wideLeftScrollState.value <= 10 && wideRightScrollState.value <= 10 }
+            .collect { atTop ->
+                if (atTop) showFloatingScopeBar = true
+            }
+    }
+
+    val scopeBarNestedScroll = remember {
+        var accumulatedDelta = 0f
+        object : NestedScrollConnection {
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource
+            ): Offset {
+                val dy = consumed.y
+                if (kotlin.math.abs(dy) > 0.5f) {
+                    accumulatedDelta = if ((accumulatedDelta > 0f && dy > 0f) || (accumulatedDelta < 0f && dy < 0f)) {
+                        accumulatedDelta + dy
+                    } else {
+                        dy
+                    }
+                    if (accumulatedDelta < -24f) {
+                        showFloatingScopeBar = false
+                        accumulatedDelta = 0f
+                    } else if (accumulatedDelta > 24f) {
+                        showFloatingScopeBar = true
+                        accumulatedDelta = 0f
+                    }
+                }
+                return Offset.Zero
+            }
+        }
+    }
+
     BoxWithConstraints(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            .nestedScroll(scopeBarNestedScroll),
         contentAlignment = Alignment.TopCenter
     ) {
         val isWideLayout = maxWidth >= 760.dp
@@ -432,7 +495,7 @@ fun DashboardScreen(
                 Column(
                     modifier = Modifier
                         .weight(0.45f)
-                        .verticalScroll(rememberScrollState())
+                        .verticalScroll(wideLeftScrollState)
                         .padding(bottom = 78.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
@@ -461,7 +524,7 @@ fun DashboardScreen(
                 Column(
                     modifier = Modifier
                         .weight(0.55f)
-                        .verticalScroll(rememberScrollState())
+                        .verticalScroll(wideRightScrollState)
                         .padding(bottom = 78.dp)
                 ) {
                     DashboardAnalyticsCard(
@@ -484,6 +547,7 @@ fun DashboardScreen(
             }
         } else {
             LazyColumn(
+                state = compactListState,
                 modifier = Modifier
                     .widthIn(max = 680.dp)
                     .fillMaxSize(),
@@ -552,7 +616,14 @@ fun DashboardScreen(
             }
         }
 
-        if (visibleClasses.isNotEmpty()) {
+        AnimatedVisibility(
+            visible = visibleClasses.isNotEmpty() && showFloatingScopeBar,
+            enter = slideInVertically(tween(200)) { it } + fadeIn(tween(180)),
+            exit = slideOutVertically(tween(180)) { it } + fadeOut(tween(150)),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(horizontal = 12.dp, vertical = 10.dp)
+        ) {
             FloatingDashboardScopeBar(
                 settings = settings,
                 visibleClasses = visibleClasses,
@@ -561,10 +632,7 @@ fun DashboardScreen(
                 classFilter = classFilter,
                 termFilter = termFilter,
                 onSelectClass = { classFilter = it },
-                onSelectTerm = { termFilter = it },
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                onSelectTerm = { termFilter = it }
             )
         }
     }
