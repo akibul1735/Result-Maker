@@ -257,14 +257,15 @@ private fun FinalHeaderCell(
         Modifier
             .width(width)
             .height(height)
-            .padding(horizontal = 4.dp),
+            .padding(horizontal = 4.dp, vertical = 3.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
+        verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)
     ) {
         Text(
             label,
             fontWeight = FontWeight.Bold,
             fontSize = 11.sp,
+            lineHeight = 14.sp,
             color = SlateText,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
@@ -273,6 +274,7 @@ private fun FinalHeaderCell(
             Text(
                 subLabel,
                 fontSize = 9.5.sp,
+                lineHeight = 12.sp,
                 color = SlateMuted,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis

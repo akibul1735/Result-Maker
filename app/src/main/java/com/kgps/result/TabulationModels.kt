@@ -25,6 +25,7 @@ enum class TabulationSubjectDisplay(val labelBn: String) {
 
 enum class TabulationFinalDisplay(val labelBn: String) {
     TERMS_AND_AVG("৩ প্রান্তিক+গড়"),
+    TERMS_ONLY("৩ প্রান্তিক"),
     AVG_ONLY("শুধু গড়")
 }
 
@@ -174,6 +175,12 @@ object TabulationPlanner {
                     TabulationSubColType.TERM_2,
                     TabulationSubColType.TERM_3,
                     TabulationSubColType.AVG
+                )
+                config.termScope == TabulationTermScope.FINAL_AVG &&
+                    config.finalDisplay == TabulationFinalDisplay.TERMS_ONLY -> listOf(
+                    TabulationSubColType.TERM_1,
+                    TabulationSubColType.TERM_2,
+                    TabulationSubColType.TERM_3
                 )
                 config.termScope == TabulationTermScope.FINAL_AVG -> listOf(TabulationSubColType.TOTAL)
                 config.subjectDisplay == TabulationSubjectDisplay.TOTAL_ONLY -> listOf(TabulationSubColType.TOTAL)

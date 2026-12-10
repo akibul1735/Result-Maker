@@ -558,7 +558,7 @@ internal fun TabulationUnifiedSettingsPanel(
     val isSingleTermContWr = config.termScope != TabulationTermScope.FINAL_AVG &&
         config.subjectDisplay == TabulationSubjectDisplay.CONT_WR_TOT
     val hasSubHeaders = isSingleTermContWr ||
-        (config.termScope == TabulationTermScope.FINAL_AVG && config.finalDisplay == TabulationFinalDisplay.TERMS_AND_AVG)
+        (config.termScope == TabulationTermScope.FINAL_AVG && config.finalDisplay != TabulationFinalDisplay.AVG_ONLY)
 
     val moreSummary = buildString {
         append(activeBnFontName)
@@ -619,7 +619,7 @@ internal fun TabulationUnifiedSettingsPanel(
             selected = config.termScope,
             onSelect = { scope ->
                 val nextPage = if (scope == TabulationTermScope.FINAL_AVG &&
-                    config.finalDisplay == TabulationFinalDisplay.TERMS_AND_AVG &&
+                    config.finalDisplay != TabulationFinalDisplay.AVG_ONLY &&
                     config.pageSize == TabulationPageSize.A4_PORTRAIT
                 ) {
                     TabulationPageSize.LEGAL_LANDSCAPE
@@ -632,13 +632,13 @@ internal fun TabulationUnifiedSettingsPanel(
             tagPrefix = "tabulation_term"
         )
 
-        // 3. Subject Display + Sort Order side-by-side (or Final Avg hint + Sort Order)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (config.termScope != TabulationTermScope.FINAL_AVG) {
+        // 3. Subject Display / Final Display + Sort Order
+        if (config.termScope != TabulationTermScope.FINAL_AVG) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 AdmitSegmentedOptionBar(
                     items = TabulationSubjectDisplay.entries.map { it to it.labelBn },
                     selected = config.subjectDisplay,
@@ -648,24 +648,36 @@ internal fun TabulationUnifiedSettingsPanel(
                     modifier = Modifier.weight(1.05f),
                     tagPrefix = "tabulation_subj_disp"
                 )
-            } else {
                 AdmitSegmentedOptionBar(
-                    items = TabulationFinalDisplay.entries.map { it to it.labelBn },
-                    selected = config.finalDisplay,
-                    onSelect = { fd ->
-                        val nextPage = if (fd == TabulationFinalDisplay.TERMS_AND_AVG &&
-                            config.pageSize == TabulationPageSize.A4_PORTRAIT
-                        ) {
-                            TabulationPageSize.LEGAL_LANDSCAPE
-                        } else {
-                            config.pageSize
-                        }
-                        onUpdateConfig(config.copy(finalDisplay = fd, pageSize = nextPage))
+                    items = listOf(
+                        TabulationSortOrder.ROLL_ASC to "রোল ক্রম",
+                        TabulationSortOrder.MERIT_ASC to "মেধা ক্রম"
+                    ),
+                    selected = config.sortOrder,
+                    onSelect = { order ->
+                        onUpdateConfig(config.copy(sortOrder = order))
+                        onResetPageIndex()
                     },
-                    modifier = Modifier.weight(1.1f),
-                    tagPrefix = "tabulation_final_disp"
+                    modifier = Modifier.weight(0.95f),
+                    tagPrefix = "tabulation_sort"
                 )
             }
+        } else {
+            AdmitSegmentedOptionBar(
+                items = TabulationFinalDisplay.entries.map { it to it.labelBn },
+                selected = config.finalDisplay,
+                onSelect = { fd ->
+                    val nextPage = if (fd != TabulationFinalDisplay.AVG_ONLY &&
+                        config.pageSize == TabulationPageSize.A4_PORTRAIT
+                    ) {
+                        TabulationPageSize.LEGAL_LANDSCAPE
+                    } else {
+                        config.pageSize
+                    }
+                    onUpdateConfig(config.copy(finalDisplay = fd, pageSize = nextPage))
+                },
+                tagPrefix = "tabulation_final_disp"
+            )
             AdmitSegmentedOptionBar(
                 items = listOf(
                     TabulationSortOrder.ROLL_ASC to "রোল ক্রম",
@@ -676,7 +688,6 @@ internal fun TabulationUnifiedSettingsPanel(
                     onUpdateConfig(config.copy(sortOrder = order))
                     onResetPageIndex()
                 },
-                modifier = Modifier.weight(0.95f),
                 tagPrefix = "tabulation_sort"
             )
         }
@@ -917,8 +928,13 @@ internal fun TabulationUnifiedSettingsPanel(
                 ) {
                     if (hasSubHeaders) {
                         val hdrItems = if (config.termScope == TabulationTermScope.FINAL_AVG) {
+                            val shortSample = if (config.finalDisplay == TabulationFinalDisplay.TERMS_ONLY) {
+                                "সংক্ষিপ্ত (১ম/২য়/৩য়)"
+                            } else {
+                                "সংক্ষিপ্ত (১ম/২য়/৩য়/গড়)"
+                            }
                             listOf(
-                                TabulationHeaderStyle.SHORT_SUB to "সংক্ষিপ্ত (১ম/২য়/৩য়/গড়)",
+                                TabulationHeaderStyle.SHORT_SUB to shortSample,
                                 TabulationHeaderStyle.VERTICAL_SUB to "লম্বা ৯০° (প্রান্তিক)"
                             )
                         } else {

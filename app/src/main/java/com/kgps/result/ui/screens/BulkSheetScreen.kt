@@ -628,72 +628,33 @@ fun BulkSheetScreen(
                 Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                // Row 1: Class + Term + Digit Switch + Edit + PDF
+                // Row 1: Class + Term + NavDir + Digit Switch + PDF + Edit (far right)
                 Row(
                     Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Box {
-                        Surface(
-                            onClick = { classMenuOpen = true },
-                            shape = RoundedCornerShape(7.dp),
-                            color = MaterialTheme.colorScheme.surface,
-                            border = BorderStroke(1.dp, SlateOutline),
-                            modifier = Modifier.height(28.dp).testTag("sheet_class_dropdown")
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(start = 7.dp, end = 3.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = if (activeCls > 0) "${classShortBn(activeCls, settings)} শ্রেণি" else classShortBn(activeCls, settings),
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = SlateText,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                                Icon(Icons.Rounded.ArrowDropDown, contentDescription = null, modifier = Modifier.size(15.dp), tint = SlateMuted)
-                            }
-                        }
-                        DropdownMenu(expanded = classMenuOpen, onDismissRequest = { classMenuOpen = false }) {
-                            allowedClasses.forEach { c ->
-                                val count = students.count { it.cls == c }
-                                val isSelected = c == activeCls
-                                DropdownMenuItem(
-                                    modifier = Modifier.background(if (isSelected) TealContainer else Color.Transparent),
-                                    text = {
-                                        Text(
-                                            "${classNameBn(c, settings)} শ্রেণি (${bn(count.toString())} জন)",
-                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                            color = if (isSelected) TealDark else SlateText
-                                        )
-                                    },
-                                    trailingIcon = if (isSelected) {
-                                        { Icon(Icons.Rounded.Check, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(16.dp)) }
-                                    } else null,
-                                    onClick = { onSelectClass(c); classMenuOpen = false }
-                                )
-                            }
-                        }
-                    }
-
-                    if (mode !in listOf("info", "three_term", "final_view")) {
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .horizontalScroll(rememberScrollState()),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
                         Box {
                             Surface(
-                                onClick = { termMenuOpen = true },
+                                onClick = { classMenuOpen = true },
                                 shape = RoundedCornerShape(7.dp),
                                 color = MaterialTheme.colorScheme.surface,
                                 border = BorderStroke(1.dp, SlateOutline),
-                                modifier = Modifier.height(28.dp).testTag("sheet_term_dropdown")
+                                modifier = Modifier.height(28.dp).testTag("sheet_class_dropdown")
                             ) {
                                 Row(
                                     modifier = Modifier.padding(start = 7.dp, end = 3.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        termNameBn(term),
+                                        text = if (activeCls > 0) "${classShortBn(activeCls, settings)} শ্রেণি" else classShortBn(activeCls, settings),
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         color = SlateText,
@@ -703,14 +664,15 @@ fun BulkSheetScreen(
                                     Icon(Icons.Rounded.ArrowDropDown, contentDescription = null, modifier = Modifier.size(15.dp), tint = SlateMuted)
                                 }
                             }
-                            DropdownMenu(expanded = termMenuOpen, onDismissRequest = { termMenuOpen = false }) {
-                                (1..3).forEach { t ->
-                                    val isSelected = t == term
+                            DropdownMenu(expanded = classMenuOpen, onDismissRequest = { classMenuOpen = false }) {
+                                allowedClasses.forEach { c ->
+                                    val count = students.count { it.cls == c }
+                                    val isSelected = c == activeCls
                                     DropdownMenuItem(
                                         modifier = Modifier.background(if (isSelected) TealContainer else Color.Transparent),
                                         text = {
                                             Text(
-                                                termNameBn(t),
+                                                "${classNameBn(c, settings)} শ্রেণি (${bn(count.toString())} জন)",
                                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
                                                 color = if (isSelected) TealDark else SlateText
                                             )
@@ -718,14 +680,82 @@ fun BulkSheetScreen(
                                         trailingIcon = if (isSelected) {
                                             { Icon(Icons.Rounded.Check, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(16.dp)) }
                                         } else null,
-                                        onClick = { onChangeTerm(t); termMenuOpen = false }
+                                        onClick = { onSelectClass(c); classMenuOpen = false }
                                     )
+                                }
+                            }
+                        }
+
+                        if (mode !in listOf("info", "three_term", "final_view")) {
+                            Box {
+                                Surface(
+                                    onClick = { termMenuOpen = true },
+                                    shape = RoundedCornerShape(7.dp),
+                                    color = MaterialTheme.colorScheme.surface,
+                                    border = BorderStroke(1.dp, SlateOutline),
+                                    modifier = Modifier.height(28.dp).testTag("sheet_term_dropdown")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(start = 7.dp, end = 3.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            termNameBn(term),
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = SlateText,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                        Icon(Icons.Rounded.ArrowDropDown, contentDescription = null, modifier = Modifier.size(15.dp), tint = SlateMuted)
+                                    }
+                                }
+                                DropdownMenu(expanded = termMenuOpen, onDismissRequest = { termMenuOpen = false }) {
+                                    (1..3).forEach { t ->
+                                        val isSelected = t == term
+                                        DropdownMenuItem(
+                                            modifier = Modifier.background(if (isSelected) TealContainer else Color.Transparent),
+                                            text = {
+                                                Text(
+                                                    termNameBn(t),
+                                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                                    color = if (isSelected) TealDark else SlateText
+                                                )
+                                            },
+                                            trailingIcon = if (isSelected) {
+                                                { Icon(Icons.Rounded.Check, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(16.dp)) }
+                                            } else null,
+                                            onClick = { onChangeTerm(t); termMenuOpen = false }
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
 
-                    Spacer(Modifier.weight(1f))
+                    if (mode !in listOf("traits", "remarks", "final_view")) {
+                        Surface(
+                            onClick = { onChangeNavDir(if (navDir == "down") "right" else "down") },
+                            shape = RoundedCornerShape(7.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, SlateOutline),
+                            modifier = Modifier.height(28.dp).testTag("sheet_nav_dir_chip")
+                        ) {
+                            Box(
+                                modifier = Modifier.padding(horizontal = 6.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    if (navDir == "down") "↓ নিচে" else "→ ডানে",
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = SlateText,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
+                    }
 
                     // Compact Digit Toggle (০-৯ | 0-9)
                     Surface(
@@ -740,7 +770,7 @@ fun BulkSheetScreen(
                                     .fillMaxHeight()
                                     .background(if (useBnDigits) TealPrimary else Color.Transparent)
                                     .clickable { onChangeUseBnDigits(true) }
-                                    .padding(horizontal = 6.dp)
+                                    .padding(horizontal = 5.dp)
                                     .testTag("sheet_digit_bn_chip"),
                                 contentAlignment = Alignment.Center
                             ) {
@@ -756,7 +786,7 @@ fun BulkSheetScreen(
                                     .fillMaxHeight()
                                     .background(if (!useBnDigits) TealPrimary else Color.Transparent)
                                     .clickable { onChangeUseBnDigits(false) }
-                                    .padding(horizontal = 6.dp)
+                                    .padding(horizontal = 5.dp)
                                     .testTag("sheet_digit_en_chip"),
                                 contentAlignment = Alignment.Center
                             ) {
@@ -765,6 +795,25 @@ fun BulkSheetScreen(
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = if (!useBnDigits) Color.White else SlateMuted
+                                )
+                            }
+                        }
+                    }
+
+                    if (permissions.canExportPdf) {
+                        Surface(
+                            onClick = onClassPdf,
+                            shape = RoundedCornerShape(7.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, SlateOutline),
+                            modifier = Modifier.size(28.dp).testTag("sheet_pdf_btn")
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    Icons.Rounded.Description,
+                                    contentDescription = "শ্রেণির PDF",
+                                    tint = TealPrimary,
+                                    modifier = Modifier.size(15.dp)
                                 )
                             }
                         }
@@ -787,7 +836,7 @@ fun BulkSheetScreen(
                             modifier = Modifier.height(28.dp).testTag("sheet_edit_toggle_btn")
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 7.dp),
+                                modifier = Modifier.padding(horizontal = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(3.dp)
                             ) {
@@ -804,25 +853,6 @@ fun BulkSheetScreen(
                                     color = if (isEditMode) Color.White else TealPrimary,
                                     maxLines = 1,
                                     softWrap = false
-                                )
-                            }
-                        }
-                    }
-
-                    if (permissions.canExportPdf) {
-                        Surface(
-                            onClick = onClassPdf,
-                            shape = RoundedCornerShape(7.dp),
-                            color = MaterialTheme.colorScheme.surface,
-                            border = BorderStroke(1.dp, SlateOutline),
-                            modifier = Modifier.size(28.dp).testTag("sheet_pdf_btn")
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    Icons.Rounded.Description,
-                                    contentDescription = "শ্রেণির PDF",
-                                    tint = TealPrimary,
-                                    modifier = Modifier.size(15.dp)
                                 )
                             }
                         }
@@ -1124,29 +1154,6 @@ fun BulkSheetScreen(
                         }
                     }
 
-                    if (mode !in listOf("traits", "remarks", "final_view")) {
-                        Surface(
-                            onClick = { onChangeNavDir(if (navDir == "down") "right" else "down") },
-                            shape = RoundedCornerShape(7.dp),
-                            color = MaterialTheme.colorScheme.surface,
-                            border = BorderStroke(1.dp, SlateOutline),
-                            modifier = Modifier.height(28.dp).testTag("sheet_nav_dir_chip")
-                        ) {
-                            Box(
-                                modifier = Modifier.padding(horizontal = 7.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    if (navDir == "down") "↓ নিচে" else "→ ডানে",
-                                    fontSize = 10.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = SlateText,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            }
-                        }
-                    }
 
                     if (isEditMode && canPasteCurrentSheet) {
                         Surface(
@@ -1714,7 +1721,7 @@ fun BulkSheetScreen(
                 )
             } else {
                 Column(Modifier.fillMaxSize()) {
-                    val headerHeight = if (mode == "three_term" && activeSub != null) 54.dp else 46.dp
+                    val headerHeight = if (mode == "three_term" && activeSub != null) 66.dp else 50.dp
                     val evalSubsForFinal = remember(activeCls, settings.resultRules, settings) {
                         ResultRulesEngine.evaluatedSubjectsForClass(
                             cls = activeCls,
@@ -1752,13 +1759,14 @@ fun BulkSheetScreen(
                                         Box(
                                             Modifier
                                                 .fillMaxWidth()
-                                                .height(20.dp)
+                                                .height(22.dp)
                                                 .background(TealSoft),
                                             contentAlignment = Alignment.Center
                                         ) {
                                             Text(
                                                 termNameBn(t),
                                                 fontSize = 10.5.sp,
+                                                lineHeight = 13.sp,
                                                 fontWeight = FontWeight.Bold,
                                                 color = TealDark,
                                                 maxLines = 1,
@@ -1766,16 +1774,20 @@ fun BulkSheetScreen(
                                             )
                                         }
                                         HorizontalDivider(color = SlateOutline)
-                                        Row(Modifier.fillMaxWidth().height(33.dp)) {
+                                        Row(Modifier.fillMaxWidth().weight(1f)) {
                                             Column(
-                                                Modifier.width(contCol?.width ?: 76.dp).fillMaxHeight().padding(horizontal = 3.dp),
+                                                Modifier
+                                                    .width(contCol?.width ?: 76.dp)
+                                                    .fillMaxHeight()
+                                                    .padding(horizontal = 3.dp, vertical = 3.dp),
                                                 horizontalAlignment = Alignment.CenterHorizontally,
-                                                verticalArrangement = Arrangement.Center
+                                                verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)
                                             ) {
                                                 Text(
                                                     "ধারাবাহিক",
                                                     fontWeight = FontWeight.Bold,
                                                     fontSize = 10.5.sp,
+                                                    lineHeight = 13.sp,
                                                     color = if (contEditable) SlateText else SlateMuted,
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis
@@ -1783,6 +1795,7 @@ fun BulkSheetScreen(
                                                 Text(
                                                     if (!contEditable) "দেখা" else fmtSheetDigits(contMax.toString()),
                                                     fontSize = 9.5.sp,
+                                                    lineHeight = 12.sp,
                                                     color = SlateMuted,
                                                     maxLines = 1
                                                 )
@@ -1790,14 +1803,18 @@ fun BulkSheetScreen(
                                             Box(Modifier.width(1.dp).fillMaxHeight().background(SlateOutline))
                                             if (wrCol != null) {
                                                 Column(
-                                                    Modifier.width(wrCol.width).fillMaxHeight().padding(horizontal = 3.dp),
+                                                    Modifier
+                                                        .width(wrCol.width)
+                                                        .fillMaxHeight()
+                                                        .padding(horizontal = 3.dp, vertical = 3.dp),
                                                     horizontalAlignment = Alignment.CenterHorizontally,
-                                                    verticalArrangement = Arrangement.Center
+                                                    verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)
                                                 ) {
                                                     Text(
                                                         "সামষ্টিক",
                                                         fontWeight = FontWeight.Bold,
                                                         fontSize = 10.5.sp,
+                                                        lineHeight = 13.sp,
                                                         color = if (wrEditable) SlateText else SlateMuted,
                                                         maxLines = 1,
                                                         overflow = TextOverflow.Ellipsis
@@ -1805,6 +1822,7 @@ fun BulkSheetScreen(
                                                     Text(
                                                         if (!wrEditable) "দেখা" else fmtSheetDigits(activeSub.written.toString()),
                                                         fontSize = 9.5.sp,
+                                                        lineHeight = 12.sp,
                                                         color = SlateMuted,
                                                         maxLines = 1
                                                     )
@@ -1812,20 +1830,26 @@ fun BulkSheetScreen(
                                                 Box(Modifier.width(1.dp).fillMaxHeight().background(SlateOutline))
                                             }
                                             Column(
-                                                Modifier.width(76.dp).fillMaxHeight().background(TealContainer.copy(alpha = 0.25f)).padding(horizontal = 3.dp),
+                                                Modifier
+                                                    .width(76.dp)
+                                                    .fillMaxHeight()
+                                                    .background(TealContainer.copy(alpha = 0.25f))
+                                                    .padding(horizontal = 3.dp, vertical = 3.dp),
                                                 horizontalAlignment = Alignment.CenterHorizontally,
-                                                verticalArrangement = Arrangement.Center
+                                                verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)
                                             ) {
                                                 Text(
                                                     "মোট",
                                                     fontWeight = FontWeight.Bold,
                                                     fontSize = 10.5.sp,
+                                                    lineHeight = 13.sp,
                                                     color = TealDark,
                                                     maxLines = 1
                                                 )
                                                 Text(
                                                     fmtSheetDigits(activeSub.max.toString()),
                                                     fontSize = 9.5.sp,
+                                                    lineHeight = 12.sp,
                                                     color = TealPrimary,
                                                     maxLines = 1
                                                 )
@@ -1848,21 +1872,22 @@ fun BulkSheetScreen(
                                     }
                                     val colEditable = isColumnEditable(col)
                                     Column(
-                                        Modifier.width(col.width).height(headerHeight).padding(horizontal = 4.dp),
+                                        Modifier.width(col.width).height(headerHeight).padding(horizontal = 4.dp, vertical = 3.dp),
                                         horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.Center
+                                        verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)
                                     ) {
                                         Text(
                                             col.label,
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 11.sp,
+                                            lineHeight = 14.sp,
                                             color = if (colEditable) SlateText else SlateMuted,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
                                         val subLbl = if (!colEditable && col.subLabel.isNotBlank()) "দেখা" else col.subLabel
                                         if (subLbl.isNotBlank()) {
-                                            Text(subLbl, fontSize = 10.sp, color = SlateMuted, maxLines = 1)
+                                            Text(subLbl, fontSize = 10.sp, lineHeight = 13.sp, color = SlateMuted, maxLines = 1)
                                         }
                                     }
                                     Box(Modifier.width(1.dp).height(headerHeight).background(SlateOutline))
@@ -3049,17 +3074,18 @@ private fun SheetComputedHeader(
     label: String,
     subLabel: String = "",
     width: Dp = 74.dp,
-    height: Dp = 46.dp
+    height: Dp = 50.dp
 ) {
     Column(
-        Modifier.width(width).height(height).padding(horizontal = 4.dp),
+        Modifier.width(width).height(height).padding(horizontal = 4.dp, vertical = 3.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
+        verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)
     ) {
         Text(
             label,
             fontWeight = FontWeight.Bold,
             fontSize = 11.sp,
+            lineHeight = 14.sp,
             color = SlateText,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
@@ -3068,6 +3094,7 @@ private fun SheetComputedHeader(
             Text(
                 subLabel,
                 fontSize = 10.sp,
+                lineHeight = 13.sp,
                 color = SlateMuted,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis

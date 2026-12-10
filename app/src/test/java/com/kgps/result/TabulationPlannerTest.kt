@@ -114,6 +114,19 @@ class TabulationPlannerTest {
                 )
             }
         )
+
+        val cfgFinalTermsOnly = cfgFinalAvgOnly.copy(finalDisplay = TabulationFinalDisplay.TERMS_ONLY)
+        val groupsFinalTermsOnly = TabulationPlanner.buildSubjectGroups(5, settings, cfgFinalTermsOnly)
+        assertEquals(24, groupsFinalTermsOnly.sumOf { it.subCols.size })
+        assertTrue(
+            groupsFinalTermsOnly.all {
+                it.subCols == listOf(
+                    TabulationSubColType.TERM_1,
+                    TabulationSubColType.TERM_2,
+                    TabulationSubColType.TERM_3
+                )
+            }
+        )
     }
 
     @Test
@@ -149,6 +162,21 @@ class TabulationPlannerTest {
         assertEquals(listOf("70", "80", "90", "80"), banCells.map { it.text })
         assertFalse(banCells[0].isBold)
         assertTrue(banCells[3].isBold)
+
+        val pagesTermsOnly = TabulationPlanner.buildPages(
+            students = listOf(stu),
+            settings = settings,
+            config = TabulationConfig(
+                selectedClass = 5,
+                termScope = TabulationTermScope.FINAL_AVG,
+                finalDisplay = TabulationFinalDisplay.TERMS_ONLY,
+                numeralMode = TabulationNumeralMode.ENGLISH
+            )
+        )
+        assertEquals(1, pagesTermsOnly.size)
+        val banTermsOnlyCells = pagesTermsOnly[0].rows[0].subjectCells[0]
+        assertEquals(listOf("70", "80", "90"), banTermsOnlyCells.map { it.text })
+        assertTrue(pagesTermsOnly[0].rows[0].totalText.isNotBlank())
     }
 
     @Test
@@ -343,6 +371,14 @@ class TabulationPlannerTest {
             allowedClasses = listOf(1, 2, 3, 4, 5)
         )
         assertEquals(original, restored)
+
+        val originalTermsOnly = original.copy(finalDisplay = TabulationFinalDisplay.TERMS_ONLY)
+        val restoredTermsOnly = TabulationLocalStore.decodeConfigJson(
+            o = TabulationLocalStore.encodeConfigJson(originalTermsOnly),
+            fallback = TabulationConfig(),
+            allowedClasses = listOf(1, 2, 3, 4, 5)
+        )
+        assertEquals(TabulationFinalDisplay.TERMS_ONLY, restoredTermsOnly.finalDisplay)
 
         // Restricted class falls back cleanly
         val restricted = TabulationLocalStore.decodeConfigJson(
