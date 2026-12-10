@@ -208,20 +208,20 @@ fun rememberGalleryPickerLauncher(
         }
 
         val launchPhotoPicker: () -> Unit = {
-            // Official Android Photo Picker (ACTION_PICK_IMAGES) includes the built-in
-            // corner fullscreen-preview button on thumbnails, plus Browse/Albums support.
+            // ACTION_GET_CONTENT ("image/*") triggers the Android Photo Picker (Media picker)
+            // while keeping the top-right overflow menu's "Browse..." item enabled.
             runCatching {
                 if (allowMultiple) {
-                    multiPhotoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    multiGetContentLauncher.launch("image/*")
                 } else {
-                    singlePhotoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    singleGetContentLauncher.launch("image/*")
                 }
             }.onFailure {
                 runCatching {
                     if (allowMultiple) {
-                        multiGetContentLauncher.launch("image/*")
+                        multiPhotoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                     } else {
-                        singleGetContentLauncher.launch("image/*")
+                        singlePhotoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                     }
                 }.onFailure {
                     launchBrowse()
