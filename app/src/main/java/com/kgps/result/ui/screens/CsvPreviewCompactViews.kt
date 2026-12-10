@@ -66,6 +66,7 @@ import com.kgps.result.classShortBn
 import com.kgps.result.fmt
 import com.kgps.result.fmtExactEn
 import com.kgps.result.fromBn
+import com.kgps.result.isAbsentToken
 import com.kgps.result.parseMarkNumberOrNull
 import com.kgps.result.termOrdinalBn
 import com.kgps.result.ui.components.CompactGridCell
@@ -240,7 +241,8 @@ internal fun computeCsvRowStructuredSummary(
             val raw = entry?.second.orEmpty()
             val hasWarn = spec != null && csvSpecHasWarning(row, spec)
             if (raw.isNotBlank()) {
-                val num = csvParseCleanNum(raw)
+                val isAbs = isAbsentToken(raw)
+                val num = if (isAbs) null else csvParseCleanNum(raw)
                 if (num != null) {
                     breakdownSum += num
                     hasBreakdownNumeric = true
@@ -248,8 +250,12 @@ internal fun computeCsvRowStructuredSummary(
                 breakdownItems.add(
                     CsvStructuredBreakdownItem(
                         label = breakdownLabels[ck] ?: ck,
-                        value = num?.let { fmt(it) } ?: bn(raw),
-                        isWarning = hasWarn
+                        value = when {
+                            isAbs -> "A"
+                            num != null -> fmt(num)
+                            else -> bn(raw)
+                        },
+                        isWarning = hasWarn && !isAbs
                     )
                 )
             } else if (hasWarn) {
@@ -265,43 +271,49 @@ internal fun computeCsvRowStructuredSummary(
 
         val contSpec = specsMap["CONT"]
         val contRaw = rawMap["CONT"]?.second.orEmpty()
-        val contNumDirect = if (contSpec != null && contRaw.isNotBlank()) csvParseCleanNum(contRaw) else null
+        val contIsAbs = contSpec != null && isAbsentToken(contRaw)
+        val contNumDirect = if (contSpec != null && contRaw.isNotBlank() && !contIsAbs) csvParseCleanNum(contRaw) else null
         val contAuto = contRaw.isBlank() && hasBreakdownNumeric
         val effContNum = contNumDirect ?: if (hasBreakdownNumeric) breakdownSum else null
         val contDisp = when {
+            contIsAbs -> "A"
             contNumDirect != null -> fmt(contNumDirect)
             contRaw.isNotBlank() -> bn(contRaw)
             contAuto -> fmt(breakdownSum)
             else -> "—"
         }
-        val contWarn = (contSpec != null && csvSpecHasWarning(row, contSpec)) ||
+        val contWarn = (!contIsAbs && contSpec != null && csvSpecHasWarning(row, contSpec)) ||
             (contRaw.isBlank() && breakdownItems.any { it.isWarning })
 
         val wrSpec = specsMap["WR"]
         val wrRaw = rawMap["WR"]?.second.orEmpty()
-        val wrNum = if (wrSpec != null && wrRaw.isNotBlank()) csvParseCleanNum(wrRaw) else null
+        val wrIsAbs = wrSpec != null && isAbsentToken(wrRaw)
+        val wrNum = if (wrSpec != null && wrRaw.isNotBlank() && !wrIsAbs) csvParseCleanNum(wrRaw) else null
         val wrDisp = when {
+            wrIsAbs -> "A"
             wrNum != null -> fmt(wrNum)
             wrRaw.isNotBlank() -> bn(wrRaw)
             else -> "—"
         }
-        val wrWarn = wrSpec != null && csvSpecHasWarning(row, wrSpec)
+        val wrWarn = !wrIsAbs && wrSpec != null && csvSpecHasWarning(row, wrSpec)
 
         val totalSpec = specsMap["TOTAL"] ?: specsMap["GRAND"]
         val totalRaw = rawMap["TOTAL"]?.second ?: rawMap["GRAND"]?.second.orEmpty()
-        val totalNumDirect = if (totalSpec != null && totalRaw.isNotBlank()) csvParseCleanNum(totalRaw) else null
+        val totalIsAbs = totalSpec != null && isAbsentToken(totalRaw)
+        val totalNumDirect = if (totalSpec != null && totalRaw.isNotBlank() && !totalIsAbs) csvParseCleanNum(totalRaw) else null
         val calcTotalNum = if (effContNum != null || wrNum != null) {
             (effContNum ?: 0.0) + (wrNum ?: 0.0)
         } else null
         val totalAuto = totalRaw.isBlank() && calcTotalNum != null
         val effTotalNum = totalNumDirect ?: calcTotalNum
         val totalDisp = when {
+            totalIsAbs -> "A"
             totalNumDirect != null -> fmt(totalNumDirect)
             totalRaw.isNotBlank() -> bn(totalRaw)
             calcTotalNum != null -> fmt(calcTotalNum)
             else -> "—"
         }
-        val totalWarn = totalSpec != null && csvSpecHasWarning(row, totalSpec)
+        val totalWarn = !totalIsAbs && totalSpec != null && csvSpecHasWarning(row, totalSpec)
 
         val hasContSide = contSpec != null || breakdownOrder.any { specsMap.containsKey(it) }
         val hasWrSide = wrSpec != null

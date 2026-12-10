@@ -1287,6 +1287,7 @@ internal fun parseExtractedClassSheetJson(
         var promotedGrand = ""
 
         fun putTraitValue(normKey: String, rawVal: String) {
+            if (Repo.isBlankOrDashPlaceholder(rawVal)) return
             val cleanVal = when {
                 normKey.startsWith("DAYS_") || normKey.startsWith("PRES_") ->
                     fromBn(rawVal).filter { it.isDigit() }
@@ -1315,8 +1316,8 @@ internal fun parseExtractedClassSheetJson(
 
         fun normalizeScannedNumToken(raw: String, issueKey: String? = null): String {
             val trimmed = raw.trim()
-            if (trimmed.isEmpty()) return ""
-            if (isAbsentToken(trimmed)) return fromBn(trimmed)
+            if (Repo.isBlankOrDashPlaceholder(trimmed)) return ""
+            if (isAbsentToken(trimmed)) return "A"
             val parsed = parseMarkNumberOrNull(trimmed)
             if (parsed != null) {
                 return if (hasFractionOrNonStandardDecimal(trimmed)) fmtExactEn(parsed) else fromBn(trimmed)
@@ -1345,15 +1346,20 @@ internal fun parseExtractedClassSheetJson(
                         normMark == "CONT" -> if (promotedCont.isBlank()) promotedCont = normalizeScannedNumToken(v, "CONT")
                         normMark == "TOTAL" -> {
                             val numStr = normalizeScannedNumToken(v, if (isArtSub) "TOTAL" else "GRAND")
-                            if (promotedGrand.isBlank()) promotedGrand = numStr
-                            if (looksLikeMonthlyHint) {
-                                marksMap[BlankSheetCatalog.MONTHLY_TOTAL_ID] = numStr
-                            } else if (isArtSub) {
-                                marksMap["TOTAL"] = numStr
+                            if (numStr.isNotEmpty()) {
+                                if (promotedGrand.isBlank()) promotedGrand = numStr
+                                if (looksLikeMonthlyHint) {
+                                    marksMap[BlankSheetCatalog.MONTHLY_TOTAL_ID] = numStr
+                                } else if (isArtSub) {
+                                    marksMap["TOTAL"] = numStr
+                                }
                             }
                         }
-                        normMark.startsWith("CUS_") -> marksMap[normMark] = v.trim()
-                        else -> marksMap[normMark] = normalizeScannedNumToken(v, normMark)
+                        normMark.startsWith("CUS_") -> if (!Repo.isBlankOrDashPlaceholder(v)) marksMap[normMark] = v.trim()
+                        else -> {
+                            val normVal = normalizeScannedNumToken(v, normMark)
+                            if (normVal.isNotEmpty()) marksMap[normMark] = normVal
+                        }
                     }
                 }
             }
@@ -1366,16 +1372,18 @@ internal fun parseExtractedClassSheetJson(
                 putTraitValue(normKey, v)
             }
         }
-        val remarkStr = obj.optCleanString("remark")
+        val remarkStr = obj.optCleanString("remark").let { if (Repo.isBlankOrDashPlaceholder(it)) "" else it }
 
         val sheetCont = obj.optCleanString("sheetContinuousTotal")
             .ifBlank { promotedCont }
-            .takeIf { it.isNotEmpty() }
+            .takeIf { !Repo.isBlankOrDashPlaceholder(it) }
             ?.let { normalizeScannedNumToken(it, "CONT") }
+            ?.takeIf { it.isNotEmpty() }
         val sheetGrand = obj.optCleanString("sheetGrandTotal")
             .ifBlank { promotedGrand }
-            .takeIf { it.isNotEmpty() }
+            .takeIf { !Repo.isBlankOrDashPlaceholder(it) }
             ?.let { normalizeScannedNumToken(it, "GRAND") }
+            ?.takeIf { it.isNotEmpty() }
 
         ScannedStudentRow(
             id = UUID.randomUUID().toString(),
@@ -2042,7 +2050,7 @@ class DirectGeminiAiRepository(
             appendLine("নিয়ম:")
             appendLine("1. সব সংখ্যা ইংরেজি অঙ্কে (০৭->\"7\")। হাতে লেখা মিশ্র ভগ্নাংশ (`45 1/2`, `47½`, `৪৫ ১/২`) থাকলে দশমিকে (`\"45.5\"`, `\"47.5\"`), উপরের/মাঝের দশমিক বিন্দু (`49·5`, `44·5`) থাকলে `\"49.5\"`, `\"44.5\"` লিখুন এবং ২ ঘর পর্যন্ত দশমিক (`\"39.16\"`) রাউন্ড না করে হুবহু রাখুন; নাম ও মন্তব্য থাকলে বাংলায়, না থাকলে \"\"।")
             appendLine("2. CT ঘরে \"০৬+০৭=১৩/২=০৭\" থাকলে \"=\" পরের গড় মান (\"7\") ও `rawNotes`-এ সংক্ষেপে লিখুন।")
-            appendLine("3. `A`/`অনু` থাকলে \"0\" ও `rawNotes`-এ \"অনুপস্থিত (A)\"; ফাঁকা ঘর \"\"। গ্রেড/জিপি/স্বাক্ষর কলাম বাদ দিন।")
+            appendLine("3. `A`/`AB`/`Abs`/`অনু` থাকলে ঠিক \"A\" লিখুন (\"0\" নয়) ও `rawNotes`-এ \"অনুপস্থিত (A)\"; ফাঁকা বা `-`/`_` ঘর \"\"। গ্রেড/জিপি/স্বাক্ষর কলাম বাদ দিন।")
             appendLine(scopeRule)
             appendLine("5. টেবিলে মুদ্রিত প্রতিটি শিক্ষার্থীর সারি (থাকলে `roll` ও `name`) অবশ্যই `rows`-এ রাখুন, এমনকি তাদের মান ফাঁকা থাকলেও (`marks:{}`)। যে ঘরগুলোতে কোনো মান নেই, সেগুলোর ফাঁকা কী (`\"\"`) বাদ দিয়ে JSON সংক্ষিপ্ত রাখুন। `refCode`-এ ফুটারে `REF:...` পেলে সেটি দিন, নাহলে \"${resolvedQr?.refCode.orEmpty()}\"।")
             appendLine("6. ছবিতে কোনো লেখা/সংখ্যা, মিশ্র ভগ্নাংশ বা দশমিক বিন্দু (`3.1` বনাম `31`) অস্পষ্ট হয়ে পড়তে/রূপান্তর করতে অসুবিধা হলে `uncertainFields`-এ \"মিশ্র ভগ্নাংশ বা দশমিক অস্পষ্ট — চেক করুন\" লিখুন (স্পষ্ট থাকলে নয়)। `metaFound`-এ শ্রেণি/প্রান্তিক/বিষয় পেলে true দিন।")

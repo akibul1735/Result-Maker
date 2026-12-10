@@ -444,8 +444,8 @@ fun absentSubjectFromXKey(xKey: String): String? =
     if (isAbsentXKey(xKey)) xKey.split('_')[1] else null
 
 fun isAbsentToken(raw: String): Boolean {
-    val clean = raw.trim().lowercase()
-    return clean in setOf("a", "ab", "abs", "absent", "অনু", "অনুপস্থিত")
+    val clean = raw.trim().lowercase().trimEnd('.')
+    return clean in setOf("a", "ab", "abs", "absent", "অনু", "অনুপস্থিত", "অনুপস্থিতি")
 }
 
 val Student.isSpecialNeeds: Boolean

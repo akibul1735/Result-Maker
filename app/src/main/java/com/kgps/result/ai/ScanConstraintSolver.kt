@@ -2,10 +2,12 @@ package com.kgps.result.ai
 
 import com.kgps.result.BlankSheetCatalog
 import com.kgps.result.RELIGIONS
+import com.kgps.result.Repo
 import com.kgps.result.bn
 import com.kgps.result.fmtExactEn
 import com.kgps.result.fromBn
 import com.kgps.result.hasFractionOrNonStandardDecimal
+import com.kgps.result.isAbsentToken
 import com.kgps.result.parseMarkNumberOrNull
 import com.kgps.result.subjectsFor
 import com.kgps.result.termOrdinalBn
@@ -44,7 +46,8 @@ object ScanConstraintSolver {
 
     private fun normalizeMarkTextToken(raw: String): String {
         val trimmed = raw.trim()
-        if (trimmed.isEmpty()) return ""
+        if (Repo.isBlankOrDashPlaceholder(trimmed)) return ""
+        if (isAbsentToken(trimmed)) return "A"
         if (hasFractionOrNonStandardDecimal(trimmed)) {
             parseMarkNumberOrNull(trimmed)?.let { return fmtExactEn(it) }
         }
@@ -177,7 +180,7 @@ object ScanConstraintSolver {
             marks.keys.toList().forEach { k ->
                 if (k.startsWith("T1_") || k.startsWith("T2_") || k.startsWith("T3_")) {
                     val norm = normalizeMarkTextToken(marks[k].orEmpty())
-                    if (norm.isNotEmpty()) marks[k] = norm
+                    if (norm.isNotEmpty()) marks[k] = norm else marks.remove(k)
                 }
             }
 
@@ -259,7 +262,7 @@ object ScanConstraintSolver {
         marks.keys.toList().forEach { k ->
             if (!k.startsWith("CUS_") && !k.startsWith("M_ATT_")) {
                 val norm = normalizeMarkTextToken(marks[k].orEmpty())
-                if (norm.isNotEmpty()) marks[k] = norm
+                if (norm.isNotEmpty()) marks[k] = norm else marks.remove(k)
             }
         }
         var contText = normalizeMarkTextToken(row.sheetContinuousTotal.orEmpty())
@@ -580,13 +583,17 @@ object ScanConstraintSolver {
 
         expectedMarkKeys.forEach { (cKey, maxVal) ->
             val raw = row.marksText[cKey]?.trim().orEmpty()
-            if (raw.isEmpty()) {
+            if (Repo.isBlankOrDashPlaceholder(raw)) {
                 if (cKey != "WR") hasAllComps = false
                 val isOptionalSummaryComp = (isSummaryOnlyMode && cKey in compKeysSet) ||
                     (isGrandTotalOnlyMode && cKey == "WR")
                 if (!isOptionalSummaryComp && cKey !in row.resolvedFields && cKey !in warn) {
                     warn[cKey] = "মান ফাঁকা — যাচাই করুন"
                 }
+                return@forEach
+            }
+            if (isAbsentToken(raw)) {
+                if (cKey != "WR") hasAllComps = false
                 return@forEach
             }
             val num = parseMarkNumberOrNull(raw)
@@ -606,7 +613,9 @@ object ScanConstraintSolver {
         }
 
         // ধারাবাহিক মোট (CONT) পার্সিং
-        val sheetCont = if (!expectCont || rawCont.isEmpty()) null else parseMarkNumberOrNull(rawCont)?.also {
+        val rawContEmptyOrPlaceholder = Repo.isBlankOrDashPlaceholder(rawCont)
+        val rawContIsAbsent = isAbsentToken(rawCont)
+        val sheetCont = if (!expectCont || rawContEmptyOrPlaceholder || rawContIsAbsent) null else parseMarkNumberOrNull(rawCont)?.also {
             if (it < 0.0 || it > maxCont.toDouble()) {
                 hard["CONT"] = "সর্বোচ্চ ${bn(maxCont.toString())}-এর মধ্যে হতে হবে"
             }
@@ -614,12 +623,14 @@ object ScanConstraintSolver {
             hard["CONT"] = invalidNumberMessage(rawCont)
             null
         }
-        if (expectCont && !isArt && !isGrandTotalOnlyMode && rawCont.isEmpty() && "CONT" !in row.resolvedFields && "CONT" !in warn) {
+        if (expectCont && !isArt && !isGrandTotalOnlyMode && rawContEmptyOrPlaceholder && "CONT" !in row.resolvedFields && "CONT" !in warn) {
             warn["CONT"] = "ধারাবাহিক মোট ফাঁকা"
         }
 
         // সর্বমোট (GRAND) পার্সিং (কেবল BOTH মোডে)
-        val sheetGrand = if (!expectGrand || rawGrand.isEmpty()) null else parseMarkNumberOrNull(rawGrand)?.also {
+        val rawGrandEmptyOrPlaceholder = Repo.isBlankOrDashPlaceholder(rawGrand)
+        val rawGrandIsAbsent = isAbsentToken(rawGrand)
+        val sheetGrand = if (!expectGrand || rawGrandEmptyOrPlaceholder || rawGrandIsAbsent) null else parseMarkNumberOrNull(rawGrand)?.also {
             if (it < 0.0 || it > maxGrand.toDouble()) {
                 hard["GRAND"] = "সর্বোচ্চ ${bn(maxGrand.toString())}-এর মধ্যে হতে হবে"
             }
@@ -627,7 +638,7 @@ object ScanConstraintSolver {
             hard["GRAND"] = invalidNumberMessage(rawGrand)
             null
         }
-        if (expectGrand && rawGrand.isEmpty() && "GRAND" !in row.resolvedFields && "GRAND" !in warn) {
+        if (expectGrand && rawGrandEmptyOrPlaceholder && "GRAND" !in row.resolvedFields && "GRAND" !in warn) {
             warn["GRAND"] = "মোট নম্বর ফাঁকা"
         }
 
@@ -846,12 +857,13 @@ object ScanConstraintSolver {
 
             fun parseKey(k: String, maxVal: Int): Double? {
                 val raw = row.marksText[k]?.trim().orEmpty()
-                if (raw.isEmpty()) {
+                if (Repo.isBlankOrDashPlaceholder(raw)) {
                     if (k !in row.resolvedFields && k !in warn) {
                         warn[k] = "${termOrdinalBn(t)} প্রান্তিক ফাঁকা"
                     }
                     return null
                 }
+                if (isAbsentToken(raw)) return null
                 val num = parseMarkNumberOrNull(raw)
                 return when {
                     num == null -> {
@@ -1081,7 +1093,7 @@ object ScanConstraintSolver {
             val wd = fromBn(monthlyWorkingDays[m].orEmpty()).toIntOrNull()?.takeIf { it in 1..31 }
             if (wd != null) workingDaysSum += wd
             val raw = row.marksText[mKey]?.trim().orEmpty()
-            if (raw.isEmpty()) {
+            if (Repo.isBlankOrDashPlaceholder(raw)) {
                 confidences[mKey] = if (mKey in warn) FieldConfidence.SUSPECT else FieldConfidence.NEUTRAL
             } else {
                 val n = parseMarkNumberOrNull(raw)

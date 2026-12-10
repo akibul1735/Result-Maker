@@ -23,12 +23,14 @@ import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -70,11 +72,10 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kgps.result.bn
@@ -89,7 +90,8 @@ import kotlin.math.abs
 data class ReviewPhotoTransform(
     val scale: Float = 1f,
     val normOffsetX: Float = 0f,
-    val normOffsetY: Float = 0f
+    val normOffsetY: Float = 0f,
+    val hasUserMoved: Boolean = false
 )
 
 @Stable
@@ -112,10 +114,11 @@ class ReviewPhotoCompareState {
         transforms[pageId] ?: ReviewPhotoTransform()
 
     fun updateTransform(pageId: String, transform: ReviewPhotoTransform) {
-        if (transform.scale <= 1.02f) {
-            transforms[pageId] = ReviewPhotoTransform()
+        val cleanScale = if (transform.scale <= 1.02f) 1f else transform.scale
+        transforms[pageId] = if (cleanScale == 1f && !transform.hasUserMoved) {
+            ReviewPhotoTransform()
         } else {
-            transforms[pageId] = transform
+            transform.copy(scale = cleanScale)
         }
     }
 
@@ -160,6 +163,30 @@ class ReviewPhotoCompareState {
 @Composable
 fun rememberReviewPhotoCompareState(): ReviewPhotoCompareState =
     remember { ReviewPhotoCompareState() }
+
+internal fun computeHorizontalFitRenderSizePx(
+    containerWidthPx: Float,
+    containerHeightPx: Float,
+    bitmapWidth: Int,
+    bitmapHeight: Int
+): Pair<Float, Float> {
+    if (containerWidthPx <= 0f || containerHeightPx <= 0f) return 0f to 0f
+    if (bitmapWidth <= 0 || bitmapHeight <= 0) return containerWidthPx to containerHeightPx
+    val fitHeightPx = containerWidthPx * (bitmapHeight.toFloat() / bitmapWidth.toFloat())
+    return containerWidthPx to fitHeightPx
+}
+
+internal fun computePhotoPanBoundsPx(
+    containerWidthPx: Float,
+    containerHeightPx: Float,
+    baseRenderWidthPx: Float,
+    baseRenderHeightPx: Float,
+    scale: Float
+): Pair<Float, Float> {
+    val maxX = ((baseRenderWidthPx * scale - containerWidthPx) * 0.5f).coerceAtLeast(0f)
+    val maxY = ((baseRenderHeightPx * scale - containerHeightPx) * 0.5f).coerceAtLeast(0f)
+    return maxX to maxY
+}
 
 @Composable
 fun ReviewPhotoCompareDockedPanel(
@@ -265,126 +292,194 @@ fun ReviewPhotoCompareDockedPanel(
                         }
                     }
 
-                    var containerSize by remember { mutableStateOf(IntSize.Zero) }
-                    val pageTransform = state.getTransform(page.id)
-                    val latestTransform by rememberUpdatedState(pageTransform)
-                    val latestContainerSize by rememberUpdatedState(containerSize)
-
-                    val pxOffsetX = if (containerSize.width > 0 && pageTransform.scale > 1.02f) {
-                        val maxX = (containerSize.width * (pageTransform.scale - 1f) * 0.5f).coerceAtLeast(0f)
-                        (pageTransform.normOffsetX * containerSize.width).coerceIn(-maxX, maxX)
-                    } else 0f
-                    val pxOffsetY = if (containerSize.height > 0 && pageTransform.scale > 1.02f) {
-                        val maxY = (containerSize.height * (pageTransform.scale - 1f) * 0.5f).coerceAtLeast(0f)
-                        (pageTransform.normOffsetY * containerSize.height).coerceIn(-maxY, maxY)
-                    } else 0f
-
-                    Box(
+                    val density = LocalDensity.current
+                    BoxWithConstraints(
                         modifier = Modifier
                             .fillMaxSize()
                             .clip(RoundedCornerShape(12.dp))
                             .clipToBounds()
-                            .onSizeChanged { containerSize = it }
-                            .pointerInput(page.id) {
-                                detectTapGestures(
-                                    onDoubleTap = { tap ->
-                                        val cur = latestTransform
-                                        val size = latestContainerSize
-                                        if (cur.scale > 1.25f) {
-                                            state.resetTransform(page.id)
-                                        } else {
-                                            val targetScale = 2.5f
-                                            val cx = size.width * 0.5f
-                                            val cy = size.height * 0.5f
-                                            val dx = (cx - tap.x) * (targetScale - 1f) * 0.65f
-                                            val dy = (cy - tap.y) * (targetScale - 1f) * 0.65f
-                                            val maxX = (size.width * (targetScale - 1f) * 0.5f).coerceAtLeast(0f)
-                                            val maxY = (size.height * (targetScale - 1f) * 0.5f).coerceAtLeast(0f)
-                                            val clampedX = dx.coerceIn(-maxX, maxX)
-                                            val clampedY = dy.coerceIn(-maxY, maxY)
-                                            state.updateTransform(
-                                                page.id,
-                                                ReviewPhotoTransform(
-                                                    scale = targetScale,
-                                                    normOffsetX = if (size.width > 0) clampedX / size.width else 0f,
-                                                    normOffsetY = if (size.height > 0) clampedY / size.height else 0f
+                    ) {
+                        val containerWidthPx = with(density) { maxWidth.toPx() }
+                        val containerHeightPx = with(density) { maxHeight.toPx() }
+                        val bmp = loadedBitmap?.takeIf { !it.isRecycled }
+                        val (baseRenderW, baseRenderH) = if (bmp != null) {
+                            computeHorizontalFitRenderSizePx(
+                                containerWidthPx = containerWidthPx,
+                                containerHeightPx = containerHeightPx,
+                                bitmapWidth = bmp.width,
+                                bitmapHeight = bmp.height
+                            )
+                        } else {
+                            containerWidthPx to containerHeightPx
+                        }
+
+                        val pageTransform = state.getTransform(page.id)
+                        val (maxX, maxY) = computePhotoPanBoundsPx(
+                            containerWidthPx = containerWidthPx,
+                            containerHeightPx = containerHeightPx,
+                            baseRenderWidthPx = baseRenderW,
+                            baseRenderHeightPx = baseRenderH,
+                            scale = pageTransform.scale
+                        )
+                        val pxOffsetX = if (maxX > 0f && pageTransform.scale > 1.02f) {
+                            (pageTransform.normOffsetX * containerWidthPx).coerceIn(-maxX, maxX)
+                        } else 0f
+                        val pxOffsetY = when {
+                            maxY <= 0f -> 0f
+                            !pageTransform.hasUserMoved && pageTransform.scale <= 1.02f -> maxY
+                            else -> (pageTransform.normOffsetY * containerHeightPx).coerceIn(-maxY, maxY)
+                        }
+
+                        val latestTransform by rememberUpdatedState(pageTransform)
+                        val latestContainerW by rememberUpdatedState(containerWidthPx)
+                        val latestContainerH by rememberUpdatedState(containerHeightPx)
+                        val latestBaseW by rememberUpdatedState(baseRenderW)
+                        val latestBaseH by rememberUpdatedState(baseRenderH)
+
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .pointerInput(page.id) {
+                                    detectTapGestures(
+                                        onDoubleTap = { tap ->
+                                            val cur = latestTransform
+                                            val cW = latestContainerW
+                                            val cH = latestContainerH
+                                            if (cur.scale > 1.25f) {
+                                                state.resetTransform(page.id)
+                                            } else {
+                                                val targetScale = 2.25f
+                                                val (_, curMaxY) = computePhotoPanBoundsPx(
+                                                    containerWidthPx = cW,
+                                                    containerHeightPx = cH,
+                                                    baseRenderWidthPx = latestBaseW,
+                                                    baseRenderHeightPx = latestBaseH,
+                                                    scale = cur.scale
                                                 )
-                                            )
-                                        }
-                                    }
-                                )
-                            }
-                            .pointerInput(page.id) {
-                                awaitEachGesture {
-                                    awaitFirstDown(requireUnconsumed = false)
-                                    var activeTransform = false
-                                    val touchSlop = viewConfiguration.touchSlop
-                                    do {
-                                        val event = awaitPointerEvent()
-                                        val pressedCount = event.changes.count { it.pressed }
-                                        val isMultiTouch = pressedCount >= 2
-                                        val cur = latestTransform
-                                        if (isMultiTouch || cur.scale > 1.02f) {
-                                            val zoomChange = event.calculateZoom()
-                                            val panChange = event.calculatePan()
-                                            if (!activeTransform) {
-                                                if (isMultiTouch ||
-                                                    panChange.getDistance() > touchSlop ||
-                                                    abs(zoomChange - 1f) > 0.02f
-                                                ) {
-                                                    activeTransform = true
+                                                val curPxX = if (cW > 0f) cur.normOffsetX * cW else 0f
+                                                val curPxY = when {
+                                                    curMaxY <= 0f -> 0f
+                                                    !cur.hasUserMoved && cur.scale <= 1.02f -> curMaxY
+                                                    else -> (cur.normOffsetY * cH).coerceIn(-curMaxY, curMaxY)
                                                 }
+                                                val ratio = targetScale / cur.scale.coerceAtLeast(1f)
+                                                val cx = cW * 0.5f
+                                                val cy = cH * 0.5f
+                                                val newOffX = tap.x - cx - (tap.x - cx - curPxX) * ratio
+                                                val newOffY = tap.y - cy - (tap.y - cy - curPxY) * ratio
+                                                val (nextMaxX, nextMaxY) = computePhotoPanBoundsPx(
+                                                    containerWidthPx = cW,
+                                                    containerHeightPx = cH,
+                                                    baseRenderWidthPx = latestBaseW,
+                                                    baseRenderHeightPx = latestBaseH,
+                                                    scale = targetScale
+                                                )
+                                                val clampedX = newOffX.coerceIn(-nextMaxX, nextMaxX)
+                                                val clampedY = newOffY.coerceIn(-nextMaxY, nextMaxY)
+                                                state.updateTransform(
+                                                    page.id,
+                                                    ReviewPhotoTransform(
+                                                        scale = targetScale,
+                                                        normOffsetX = if (cW > 0f) clampedX / cW else 0f,
+                                                        normOffsetY = if (cH > 0f) clampedY / cH else 0f,
+                                                        hasUserMoved = true
+                                                    )
+                                                )
                                             }
-                                            if (activeTransform) {
-                                                val size = latestContainerSize
-                                                val nextScale = (cur.scale * zoomChange).coerceIn(1f, 6f)
-                                                if (nextScale <= 1.02f) {
-                                                    state.resetTransform(page.id)
-                                                } else {
-                                                    val curPxX = cur.normOffsetX * size.width
-                                                    val curPxY = cur.normOffsetY * size.height
-                                                    val maxX = (size.width * (nextScale - 1f) * 0.5f).coerceAtLeast(0f)
-                                                    val maxY = (size.height * (nextScale - 1f) * 0.5f).coerceAtLeast(0f)
+                                        }
+                                    )
+                                }
+                                .pointerInput(page.id) {
+                                    awaitEachGesture {
+                                        awaitFirstDown(requireUnconsumed = false)
+                                        var activeTransform = false
+                                        var accumulatedPan = Offset.Zero
+                                        val touchSlop = viewConfiguration.touchSlop
+                                        do {
+                                            val event = awaitPointerEvent()
+                                            val pressedCount = event.changes.count { it.pressed }
+                                            val isMultiTouch = pressedCount >= 2
+                                            val cur = latestTransform
+                                            val cW = latestContainerW
+                                            val cH = latestContainerH
+                                            val (curMaxX, curMaxY) = computePhotoPanBoundsPx(
+                                                containerWidthPx = cW,
+                                                containerHeightPx = cH,
+                                                baseRenderWidthPx = latestBaseW,
+                                                baseRenderHeightPx = latestBaseH,
+                                                scale = cur.scale
+                                            )
+                                            val canScrollVerticallyAt1x = curMaxY > 1f
+                                            if (isMultiTouch || cur.scale > 1.02f || canScrollVerticallyAt1x) {
+                                                val zoomChange = event.calculateZoom()
+                                                val panChange = event.calculatePan()
+                                                accumulatedPan += panChange
+                                                if (!activeTransform) {
+                                                    val isPinch = isMultiTouch || abs(zoomChange - 1f) > 0.02f
+                                                    val isZoomedPan = cur.scale > 1.02f && accumulatedPan.getDistance() > touchSlop
+                                                    val isVerticalScrollAt1x = cur.scale <= 1.02f &&
+                                                        canScrollVerticallyAt1x &&
+                                                        abs(accumulatedPan.y) > touchSlop &&
+                                                        abs(accumulatedPan.y) > abs(accumulatedPan.x) * 1.1f
+                                                    if (isPinch || isZoomedPan || isVerticalScrollAt1x) {
+                                                        activeTransform = true
+                                                    }
+                                                }
+                                                if (activeTransform) {
+                                                    val nextScale = (cur.scale * zoomChange).coerceIn(1f, 6f)
+                                                    val curPxX = if (curMaxX > 0f) cur.normOffsetX * cW else 0f
+                                                    val curPxY = when {
+                                                        curMaxY <= 0f -> 0f
+                                                        !cur.hasUserMoved && cur.scale <= 1.02f -> curMaxY
+                                                        else -> (cur.normOffsetY * cH).coerceIn(-curMaxY, curMaxY)
+                                                    }
+                                                    val (nextMaxX, nextMaxY) = computePhotoPanBoundsPx(
+                                                        containerWidthPx = cW,
+                                                        containerHeightPx = cH,
+                                                        baseRenderWidthPx = latestBaseW,
+                                                        baseRenderHeightPx = latestBaseH,
+                                                        scale = nextScale
+                                                    )
                                                     val nextOff = Offset(curPxX, curPxY) + panChange
-                                                    val clampedX = nextOff.x.coerceIn(-maxX, maxX)
-                                                    val clampedY = nextOff.y.coerceIn(-maxY, maxY)
+                                                    val clampedX = if (nextMaxX > 0f) nextOff.x.coerceIn(-nextMaxX, nextMaxX) else 0f
+                                                    val clampedY = if (nextMaxY > 0f) nextOff.y.coerceIn(-nextMaxY, nextMaxY) else 0f
                                                     state.updateTransform(
                                                         page.id,
                                                         ReviewPhotoTransform(
-                                                            scale = nextScale,
-                                                            normOffsetX = if (size.width > 0) clampedX / size.width else 0f,
-                                                            normOffsetY = if (size.height > 0) clampedY / size.height else 0f
+                                                            scale = if (nextScale <= 1.02f) 1f else nextScale,
+                                                            normOffsetX = if (cW > 0f) clampedX / cW else 0f,
+                                                            normOffsetY = if (cH > 0f) clampedY / cH else 0f,
+                                                            hasUserMoved = true
                                                         )
                                                     )
+                                                    event.changes.forEach { if (it.positionChanged()) it.consume() }
                                                 }
-                                                event.changes.forEach { if (it.positionChanged()) it.consume() }
                                             }
-                                        }
-                                    } while (event.changes.any { it.pressed })
-                                    if (latestTransform.scale <= 1.02f) {
-                                        state.resetTransform(page.id)
+                                        } while (event.changes.any { it.pressed })
                                     }
-                                }
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        val bmp = loadedBitmap
-                        if (bmp != null && !bmp.isRecycled) {
-                            Image(
-                                bitmap = bmp.asImageBitmap(),
-                                contentDescription = page.title.ifBlank { "সংযুক্ত ছবি" },
-                                contentScale = ContentScale.Fit,
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .graphicsLayer(
-                                        scaleX = pageTransform.scale,
-                                        scaleY = pageTransform.scale,
-                                        translationX = pxOffsetX,
-                                        translationY = pxOffsetY
-                                    )
-                            )
-                        } else {
-                            CircularProgressIndicator(color = TealPrimary, modifier = Modifier.size(28.dp))
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (bmp != null) {
+                                val fitHeightDp = with(density) { baseRenderH.toDp() }
+                                Image(
+                                    bitmap = bmp.asImageBitmap(),
+                                    contentDescription = page.title.ifBlank { "সংযুক্ত ছবি" },
+                                    contentScale = ContentScale.FillWidth,
+                                    modifier = Modifier
+                                        .align(Alignment.Center)
+                                        .fillMaxWidth()
+                                        .requiredHeight(fitHeightDp)
+                                        .graphicsLayer(
+                                            scaleX = pageTransform.scale,
+                                            scaleY = pageTransform.scale,
+                                            translationX = pxOffsetX,
+                                            translationY = pxOffsetY
+                                        )
+                                )
+                            } else {
+                                CircularProgressIndicator(color = TealPrimary, modifier = Modifier.size(28.dp))
+                            }
                         }
                     }
                 }

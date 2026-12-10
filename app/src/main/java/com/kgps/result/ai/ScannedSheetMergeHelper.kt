@@ -2,12 +2,16 @@ package com.kgps.result.ai
 
 import com.kgps.result.BlankSheetCatalog
 import com.kgps.result.RELIGIONS
+import com.kgps.result.Repo
 import com.kgps.result.SavedCustomFormRecord
 import com.kgps.result.SavedCustomFormRow
 import com.kgps.result.SavedFormColumn
 import com.kgps.result.Student
+import com.kgps.result.absKey
 import com.kgps.result.createEmptyStudent
 import com.kgps.result.fromBn
+import com.kgps.result.isAbsentToken
+import com.kgps.result.isCompAbsent
 import com.kgps.result.mk
 import com.kgps.result.parseMarkNumberOrNull
 import com.kgps.result.subjectsFor
@@ -82,6 +86,36 @@ object ScannedSheetMergeHelper {
             }
         }
 
+        fun markAbsentIfAllowed(compType: String, targetTerm: Int) {
+            if (subDef == null) return
+            val aKey = absKey(subKey, targetTerm, compType)
+            val hasExistingMark = if (compType == "WR") {
+                base.m.containsKey(mk(subKey, targetTerm, "WR")) ||
+                    base.m.containsKey(mk(subKey, targetTerm, "TOTAL"))
+            } else {
+                compKeys.any { base.m.containsKey(mk(subKey, targetTerm, it)) } ||
+                    base.m.containsKey(mk(subKey, targetTerm, "CONT")) ||
+                    base.m.containsKey(mk(subKey, targetTerm, "TOTAL"))
+            }
+            val alreadyAbsent = base.isCompAbsent(subKey, targetTerm, compType)
+            if (onlyFillEmptyCells && (hasExistingMark || alreadyAbsent)) return
+            if (!alreadyAbsent) newlyFilledCount++
+            nextX[aKey] = "1"
+            if (!onlyFillEmptyCells) {
+                if (compType == "WR") {
+                    nextM.remove(mk(subKey, targetTerm, "WR"))
+                } else {
+                    (compKeys + listOf("CONT", "TOTAL")).forEach { nextM.remove(mk(subKey, targetTerm, it)) }
+                }
+            }
+        }
+
+        fun clearAbsentIfNumeric(compType: String, targetTerm: Int) {
+            if (!onlyFillEmptyCells) {
+                nextX.remove(absKey(subKey, targetTerm, compType))
+            }
+        }
+
         when (sheet.sheetKind) {
             ClassSheetKind.ATTENDANCE_TRAITS -> {
                 (1..3).forEach { t ->
@@ -90,12 +124,16 @@ object ScannedSheetMergeHelper {
                     val rowPres = row.traitValues["PRES_$t"]?.trim().orEmpty()
                         .let { fromBn(it).filter { c -> c.isDigit() } }
                     val rowAct = row.traitValues["ACT_$t"]?.trim().orEmpty()
-                        .let { ScanConstraintSolver.normalizeTraitCode(it) }
+                        .takeUnless { Repo.isBlankOrDashPlaceholder(it) }
+                        ?.let { ScanConstraintSolver.normalizeTraitCode(it) }.orEmpty()
                     val rowDisc = row.traitValues["DISC_$t"]?.trim().orEmpty()
-                        .let { ScanConstraintSolver.normalizeTraitCode(it) }
+                        .takeUnless { Repo.isBlankOrDashPlaceholder(it) }
+                        ?.let { ScanConstraintSolver.normalizeTraitCode(it) }.orEmpty()
                     val rowCond = row.traitValues["COND_$t"]?.trim().orEmpty()
-                        .let { ScanConstraintSolver.normalizeTraitCode(it) }
+                        .takeUnless { Repo.isBlankOrDashPlaceholder(it) }
+                        ?.let { ScanConstraintSolver.normalizeTraitCode(it) }.orEmpty()
                     val rowRem = row.traitValues["REM_$t"]?.trim().orEmpty()
+                        .takeUnless { Repo.isBlankOrDashPlaceholder(it) }.orEmpty()
                     val sharedDays = sheet.sharedWorkingDaysByTerm[t]?.trim().orEmpty()
                         .let { fromBn(it).filter { c -> c.isDigit() } }
 
@@ -113,65 +151,92 @@ object ScannedSheetMergeHelper {
                     if (rowCond.isNotEmpty()) putTraitIfAllowed("COND_$t", rowCond)
                     if (rowRem.isNotEmpty()) putTraitIfAllowed("REM_$t", rowRem)
                 }
-                if (row.remark.isNotBlank() && row.traitValues["REM_$term"].isNullOrBlank()) {
+                if (row.remark.isNotBlank() && !Repo.isBlankOrDashPlaceholder(row.remark) && row.traitValues["REM_$term"].isNullOrBlank()) {
                     putTraitIfAllowed("REM_$term", row.remark.trim())
                 }
             }
 
             ClassSheetKind.THREE_TERM_MARKS -> {
                 (1..3).forEach { t ->
-                    val rawCont = row.marksText["T${t}_CONT"]?.trim().orEmpty()
-                    val rawWr = row.marksText["T${t}_WR"]?.trim().orEmpty()
-                    val rawTot = row.marksText["T${t}_TOTAL"]?.trim().orEmpty()
+                    val rawCont = row.marksText["T${t}_CONT"]?.trim().orEmpty().takeUnless { Repo.isBlankOrDashPlaceholder(it) }.orEmpty()
+                    val rawWr = row.marksText["T${t}_WR"]?.trim().orEmpty().takeUnless { Repo.isBlankOrDashPlaceholder(it) }.orEmpty()
+                    val rawTot = row.marksText["T${t}_TOTAL"]?.trim().orEmpty().takeUnless { Repo.isBlankOrDashPlaceholder(it) }.orEmpty()
                     if (rawCont.isEmpty() && rawWr.isEmpty() && rawTot.isEmpty()) return@forEach
 
                     val existingHasBreakdown = compKeys.any { base.m.containsKey(mk(subKey, t, it)) }
-                    val existingHasCont = existingHasBreakdown || base.m.containsKey(mk(subKey, t, "CONT"))
-                    val existingHasWr = base.m.containsKey(mk(subKey, t, "WR"))
+                    val existingHasCont = existingHasBreakdown || base.m.containsKey(mk(subKey, t, "CONT")) || base.isCompAbsent(subKey, t, "CONT")
+                    val existingHasWr = base.m.containsKey(mk(subKey, t, "WR")) || base.isCompAbsent(subKey, t, "WR")
                     val existingHasTot = base.m.containsKey(mk(subKey, t, "TOTAL"))
 
                     if (isArt) {
-                        parseMarkNumberOrNull(rawTot)?.let { d ->
-                            putMarkIfAllowed(mk(subKey, t, "TOTAL"), d)
+                        if (isAbsentToken(rawTot)) {
+                            markAbsentIfAllowed("CONT", t)
+                        } else {
+                            parseMarkNumberOrNull(rawTot)?.let { d ->
+                                putMarkIfAllowed(mk(subKey, t, "TOTAL"), d)
+                                clearAbsentIfNumeric("CONT", t)
+                            }
                         }
                     } else if (!hasWritten) {
-                        compKeys.forEach { removeMarkIfAllowed(mk(subKey, t, it)) }
                         val chosen = rawCont.ifEmpty { rawTot }
-                        parseMarkNumberOrNull(chosen)?.let { d ->
-                            if (!onlyFillEmptyCells || (!existingHasCont && !existingHasTot)) {
-                                putMarkIfAllowed(mk(subKey, t, "CONT"), d)
+                        if (isAbsentToken(chosen)) {
+                            markAbsentIfAllowed("CONT", t)
+                        } else {
+                            compKeys.forEach { removeMarkIfAllowed(mk(subKey, t, it)) }
+                            parseMarkNumberOrNull(chosen)?.let { d ->
+                                if (!onlyFillEmptyCells || (!existingHasCont && !existingHasTot)) {
+                                    putMarkIfAllowed(mk(subKey, t, "CONT"), d)
+                                    clearAbsentIfNumeric("CONT", t)
+                                }
+                                removeMarkIfAllowed(mk(subKey, t, "TOTAL"))
                             }
-                            removeMarkIfAllowed(mk(subKey, t, "TOTAL"))
                         }
                     } else if (rawCont.isNotEmpty() || rawWr.isNotEmpty()) {
                         if (rawCont.isNotEmpty()) {
-                            compKeys.forEach { removeMarkIfAllowed(mk(subKey, t, it)) }
-                            parseMarkNumberOrNull(rawCont)?.let { d ->
-                                if (!onlyFillEmptyCells || (!existingHasCont && !existingHasTot)) {
-                                    putMarkIfAllowed(mk(subKey, t, "CONT"), d)
+                            if (isAbsentToken(rawCont)) {
+                                markAbsentIfAllowed("CONT", t)
+                            } else {
+                                compKeys.forEach { removeMarkIfAllowed(mk(subKey, t, it)) }
+                                parseMarkNumberOrNull(rawCont)?.let { d ->
+                                    if (!onlyFillEmptyCells || (!existingHasCont && !existingHasTot)) {
+                                        putMarkIfAllowed(mk(subKey, t, "CONT"), d)
+                                        clearAbsentIfNumeric("CONT", t)
+                                    }
                                 }
                             }
                         }
                         if (rawWr.isNotEmpty()) {
-                            parseMarkNumberOrNull(rawWr)?.let { d ->
-                                if (!onlyFillEmptyCells || (!existingHasWr && !existingHasTot)) {
-                                    putMarkIfAllowed(mk(subKey, t, "WR"), d)
+                            if (isAbsentToken(rawWr)) {
+                                markAbsentIfAllowed("WR", t)
+                            } else {
+                                parseMarkNumberOrNull(rawWr)?.let { d ->
+                                    if (!onlyFillEmptyCells || (!existingHasWr && !existingHasTot)) {
+                                        putMarkIfAllowed(mk(subKey, t, "WR"), d)
+                                        clearAbsentIfNumeric("WR", t)
+                                    }
                                 }
                             }
                         }
                         removeMarkIfAllowed(mk(subKey, t, "TOTAL"))
                     } else if (rawTot.isNotEmpty()) {
-                        compKeys.forEach { removeMarkIfAllowed(mk(subKey, t, it)) }
-                        removeMarkIfAllowed(mk(subKey, t, "CONT"))
-                        removeMarkIfAllowed(mk(subKey, t, "WR"))
-                        parseMarkNumberOrNull(rawTot)?.let { d ->
-                            if (!onlyFillEmptyCells || (!existingHasCont && !existingHasWr && !existingHasTot)) {
-                                putMarkIfAllowed(mk(subKey, t, "TOTAL"), d)
+                        if (isAbsentToken(rawTot)) {
+                            markAbsentIfAllowed("CONT", t)
+                            if (hasWritten) markAbsentIfAllowed("WR", t)
+                        } else {
+                            compKeys.forEach { removeMarkIfAllowed(mk(subKey, t, it)) }
+                            removeMarkIfAllowed(mk(subKey, t, "CONT"))
+                            removeMarkIfAllowed(mk(subKey, t, "WR"))
+                            parseMarkNumberOrNull(rawTot)?.let { d ->
+                                if (!onlyFillEmptyCells || (!existingHasCont && !existingHasWr && !existingHasTot)) {
+                                    putMarkIfAllowed(mk(subKey, t, "TOTAL"), d)
+                                    clearAbsentIfNumeric("CONT", t)
+                                    if (hasWritten) clearAbsentIfNumeric("WR", t)
+                                }
                             }
                         }
                     }
                 }
-                if (row.remark.isNotBlank() && canEditAttendance) {
+                if (row.remark.isNotBlank() && !Repo.isBlankOrDashPlaceholder(row.remark) && canEditAttendance) {
                     putTraitIfAllowed("REM_$term", row.remark.trim())
                 }
             }
@@ -179,88 +244,120 @@ object ScannedSheetMergeHelper {
             ClassSheetKind.MONTHLY_ATTENDANCE, ClassSheetKind.CUSTOM_FORM -> Unit
 
             ClassSheetKind.SINGLE_TERM_MARKS -> {
-                val hasBreakdown = compKeys.any { !row.marksText[it]?.trim().isNullOrEmpty() }
+                val cleanContRaw = row.sheetContinuousTotal?.trim().orEmpty().takeUnless { Repo.isBlankOrDashPlaceholder(it) }.orEmpty()
+                val cleanGrandRaw = row.sheetGrandTotal?.trim().orEmpty().takeUnless { Repo.isBlankOrDashPlaceholder(it) }.orEmpty()
+                val cleanWrRaw = row.marksText["WR"]?.trim().orEmpty().takeUnless { Repo.isBlankOrDashPlaceholder(it) }.orEmpty()
+
+                val hasBreakdown = compKeys.any { ck ->
+                    val raw = row.marksText[ck]?.trim().orEmpty()
+                    raw.isNotEmpty() && !Repo.isBlankOrDashPlaceholder(raw)
+                }
                 val isGrandTotalOnly = !isArt &&
                     !hasBreakdown &&
-                    row.sheetContinuousTotal?.trim().isNullOrEmpty() &&
-                    row.marksText["WR"]?.trim().isNullOrEmpty() &&
-                    !row.sheetGrandTotal?.trim().isNullOrEmpty() &&
+                    cleanContRaw.isEmpty() &&
+                    cleanWrRaw.isEmpty() &&
+                    cleanGrandRaw.isNotEmpty() &&
                     sheet.scope == ClassSheetImportScope.BOTH
 
                 val existingHasBreakdown = compKeys.any { base.m.containsKey(mk(subKey, term, it)) }
-                val existingHasCont = existingHasBreakdown || base.m.containsKey(mk(subKey, term, "CONT"))
-                val existingHasWr = base.m.containsKey(mk(subKey, term, "WR"))
+                val existingHasCont = existingHasBreakdown || base.m.containsKey(mk(subKey, term, "CONT")) || base.isCompAbsent(subKey, term, "CONT")
+                val existingHasWr = base.m.containsKey(mk(subKey, term, "WR")) || base.isCompAbsent(subKey, term, "WR")
                 val existingHasTot = base.m.containsKey(mk(subKey, term, "TOTAL"))
 
                 if (isGrandTotalOnly) {
-                    compKeys.forEach { removeMarkIfAllowed(mk(subKey, term, it)) }
-                    removeMarkIfAllowed(mk(subKey, term, "CONT"))
-                    removeMarkIfAllowed(mk(subKey, term, "WR"))
-                    parseMarkNumberOrNull(row.sheetGrandTotal)?.let { d ->
-                        if (!onlyFillEmptyCells || (!existingHasCont && !existingHasWr && !existingHasTot)) {
-                            putMarkIfAllowed(mk(subKey, term, "TOTAL"), d)
+                    if (isAbsentToken(cleanGrandRaw)) {
+                        markAbsentIfAllowed("CONT", term)
+                        if (hasWritten) markAbsentIfAllowed("WR", term)
+                    } else {
+                        compKeys.forEach { removeMarkIfAllowed(mk(subKey, term, it)) }
+                        removeMarkIfAllowed(mk(subKey, term, "CONT"))
+                        removeMarkIfAllowed(mk(subKey, term, "WR"))
+                        parseMarkNumberOrNull(cleanGrandRaw)?.let { d ->
+                            if (!onlyFillEmptyCells || (!existingHasCont && !existingHasWr && !existingHasTot)) {
+                                putMarkIfAllowed(mk(subKey, term, "TOTAL"), d)
+                                clearAbsentIfNumeric("CONT", term)
+                                if (hasWritten) clearAbsentIfNumeric("WR", term)
+                            }
                         }
                     }
                 } else {
                     if (saveContinuous) {
                         if (isArt) {
-                            val totalRaw = row.marksText["TOTAL"]?.trim().takeIf { !it.isNullOrEmpty() }
-                                ?: row.sheetGrandTotal?.trim().orEmpty()
+                            val totalRaw = row.marksText["TOTAL"]?.trim().orEmpty()
+                                .takeUnless { Repo.isBlankOrDashPlaceholder(it) }
+                                ?.ifEmpty { cleanGrandRaw }
+                                ?: cleanGrandRaw
                             val fullKey = mk(subKey, term, "TOTAL")
                             if (totalRaw.isEmpty()) {
                                 removeMarkIfAllowed(fullKey)
+                            } else if (isAbsentToken(totalRaw)) {
+                                markAbsentIfAllowed("CONT", term)
                             } else {
                                 parseMarkNumberOrNull(totalRaw)?.let { d ->
                                     putMarkIfAllowed(fullKey, d)
+                                    clearAbsentIfNumeric("CONT", term)
                                 }
                             }
                         } else if (hasBreakdown) {
-                            removeMarkIfAllowed(mk(subKey, term, "CONT"))
-                            removeMarkIfAllowed(mk(subKey, term, "TOTAL"))
                             val canFillComps = !onlyFillEmptyCells ||
-                                (!base.m.containsKey(mk(subKey, term, "CONT")) && !existingHasTot)
-                            compKeys.forEach { compKey ->
-                                val raw = row.marksText[compKey]?.trim().orEmpty()
-                                val fullKey = mk(subKey, term, compKey)
-                                if (raw.isEmpty()) {
-                                    removeMarkIfAllowed(fullKey)
-                                } else if (canFillComps) {
-                                    parseMarkNumberOrNull(raw)?.let { d ->
-                                        putMarkIfAllowed(fullKey, d)
+                                (!base.m.containsKey(mk(subKey, term, "CONT")) && !existingHasTot && !base.isCompAbsent(subKey, term, "CONT"))
+                            val compRawList = compKeys.map { ck ->
+                                ck to row.marksText[ck]?.trim().orEmpty().takeUnless { Repo.isBlankOrDashPlaceholder(it) }.orEmpty()
+                            }
+                            val allAbsentOrBlank = compRawList.any { isAbsentToken(it.second) } &&
+                                compRawList.none { it.second.isNotEmpty() && !isAbsentToken(it.second) }
+                            if (allAbsentOrBlank) {
+                                markAbsentIfAllowed("CONT", term)
+                            } else {
+                                removeMarkIfAllowed(mk(subKey, term, "CONT"))
+                                removeMarkIfAllowed(mk(subKey, term, "TOTAL"))
+                                compRawList.forEach { (compKey, raw) ->
+                                    val fullKey = mk(subKey, term, compKey)
+                                    if (raw.isEmpty() || isAbsentToken(raw)) {
+                                        removeMarkIfAllowed(fullKey)
+                                    } else if (canFillComps) {
+                                        parseMarkNumberOrNull(raw)?.let { d ->
+                                            putMarkIfAllowed(fullKey, d)
+                                            clearAbsentIfNumeric("CONT", term)
+                                        }
                                     }
                                 }
                             }
                         } else {
-                            compKeys.forEach { removeMarkIfAllowed(mk(subKey, term, it)) }
-                            removeMarkIfAllowed(mk(subKey, term, "TOTAL"))
-                            val rawCont = row.sheetContinuousTotal?.trim().takeIf { !it.isNullOrEmpty() }
-                                ?: if (!hasWritten) row.sheetGrandTotal?.trim().orEmpty() else ""
+                            val rawCont = cleanContRaw.ifEmpty { if (!hasWritten) cleanGrandRaw else "" }
                             val contKey = mk(subKey, term, "CONT")
                             if (rawCont.isEmpty()) {
                                 removeMarkIfAllowed(contKey)
+                            } else if (isAbsentToken(rawCont)) {
+                                markAbsentIfAllowed("CONT", term)
                             } else if (!onlyFillEmptyCells || (!existingHasCont && !existingHasTot)) {
+                                compKeys.forEach { removeMarkIfAllowed(mk(subKey, term, it)) }
+                                removeMarkIfAllowed(mk(subKey, term, "TOTAL"))
                                 parseMarkNumberOrNull(rawCont)?.let { d ->
                                     putMarkIfAllowed(contKey, d)
+                                    clearAbsentIfNumeric("CONT", term)
                                 }
                             }
                         }
                     }
 
                     if (hasWritten && saveWritten) {
-                        removeMarkIfAllowed(mk(subKey, term, "TOTAL"))
-                        val rawWr = row.marksText["WR"]?.trim().orEmpty()
                         val wrKey = mk(subKey, term, "WR")
-                        if (rawWr.isEmpty()) {
+                        if (cleanWrRaw.isEmpty()) {
                             removeMarkIfAllowed(wrKey)
+                        } else if (isAbsentToken(cleanWrRaw)) {
+                            markAbsentIfAllowed("WR", term)
                         } else if (!onlyFillEmptyCells || (!existingHasWr && !existingHasTot)) {
-                            parseMarkNumberOrNull(rawWr)?.let { d ->
+                            removeMarkIfAllowed(mk(subKey, term, "TOTAL"))
+                            parseMarkNumberOrNull(cleanWrRaw)?.let { d ->
                                 putMarkIfAllowed(wrKey, d)
+                                clearAbsentIfNumeric("WR", term)
                             }
                         }
                     }
                 }
 
-                if (row.remark.isNotBlank() && canEditAttendance) {
+                if (row.remark.isNotBlank() && !Repo.isBlankOrDashPlaceholder(row.remark) && canEditAttendance) {
                     putTraitIfAllowed("REM_$term", row.remark.trim())
                 }
             }

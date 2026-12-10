@@ -1110,18 +1110,25 @@ object CsvImportAssistant {
                     "mark" -> {
                         if (!Repo.isBlankOrDashPlaceholder(raw)) {
                             val markLabel = Repo.friendlyCsvPreviewLabelBn("mark", col.targetKey)
-                            val num = parseMarkNumberOrNull(raw)
-                            if (num == null) {
-                                hasWarning = true
-                                messages.add("$markLabel [${col.targetKey}] এর মান \"$raw\" সংখ্যা নয় (বাদ যাবে)")
-                            } else {
+                            if (isAbsentToken(raw)) {
                                 parsedMarksCount++
-                                if (num < 0) {
-                                    hasWarning = true
-                                    messages.add("$markLabel [${col.targetKey}] ঋণাত্মক নম্বর (${bn(fmtExactEn(num))})")
-                                }
                                 if (previewItems.size < 3) {
-                                    previewItems.add("$markLabel: ${bn(fmtExactEn(num))}")
+                                    previewItems.add("$markLabel: অনুপস্থিত (A)")
+                                }
+                            } else {
+                                val num = parseMarkNumberOrNull(raw)
+                                if (num == null) {
+                                    hasWarning = true
+                                    messages.add("$markLabel [${col.targetKey}] এর মান \"$raw\" সংখ্যা নয় (বাদ যাবে)")
+                                } else {
+                                    parsedMarksCount++
+                                    if (num < 0) {
+                                        hasWarning = true
+                                        messages.add("$markLabel [${col.targetKey}] ঋণাত্মক নম্বর (${bn(fmtExactEn(num))})")
+                                    }
+                                    if (previewItems.size < 3) {
+                                        previewItems.add("$markLabel: ${bn(fmtExactEn(num))}")
+                                    }
                                 }
                             }
                         }
@@ -1198,7 +1205,7 @@ object CsvImportAssistant {
                 val clsSubjects = subjectsFor(effectiveCls, stdMap["religion"] ?: "ইসলাম", tempSettings)
                 columns.filter { it.targetType == "mark" }.forEach { col ->
                     val raw = r.getOrNull(col.colIndex)?.trim().orEmpty()
-                    if (Repo.isBlankOrDashPlaceholder(raw)) return@forEach
+                    if (Repo.isBlankOrDashPlaceholder(raw) || isAbsentToken(raw)) return@forEach
                     val num = parseMarkNumberOrNull(raw) ?: return@forEach
                     val parts = col.targetKey.split("_")
                     if (parts.size == 3) {
