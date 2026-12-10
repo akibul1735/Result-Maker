@@ -48,6 +48,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -415,7 +416,7 @@ fun CsvStepOptions(
                                     )
                                 },
                             shape = RoundedCornerShape(10.dp),
-                            color = if (selected) TealContainer.copy(alpha = 0.75f) else Color.White,
+                            color = if (selected) TealContainer.copy(alpha = 0.75f) else MaterialTheme.colorScheme.surface,
                             border = BorderStroke(
                                 width = if (selected) 1.5.dp else 1.dp,
                                 color = if (selected) TealPrimary else SlateOutline
@@ -869,7 +870,7 @@ fun CsvStepOptions(
 
         // 3. Collapsible Columns Card (collapsed by default)
         Card(
-            colors = CardDefaults.cardColors(containerColor = Color.White),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
             border = BorderStroke(1.dp, SlateOutline),
             shape = RoundedCornerShape(10.dp)
         ) {
@@ -1096,7 +1097,7 @@ private fun CompactOptionPill(
     onClick: () -> Unit
 ) {
     Surface(
-        color = if (selected) TealPrimary else Color.White,
+        color = if (selected) TealPrimary else MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, if (selected) TealPrimary else SlateOutline),
         shape = RoundedCornerShape(8.dp),
         modifier = Modifier
@@ -1209,17 +1210,17 @@ fun CsvStepPrompt(
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         if (det.detectedFromOfflineQr) {
-                            Surface(color = Color.White, shape = RoundedCornerShape(6.dp), border = BorderStroke(1.dp, TealContainer)) {
+                            Surface(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(6.dp), border = BorderStroke(1.dp, TealContainer)) {
                                 Text("ডান QR ✓", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = TealDark, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
                             }
                         }
                         if (det.detectedFromThinQr) {
-                            Surface(color = Color.White, shape = RoundedCornerShape(6.dp), border = BorderStroke(1.dp, TealContainer)) {
+                            Surface(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(6.dp), border = BorderStroke(1.dp, TealContainer)) {
                                 Text("বাম QR ✓", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = TealDark, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
                             }
                         }
                         if (det.detectedFromBottomQr) {
-                            Surface(color = Color.White, shape = RoundedCornerShape(6.dp), border = BorderStroke(1.dp, TealContainer)) {
+                            Surface(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(6.dp), border = BorderStroke(1.dp, TealContainer)) {
                                 Text("নিচের QR ✓", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = TealDark, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
                             }
                         }
@@ -1517,7 +1518,7 @@ fun CsvCustomPromptAndTemplateTab(
                         )
                     },
                 shape = RoundedCornerShape(12.dp),
-                color = if (sel3T) TealContainer.copy(alpha = 0.85f) else Color.White,
+                color = if (sel3T) TealContainer.copy(alpha = 0.85f) else MaterialTheme.colorScheme.surface,
                 border = BorderStroke(
                     width = if (sel3T) 1.6.dp else 1.dp,
                     color = if (sel3T) TealPrimary else SlateOutline
@@ -1588,7 +1589,7 @@ fun CsvCustomPromptAndTemplateTab(
                                     )
                                 },
                             shape = RoundedCornerShape(12.dp),
-                            color = if (selected) TealContainer.copy(alpha = 0.75f) else Color.White,
+                            color = if (selected) TealContainer.copy(alpha = 0.75f) else MaterialTheme.colorScheme.surface,
                             border = BorderStroke(
                                 width = if (selected) 1.5.dp else 1.dp,
                                 color = if (selected) TealPrimary else SlateOutline
@@ -1622,7 +1623,7 @@ fun CsvCustomPromptAndTemplateTab(
 
         // 2. Class, Term & Subjects Card
         Card(
-            colors = CardDefaults.cardColors(containerColor = Color.White),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
             border = BorderStroke(1.dp, SlateOutline),
             shape = RoundedCornerShape(14.dp)
         ) {
@@ -1973,7 +1974,7 @@ fun CsvCustomPromptAndTemplateTab(
 
         // 3. Collapsible Columns Card
         Card(
-            colors = CardDefaults.cardColors(containerColor = Color.White),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
             border = BorderStroke(1.dp, SlateOutline),
             shape = RoundedCornerShape(14.dp)
         ) {
@@ -2118,7 +2119,7 @@ fun CsvCustomPromptAndTemplateTab(
 
         // 5. Collapsible Excel / CSV Template Tools
         Card(
-            colors = CardDefaults.cardColors(containerColor = Color.White),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
             border = BorderStroke(1.dp, SlateOutline),
             shape = RoundedCornerShape(14.dp)
         ) {
@@ -2193,7 +2194,7 @@ fun CsvCustomPromptAndTemplateTab(
 
         // 6. Collapsible Prompt Preview
         Card(
-            colors = CardDefaults.cardColors(containerColor = Color.White),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
             border = BorderStroke(1.dp, SlateOutline),
             shape = RoundedCornerShape(14.dp)
         ) {

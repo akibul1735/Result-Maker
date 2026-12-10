@@ -342,7 +342,7 @@ private fun DraggableSummaryColumnStrip(
                 key(col) {
                     val isDragging = draggingCol == col
                     Surface(
-                        color = if (isDragging) TealContainer else Color.White,
+                        color = if (isDragging) TealContainer else MaterialTheme.colorScheme.surface,
                         border = BorderStroke(
                             width = if (isDragging) 1.5.dp else 1.dp,
                             color = if (isDragging) TealPrimary else SlateOutline

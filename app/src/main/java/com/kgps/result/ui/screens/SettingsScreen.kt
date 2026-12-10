@@ -42,10 +42,12 @@ import androidx.compose.material.icons.rounded.Archive
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.Badge
+import androidx.compose.material.icons.rounded.BrightnessAuto
 import androidx.compose.material.icons.rounded.Cake
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
@@ -54,6 +56,7 @@ import androidx.compose.material.icons.rounded.FontDownload
 import androidx.compose.material.icons.rounded.Gavel
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.PersonRemove
@@ -228,8 +231,10 @@ fun SettingsScreen(
     geminiTestSuccess: Boolean?,
     appFontId: String = "system",
     appEnglishFontId: String = "system",
+    appThemeMode: com.kgps.result.ui.theme.AppThemeMode = com.kgps.result.ui.theme.AppThemeMode.SYSTEM,
     onSelectAppFont: (String) -> Unit = {},
     onSelectAppEnglishFont: (String) -> Unit = {},
+    onSelectAppThemeMode: (com.kgps.result.ui.theme.AppThemeMode) -> Unit = {},
     onUpdateSettings: (Settings) -> Unit,
     onUpdateResultRules: (com.kgps.result.ResultEvaluationRules) -> Unit = { next ->
         onUpdateSettings(settings.copy(resultRules = next))
@@ -706,6 +711,98 @@ fun SettingsScreen(
                     trackedGroups = trackedGroups
                 )
             } else {
+
+            // Theme Mode quick selector (Eye-friendly Night / Day / System)
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, SlateOutline.copy(alpha = 0.85f)),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Surface(
+                            color = TealContainer,
+                            shape = RoundedCornerShape(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (com.kgps.result.ui.theme.AppThemeState.isDark) Icons.Rounded.DarkMode else Icons.Rounded.LightMode,
+                                contentDescription = null,
+                                tint = TealDark,
+                                modifier = Modifier.padding(6.dp).size(16.dp)
+                            )
+                        }
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                text = "অ্যাপের থিম (নাইট / ডে মোড)",
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 13.5.sp,
+                                color = SlateText
+                            )
+                            Text(
+                                text = appThemeMode.descriptionBn,
+                                fontSize = 11.sp,
+                                color = SlateMuted
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf(
+                            Triple(com.kgps.result.ui.theme.AppThemeMode.SYSTEM, Icons.Rounded.BrightnessAuto, "settings_theme_mode_system"),
+                            Triple(com.kgps.result.ui.theme.AppThemeMode.LIGHT, Icons.Rounded.LightMode, "settings_theme_mode_light"),
+                            Triple(com.kgps.result.ui.theme.AppThemeMode.DARK, Icons.Rounded.DarkMode, "settings_theme_mode_dark")
+                        ).forEach { (modeOption, modeIcon, modeTag) ->
+                            val selected = appThemeMode == modeOption
+                            Surface(
+                                onClick = { onSelectAppThemeMode(modeOption) },
+                                color = if (selected) TealContainer else SlateBg,
+                                border = BorderStroke(
+                                    width = if (selected) 1.5.dp else 1.dp,
+                                    color = if (selected) TealPrimary else SlateOutline
+                                ),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag(modeTag)
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 6.dp, vertical = 10.dp),
+                                    horizontalArrangement = Arrangement.Center,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = modeIcon,
+                                        contentDescription = modeOption.labelBn,
+                                        tint = if (selected) TealDark else SlateMuted,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(Modifier.size(4.dp))
+                                    Text(
+                                        text = modeOption.labelBn,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (selected) TealDark else SlateText,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
 
             // Category 1: School (& Team when Firestore collab is active)
             SettingsCategoryHeader(

@@ -1239,7 +1239,7 @@ private fun StudentDeckCard(
             .testTag("student_card_${student.id}")
             .clickable(onClick = onToggleExpand),
         colors = CardDefaults.cardColors(
-            containerColor = if (expanded) Color.White else SlateBg
+            containerColor = if (expanded) MaterialTheme.colorScheme.surface else SlateBg
         ),
         border = BorderStroke(
             width = if (expanded) 1.3.dp else 1.dp,
@@ -1496,7 +1496,7 @@ private fun StudentDeckCard(
                 ) {
                     Surface(
                         onClick = onToggleExpand,
-                        color = if (expanded) TealPrimary else Color.White,
+                        color = if (expanded) TealPrimary else MaterialTheme.colorScheme.surface,
                         border = BorderStroke(1.dp, if (expanded) TealPrimary else TealPrimary.copy(alpha = 0.5f)),
                         shape = RoundedCornerShape(9.dp),
                         modifier = Modifier

@@ -55,6 +55,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -411,7 +412,7 @@ fun PreAddImageReviewDialog(
                         .navigationBarsPadding()
                 ) {
                     // Header
-                    Surface(color = Color.White, shadowElevation = 1.dp) {
+                    Surface(color = MaterialTheme.colorScheme.surface, shadowElevation = 1.dp) {
                         Column(modifier = Modifier.fillMaxWidth()) {
                             Row(
                                 modifier = Modifier
@@ -645,7 +646,7 @@ fun PreAddImageReviewDialog(
 
                     // Bottom bar
                     HorizontalDivider(color = SlateOutline)
-                    Surface(color = Color.White, shadowElevation = 3.dp) {
+                    Surface(color = MaterialTheme.colorScheme.surface, shadowElevation = 3.dp) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()

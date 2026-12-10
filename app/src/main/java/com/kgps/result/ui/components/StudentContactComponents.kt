@@ -239,7 +239,7 @@ private fun ReligionVectorIcon(
                 val outerR = w * 0.40f
                 drawCircle(color = tint, radius = outerR, center = Offset(cx - w * 0.05f, cy))
                 drawCircle(
-                    color = Color(0xFFEAF7EF),
+                    color = com.kgps.result.ui.theme.EmeraldSoft,
                     radius = outerR * 0.78f,
                     center = Offset(cx + w * 0.13f, cy - h * 0.04f)
                 )

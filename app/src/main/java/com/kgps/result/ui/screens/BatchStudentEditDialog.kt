@@ -251,7 +251,7 @@ fun BatchStudentEditDialog(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Surface(
-                                color = if (step == 0) TealPrimary else Color.White,
+                                color = if (step == 0) TealPrimary else MaterialTheme.colorScheme.surface,
                                 border = BorderStroke(1.dp, if (step == 0) TealPrimary else TealContainer),
                                 shape = RoundedCornerShape(10.dp),
                                 modifier = Modifier
@@ -270,7 +270,7 @@ fun BatchStudentEditDialog(
                                 )
                             }
                             Surface(
-                                color = if (step == 1) TealPrimary else Color.White,
+                                color = if (step == 1) TealPrimary else MaterialTheme.colorScheme.surface,
                                 border = BorderStroke(1.dp, if (step == 1) TealPrimary else TealContainer),
                                 shape = RoundedCornerShape(10.dp),
                                 modifier = Modifier
@@ -664,7 +664,10 @@ fun BatchStudentEditDialog(
                         Button(
                             onClick = { onApply(selectedIds, currentPatch) },
                             enabled = selectedIds.isNotEmpty() && currentPatch.hasAnyField,
-                            colors = ButtonDefaults.buttonColors(containerColor = EmeraldGrade),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = EmeraldGrade,
+                                contentColor = com.kgps.result.ui.theme.OnSoftAccentContent
+                            ),
                             shape = RoundedCornerShape(10.dp),
                             modifier = Modifier.testTag("batch_edit_apply_btn")
                         ) {

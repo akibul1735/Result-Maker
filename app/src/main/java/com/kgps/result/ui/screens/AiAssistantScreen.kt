@@ -687,7 +687,7 @@ fun AiAssistantScreen(
                     ) {
                         Box(Modifier.weight(1f)) {
                             Surface(
-                                color = if (selectedStudent != null) TealSoft else Color.White,
+                                color = if (selectedStudent != null) TealSoft else MaterialTheme.colorScheme.surface,
                                 border = BorderStroke(1.dp, if (selectedStudent != null) TealPrimary.copy(alpha = 0.5f) else SlateOutline),
                                 shape = RoundedCornerShape(8.dp),
                                 modifier = Modifier
@@ -3413,7 +3413,7 @@ private fun ScannedStudentPreviewCard(
     val cardBg = when {
         !row.selected -> SlateBg
         hasSuspect -> RoseBg.copy(alpha = 0.45f)
-        else -> Color(0xFFF6FEF9)
+        else -> EmeraldSoft
     }
 
     val isArt = activeSub.comps.size == 1 && activeSub.comps.first().key == "TOTAL" && activeSub.written == 0
@@ -4689,11 +4689,11 @@ private fun EditableCellField(
     val isSuspect = hardError != null || uncertainWarning != null || confidence == FieldConfidence.SUSPECT
     val isSure = !isSuspect && confidence == FieldConfidence.SURE && value.isNotBlank()
     val msg = hardError ?: uncertainWarning
-    val sureGreenBg = Color(0xFFECFDF5)
+    val sureGreenBg = EmeraldSoft
     val containerBg = when {
         isSuspect -> RoseBg
         isSure -> sureGreenBg
-        else -> Color.White
+        else -> MaterialTheme.colorScheme.surface
     }
     val borderColor = when {
         isSuspect -> RoseDanger

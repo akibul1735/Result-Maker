@@ -213,7 +213,10 @@ fun SettingsAcademicYearCard(
                     if (isYearEditLocked) {
                         Button(
                             onClick = onRequestUnlockYear,
-                            colors = ButtonDefaults.buttonColors(containerColor = AmberNotice),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = AmberNotice,
+                                contentColor = com.kgps.result.ui.theme.OnSoftAccentContent
+                            ),
                             shape = RoundedCornerShape(8.dp),
                             modifier = Modifier
                                 .weight(1f)

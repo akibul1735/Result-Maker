@@ -105,6 +105,7 @@ import com.kgps.result.ui.theme.AmberBg
 import com.kgps.result.ui.theme.AmberBorder
 import com.kgps.result.ui.theme.AmberNotice
 import com.kgps.result.ui.theme.EmeraldGrade
+import com.kgps.result.ui.theme.HeroTealGradientColors
 import com.kgps.result.ui.theme.IndigoOffice
 import com.kgps.result.ui.theme.SkyInfo
 import com.kgps.result.ui.theme.SlateBg
@@ -665,14 +666,14 @@ private fun DashboardHeroCard(
     }
     Surface(
         shape = RoundedCornerShape(18.dp),
-        color = TealDark,
+        color = Color(0xFF115E59),
         shadowElevation = 2.dp,
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(Brush.linearGradient(colors = listOf(Color(0xFF0F4C5C), TealDark, TealPrimary)))
+                .background(Brush.linearGradient(colors = HeroTealGradientColors))
                 .drawBehind {
                     drawCircle(
                         color = Color.White.copy(alpha = 0.06f),
@@ -680,7 +681,7 @@ private fun DashboardHeroCard(
                         center = Offset(size.width * 0.92f, size.height * 0.12f)
                     )
                     drawCircle(
-                        color = TealContainer.copy(alpha = 0.07f),
+                        color = Color(0xFFCCFBF1).copy(alpha = 0.07f),
                         radius = size.height * 0.42f,
                         center = Offset(size.width * 0.08f, size.height * 0.95f)
                     )
@@ -797,7 +798,7 @@ private fun HeroKpiCell(value: String, label: String, modifier: Modifier = Modif
         Text(
             text = label,
             fontSize = 9.5.sp,
-            color = TealContainer.copy(alpha = 0.92f),
+            color = Color(0xFFCCFBF1).copy(alpha = 0.92f),
             textAlign = TextAlign.Center,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
@@ -873,7 +874,7 @@ private fun ScopeFilterCard(
                         val sel = termFilter == t
                         Surface(
                             onClick = { onSelectTerm(t) },
-                            color = if (sel) Color.White else Color.Transparent,
+                            color = if (sel) MaterialTheme.colorScheme.surface else Color.Transparent,
                             shadowElevation = if (sel) 1.dp else 0.dp,
                             shape = RoundedCornerShape(8.dp),
                             modifier = Modifier

@@ -1969,10 +1969,26 @@ object Repo {
     private const val APP_UI_PREFS = "kgps_app_ui_prefs"
     private const val KEY_APP_UI_FONT = "app_ui_font"
     private const val KEY_APP_UI_ENGLISH_FONT = "app_ui_english_font"
+    private const val KEY_APP_THEME_MODE = "app_theme_mode"
     private const val KEY_PDF_FONT_OVERRIDE = "pdf_font_override"
     private const val KEY_PDF_ENGLISH_FONT_OVERRIDE = "pdf_english_font_override"
     private const val KEY_SCHOOL_ADDRESS_OVERRIDE = "school_address_override"
     private const val KEY_UI_PREFS_UPDATED_AT_MS = "ui_prefs_updated_at_ms"
+
+    fun loadAppThemeMode(ctx: Context): com.kgps.result.ui.theme.AppThemeMode {
+        val raw = ctx.getSharedPreferences(APP_UI_PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_APP_THEME_MODE, com.kgps.result.ui.theme.AppThemeMode.SYSTEM.id)
+        return com.kgps.result.ui.theme.AppThemeMode.fromId(raw)
+    }
+
+    fun saveAppThemeMode(ctx: Context, mode: com.kgps.result.ui.theme.AppThemeMode) {
+        ctx.getSharedPreferences(APP_UI_PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_APP_THEME_MODE, mode.id)
+            .putLong(KEY_UI_PREFS_UPDATED_AT_MS, System.currentTimeMillis())
+            .apply()
+        LocalDataChangeBus.emitAreaChanged(LocalDataArea.APP_UI_PREFS)
+    }
 
     fun loadAppFont(ctx: Context): String {
         val saved = ctx.getSharedPreferences(APP_UI_PREFS, Context.MODE_PRIVATE)
@@ -2077,6 +2093,7 @@ object Repo {
         return JSONObject().apply {
             put("appFontId", loadAppFont(ctx))
             put("appEnglishFontId", loadAppEnglishFont(ctx))
+            put("appThemeMode", loadAppThemeMode(ctx).id)
             loadPdfFontOverride(ctx)?.let { put("pdfFontOverride", it) }
             loadPdfEnglishFontOverride(ctx)?.let { put("pdfEnglishFontOverride", it) }
             loadSchoolAddressOverride(ctx)?.let { put("schoolAddressOverride", it) }
@@ -2102,6 +2119,9 @@ object Repo {
             }
             obj.optString("appEnglishFontId").takeIf { it.isNotBlank() && ENGLISH_APP_FONT_LIST.any { f -> f.id == it } }?.let {
                 editor.putString(KEY_APP_UI_ENGLISH_FONT, it)
+            }
+            obj.optString("appThemeMode").takeIf { it.isNotBlank() }?.let { raw ->
+                editor.putString(KEY_APP_THEME_MODE, com.kgps.result.ui.theme.AppThemeMode.fromId(raw).id)
             }
             obj.optString("pdfFontOverride").takeIf { it.isNotBlank() && BENGALI_PDF_FONT_LIST.any { f -> f.id == it } }?.let {
                 editor.putString(KEY_PDF_FONT_OVERRIDE, it)

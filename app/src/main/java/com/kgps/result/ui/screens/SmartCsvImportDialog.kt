@@ -37,6 +37,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -1428,7 +1429,7 @@ fun SmartCsvImportDialog(
                 // Compact Bottom Action Bar
                 if (inPreview || parsedRows.size >= 2) {
                     HorizontalDivider(color = SlateOutline)
-                    Surface(color = Color.White, shadowElevation = 3.dp) {
+                    Surface(color = MaterialTheme.colorScheme.surface, shadowElevation = 3.dp) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()

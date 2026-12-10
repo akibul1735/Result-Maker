@@ -77,6 +77,7 @@ import com.kgps.result.ui.theme.AmberBorder
 import com.kgps.result.ui.theme.AmberNotice
 import com.kgps.result.ui.theme.EmeraldGrade
 import com.kgps.result.ui.theme.EmeraldSoft
+import com.kgps.result.ui.theme.HeroOfficeGradientColors
 import com.kgps.result.ui.theme.IndigoOffice
 import com.kgps.result.ui.theme.IndigoSoft
 import com.kgps.result.ui.theme.SkyInfo
@@ -84,6 +85,7 @@ import com.kgps.result.ui.theme.SkySoft
 import com.kgps.result.ui.theme.SlateBg
 import com.kgps.result.ui.theme.SlateMuted
 import com.kgps.result.ui.theme.SlateOutline
+import com.kgps.result.ui.theme.SlateSurfaceVariant
 import com.kgps.result.ui.theme.SlateText
 import com.kgps.result.ui.theme.TealContainer
 import com.kgps.result.ui.theme.TealDark
@@ -255,7 +257,7 @@ fun OfficeHubScreen(
                 badgeText = "সেটআপ",
                 icon = Icons.Rounded.Settings,
                 accent = SlateText,
-                softBg = Color(0xFFF1F5F9),
+                softBg = SlateSurfaceVariant,
                 enabled = true,
                 testTag = "office_settings_btn",
                 onClick = onOpenSettings
@@ -291,7 +293,7 @@ fun OfficeHubScreen(
                             .fillMaxWidth()
                             .background(
                                 Brush.linearGradient(
-                                    colors = listOf(Color(0xFF0F3D5E), TealDark)
+                                    colors = HeroOfficeGradientColors
                                 )
                             )
                             .drawBehind {

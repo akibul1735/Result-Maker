@@ -394,7 +394,7 @@ fun ReturnTextField(
                                 onValueChange(sug)
                             }
                         },
-                        color = if (isSel) TealContainer else Color.White,
+                        color = if (isSel) TealContainer else MaterialTheme.colorScheme.surface,
                         border = BorderStroke(
                             width = 0.85.dp,
                             color = if (isSel) TealPrimary else SlateOutline

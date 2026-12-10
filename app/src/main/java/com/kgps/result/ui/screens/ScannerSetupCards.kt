@@ -1748,7 +1748,7 @@ private fun SheetDetectedChannelDetailCard(
                     overflow = TextOverflow.Ellipsis
                 )
                 Surface(
-                    color = if (isDetected) TealContainer else Color.White,
+                    color = if (isDetected) TealContainer else MaterialTheme.colorScheme.surface,
                     shape = RoundedCornerShape(5.dp),
                     border = BorderStroke(1.dp, if (isDetected) TealPrimary.copy(alpha = 0.5f) else SlateOutline)
                 ) {

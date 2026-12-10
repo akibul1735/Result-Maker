@@ -150,7 +150,7 @@ fun PhotoArchiveDialog(
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
                 // Header
-                Surface(color = Color.White) {
+                Surface(color = MaterialTheme.colorScheme.surface) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()

@@ -412,7 +412,7 @@ fun BulkRollManagerDialog(
                                             horizontalArrangement = Arrangement.spacedBy(5.dp)
                                         ) {
                                             Surface(
-                                                color = if (st.roll <= 0) AmberBg else Color.White,
+                                                color = if (st.roll <= 0) AmberBg else MaterialTheme.colorScheme.surface,
                                                 border = BorderStroke(
                                                     0.8.dp,
                                                     if (st.roll <= 0) AmberNotice.copy(alpha = 0.45f) else SlateOutline

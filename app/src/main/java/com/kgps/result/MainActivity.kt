@@ -30,6 +30,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -64,12 +65,14 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.GridOn
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.MoreVert
@@ -114,6 +117,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -184,6 +188,8 @@ import androidx.compose.foundation.layout.widthIn
 import com.kgps.result.ui.theme.AmberBg
 import com.kgps.result.ui.theme.AmberBorder
 import com.kgps.result.ui.theme.AmberNotice
+import com.kgps.result.ui.theme.AppThemeMode
+import com.kgps.result.ui.theme.AppThemeState
 import com.kgps.result.ui.theme.EmeraldGrade
 import com.kgps.result.ui.theme.ResultMakerTheme
 import com.kgps.result.ui.theme.RoseBg
@@ -218,19 +224,40 @@ class MainActivity : FragmentActivity() {
             val rootContext = LocalContext.current
             var appFontId by remember { mutableStateOf(Repo.loadAppFont(rootContext)) }
             var appEnglishFontId by remember { mutableStateOf(Repo.loadAppEnglishFont(rootContext)) }
+            var appThemeMode by remember { mutableStateOf(Repo.loadAppThemeMode(rootContext)) }
             val onRefreshAppFonts = remember(rootContext) {
                 {
                     appFontId = Repo.loadAppFont(rootContext)
                     appEnglishFontId = Repo.loadAppEnglishFont(rootContext)
+                    appThemeMode = Repo.loadAppThemeMode(rootContext)
                 }
             }
+            val systemDark = isSystemInDarkTheme()
+            val useDarkTheme = when (appThemeMode) {
+                AppThemeMode.DARK -> true
+                AppThemeMode.LIGHT -> false
+                AppThemeMode.SYSTEM -> systemDark
+            }
+            SideEffect {
+                val barStyle = if (useDarkTheme) {
+                    SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+                } else {
+                    SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+                }
+                enableEdgeToEdge(
+                    statusBarStyle = barStyle,
+                    navigationBarStyle = barStyle
+                )
+            }
             ResultMakerTheme(
+                themeMode = appThemeMode,
                 appFontId = appFontId,
                 appEnglishFontId = appEnglishFontId
             ) {
                 AppRoot(
                     appFontId = appFontId,
                     appEnglishFontId = appEnglishFontId,
+                    appThemeMode = appThemeMode,
                     onSelectAppFont = { nextFont ->
                         appFontId = nextFont
                         Repo.saveAppFont(rootContext, nextFont)
@@ -238,6 +265,10 @@ class MainActivity : FragmentActivity() {
                     onSelectAppEnglishFont = { nextFont ->
                         appEnglishFontId = nextFont
                         Repo.saveAppEnglishFont(rootContext, nextFont)
+                    },
+                    onSelectAppThemeMode = { nextMode ->
+                        appThemeMode = nextMode
+                        Repo.saveAppThemeMode(rootContext, nextMode)
                     },
                     onRefreshAppFonts = onRefreshAppFonts
                 )
@@ -293,8 +324,10 @@ private fun isPreviewEmulator(): Boolean {
 private fun AppRoot(
     appFontId: String,
     appEnglishFontId: String,
+    appThemeMode: AppThemeMode,
     onSelectAppFont: (String) -> Unit,
     onSelectAppEnglishFont: (String) -> Unit,
+    onSelectAppThemeMode: (AppThemeMode) -> Unit,
     onRefreshAppFonts: () -> Unit
 ) {
     val context = LocalContext.current
@@ -328,8 +361,10 @@ private fun AppRoot(
             vm = vm,
             appFontId = appFontId,
             appEnglishFontId = appEnglishFontId,
+            appThemeMode = appThemeMode,
             onSelectAppFont = onSelectAppFont,
             onSelectAppEnglishFont = onSelectAppEnglishFont,
+            onSelectAppThemeMode = onSelectAppThemeMode,
             onSignOut = {
                 vm.showMessage("প্রিভিউ এমুলেটর অফলাইন লোকাল মোডে চলছে (Firebase বন্ধ)।")
             }
@@ -453,8 +488,10 @@ private fun AppRoot(
             vm = vm,
             appFontId = appFontId,
             appEnglishFontId = appEnglishFontId,
+            appThemeMode = appThemeMode,
             onSelectAppFont = onSelectAppFont,
             onSelectAppEnglishFont = onSelectAppEnglishFont,
+            onSelectAppThemeMode = onSelectAppThemeMode,
             onSignOut = performSignOut
         )
     }
@@ -465,8 +502,10 @@ private fun AuthenticatedWorkspaceHost(
     vm: ResultMakerViewModel,
     appFontId: String,
     appEnglishFontId: String,
+    appThemeMode: AppThemeMode,
     onSelectAppFont: (String) -> Unit,
     onSelectAppEnglishFont: (String) -> Unit,
+    onSelectAppThemeMode: (AppThemeMode) -> Unit,
     onSignOut: () -> Unit
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -609,8 +648,10 @@ private fun AuthenticatedWorkspaceHost(
                         activeSchool = currentActive,
                         appFontId = appFontId,
                         appEnglishFontId = appEnglishFontId,
+                        appThemeMode = appThemeMode,
                         onSelectAppFont = onSelectAppFont,
                         onSelectAppEnglishFont = onSelectAppEnglishFont,
+                        onSelectAppThemeMode = onSelectAppThemeMode,
                         snackbarHostState = snackbarHostState,
                         onOpenSchoolHub = vm::openSchoolHub,
                         onSignOut = onSignOut
@@ -767,8 +808,10 @@ fun ResultMakerWorkspace(
     activeSchool: SchoolWorkspace,
     appFontId: String,
     appEnglishFontId: String,
+    appThemeMode: AppThemeMode,
     onSelectAppFont: (String) -> Unit,
     onSelectAppEnglishFont: (String) -> Unit,
+    onSelectAppThemeMode: (AppThemeMode) -> Unit,
     snackbarHostState: SnackbarHostState,
     onOpenSchoolHub: () -> Unit,
     onSignOut: () -> Unit
@@ -1165,6 +1208,8 @@ fun ResultMakerWorkspace(
                         isViewingArchivedYear = isViewingArchivedYear,
                         isYearEditLocked = isYearEditLocked,
                         isArchivedYearUnlocked = isArchivedYearUnlocked,
+                        appThemeMode = appThemeMode,
+                        onSelectAppThemeMode = onSelectAppThemeMode,
                         onRequestUnlockYear = vm::requestUnlockArchivedYear,
                         onRelockYear = vm::relockArchivedYears,
                         secondaryTitle = secondaryTitle,
@@ -1237,8 +1282,8 @@ fun ResultMakerWorkspace(
 
                         FloatingActionButton(
                             onClick = { rosterFabMenuExpanded = !rosterFabMenuExpanded },
-                            containerColor = if (rosterFabMenuExpanded) TealDark else TealPrimary,
-                            contentColor = Color.White,
+                            containerColor = if (rosterFabMenuExpanded) TealContainer else TealPrimary,
+                            contentColor = if (rosterFabMenuExpanded) TealDark else Color.White,
                             modifier = Modifier.testTag("roster_fab_menu")
                         ) {
                             Icon(
@@ -1620,8 +1665,10 @@ fun ResultMakerWorkspace(
                                     backupStatus = backupStatus,
                                     appFontId = appFontId,
                                     appEnglishFontId = appEnglishFontId,
+                                    appThemeMode = appThemeMode,
                                     onSelectAppFont = onSelectAppFont,
                                     onSelectAppEnglishFont = onSelectAppEnglishFont,
+                                    onSelectAppThemeMode = onSelectAppThemeMode,
                                     onExportAllPdf = {
                                         val allowedCls = permissions.effectiveClasses().toSet()
                                         requestPdfWithOption(
@@ -1991,6 +2038,8 @@ private fun ResultMakerTopBar(
     isViewingArchivedYear: Boolean,
     isYearEditLocked: Boolean,
     isArchivedYearUnlocked: Boolean,
+    appThemeMode: AppThemeMode,
+    onSelectAppThemeMode: (AppThemeMode) -> Unit,
     onRequestUnlockYear: () -> Unit,
     onRelockYear: () -> Unit,
     secondaryTitle: String?,
@@ -2257,6 +2306,34 @@ private fun ResultMakerTopBar(
                         Icon(Icons.Rounded.MoreVert, contentDescription = "মেনু", modifier = Modifier.size(20.dp))
                     }
                     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        val isCurrentlyDark = AppThemeState.isDark
+                        val quickNextMode = if (isCurrentlyDark) AppThemeMode.LIGHT else AppThemeMode.DARK
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    if (isCurrentlyDark) "ডে মোড চালু করুন" else "নাইট মোড চালু করুন"
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = if (isCurrentlyDark) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                                    contentDescription = null,
+                                    tint = if (isCurrentlyDark) AmberNotice else TealPrimary
+                                )
+                            },
+                            trailingIcon = {
+                                Text(
+                                    text = appThemeMode.labelBn,
+                                    fontSize = 10.sp,
+                                    color = SlateMuted
+                                )
+                            },
+                            onClick = {
+                                menuOpen = false
+                                onSelectAppThemeMode(quickNextMode)
+                            },
+                            modifier = Modifier.testTag("top_bar_theme_toggle_btn")
+                        )
                         DropdownMenuItem(
                             text = {
                                 Text(
@@ -2923,8 +3000,10 @@ private fun WorkspaceSettingsSection(
     backupStatus: com.kgps.result.backup.AutoBackupStatus,
     appFontId: String,
     appEnglishFontId: String,
+    appThemeMode: AppThemeMode,
     onSelectAppFont: (String) -> Unit,
     onSelectAppEnglishFont: (String) -> Unit,
+    onSelectAppThemeMode: (AppThemeMode) -> Unit,
     onExportAllPdf: () -> Unit,
     signatureVersion: Int,
     settingsFocusRequest: SettingsFocusRequest?,
@@ -2976,8 +3055,10 @@ private fun WorkspaceSettingsSection(
         onSetGeminiScanDelaySec = vm::setGeminiScanDelaySeconds,
         appFontId = appFontId,
         appEnglishFontId = appEnglishFontId,
+        appThemeMode = appThemeMode,
         onSelectAppFont = onSelectAppFont,
         onSelectAppEnglishFont = onSelectAppEnglishFont,
+        onSelectAppThemeMode = onSelectAppThemeMode,
         onUpdateSettings = vm::updateSettings,
         onUpdateResultRules = vm::updateResultRules,
         multiYearState = multiYearState,

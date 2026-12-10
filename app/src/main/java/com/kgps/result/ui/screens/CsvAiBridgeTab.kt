@@ -258,7 +258,10 @@ fun CsvAiBridgeTab(
                     }
                     Button(
                         onClick = { onPasteAndPreview(detectedClipboardCsv) },
-                        colors = ButtonDefaults.buttonColors(containerColor = EmeraldGrade),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = EmeraldGrade,
+                            contentColor = com.kgps.result.ui.theme.OnSoftAccentContent
+                        ),
                         shape = RoundedCornerShape(9.dp),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                         modifier = Modifier

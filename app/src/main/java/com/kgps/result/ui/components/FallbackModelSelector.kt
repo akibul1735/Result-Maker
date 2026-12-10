@@ -490,7 +490,7 @@ fun ScanDelaySelectorCard(
                 GeminiQuotaTracker.SCAN_DELAY_OPTIONS_SEC.forEach { sec ->
                     val selected = normalizedSec == sec
                     Surface(
-                        color = if (selected) TealPrimary else Color.White,
+                        color = if (selected) TealPrimary else MaterialTheme.colorScheme.surface,
                         border = BorderStroke(1.dp, if (selected) TealPrimary else SlateOutline),
                         shape = RoundedCornerShape(8.dp),
                         modifier = Modifier

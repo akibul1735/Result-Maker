@@ -507,7 +507,7 @@ fun MonthlyReturnScreen(
                             val sel = pagerState.currentPage == idx
                             Surface(
                                 onClick = { scope.launch { pagerState.animateScrollToPage(idx) } },
-                                color = if (sel) TealContainer else Color.White,
+                                color = if (sel) TealContainer else MaterialTheme.colorScheme.surface,
                                 border = BorderStroke(1.dp, if (sel) TealPrimary else SlateOutline),
                                 shape = RoundedCornerShape(999.dp),
                                 modifier = Modifier.padding(horizontal = 2.dp)

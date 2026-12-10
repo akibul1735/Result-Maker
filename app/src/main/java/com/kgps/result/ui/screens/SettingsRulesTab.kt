@@ -508,7 +508,7 @@ fun SettingsRulesTab(
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Text("নমুনা সেল (১০০-তে ৩৪):", fontSize = 10.5.sp, color = SlateText)
-                                Surface(color = Color.White, shape = RoundedCornerShape(5.dp)) {
+                                Surface(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(5.dp)) {
                                     Text(
                                         ResultRulesEngine.formatTermTotalCell("৩৪", true, rules),
                                         fontSize = 11.5.sp,
@@ -1489,7 +1489,10 @@ fun SettingsRulesTab(
                             "পূর্বের রোল বিবেচ্য বন্ধ করা হয়েছে"
                         )
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = AmberNotice),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = AmberNotice,
+                        contentColor = com.kgps.result.ui.theme.OnSoftAccentContent
+                    ),
                     modifier = Modifier.testTag("confirm_disable_prev_roll_btn")
                 ) { Text("হ্যাঁ, বন্ধ করুন") }
             },

@@ -54,6 +54,7 @@ import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material.icons.rounded.ZoomOut
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -239,7 +240,7 @@ fun CompactPinnedPhotoBar(
                 }
                 Surface(
                     onClick = onTogglePinned,
-                    color = if (pinned) TealPrimary else Color.White,
+                    color = if (pinned) TealPrimary else MaterialTheme.colorScheme.surface,
                     shape = RoundedCornerShape(5.dp),
                     border = BorderStroke(1.dp, if (pinned) TealPrimary else SlateOutline),
                     modifier = Modifier.testTag("${testTagPrefix}_pin_btn")
@@ -569,7 +570,7 @@ fun CompactEditModeButton(
 ) {
     Surface(
         onClick = onToggle,
-        color = if (editMode) TealPrimary else Color.White,
+        color = if (editMode) TealPrimary else MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(8.dp),
         border = BorderStroke(1.2.dp, if (editMode) TealPrimary else TealPrimary.copy(alpha = 0.55f)),
         modifier = modifier.testTag(testTag)

@@ -443,7 +443,7 @@ fun BirthCertScanDialog(
 
                     // Source actions card
                     Card(
-                        colors = CardDefaults.cardColors(containerColor = Color.White),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                         border = BorderStroke(1.dp, SlateOutline.copy(alpha = 0.85f)),
                         shape = RoundedCornerShape(12.dp)
                     ) {
@@ -821,7 +821,7 @@ fun BirthCertScanDialog(
                             }
                             if (ext.isBarcodeVerified) {
                                 Surface(
-                                    color = Color(0xFFE8F5E9),
+                                    color = com.kgps.result.ui.theme.EmeraldSoft,
                                     border = BorderStroke(1.dp, EmeraldGrade.copy(alpha = 0.4f)),
                                     shape = RoundedCornerShape(50)
                                 ) {
@@ -940,7 +940,7 @@ fun BirthCertScanDialog(
 
                     // Bengali Primary Info Card (Compact)
                     Card(
-                        colors = CardDefaults.cardColors(containerColor = Color.White),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                         border = BorderStroke(1.dp, SlateOutline.copy(alpha = 0.85f)),
                         shape = RoundedCornerShape(12.dp)
                     ) {
@@ -1112,7 +1112,7 @@ fun BirthCertScanDialog(
 
                     // Address Collapsible Card (Compact)
                     Card(
-                        colors = CardDefaults.cardColors(containerColor = Color.White),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                         border = BorderStroke(1.dp, SlateOutline.copy(alpha = 0.85f)),
                         shape = RoundedCornerShape(12.dp)
                     ) {
@@ -1200,7 +1200,7 @@ fun BirthCertScanDialog(
 
                     // Class, Roll, Religion, Mobile Card (Compact)
                     Card(
-                        colors = CardDefaults.cardColors(containerColor = Color.White),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                         border = BorderStroke(1.dp, SlateOutline.copy(alpha = 0.85f)),
                         shape = RoundedCornerShape(12.dp)
                     ) {

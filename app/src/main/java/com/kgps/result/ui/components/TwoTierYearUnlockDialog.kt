@@ -339,7 +339,10 @@ fun TwoTierYearUnlockDialog(
             Button(
                 onClick = { onUnlocked(targetYear) },
                 enabled = canConfirmUnlock,
-                colors = ButtonDefaults.buttonColors(containerColor = AmberNotice),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = AmberNotice,
+                    contentColor = com.kgps.result.ui.theme.OnSoftAccentContent
+                ),
                 modifier = Modifier
                     .heightIn(min = 48.dp)
                     .testTag("two_tier_unlock_confirm_btn")

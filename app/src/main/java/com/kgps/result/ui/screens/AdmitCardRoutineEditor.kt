@@ -251,7 +251,7 @@ internal fun AdmitCardRoutineEditor(
 
                 if (!aiError.isNullOrBlank()) {
                     Surface(
-                        color = Color(0xFFFFF1F2),
+                        color = com.kgps.result.ui.theme.RoseBg,
                         border = BorderStroke(1.dp, RoseDanger.copy(alpha = 0.4f)),
                         shape = RoundedCornerShape(7.dp),
                         modifier = Modifier.fillMaxWidth()
@@ -728,7 +728,7 @@ private fun RoutineDayCard(
             // Left: Compact Clickable Calendar Date & Auto Weekday Pill
             Surface(
                 onClick = onPickDateClick,
-                color = Color(0xFFE6F4EC),
+                color = com.kgps.result.ui.theme.EmeraldSoft,
                 border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.28f)),
                 shape = RoundedCornerShape(8.dp),
                 modifier = Modifier

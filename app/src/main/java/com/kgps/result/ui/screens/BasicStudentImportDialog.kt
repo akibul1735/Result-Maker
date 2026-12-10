@@ -50,6 +50,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -879,7 +880,7 @@ private fun BasicImportStepMapping(
                         val sel = fallbackCls == clsDef.id
                         Surface(
                             onClick = { onFallbackClsChange(clsDef.id) },
-                            color = if (sel) TealPrimary else Color.White,
+                            color = if (sel) TealPrimary else MaterialTheme.colorScheme.surface,
                             shape = RoundedCornerShape(8.dp),
                             border = BorderStroke(1.dp, if (sel) TealPrimary else SlateOutline),
                             modifier = Modifier.testTag("basic_fallback_cls_${clsDef.id}")
@@ -1056,7 +1057,7 @@ private fun BasicColumnMappingCard(
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        color = if (col.targetType == "create_new") AmberBg else Color.White,
+        color = if (col.targetType == "create_new") AmberBg else MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, if (col.targetType == "create_new") AmberBorder else SlateOutline),
         shape = RoundedCornerShape(9.dp)
     ) {
