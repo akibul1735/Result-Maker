@@ -5145,10 +5145,9 @@ class ResultMakerViewModel(
     ): Triple<List<ScannedSheetGroup>, String?, ExtractedClassSheet?> {
         val groups = MultiPageScanQueue.groupExtractedClassSheets(pages, existingGroups)
         if (groups.isEmpty()) return Triple(emptyList(), null, null)
-        val activeGroup = groups.find { it.groupKey == preferredGroupKey }
+        val activeGroup = preferredGroupKey?.let { pk -> groups.find { it.groupKey == pk } }
             ?: groups.firstOrNull { !it.isSaved }
-            ?: groups.first()
-        return Triple(groups, activeGroup.groupKey, activeGroup.sheet)
+        return Triple(groups, activeGroup?.groupKey, activeGroup?.sheet)
     }
 
     fun selectScannedGroup(groupKey: String) {
@@ -5162,6 +5161,22 @@ class ResultMakerViewModel(
             )
         }
         val firstPageId = target.pageIds.firstOrNull()
+        if (firstPageId != null && firstPageId != cur.activePageId && cur.queuedPages.any { it.id == firstPageId }) {
+            focusQueuedPage(firstPageId)
+        }
+    }
+
+    fun hideSavedGroupPreview() {
+        val cur = _aiState.value
+        val nextUnsaved = cur.scannedGroups.firstOrNull { !it.isSaved }
+        _aiState.update { st ->
+            st.copy(
+                activeGroupKey = nextUnsaved?.groupKey,
+                classSheetResult = nextUnsaved?.sheet,
+                analysisResult = null
+            )
+        }
+        val firstPageId = nextUnsaved?.pageIds?.firstOrNull()
         if (firstPageId != null && firstPageId != cur.activePageId && cur.queuedPages.any { it.id == firstPageId }) {
             focusQueuedPage(firstPageId)
         }
@@ -6283,6 +6298,12 @@ class ResultMakerViewModel(
     }
 
     fun dismissClassSheetPreview() {
+        val cur = _aiState.value
+        val activeGroup = cur.activeGroupKey?.let { gk -> cur.scannedGroups.find { it.groupKey == gk } }
+        if (activeGroup?.isSaved == true) {
+            hideSavedGroupPreview()
+            return
+        }
         _aiState.update { it.copy(classSheetResult = null, scannedGroups = emptyList(), activeGroupKey = null) }
     }
 
@@ -6855,40 +6876,59 @@ class ResultMakerViewModel(
         var remainingUnsavedCount = 0
         var nextFocusPageId: String? = null
         _aiState.update { cur ->
-            val groups = cur.scannedGroups
-            if (groups.size <= 1 || savedGroupKey == null) {
-                remainingUnsavedCount = 0
+            val baseGroups = if (cur.scannedGroups.isNotEmpty()) {
+                cur.scannedGroups
+            } else {
+                cur.classSheetResult?.let { sheet ->
+                    val gKey = savedGroupKey ?: MultiPageScanQueue.buildGroupKey(sheet)
+                    val pageIds = cur.queuedPages.filter { it.extractedClassSheet != null }.map { it.id }
+                        .ifEmpty { cur.queuedPages.map { it.id } }
+                    val pageNums = pageIds.mapNotNull { pid ->
+                        val idx = cur.queuedPages.indexOfFirst { it.id == pid }
+                        if (idx >= 0) idx + 1 else null
+                    }
+                    listOf(
+                        ScannedSheetGroup(
+                            groupKey = gKey,
+                            pageIds = pageIds,
+                            pageNumbers = pageNums,
+                            sheet = sheet
+                        )
+                    )
+                }.orEmpty()
+            }
+            val resolvedKey = savedGroupKey ?: cur.activeGroupKey ?: baseGroups.firstOrNull()?.groupKey
+            val updatedGroups = if (resolvedKey != null) {
+                baseGroups.map { g ->
+                    if (g.groupKey == resolvedKey) {
+                        g.copy(
+                            sheet = cur.classSheetResult ?: g.sheet,
+                            isSaved = true,
+                            savedSummaryBn = savedSummaryBn
+                        )
+                    } else g
+                }
+            } else {
+                baseGroups
+            }
+            val unsaved = updatedGroups.filter { !it.isSaved }
+            remainingUnsavedCount = unsaved.size
+            val nextGroup = unsaved.firstOrNull()
+            if (nextGroup != null) {
+                nextFocusPageId = nextGroup.pageIds.firstOrNull()
+                cur.copy(
+                    savingClassSheet = false,
+                    scannedGroups = updatedGroups,
+                    activeGroupKey = nextGroup.groupKey,
+                    classSheetResult = nextGroup.sheet
+                )
+            } else {
                 cur.copy(
                     savingClassSheet = false,
                     classSheetResult = null,
-                    scannedGroups = emptyList(),
+                    scannedGroups = updatedGroups,
                     activeGroupKey = null
                 )
-            } else {
-                val updatedGroups = groups.map { g ->
-                    if (g.groupKey == savedGroupKey) {
-                        g.copy(isSaved = true, savedSummaryBn = savedSummaryBn)
-                    } else g
-                }
-                val unsaved = updatedGroups.filter { !it.isSaved }
-                remainingUnsavedCount = unsaved.size
-                val nextGroup = unsaved.firstOrNull()
-                if (nextGroup != null) {
-                    nextFocusPageId = nextGroup.pageIds.firstOrNull()
-                    cur.copy(
-                        savingClassSheet = false,
-                        scannedGroups = updatedGroups,
-                        activeGroupKey = nextGroup.groupKey,
-                        classSheetResult = nextGroup.sheet
-                    )
-                } else {
-                    cur.copy(
-                        savingClassSheet = false,
-                        classSheetResult = null,
-                        scannedGroups = emptyList(),
-                        activeGroupKey = null
-                    )
-                }
             }
         }
         val focusId = nextFocusPageId

@@ -313,6 +313,7 @@ fun AiAssistantScreen(
     onMarkAllScannedIssuesVerified: () -> Unit,
     onDismissClassSheetPreview: () -> Unit,
     onSelectScannedGroup: (String) -> Unit = {},
+    onHideSavedGroupPreview: () -> Unit = {},
     onCommitClassSheet: (alsoSyncToResultCard: Boolean) -> Unit
 ) {
     val context = LocalContext.current
@@ -372,17 +373,43 @@ fun AiAssistantScreen(
         }
     }
 
+    var zoomDialogGroupOnly by remember { mutableStateOf(false) }
     var showBatchCameraDialog by remember { mutableStateOf(false) }
     var activeConfigMenu by remember { mutableStateOf<ScannerConfigMenu?>(null) }
     val scanCompareState = rememberReviewPhotoCompareState()
     val hasScanPreview = state.classSheetResult != null || state.analysisResult != null
-    val scanComparePages = remember(state.queuedPages, state.filterMode, state.selectedImageBitmap) {
+    val activeScannedGroup = remember(state.scannedGroups, state.activeGroupKey) {
+        state.activeGroupKey?.let { gk -> state.scannedGroups.find { it.groupKey == gk } }
+    }
+    val activeGroupCompareQueue = remember(state.queuedPages, activeScannedGroup) {
         val queued = state.queuedPages
+        if (queued.isEmpty()) {
+            emptyList()
+        } else {
+            val pageIds = activeScannedGroup?.pageIds
+            if (!pageIds.isNullOrEmpty()) {
+                val byId = queued.associateBy { it.id }
+                pageIds.mapNotNull { pid -> byId[pid] }
+                    .ifEmpty { queued }
+            } else {
+                queued
+            }
+        }
+    }
+    LaunchedEffect(state.activeGroupKey) {
+        val firstId = activeGroupCompareQueue.firstOrNull()?.id
+        if (firstId != null) {
+            scanCompareState.activePageId = firstId
+        }
+    }
+    val scanComparePages = remember(activeGroupCompareQueue, state.queuedPages, state.filterMode, state.selectedImageBitmap) {
+        val queued = activeGroupCompareQueue
         if (queued.isNotEmpty()) {
-            queued.mapIndexed { idx, page ->
+            queued.map { page ->
+                val origNum = state.queuedPages.indexOfFirst { it.id == page.id }.let { if (it >= 0) it + 1 else 1 }
                 FullScreenImagePage(
                     id = page.id,
-                    title = "পাতা ${bn((idx + 1).toString())}",
+                    title = "পাতা ${bn(origNum.toString())}",
                     subtitle = page.resolvedSource ?: if (page.detection.detectedCount > 0) "QR ✓" else state.filterMode.labelBn,
                     previewBitmap = page.thumbnail?.takeIf { !it.isRecycled },
                     versionKey = page.sourceCachePath to state.filterMode,
@@ -1184,7 +1211,7 @@ fun AiAssistantScreen(
                                 pages = scanComparePages,
                                 state = scanCompareState,
                                 panelHeight = dockedPanelHeight,
-                                preferredActivePageId = state.activePageId,
+                                preferredActivePageId = activeGroupCompareQueue.firstOrNull()?.id ?: state.activePageId,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                                 onActivePageChanged = { pageId, _ ->
                                     if (state.queuedPages.isNotEmpty() && pageId != state.activePageId) {
@@ -1195,6 +1222,7 @@ fun AiAssistantScreen(
                                     if (state.queuedPages.isNotEmpty() && pageId != state.activePageId) {
                                         onFocusQueuedPage(pageId)
                                     }
+                                    zoomDialogGroupOnly = true
                                     zoomDialogOpen = true
                                 },
                                 testTagPrefix = "scanner_photo_compare"
@@ -1336,6 +1364,7 @@ fun AiAssistantScreen(
                             if (pageId != state.activePageId) {
                                 onFocusQueuedPage(pageId)
                             }
+                            zoomDialogGroupOnly = false
                             zoomDialogOpen = true
                         },
                         onToggleConfirmedPage = onTogglePageConfirmed,
@@ -1349,7 +1378,10 @@ fun AiAssistantScreen(
                                 onClearImage()
                             }
                         },
-                        onOpenZoom = { zoomDialogOpen = true },
+                        onOpenZoom = {
+                            zoomDialogGroupOnly = false
+                            zoomDialogOpen = true
+                        },
                         onOpenCrop = { cropDialogOpen = true },
                         onRotateImage = onRotateImage,
                         onToggleDocumentEnhance = onToggleDocumentEnhance,
@@ -1417,16 +1449,23 @@ fun AiAssistantScreen(
                     }
                 }
 
-                    // Multi-group switcher when a mixed batch contains different classes/terms/subjects
-                    if (state.scannedGroups.size > 1 && state.classSheetResult != null) {
+                    // Multi-group switcher & tap-to-restore bar for saved groups
+                    val hasSavedGroups = state.scannedGroups.any { it.isSaved }
+                    if (state.scannedGroups.size > 1 || hasSavedGroups) {
                         ScannedGroupSwitcherBar(
                             groups = state.scannedGroups,
                             activeGroupKey = state.activeGroupKey,
+                            hasActivePreview = state.classSheetResult != null,
                             onSelectGroup = { key ->
                                 showOnlyIssues = false
                                 previewEditMode = false
                                 focusManager.clearFocus()
                                 onSelectScannedGroup(key)
+                            },
+                            onHideSavedGroupPreview = {
+                                previewEditMode = false
+                                focusManager.clearFocus()
+                                onHideSavedGroupPreview()
                             }
                         )
                     }
@@ -1613,7 +1652,18 @@ fun AiAssistantScreen(
                         ReviewPhotoCompareFloatingButton(
                             isOpen = scanCompareState.isOpen,
                             photoCount = scanComparePages.size,
-                            onClick = { scanCompareState.toggle() },
+                            onClick = {
+                                if (!scanCompareState.isOpen) {
+                                    val firstId = scanComparePages.firstOrNull()?.id
+                                    if (firstId != null) {
+                                        scanCompareState.activePageId = firstId
+                                        if (state.queuedPages.isNotEmpty() && firstId != state.activePageId) {
+                                            onFocusQueuedPage(firstId)
+                                        }
+                                    }
+                                }
+                                scanCompareState.toggle()
+                            },
                             modifier = Modifier
                                 .align(Alignment.BottomEnd)
                                 .zIndex(20f)
@@ -1627,15 +1677,20 @@ fun AiAssistantScreen(
     }
 
     if (zoomDialogOpen && (state.queuedPages.isNotEmpty() || state.selectedImageBitmap?.isRecycled == false)) {
-        val queued = state.queuedPages
-        val pagerPages = remember(queued, state.activePageId, state.selectedImageBitmap, state.filterMode) {
+        val queued = if (zoomDialogGroupOnly && activeGroupCompareQueue.isNotEmpty()) {
+            activeGroupCompareQueue
+        } else {
+            state.queuedPages
+        }
+        val pagerPages = remember(queued, state.queuedPages, state.activePageId, state.selectedImageBitmap, state.filterMode) {
             if (queued.isNotEmpty()) {
-                queued.mapIndexed { idx, page ->
+                queued.map { page ->
+                    val origNum = state.queuedPages.indexOfFirst { it.id == page.id }.let { if (it >= 0) it + 1 else 1 }
                     val isActive = page.id == state.activePageId
                     val activeBmp = if (isActive) state.selectedImageBitmap?.takeIf { !it.isRecycled } else null
                     FullScreenImagePage(
                         id = page.id,
-                        title = "পাতা ${bn((idx + 1).toString())}",
+                        title = "পাতা ${bn(origNum.toString())}",
                         subtitle = page.resolvedSource ?: if (page.detection.detectedCount > 0) "QR ✓" else state.filterMode.labelBn,
                         previewBitmap = activeBmp ?: page.thumbnail?.takeIf { !it.isRecycled },
                         versionKey = page.sourceCachePath to state.filterMode,
@@ -1671,8 +1726,13 @@ fun AiAssistantScreen(
             }
         }
         if (pagerPages.isNotEmpty()) {
+            val targetZoomPageId = if (zoomDialogGroupOnly) {
+                scanCompareState.activePageId ?: state.activePageId
+            } else {
+                state.activePageId
+            }
             val initialIdx = if (queued.isNotEmpty()) {
-                queued.indexOfFirst { it.id == state.activePageId }.coerceAtLeast(0)
+                queued.indexOfFirst { it.id == targetZoomPageId }.coerceAtLeast(0)
             } else 0
             FullScreenImagePagerDialog(
                 pages = pagerPages,
@@ -2413,10 +2473,222 @@ private fun AiModelPickerDialog(
 private fun ScannedGroupSwitcherBar(
     groups: List<ScannedSheetGroup>,
     activeGroupKey: String?,
-    onSelectGroup: (String) -> Unit
+    hasActivePreview: Boolean,
+    onSelectGroup: (String) -> Unit,
+    onHideSavedGroupPreview: () -> Unit
 ) {
-    val unsavedCount = groups.count { !it.isSaved }
+    val unsavedGroups = remember(groups) { groups.filter { !it.isSaved } }
+    val savedGroups = remember(groups) { groups.filter { it.isSaved } }
     val activeGroup = groups.find { it.groupKey == activeGroupKey }
+    var showSavedGroups by remember { mutableStateOf(false) }
+
+    LaunchedEffect(savedGroups.size, hasActivePreview) {
+        if (savedGroups.isEmpty() || !hasActivePreview) {
+            showSavedGroups = false
+        }
+    }
+
+    @Composable
+    fun GroupChipItem(group: ScannedSheetGroup, idx: Int) {
+        val isActive = group.groupKey == activeGroupKey && hasActivePreview
+        val sheet = group.sheet
+        val subLabel = remember(sheet.cls, sheet.subKey, sheet.sheetKind, sheet.sheetTitle) {
+            when (sheet.sheetKind) {
+                ClassSheetKind.ATTENDANCE_TRAITS -> "উপস্থিতি"
+                ClassSheetKind.MONTHLY_ATTENDANCE -> "মাসিক"
+                ClassSheetKind.CUSTOM_FORM -> sheet.sheetTitle.ifBlank { "কাস্টম ফর্ম" }
+                ClassSheetKind.THREE_TERM_MARKS,
+                ClassSheetKind.SINGLE_TERM_MARKS -> {
+                    subjectsFor(sheet.cls.coerceIn(1, 20), RELIGIONS.first())
+                        .find { it.key == sheet.subKey }?.bn
+                        ?: sheet.subKey.ifBlank { "বিষয়" }
+                }
+            }
+        }
+        val termLabel = if (sheet.sheetKind == ClassSheetKind.SINGLE_TERM_MARKS && sheet.term in 1..3) {
+            " · ${termOrdinalBn(sheet.term)}"
+        } else ""
+        val pageLabel = group.pageNumbers.joinToString(",") { bn(it.toString()) }
+        val chipBg = when {
+            isActive -> TealPrimary
+            group.isSaved -> EmeraldSoft
+            else -> MaterialTheme.colorScheme.surface
+        }
+        val chipBorder = when {
+            isActive -> TealDark
+            group.isSaved -> EmeraldGrade.copy(alpha = 0.6f)
+            else -> SlateOutline
+        }
+        val titleColor = when {
+            isActive -> Color.White
+            group.isSaved -> EmeraldGrade
+            else -> SlateText
+        }
+        val subTextColor = when {
+            isActive -> Color.White.copy(alpha = 0.88f)
+            group.isSaved -> EmeraldGrade.copy(alpha = 0.85f)
+            else -> SlateMuted
+        }
+        Surface(
+            color = chipBg,
+            border = BorderStroke(if (isActive) 1.5.dp else 1.dp, chipBorder),
+            shape = RoundedCornerShape(8.dp),
+            modifier = Modifier
+                .clickable {
+                    showSavedGroups = false
+                    onSelectGroup(group.groupKey)
+                }
+                .testTag("ai_scanned_group_chip_$idx")
+        ) {
+            Column(
+                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                verticalArrangement = Arrangement.spacedBy(1.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    if (group.isSaved) {
+                        Icon(
+                            Icons.Rounded.CheckCircle,
+                            contentDescription = "সংরক্ষিত",
+                            tint = if (isActive) Color.White else EmeraldGrade,
+                            modifier = Modifier.size(12.dp)
+                        )
+                    }
+                    Text(
+                        text = "${classShortBn(sheet.cls)}$termLabel · $subLabel",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = titleColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                val pagePrefix = if (pageLabel.isNotBlank()) "পাতা $pageLabel · " else ""
+                Text(
+                    text = "$pagePrefix${bn(sheet.rows.size.toString())} জন" +
+                        if (group.isSaved) " · সংরক্ষিত" else "",
+                    fontSize = 9.5.sp,
+                    color = subTextColor,
+                    maxLines = 1
+                )
+            }
+        }
+    }
+
+    if (!hasActivePreview && savedGroups.isNotEmpty()) {
+        Card(
+            colors = CardDefaults.cardColors(containerColor = EmeraldSoft.copy(alpha = 0.88f)),
+            border = BorderStroke(1.dp, EmeraldGrade.copy(alpha = 0.45f)),
+            shape = RoundedCornerShape(11.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("ai_saved_groups_restore_bar")
+        ) {
+            Column(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            if (savedGroups.size == 1) {
+                                onSelectGroup(savedGroups.first().groupKey)
+                            } else {
+                                showSavedGroups = !showSavedGroups
+                            }
+                        },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        Icons.Rounded.CheckCircle,
+                        contentDescription = null,
+                        tint = EmeraldGrade,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (savedGroups.size == 1) {
+                                "সংরক্ষিত ডেটা হাইড করা আছে"
+                            } else {
+                                "${bn(savedGroups.size.toString())}টি গ্রুপ সংরক্ষিত (হাইড করা আছে)"
+                            },
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = EmeraldGrade
+                        )
+                        Text(
+                            text = if (savedGroups.size == 1) {
+                                "${savedGroups.first().savedSummaryBn ?: ""} · ফিরে দেখতে ট্যাপ করুন"
+                            } else {
+                                "পুনরায় দেখতে বা সম্পাদনা করতে ট্যাপ করুন"
+                            },
+                            fontSize = 10.sp,
+                            color = SlateMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Surface(
+                        color = Color.White,
+                        border = BorderStroke(1.dp, EmeraldGrade.copy(alpha = 0.45f)),
+                        shape = RoundedCornerShape(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Text(
+                                text = when {
+                                    savedGroups.size == 1 -> "ফিরিয়ে আনুন"
+                                    showSavedGroups -> "লুকান"
+                                    else -> "দেখুন"
+                                },
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = EmeraldGrade
+                            )
+                            if (savedGroups.size > 1) {
+                                Icon(
+                                    imageVector = if (showSavedGroups) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                    contentDescription = null,
+                                    tint = EmeraldGrade,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+                androidx.compose.animation.AnimatedVisibility(visible = showSavedGroups && savedGroups.size > 1) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        savedGroups.forEachIndexed { idx, grp ->
+                            GroupChipItem(grp, idx)
+                        }
+                    }
+                }
+            }
+        }
+        return
+    }
+
+    val mainVisibleGroups = remember(unsavedGroups, activeGroup, hasActivePreview) {
+        if (hasActivePreview && activeGroup?.isSaved == true) {
+            unsavedGroups + activeGroup
+        } else {
+            unsavedGroups
+        }
+    }
+
     Card(
         colors = CardDefaults.cardColors(containerColor = TealSoft.copy(alpha = 0.72f)),
         border = BorderStroke(1.dp, TealContainer),
@@ -2432,7 +2704,7 @@ private fun ScannedGroupSwitcherBar(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -2446,7 +2718,11 @@ private fun ScannedGroupSwitcherBar(
                         modifier = Modifier.size(15.dp)
                     )
                     Text(
-                        text = "ভিন্ন শ্রেণি/বিষয় গ্রুপ (${bn(groups.size.toString())}টি)",
+                        text = if (unsavedGroups.isNotEmpty()) {
+                            "বাকি গ্রুপ (${bn(unsavedGroups.size.toString())}টি)"
+                        } else {
+                            "সংরক্ষিত গ্রুপ প্রিভিউ"
+                        },
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.Bold,
                         color = TealDark,
@@ -2454,108 +2730,89 @@ private fun ScannedGroupSwitcherBar(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                Surface(
-                    color = if (unsavedCount == 0) EmeraldSoft else AmberBg,
-                    border = BorderStroke(1.dp, if (unsavedCount == 0) EmeraldGrade.copy(alpha = 0.45f) else AmberBorder),
-                    shape = RoundedCornerShape(999.dp)
-                ) {
-                    Text(
-                        text = if (unsavedCount == 0) "সব সংরক্ষিত" else "বাকি ${bn(unsavedCount.toString())}টি",
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (unsavedCount == 0) EmeraldGrade else AmberNotice,
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                    )
+                if (savedGroups.isNotEmpty()) {
+                    Surface(
+                        color = EmeraldSoft,
+                        border = BorderStroke(1.dp, EmeraldGrade.copy(alpha = 0.45f)),
+                        shape = RoundedCornerShape(999.dp),
+                        modifier = Modifier
+                            .clickable { showSavedGroups = !showSavedGroups }
+                            .testTag("ai_toggle_saved_groups_btn")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Icon(
+                                Icons.Rounded.CheckCircle,
+                                contentDescription = null,
+                                tint = EmeraldGrade,
+                                modifier = Modifier.size(12.dp)
+                            )
+                            Text(
+                                text = "সংরক্ষিত (${bn(savedGroups.size.toString())})",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = EmeraldGrade
+                            )
+                            Icon(
+                                imageVector = if (showSavedGroups) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                contentDescription = if (showSavedGroups) "সংরক্ষিত তালিকা লুকান" else "সংরক্ষিত গ্রুপ দেখুন",
+                                tint = EmeraldGrade,
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
+                    }
+                } else {
+                    Surface(
+                        color = AmberBg,
+                        border = BorderStroke(1.dp, AmberBorder),
+                        shape = RoundedCornerShape(999.dp)
+                    ) {
+                        Text(
+                            text = "বাকি ${bn(unsavedGroups.size.toString())}টি",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = AmberNotice,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                        )
+                    }
                 }
             }
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                groups.forEachIndexed { idx, group ->
-                    val isActive = group.groupKey == activeGroupKey
-                    val sheet = group.sheet
-                    val subLabel = remember(sheet.cls, sheet.subKey, sheet.sheetKind, sheet.sheetTitle) {
-                        when (sheet.sheetKind) {
-                            ClassSheetKind.ATTENDANCE_TRAITS -> "উপস্থিতি"
-                            ClassSheetKind.MONTHLY_ATTENDANCE -> "মাসিক"
-                            ClassSheetKind.CUSTOM_FORM -> sheet.sheetTitle.ifBlank { "কাস্টম ফর্ম" }
-                            ClassSheetKind.THREE_TERM_MARKS,
-                            ClassSheetKind.SINGLE_TERM_MARKS -> {
-                                subjectsFor(sheet.cls.coerceIn(1, 20), RELIGIONS.first())
-                                    .find { it.key == sheet.subKey }?.bn
-                                    ?: sheet.subKey.ifBlank { "বিষয়" }
-                            }
-                        }
+            if (mainVisibleGroups.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    mainVisibleGroups.forEachIndexed { idx, group ->
+                        GroupChipItem(group, idx)
                     }
-                    val termLabel = if (sheet.sheetKind == ClassSheetKind.SINGLE_TERM_MARKS && sheet.term in 1..3) {
-                        " · ${termOrdinalBn(sheet.term)}"
-                    } else ""
-                    val pageLabel = group.pageNumbers.joinToString(",") { bn(it.toString()) }
-                    val chipBg = when {
-                        isActive -> TealPrimary
-                        group.isSaved -> EmeraldSoft
-                        else -> MaterialTheme.colorScheme.surface
-                    }
-                    val chipBorder = when {
-                        isActive -> TealDark
-                        group.isSaved -> EmeraldGrade.copy(alpha = 0.6f)
-                        else -> SlateOutline
-                    }
-                    val titleColor = when {
-                        isActive -> Color.White
-                        group.isSaved -> EmeraldGrade
-                        else -> SlateText
-                    }
-                    val subTextColor = when {
-                        isActive -> Color.White.copy(alpha = 0.88f)
-                        group.isSaved -> EmeraldGrade.copy(alpha = 0.85f)
-                        else -> SlateMuted
-                    }
-                    Surface(
-                        color = chipBg,
-                        border = BorderStroke(if (isActive) 1.5.dp else 1.dp, chipBorder),
-                        shape = RoundedCornerShape(8.dp),
+                }
+            }
+
+            androidx.compose.animation.AnimatedVisibility(visible = showSavedGroups && savedGroups.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    HorizontalDivider(color = TealPrimary.copy(alpha = 0.18f))
+                    Text(
+                        text = "সংরক্ষিত (ট্যাপ করলে প্রিভিউতে ফিরবে):",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = EmeraldGrade
+                    )
+                    Row(
                         modifier = Modifier
-                            .clickable { onSelectGroup(group.groupKey) }
-                            .testTag("ai_scanned_group_chip_$idx")
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
-                            verticalArrangement = Arrangement.spacedBy(1.dp)
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                if (group.isSaved) {
-                                    Icon(
-                                        Icons.Rounded.CheckCircle,
-                                        contentDescription = "সংরক্ষিত",
-                                        tint = if (isActive) Color.White else EmeraldGrade,
-                                        modifier = Modifier.size(12.dp)
-                                    )
-                                }
-                                Text(
-                                    text = "${classShortBn(sheet.cls)}$termLabel · $subLabel",
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = titleColor,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            Text(
-                                text = "পাতা $pageLabel · ${bn(sheet.rows.size.toString())} জন" +
-                                    if (group.isSaved) " · সংরক্ষিত" else "",
-                                fontSize = 9.5.sp,
-                                color = subTextColor,
-                                maxLines = 1
-                            )
+                        savedGroups.forEachIndexed { idx, group ->
+                            GroupChipItem(group, 100 + idx)
                         }
                     }
                 }
@@ -2568,13 +2825,35 @@ private fun ScannedGroupSwitcherBar(
                     shape = RoundedCornerShape(7.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(
-                        text = "✓ এই গ্রুপটি ইতিমধ্যে সংরক্ষিত হয়েছে${activeGroup.savedSummaryBn?.let { " ($it)" }.orEmpty()} — প্রয়োজন হলে সম্পাদনা করে আবার সংরক্ষণ করতে পারবেন।",
-                        fontSize = 10.sp,
-                        color = EmeraldGrade,
-                        fontWeight = FontWeight.Medium,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                    )
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = "✓ সংরক্ষিত হয়েছে${activeGroup.savedSummaryBn?.let { " ($it)" }.orEmpty()} — চাইলে এডিট করে আবার সেভ করতে পারেন।",
+                            fontSize = 10.sp,
+                            color = EmeraldGrade,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Surface(
+                            color = Color.White,
+                            border = BorderStroke(1.dp, EmeraldGrade.copy(alpha = 0.5f)),
+                            shape = RoundedCornerShape(6.dp),
+                            modifier = Modifier
+                                .clickable { onHideSavedGroupPreview() }
+                                .testTag("ai_hide_saved_group_btn")
+                        ) {
+                            Text(
+                                text = "হাইড করুন",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = EmeraldGrade,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
                 }
             }
         }

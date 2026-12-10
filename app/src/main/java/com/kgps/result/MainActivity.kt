@@ -3053,6 +3053,7 @@ private fun WorkspaceAssistantSection(
         onMarkAllScannedIssuesVerified = vm::markAllScannedIssuesVerified,
         onDismissClassSheetPreview = vm::dismissClassSheetPreview,
         onSelectScannedGroup = vm::selectScannedGroup,
+        onHideSavedGroupPreview = vm::hideSavedGroupPreview,
         onCommitClassSheet = vm::commitScannedClassSheet
     )
 }
