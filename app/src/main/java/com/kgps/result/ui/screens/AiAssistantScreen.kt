@@ -103,6 +103,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -118,6 +119,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -129,7 +131,10 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.SpanStyle
@@ -342,6 +347,11 @@ fun AiAssistantScreen(
     var zoomDialogOpen by remember { mutableStateOf(false) }
     var cropDialogOpen by remember { mutableStateOf(false) }
     var showOnlyIssues by remember { mutableStateOf(false) }
+    var previewEditMode by remember { mutableStateOf(false) }
+    var scannerViewportTopPx by remember { mutableFloatStateOf(Float.NaN) }
+    var inlineEditBtnBottomPx by remember { mutableFloatStateOf(0f) }
+    var hasInlineEditBtnBounds by remember { mutableStateOf(false) }
+    val focusManager = LocalFocusManager.current
     var askUnreviewedConfirm by remember { mutableStateOf(false) }
     var unreviewedPendingCount by remember { mutableStateOf(0) }
     var alsoSyncToResultCard by remember(
@@ -350,6 +360,17 @@ fun AiAssistantScreen(
         state.classSheetResult?.sheetKind,
         state.classSheetResult?.isSample
     ) { mutableStateOf(false) }
+
+    LaunchedEffect(state.classSheetResult == null, state.activeGroupKey) {
+        if (state.classSheetResult == null) {
+            previewEditMode = false
+            hasInlineEditBtnBounds = false
+            focusManager.clearFocus()
+        } else {
+            previewEditMode = false
+            hasInlineEditBtnBounds = false
+        }
+    }
 
     var showBatchCameraDialog by remember { mutableStateOf(false) }
     var activeConfigMenu by remember { mutableStateOf<ScannerConfigMenu?>(null) }
@@ -1189,11 +1210,24 @@ fun AiAssistantScreen(
                             )
                         }
 
+                        val showFloatingEditButton = state.classSheetResult != null &&
+                            !scannerViewportTopPx.isNaN() &&
+                            hasInlineEditBtnBounds &&
+                            scannerScrollState.canScrollBackward &&
+                            inlineEditBtnBottomPx <= scannerViewportTopPx + 6f
+
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                                .onGloballyPositioned { coords ->
+                                    scannerViewportTopPx = coords.positionInRoot().y
+                                }
+                        ) {
                         // Compact Top-Menu Scanner Tab (Single menu row -> tap to open only that menu)
                         Column(
                             Modifier
-                                .weight(1f)
-                                .fillMaxWidth()
+                                .fillMaxSize()
                                 .verticalScroll(scannerScrollState)
                                 .padding(horizontal = 8.dp, vertical = 5.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -1207,6 +1241,7 @@ fun AiAssistantScreen(
 
                     val triggerScan: () -> Unit = {
                         showOnlyIssues = false
+                        previewEditMode = false
                         when (scanMode) {
                             "auto" -> onAnalyzeAutoSheet(clsHint, termHint, subKeyHint, teacherNote, importScope, sheetKindHint)
                             "class" -> onAnalyzeClassSheet(clsHint, termHint, subKeyHint, teacherNote, importScope, sheetKindHint)
@@ -1328,6 +1363,7 @@ fun AiAssistantScreen(
                         onLoadSample = {
                             activeConfigMenu = null
                             showOnlyIssues = false
+                            previewEditMode = false
                             onLoadSampleClassPreview(clsHint, termHint, subKeyHint, importScope, sheetKindHint)
                         }
                     )
@@ -1388,6 +1424,8 @@ fun AiAssistantScreen(
                             activeGroupKey = state.activeGroupKey,
                             onSelectGroup = { key ->
                                 showOnlyIssues = false
+                                previewEditMode = false
+                                focusManager.clearFocus()
                                 onSelectScannedGroup(key)
                             }
                         )
@@ -1405,6 +1443,16 @@ fun AiAssistantScreen(
                             onlyImportNewCells = state.onlyImportNewCells,
                             onToggleOnlyImportNewCells = onSetOnlyImportNewCells,
                             showOnlyIssues = showOnlyIssues,
+                            editMode = previewEditMode,
+                            onToggleEditMode = {
+                                val next = !previewEditMode
+                                previewEditMode = next
+                                if (!next) focusManager.clearFocus()
+                            },
+                            onInlineEditButtonBottomChanged = { bottomPx ->
+                                inlineEditBtnBottomPx = bottomPx
+                                hasInlineEditBtnBounds = true
+                            },
                             alsoSyncToResultCard = alsoSyncToResultCard,
                             onToggleAlsoSyncToResultCard = { alsoSyncToResultCard = it },
                             onToggleShowOnlyIssues = { showOnlyIssues = !showOnlyIssues },
@@ -1501,6 +1549,29 @@ fun AiAssistantScreen(
 
                             if (showCompareToggle || showScrollNavButtons) {
                                 Spacer(Modifier.height(if (showCompareToggle) 72.dp else 56.dp))
+                            }
+                        }
+
+                            androidx.compose.animation.AnimatedVisibility(
+                                visible = showFloatingEditButton,
+                                enter = fadeIn() + scaleIn(initialScale = 0.9f),
+                                exit = fadeOut() + scaleOut(targetScale = 0.9f),
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .zIndex(21f)
+                                    .padding(top = 8.dp, end = 10.dp)
+                            ) {
+                                CompactEditModeButton(
+                                    editMode = previewEditMode,
+                                    onToggle = {
+                                        val next = !previewEditMode
+                                        previewEditMode = next
+                                        if (!next) focusManager.clearFocus()
+                                    },
+                                    shadowElevation = 6.dp,
+                                    containerAlpha = 0.94f,
+                                    testTag = "scanner_floating_edit_btn"
+                                )
                             }
                         }
                     }
@@ -2522,6 +2593,9 @@ private fun ClassSheetPreviewSection(
     onlyImportNewCells: Boolean = false,
     onToggleOnlyImportNewCells: (Boolean) -> Unit = {},
     showOnlyIssues: Boolean,
+    editMode: Boolean,
+    onToggleEditMode: () -> Unit,
+    onInlineEditButtonBottomChanged: (Float) -> Unit = {},
     alsoSyncToResultCard: Boolean = false,
     onToggleAlsoSyncToResultCard: (Boolean) -> Unit = {},
     onToggleShowOnlyIssues: () -> Unit,
@@ -2544,13 +2618,38 @@ private fun ClassSheetPreviewSection(
     val fInt: (Int) -> String = { v -> BlankSheetCatalog.formatInt(v, numeralStyle) }
 
     var viewMode by remember { mutableStateOf(ReviewViewMode.CARD) }
-    var editMode by remember { mutableStateOf(false) }
     var tableZoom by remember { mutableFloatStateOf(1.0f) }
     var activeFilter by remember {
         mutableStateOf(if (showOnlyIssues) ScannerPreviewFilter.ISSUES else ScannerPreviewFilter.ALL)
     }
     var focusMode by remember { mutableStateOf(false) }
     var focusIssueCursor by remember { mutableIntStateOf(0) }
+    var activeFocusRowId by remember { mutableStateOf<String?>(null) }
+    var pinnedEditedRowIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+
+    val pinRowForEdit: (String) -> Unit = { rowId ->
+        if (rowId !in pinnedEditedRowIds) {
+            pinnedEditedRowIds = pinnedEditedRowIds + rowId
+        }
+    }
+
+    LaunchedEffect(activeFilter) {
+        pinnedEditedRowIds = emptySet()
+    }
+    LaunchedEffect(editMode) {
+        if (!editMode) {
+            pinnedEditedRowIds = emptySet()
+        }
+    }
+    LaunchedEffect(sheet.rows) {
+        val validIds = sheet.rows.mapTo(HashSet()) { it.id }
+        if (pinnedEditedRowIds.any { it !in validIds }) {
+            pinnedEditedRowIds = pinnedEditedRowIds.filterTo(HashSet()) { it in validIds }
+        }
+        if (activeFocusRowId != null && activeFocusRowId !in validIds) {
+            activeFocusRowId = null
+        }
+    }
 
     LaunchedEffect(showOnlyIssues) {
         if (showOnlyIssues && activeFilter != ScannerPreviewFilter.ISSUES) {
@@ -2653,11 +2752,33 @@ private fun ClassSheetPreviewSection(
 
     val newRows = sheet.rows.filter { matchedByRowId[it.id] == null }
     val updateRows = sheet.rows.filter { matchedByRowId[it.id] != null }
-    val visibleRows = when (activeFilter) {
-        ScannerPreviewFilter.ALL -> sheet.rows
-        ScannerPreviewFilter.NEW -> newRows
-        ScannerPreviewFilter.UPDATE -> updateRows
-        ScannerPreviewFilter.ISSUES -> issueRows
+    val visibleRows = remember(
+        sheet.rows,
+        activeFilter,
+        newRows,
+        updateRows,
+        issueRows,
+        pinnedEditedRowIds,
+        editMode
+    ) {
+        when (activeFilter) {
+            ScannerPreviewFilter.ALL -> sheet.rows
+            ScannerPreviewFilter.NEW -> {
+                val keep = newRows.mapTo(HashSet()) { it.id }
+                if (editMode) keep.addAll(pinnedEditedRowIds)
+                sheet.rows.filter { it.id in keep }
+            }
+            ScannerPreviewFilter.UPDATE -> {
+                val keep = updateRows.mapTo(HashSet()) { it.id }
+                if (editMode) keep.addAll(pinnedEditedRowIds)
+                sheet.rows.filter { it.id in keep }
+            }
+            ScannerPreviewFilter.ISSUES -> {
+                val keep = issueRows.mapTo(HashSet()) { it.id }
+                if (editMode) keep.addAll(pinnedEditedRowIds)
+                sheet.rows.filter { it.id in keep }
+            }
+        }
     }
 
     val impactAddedCount = remember(sheet.rows, matchedByRowId, isSeparateFormKind, permissions.canManageStudents, onlyImportNewCells, matchingCustomRecord, newCellsByRowId) {
@@ -2767,7 +2888,10 @@ private fun ClassSheetPreviewSection(
                 }
                 CompactEditModeButton(
                     editMode = editMode,
-                    onToggle = { editMode = !editMode },
+                    onToggle = onToggleEditMode,
+                    modifier = Modifier.onGloballyPositioned { coords ->
+                        onInlineEditButtonBottomChanged(coords.positionInRoot().y + coords.size.height)
+                    },
                     testTag = "scanner_edit_mode_btn"
                 )
             }
@@ -3206,8 +3330,14 @@ private fun ClassSheetPreviewSection(
                 if (issueRows.isNotEmpty() || focusMode) {
                     Surface(
                         onClick = {
-                            focusIssueCursor = 0
-                            focusMode = !focusMode
+                            val nextFocus = !focusMode
+                            focusMode = nextFocus
+                            if (nextFocus) {
+                                focusIssueCursor = 0
+                                activeFocusRowId = issueRows.firstOrNull()?.id
+                            } else {
+                                activeFocusRowId = null
+                            }
                         },
                         color = if (focusMode) RoseDanger else RoseBg,
                         shape = RoundedCornerShape(7.dp),
@@ -3305,63 +3435,116 @@ private fun ClassSheetPreviewSection(
 
             if (focusMode) {
                 val safeCursor = if (issueRows.isEmpty()) 0 else focusIssueCursor.coerceIn(0, issueRows.lastIndex)
+                val pinnedFocusRow = activeFocusRowId?.let { fid -> sheet.rows.find { it.id == fid } }
+                val focusRow = pinnedFocusRow ?: issueRows.getOrNull(safeCursor)
+                LaunchedEffect(focusMode, focusRow?.id) {
+                    if (focusMode && activeFocusRowId == null && focusRow != null) {
+                        activeFocusRowId = focusRow.id
+                    }
+                }
+                val resolvedIdxInIssues = focusRow?.let { fr -> issueRows.indexOfFirst { it.id == fr.id } } ?: -1
+                val displayFocusIdx = if (resolvedIdxInIssues >= 0) resolvedIdxInIssues else safeCursor
+                val focusRowResolved = focusRow != null && reportsByRowId[focusRow.id]?.hasAnyIssue != true
+                val focusBannerOverride = when {
+                    focusRowResolved && issueRows.isNotEmpty() ->
+                        "এই সারি ঠিক হয়েছে · বাকি ${bn(issueRows.size.toString())}টি"
+                    focusRowResolved && issueRows.isEmpty() ->
+                        "এই সারি ও সব সমস্যা ঠিক হয়েছে!"
+                    else -> null
+                }
                 CompactFocusReviewBanner(
-                    currentIndex = safeCursor,
+                    currentIndex = displayFocusIdx,
                     totalIssues = issueRows.size,
                     onPrev = {
                         if (issueRows.isNotEmpty()) {
-                            focusIssueCursor = if (safeCursor > 0) safeCursor - 1 else issueRows.lastIndex
+                            val prevIdx = when {
+                                resolvedIdxInIssues > 0 -> resolvedIdxInIssues - 1
+                                resolvedIdxInIssues == 0 -> issueRows.lastIndex
+                                safeCursor > 0 -> safeCursor - 1
+                                else -> issueRows.lastIndex
+                            }
+                            focusIssueCursor = prevIdx
+                            activeFocusRowId = issueRows[prevIdx].id
                         }
                     },
                     onNext = {
                         if (issueRows.isNotEmpty()) {
-                            focusIssueCursor = (safeCursor + 1) % issueRows.size
+                            val nextIdx = if (resolvedIdxInIssues >= 0) {
+                                (resolvedIdxInIssues + 1) % issueRows.size
+                            } else {
+                                safeCursor.coerceIn(0, issueRows.lastIndex)
+                            }
+                            focusIssueCursor = nextIdx
+                            activeFocusRowId = issueRows[nextIdx].id
                         }
                     },
-                    onExitFocus = { focusMode = false },
-                    testTagPrefix = "scanner_focus"
+                    onExitFocus = {
+                        focusMode = false
+                        activeFocusRowId = null
+                    },
+                    testTagPrefix = "scanner_focus",
+                    statusTextOverride = focusBannerOverride,
+                    isResolvedState = focusRowResolved,
+                    forceShowNavigation = focusRowResolved
                 )
-                val focusRow = issueRows.getOrNull(safeCursor)
                 if (focusRow != null) {
-                    val report = reportsByRowId[focusRow.id] ?: RowValidationReport(emptyMap(), emptyMap())
-                    val matchedExisting = matchedByRowId[focusRow.id]
-                    val isNewUnauthorized = !isSeparateFormKind &&
-                        matchedExisting == null &&
-                        !permissions.canManageStudents
-                    val nextFreeRoll = if (report.hardErrors["roll"] != null) {
-                        findNextFreeRollForClass(sheet.cls, existingStudents, sheet.rows)
-                    } else null
+                    key(focusRow.id) {
+                        val report = reportsByRowId[focusRow.id] ?: RowValidationReport(emptyMap(), emptyMap())
+                        val matchedExisting = matchedByRowId[focusRow.id]
+                        val isNewUnauthorized = !isSeparateFormKind &&
+                            matchedExisting == null &&
+                            !permissions.canManageStudents
+                        val nextFreeRoll = if (report.hardErrors["roll"] != null) {
+                            findNextFreeRollForClass(sheet.cls, existingStudents, sheet.rows)
+                        } else null
 
-                    ScannedStudentPreviewCard(
-                        row = focusRow,
-                        cls = sheet.cls,
-                        existingStudents = existingStudents,
-                        nextFreeRoll = nextFreeRoll,
-                        activeSub = activeSub,
-                        activeTerm = sheet.term,
-                        hasOtherTermTraitData = hasOtherTermTraitData,
-                        scope = sheet.scope,
-                        sheetKind = sheet.sheetKind,
-                        monthlyWorkingDays = sheet.monthlyWorkingDays,
-                        sharedWorkingDaysByTerm = sheet.sharedWorkingDaysByTerm,
-                        customColumnTitles = sheet.customColumnTitles,
-                        hasRollColumn = sheet.hasRollColumn,
-                        hasNameColumn = sheet.hasNameColumn,
-                        report = report,
-                        isExistingStudent = matchedExisting != null,
-                        existingName = matchedExisting?.name,
-                        isNewUnauthorized = isNewUnauthorized,
-                        numeralStyle = numeralStyle,
-                        onlyImportNewCells = onlyImportNewCells,
-                        newCellsCount = newCellsByRowId[focusRow.id] ?: -1,
-                        editMode = editMode,
-                        onToggleSelected = { onToggleRowSelected(focusRow.id) },
-                        onUpdateRoll = { onUpdateRowField(focusRow.id, it, null, null, null) },
-                        onUpdateName = { onUpdateRowField(focusRow.id, null, it, null, null) },
-                        onUpdateMark = { compKey, txt -> onUpdateRowField(focusRow.id, null, null, compKey to txt, null) },
-                        onVerifyField = { field -> onUpdateRowField(focusRow.id, null, null, null, field) },
-                        onRemoveRow = { onRemoveRow(focusRow.id) }
-                    )
+                        ScannedStudentPreviewCard(
+                            row = focusRow,
+                            cls = sheet.cls,
+                            existingStudents = existingStudents,
+                            nextFreeRoll = nextFreeRoll,
+                            activeSub = activeSub,
+                            activeTerm = sheet.term,
+                            hasOtherTermTraitData = hasOtherTermTraitData,
+                            scope = sheet.scope,
+                            sheetKind = sheet.sheetKind,
+                            monthlyWorkingDays = sheet.monthlyWorkingDays,
+                            sharedWorkingDaysByTerm = sheet.sharedWorkingDaysByTerm,
+                            customColumnTitles = sheet.customColumnTitles,
+                            hasRollColumn = sheet.hasRollColumn,
+                            hasNameColumn = sheet.hasNameColumn,
+                            report = report,
+                            isExistingStudent = matchedExisting != null,
+                            existingName = matchedExisting?.name,
+                            isNewUnauthorized = isNewUnauthorized,
+                            numeralStyle = numeralStyle,
+                            onlyImportNewCells = onlyImportNewCells,
+                            newCellsCount = newCellsByRowId[focusRow.id] ?: -1,
+                            editMode = editMode,
+                            onRowEditingStart = {
+                                if (activeFocusRowId == null) activeFocusRowId = focusRow.id
+                                pinRowForEdit(focusRow.id)
+                            },
+                            onToggleSelected = { onToggleRowSelected(focusRow.id) },
+                            onUpdateRoll = {
+                                pinRowForEdit(focusRow.id)
+                                onUpdateRowField(focusRow.id, it, null, null, null)
+                            },
+                            onUpdateName = {
+                                pinRowForEdit(focusRow.id)
+                                onUpdateRowField(focusRow.id, null, it, null, null)
+                            },
+                            onUpdateMark = { compKey, txt ->
+                                pinRowForEdit(focusRow.id)
+                                onUpdateRowField(focusRow.id, null, null, compKey to txt, null)
+                            },
+                            onVerifyField = { field ->
+                                pinRowForEdit(focusRow.id)
+                                onUpdateRowField(focusRow.id, null, null, null, field)
+                            },
+                            onRemoveRow = { onRemoveRow(focusRow.id) }
+                        )
+                    }
                 }
             } else if (visibleRows.isEmpty()) {
                 Text(
@@ -3388,50 +3571,69 @@ private fun ClassSheetPreviewSection(
                     tableZoom = tableZoom,
                     onTableZoomChange = { tableZoom = it },
                     onToggleRowSelected = onToggleRowSelected,
-                    onUpdateRowField = onUpdateRowField,
-                    onRemoveRow = onRemoveRow
+                    onUpdateRowField = { rowId, rollText, name, markEntry, verifyField ->
+                        pinRowForEdit(rowId)
+                        onUpdateRowField(rowId, rollText, name, markEntry, verifyField)
+                    },
+                    onRemoveRow = onRemoveRow,
+                    onRowEditStart = pinRowForEdit
                 )
             } else {
                 visibleRows.forEach { row ->
-                    val report = reportsByRowId[row.id] ?: RowValidationReport(emptyMap(), emptyMap())
-                    val matchedExisting = matchedByRowId[row.id]
-                    val isNewUnauthorized = !isSeparateFormKind &&
-                        matchedExisting == null &&
-                        !permissions.canManageStudents
-                    val nextFreeRoll = if (report.hardErrors["roll"] != null) {
-                        findNextFreeRollForClass(sheet.cls, existingStudents, sheet.rows)
-                    } else null
+                    key(row.id) {
+                        val report = reportsByRowId[row.id] ?: RowValidationReport(emptyMap(), emptyMap())
+                        val matchedExisting = matchedByRowId[row.id]
+                        val isNewUnauthorized = !isSeparateFormKind &&
+                            matchedExisting == null &&
+                            !permissions.canManageStudents
+                        val nextFreeRoll = if (report.hardErrors["roll"] != null) {
+                            findNextFreeRollForClass(sheet.cls, existingStudents, sheet.rows)
+                        } else null
 
-                    ScannedStudentPreviewCard(
-                        row = row,
-                        cls = sheet.cls,
-                        existingStudents = existingStudents,
-                        nextFreeRoll = nextFreeRoll,
-                        activeSub = activeSub,
-                        activeTerm = sheet.term,
-                        hasOtherTermTraitData = hasOtherTermTraitData,
-                        scope = sheet.scope,
-                        sheetKind = sheet.sheetKind,
-                        monthlyWorkingDays = sheet.monthlyWorkingDays,
-                        sharedWorkingDaysByTerm = sheet.sharedWorkingDaysByTerm,
-                        customColumnTitles = sheet.customColumnTitles,
-                        hasRollColumn = sheet.hasRollColumn,
-                        hasNameColumn = sheet.hasNameColumn,
-                        report = report,
-                        isExistingStudent = matchedExisting != null,
-                        existingName = matchedExisting?.name,
-                        isNewUnauthorized = isNewUnauthorized,
-                        numeralStyle = numeralStyle,
-                        onlyImportNewCells = onlyImportNewCells,
-                        newCellsCount = newCellsByRowId[row.id] ?: -1,
-                        editMode = editMode,
-                        onToggleSelected = { onToggleRowSelected(row.id) },
-                        onUpdateRoll = { onUpdateRowField(row.id, it, null, null, null) },
-                        onUpdateName = { onUpdateRowField(row.id, null, it, null, null) },
-                        onUpdateMark = { compKey, txt -> onUpdateRowField(row.id, null, null, compKey to txt, null) },
-                        onVerifyField = { field -> onUpdateRowField(row.id, null, null, null, field) },
-                        onRemoveRow = { onRemoveRow(row.id) }
-                    )
+                        ScannedStudentPreviewCard(
+                            row = row,
+                            cls = sheet.cls,
+                            existingStudents = existingStudents,
+                            nextFreeRoll = nextFreeRoll,
+                            activeSub = activeSub,
+                            activeTerm = sheet.term,
+                            hasOtherTermTraitData = hasOtherTermTraitData,
+                            scope = sheet.scope,
+                            sheetKind = sheet.sheetKind,
+                            monthlyWorkingDays = sheet.monthlyWorkingDays,
+                            sharedWorkingDaysByTerm = sheet.sharedWorkingDaysByTerm,
+                            customColumnTitles = sheet.customColumnTitles,
+                            hasRollColumn = sheet.hasRollColumn,
+                            hasNameColumn = sheet.hasNameColumn,
+                            report = report,
+                            isExistingStudent = matchedExisting != null,
+                            existingName = matchedExisting?.name,
+                            isNewUnauthorized = isNewUnauthorized,
+                            numeralStyle = numeralStyle,
+                            onlyImportNewCells = onlyImportNewCells,
+                            newCellsCount = newCellsByRowId[row.id] ?: -1,
+                            editMode = editMode,
+                            onRowEditingStart = { pinRowForEdit(row.id) },
+                            onToggleSelected = { onToggleRowSelected(row.id) },
+                            onUpdateRoll = {
+                                pinRowForEdit(row.id)
+                                onUpdateRowField(row.id, it, null, null, null)
+                            },
+                            onUpdateName = {
+                                pinRowForEdit(row.id)
+                                onUpdateRowField(row.id, null, it, null, null)
+                            },
+                            onUpdateMark = { compKey, txt ->
+                                pinRowForEdit(row.id)
+                                onUpdateRowField(row.id, null, null, compKey to txt, null)
+                            },
+                            onVerifyField = { field ->
+                                pinRowForEdit(row.id)
+                                onUpdateRowField(row.id, null, null, null, field)
+                            },
+                            onRemoveRow = { onRemoveRow(row.id) }
+                        )
+                    }
                 }
             }
 
@@ -3607,6 +3809,7 @@ private fun ScannedStudentPreviewCard(
     onlyImportNewCells: Boolean = false,
     newCellsCount: Int = -1,
     editMode: Boolean = false,
+    onRowEditingStart: () -> Unit = {},
     onToggleSelected: () -> Unit,
     onUpdateRoll: (String) -> Unit,
     onUpdateName: (String) -> Unit,
@@ -4092,7 +4295,12 @@ private fun ScannedStudentPreviewCard(
                 }
             }
         } else {
-        Column(Modifier.padding(7.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(
+            modifier = Modifier
+                .padding(7.dp)
+                .onFocusChanged { if (it.hasFocus) onRowEditingStart() },
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
             // Header row: Checkbox + Badge + Delete (only in editMode)
             Row(
                 Modifier.fillMaxWidth(),
@@ -4896,6 +5104,7 @@ private fun EditableCellField(
     centered: Boolean = true,
     readOnly: Boolean = false,
     enabled: Boolean = true,
+    onFocusGained: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val isSuspect = hardError != null || uncertainWarning != null || confidence == FieldConfidence.SUSPECT
@@ -4951,7 +5160,9 @@ private fun EditableCellField(
             ),
             cursorBrush = SolidColor(borderColor),
             interactionSource = interactionSource,
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier
+                .fillMaxWidth()
+                .onFocusChanged { if (it.isFocused) onFocusGained() }
         ) { innerTextField ->
             OutlinedTextFieldDefaults.DecorationBox(
                 value = value,

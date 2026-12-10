@@ -70,6 +70,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -85,6 +86,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -484,11 +486,15 @@ fun CompactFocusReviewBanner(
     onNext: () -> Unit,
     onExitFocus: () -> Unit,
     modifier: Modifier = Modifier,
-    testTagPrefix: String = "focus_review"
+    testTagPrefix: String = "focus_review",
+    statusTextOverride: String? = null,
+    isResolvedState: Boolean = false,
+    forceShowNavigation: Boolean = false
 ) {
+    val positiveState = totalIssues == 0 || isResolvedState
     Surface(
-        color = if (totalIssues > 0) RoseBg else EmeraldSoft,
-        border = BorderStroke(1.dp, if (totalIssues > 0) RoseDanger.copy(alpha = 0.45f) else EmeraldGrade.copy(alpha = 0.45f)),
+        color = if (!positiveState) RoseBg else EmeraldSoft,
+        border = BorderStroke(1.dp, if (!positiveState) RoseDanger.copy(alpha = 0.45f) else EmeraldGrade.copy(alpha = 0.45f)),
         shape = RoundedCornerShape(8.dp),
         modifier = modifier.fillMaxWidth()
     ) {
@@ -500,25 +506,25 @@ fun CompactFocusReviewBanner(
             horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             Icon(
-                imageVector = if (totalIssues > 0) Icons.Rounded.CenterFocusStrong else Icons.Rounded.CheckCircle,
+                imageVector = if (!positiveState) Icons.Rounded.CenterFocusStrong else Icons.Rounded.CheckCircle,
                 contentDescription = null,
-                tint = if (totalIssues > 0) RoseDanger else EmeraldGrade,
+                tint = if (!positiveState) RoseDanger else EmeraldGrade,
                 modifier = Modifier.size(15.dp)
             )
             Text(
-                text = if (totalIssues > 0) {
+                text = statusTextOverride ?: if (totalIssues > 0) {
                     "সমস্যা ${(bn((currentIndex + 1).toString()))}/${bn(totalIssues.toString())}"
                 } else {
                     "সব সমস্যা সমাধান হয়েছে!"
                 },
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
-                color = if (totalIssues > 0) RoseDanger else EmeraldGrade,
+                color = if (!positiveState) RoseDanger else EmeraldGrade,
                 modifier = Modifier.weight(1f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            if (totalIssues > 1) {
+            if (totalIssues > 1 || (forceShowNavigation && totalIssues >= 1)) {
                 Surface(
                     onClick = onPrev,
                     color = Color.White,
@@ -566,12 +572,16 @@ fun CompactEditModeButton(
     editMode: Boolean,
     onToggle: () -> Unit,
     modifier: Modifier = Modifier,
+    shadowElevation: Dp = 0.dp,
+    containerAlpha: Float = 1f,
     testTag: String = "review_edit_mode_btn"
 ) {
     Surface(
         onClick = onToggle,
-        color = if (editMode) TealPrimary else MaterialTheme.colorScheme.surface,
+        color = (if (editMode) TealPrimary else MaterialTheme.colorScheme.surface)
+            .copy(alpha = if (editMode) 1f else containerAlpha),
         shape = RoundedCornerShape(8.dp),
+        shadowElevation = shadowElevation,
         border = BorderStroke(1.2.dp, if (editMode) TealPrimary else TealPrimary.copy(alpha = 0.55f)),
         modifier = modifier.testTag(testTag)
     ) {
@@ -776,6 +786,7 @@ fun CompactTableCellInput(
     zoom: Float = 1f,
     centered: Boolean = true,
     placeholder: String = "",
+    onFocusGained: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val bg = when {
@@ -829,7 +840,9 @@ fun CompactTableCellInput(
                     keyboardType = if (isNumeric) KeyboardType.Decimal else KeyboardType.Text
                 ),
                 cursorBrush = SolidColor(border),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onFocusChanged { if (it.isFocused) onFocusGained() },
                 decorationBox = { inner ->
                     if (value.isEmpty() && placeholder.isNotEmpty()) {
                         Text(

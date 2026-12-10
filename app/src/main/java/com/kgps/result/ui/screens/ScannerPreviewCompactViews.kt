@@ -30,6 +30,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -130,7 +131,8 @@ internal fun ScannerCompactTableSection(
     onTableZoomChange: (Float) -> Unit = {},
     onToggleRowSelected: (String) -> Unit,
     onUpdateRowField: (rowId: String, rollText: String?, name: String?, markEntry: Pair<String, String>?, verifyField: String?) -> Unit,
-    onRemoveRow: (String) -> Unit
+    onRemoveRow: (String) -> Unit,
+    onRowEditStart: (rowId: String) -> Unit = {}
 ) {
     val hScroll = rememberScrollState()
     val fInt: (Int) -> String = { v -> BlankSheetCatalog.formatInt(v, numeralStyle) }
@@ -369,6 +371,7 @@ internal fun ScannerCompactTableSection(
             HorizontalDivider(color = TealPrimary.copy(alpha = 0.25f))
 
             rows.forEachIndexed { idx, row ->
+                key(row.id) {
                 val report = reportsByRowId[row.id] ?: RowValidationReport(emptyMap(), emptyMap())
                 val rollInt = fromBn(row.rollText.trim()).toIntOrNull()
                 val normName = Repo.normalizeStudentNameForDup(row.name)
@@ -482,7 +485,10 @@ internal fun ScannerCompactTableSection(
                                 val displayRoll = if (editMode) row.rollText else BlankSheetCatalog.formatDigits(row.rollText, numeralStyle)
                                 CompactTableCellInput(
                                     value = displayRoll,
-                                    onValueChange = { onUpdateRowField(row.id, it, null, null, null) },
+                                    onValueChange = {
+                                        onRowEditStart(row.id)
+                                        onUpdateRowField(row.id, it, null, null, null)
+                                    },
                                     isNumeric = true,
                                     isError = rErr,
                                     isWarning = rWarn,
@@ -491,6 +497,7 @@ internal fun ScannerCompactTableSection(
                                     enabled = editMode,
                                     zoom = tableZoom,
                                     placeholder = "রোল",
+                                    onFocusGained = { onRowEditStart(row.id) },
                                     modifier = Modifier.width(rollW)
                                 )
                             }
@@ -504,7 +511,12 @@ internal fun ScannerCompactTableSection(
                                 val nWarn = !useDbName && !nErr && (report.uncertainWarnings["name"] != null || nConf == FieldConfidence.SUSPECT)
                                 CompactTableCellInput(
                                     value = displayedName,
-                                    onValueChange = { if (!useDbName) onUpdateRowField(row.id, null, it, null, null) },
+                                    onValueChange = {
+                                        if (!useDbName) {
+                                            onRowEditStart(row.id)
+                                            onUpdateRowField(row.id, null, it, null, null)
+                                        }
+                                    },
                                     isNumeric = false,
                                     isError = nErr,
                                     isWarning = nWarn,
@@ -514,6 +526,7 @@ internal fun ScannerCompactTableSection(
                                     zoom = tableZoom,
                                     centered = false,
                                     placeholder = "নাম",
+                                    onFocusGained = { if (!useDbName) onRowEditStart(row.id) },
                                     modifier = Modifier.width(nameW)
                                 )
                             }
@@ -550,7 +563,10 @@ internal fun ScannerCompactTableSection(
                                     } else rawVal
                                     CompactTableCellInput(
                                         value = displayCellVal,
-                                        onValueChange = { v -> onUpdateRowField(row.id, null, null, updateKey to v, null) },
+                                        onValueChange = { v ->
+                                            onRowEditStart(row.id)
+                                            onUpdateRowField(row.id, null, null, updateKey to v, null)
+                                        },
                                         isNumeric = col.isNumeric,
                                         isError = fErr,
                                         isWarning = fWarn,
@@ -560,6 +576,7 @@ internal fun ScannerCompactTableSection(
                                         zoom = tableZoom,
                                         centered = col.isNumeric || col.isTraitField,
                                         placeholder = "—",
+                                        onFocusGained = { onRowEditStart(row.id) },
                                         modifier = Modifier.width((col.widthDp.value * tableZoom).coerceIn(28f, 200f).dp)
                                     )
                                 }
@@ -632,6 +649,7 @@ internal fun ScannerCompactTableSection(
                                         shape = RoundedCornerShape(6.dp),
                                         border = BorderStroke(1.dp, RoseDanger.copy(alpha = 0.45f)),
                                         modifier = Modifier.clickable {
+                                            onRowEditStart(row.id)
                                             report.uncertainWarnings.keys.forEach { k ->
                                                 onUpdateRowField(row.id, null, null, null, k)
                                             }
@@ -656,6 +674,7 @@ internal fun ScannerCompactTableSection(
 
                 if (idx < rows.lastIndex) {
                     HorizontalDivider(color = SlateOutline.copy(alpha = 0.65f))
+                }
                 }
             }
         }
