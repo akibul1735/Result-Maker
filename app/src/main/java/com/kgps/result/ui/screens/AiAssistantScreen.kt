@@ -107,7 +107,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -178,6 +180,7 @@ import com.kgps.result.ui.components.rememberReviewPhotoCompareState
 import com.kgps.result.ai.AiModelMode
 import com.kgps.result.ai.ClassSheetImportScope
 import com.kgps.result.ai.ClassSheetKind
+import com.kgps.result.ai.ConfirmedImageStore
 import com.kgps.result.ai.DiscoveredGeminiModel
 import com.kgps.result.ai.ExtractedClassSheet
 import com.kgps.result.ai.ExtractedMarksheet
@@ -462,6 +465,7 @@ fun AiAssistantScreen(
     }
 
     var pendingReviewGalleryUris by remember { mutableStateOf<List<Uri>>(emptyList()) }
+    val galleryPickerScope = rememberCoroutineScope()
     val galleryController = rememberGalleryPickerLauncher(
         maxMultiple = MultiPageScanQueue.MAX_QUEUED_PAGES,
         allowMultiple = true
@@ -469,9 +473,32 @@ fun AiAssistantScreen(
         if (uris.isNotEmpty()) {
             val remainingSlots = (MultiPageScanQueue.MAX_QUEUED_PAGES - state.queuedPages.size)
                 .coerceAtLeast(1)
-            pendingReviewGalleryUris = (pendingReviewGalleryUris + uris)
-                .distinct()
-                .take(remainingSlots)
+            val existingReview = pendingReviewGalleryUris
+            if (existingReview.isNotEmpty()) {
+                pendingReviewGalleryUris = (existingReview + uris)
+                    .distinct()
+                    .take(remainingSlots)
+            } else {
+                val limitedUris = uris.distinct().take(remainingSlots)
+                galleryPickerScope.launch {
+                    val hasDuplicateConfirmed = withContext(Dispatchers.IO) {
+                        val records = ConfirmedImageStore.getAllRecords(context)
+                        if (records.isEmpty()) {
+                            false
+                        } else {
+                            limitedUris.any { uri ->
+                                val hash = ConfirmedImageStore.computeUriHash(context, uri)
+                                hash != null && records.containsKey(hash)
+                            }
+                        }
+                    }
+                    if (hasDuplicateConfirmed) {
+                        pendingReviewGalleryUris = limitedUris
+                    } else {
+                        onPickMarksheetUris(limitedUris)
+                    }
+                }
+            }
         }
     }
 

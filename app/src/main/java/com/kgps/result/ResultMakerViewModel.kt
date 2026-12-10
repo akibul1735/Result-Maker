@@ -4542,7 +4542,6 @@ class ResultMakerViewModel(
                     Tuple4Compat(disp, rawPrev, origPrev, st)
                 }
 
-                val galleryCropIds = if (!fromDocumentScanner) addedPages.map { it.id } else emptyList()
                 _aiState.update { cur ->
                     val newQueue = cur.queuedPages + addedPages
                     cur.copy(
@@ -4551,7 +4550,7 @@ class ResultMakerViewModel(
                         loadingStepBn = null,
                         queuedPages = newQueue,
                         activePageId = targetFocusPage.id,
-                        pendingGalleryCropPageIds = if (galleryCropIds.isNotEmpty()) galleryCropIds else cur.pendingGalleryCropPageIds,
+                        pendingGalleryCropPageIds = emptyList(),
                         selectedImageBitmap = displayBmp,
                         cropSourceBitmap = masterPreview,
                         originalCropBitmap = origCropPrev,
