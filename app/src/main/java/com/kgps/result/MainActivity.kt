@@ -817,6 +817,7 @@ fun ResultMakerWorkspace(
     val singleTermFontConfig by vm.singleTermFontConfig.collectAsStateWithLifecycle()
     val bookletShowHeadmasterSignature by vm.bookletShowHeadmasterSignature.collectAsStateWithLifecycle()
     val bookletShowClassTeacherSignature by vm.bookletShowClassTeacherSignature.collectAsStateWithLifecycle()
+    val bulkSheetState by vm.bulkSheetState.collectAsStateWithLifecycle()
     val signatureVersion by vm.signatureVersion.collectAsStateWithLifecycle()
     val settingsFocusRequest by vm.settingsFocusRequest.collectAsStateWithLifecycle()
     val multiYearState by vm.multiYearState.collectAsStateWithLifecycle()
@@ -1480,6 +1481,12 @@ fun ResultMakerWorkspace(
                                     settings = settings,
                                     cls = cls,
                                     permissions = permissions,
+                                    sheetState = bulkSheetState,
+                                    onChangeMode = vm::setBulkSheetMode,
+                                    onChangeTerm = vm::setBulkSheetTerm,
+                                    onChangeSubKey = vm::setBulkSheetSubKey,
+                                    onChangeNavDir = vm::setBulkSheetNavDir,
+                                    onChangeUseBnDigits = vm::setBulkSheetUseBnDigits,
                                     onSelectClass = vm::selectClass,
                                     onUpsertStudent = vm::upsertStudent,
                                     onPatchStudentField = vm::patchStudentField,

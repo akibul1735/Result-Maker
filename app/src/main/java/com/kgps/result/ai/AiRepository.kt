@@ -17,6 +17,7 @@ import com.kgps.result.fmtEn
 import com.kgps.result.fmtExactEn
 import com.kgps.result.fromBn
 import com.kgps.result.hasFractionOrNonStandardDecimal
+import com.kgps.result.isAbsentToken
 import com.kgps.result.parseMarkNumberOrNull
 import com.kgps.result.subjectsFor
 import com.kgps.result.termNameBn
@@ -903,27 +904,35 @@ private fun normalizeCompCodeToken(up: String): String? = when (up) {
 internal fun parseExtractedMarksheetJson(json: JSONObject): ExtractedMarksheet {
     val sObj = json.optJSONObject("student") ?: JSONObject()
     val marksArr = json.optJSONArray("marks") ?: JSONArray()
+    val attObj = json.optJSONObject("attendanceAndTraits") ?: JSONObject()
+    val notesArr = json.optJSONArray("uncertainNotes") ?: JSONArray()
+    val notes = (0 until notesArr.length()).mapNotNull { i ->
+        notesArr.optString(i)?.takeIf { it.isNotBlank() }
+    }.toMutableList()
     val marks = (0 until marksArr.length()).mapNotNull { i ->
         val m = marksArr.optJSONObject(i) ?: return@mapNotNull null
         val k = m.optString("key").trim()
         if (k.isBlank()) return@mapNotNull null
         val rawLabel = m.optString("subjectLabel", "").trim()
+        val labelBn = friendlyMarksheetSubjectLabelBn(k, rawLabel)
         val rawVal = m.opt("value")
         val parsedVal = when (rawVal) {
             is Number -> rawVal.toDouble()
-            is String -> parseMarkNumberOrNull(rawVal) ?: 0.0
+            is String -> {
+                val trimmed = rawVal.trim()
+                val parsed = parseMarkNumberOrNull(trimmed)
+                if (parsed == null && trimmed.isNotEmpty() && !isAbsentToken(trimmed)) {
+                    notes.add("$labelBn: \"$trimmed\" মিশ্র ভগ্নাংশ বা দশমিক পার্স করা যায়নি — অনুগ্রহ করে চেক করুন")
+                }
+                parsed ?: 0.0
+            }
             else -> m.optDouble("value", 0.0)
         }
         ExtractedMarkItem(
             key = k,
             value = parsedVal,
-            subjectLabel = friendlyMarksheetSubjectLabelBn(k, rawLabel)
+            subjectLabel = labelBn
         )
-    }
-    val attObj = json.optJSONObject("attendanceAndTraits") ?: JSONObject()
-    val notesArr = json.optJSONArray("uncertainNotes") ?: JSONArray()
-    val notes = (0 until notesArr.length()).mapNotNull { i ->
-        notesArr.optString(i)?.takeIf { it.isNotBlank() }
     }
     return ExtractedMarksheet(
         summary = json.optString("summary", "ছবি থেকে তথ্য শনাক্ত হয়েছে।").ifBlank { "ছবি থেকে তথ্য শনাক্ত হয়েছে।" },
@@ -1288,51 +1297,6 @@ internal fun parseExtractedClassSheetJson(
             if (cleanVal.isNotEmpty()) traitsMap[normKey] = cleanVal
         }
 
-        fun normalizeScannedNumToken(raw: String): String {
-            val trimmed = raw.trim()
-            if (trimmed.isEmpty()) return ""
-            if (hasFractionOrNonStandardDecimal(trimmed)) {
-                parseMarkNumberOrNull(trimmed)?.let { return fmtExactEn(it) }
-            }
-            return fromBn(trimmed)
-        }
-
-        marksObj.keys().forEach { k ->
-            val v = marksObj.optCleanString(k)
-            if (v.isNotEmpty()) {
-                val salvagedTraitKey = if (looksLikeTraitsSheet) normalizeTraitJsonKey(k) else null
-                if (salvagedTraitKey != null) {
-                    putTraitValue(salvagedTraitKey, v)
-                } else {
-                    val normMark = normalizeMarkJsonKey(k)
-                    when {
-                        normMark == null -> Unit
-                        normMark == "CONT" -> if (promotedCont.isBlank()) promotedCont = normalizeScannedNumToken(v)
-                        normMark == "TOTAL" -> {
-                            val numStr = normalizeScannedNumToken(v)
-                            if (promotedGrand.isBlank()) promotedGrand = numStr
-                            if (looksLikeMonthlyHint) {
-                                marksMap[BlankSheetCatalog.MONTHLY_TOTAL_ID] = numStr
-                            } else if (isArtSub) {
-                                marksMap["TOTAL"] = numStr
-                            }
-                        }
-                        normMark.startsWith("CUS_") -> marksMap[normMark] = v.trim()
-                        else -> marksMap[normMark] = normalizeScannedNumToken(v)
-                    }
-                }
-            }
-        }
-        val traitsObj = obj.optJSONObject("traits") ?: JSONObject()
-        traitsObj.keys().forEach { k ->
-            val v = traitsObj.optCleanString(k)
-            if (v.isNotEmpty()) {
-                val normKey = normalizeTraitJsonKey(k) ?: k.trim().uppercase()
-                putTraitValue(normKey, v)
-            }
-        }
-        val remarkStr = obj.optCleanString("remark")
-
         val uncObj = obj.optJSONObject("uncertainFields") ?: JSONObject()
         val aiIssues = mutableMapOf<String, String>()
         uncObj.keys().forEach { k ->
@@ -1348,14 +1312,70 @@ internal fun parseExtractedClassSheetJson(
                 aiIssues[normKey] = reason
             }
         }
+
+        fun normalizeScannedNumToken(raw: String, issueKey: String? = null): String {
+            val trimmed = raw.trim()
+            if (trimmed.isEmpty()) return ""
+            if (isAbsentToken(trimmed)) return fromBn(trimmed)
+            val parsed = parseMarkNumberOrNull(trimmed)
+            if (parsed != null) {
+                return if (hasFractionOrNonStandardDecimal(trimmed)) fmtExactEn(parsed) else fromBn(trimmed)
+            }
+            if (issueKey != null && !aiIssues.containsKey(issueKey)) {
+                val isFractionOrDecimal = hasFractionOrNonStandardDecimal(trimmed) || trimmed.contains('.')
+                aiIssues[issueKey] = if (isFractionOrDecimal) {
+                    "মিশ্র ভগ্নাংশ বা দশমিক \"$trimmed\" পার্স করা যায়নি — অনুগ্রহ করে চেক করুন"
+                } else {
+                    "\"$trimmed\" সঠিক সংখ্যা নয় — অনুগ্রহ করে চেক করুন"
+                }
+            }
+            return fromBn(trimmed)
+        }
+
+        marksObj.keys().forEach { k ->
+            val v = marksObj.optCleanString(k)
+            if (v.isNotEmpty()) {
+                val salvagedTraitKey = if (looksLikeTraitsSheet) normalizeTraitJsonKey(k) else null
+                if (salvagedTraitKey != null) {
+                    putTraitValue(salvagedTraitKey, v)
+                } else {
+                    val normMark = normalizeMarkJsonKey(k)
+                    when {
+                        normMark == null -> Unit
+                        normMark == "CONT" -> if (promotedCont.isBlank()) promotedCont = normalizeScannedNumToken(v, "CONT")
+                        normMark == "TOTAL" -> {
+                            val numStr = normalizeScannedNumToken(v, if (isArtSub) "TOTAL" else "GRAND")
+                            if (promotedGrand.isBlank()) promotedGrand = numStr
+                            if (looksLikeMonthlyHint) {
+                                marksMap[BlankSheetCatalog.MONTHLY_TOTAL_ID] = numStr
+                            } else if (isArtSub) {
+                                marksMap["TOTAL"] = numStr
+                            }
+                        }
+                        normMark.startsWith("CUS_") -> marksMap[normMark] = v.trim()
+                        else -> marksMap[normMark] = normalizeScannedNumToken(v, normMark)
+                    }
+                }
+            }
+        }
+        val traitsObj = obj.optJSONObject("traits") ?: JSONObject()
+        traitsObj.keys().forEach { k ->
+            val v = traitsObj.optCleanString(k)
+            if (v.isNotEmpty()) {
+                val normKey = normalizeTraitJsonKey(k) ?: k.trim().uppercase()
+                putTraitValue(normKey, v)
+            }
+        }
+        val remarkStr = obj.optCleanString("remark")
+
         val sheetCont = obj.optCleanString("sheetContinuousTotal")
             .ifBlank { promotedCont }
             .takeIf { it.isNotEmpty() }
-            ?.let { normalizeScannedNumToken(it) }
+            ?.let { normalizeScannedNumToken(it, "CONT") }
         val sheetGrand = obj.optCleanString("sheetGrandTotal")
             .ifBlank { promotedGrand }
             .takeIf { it.isNotEmpty() }
-            ?.let { normalizeScannedNumToken(it) }
+            ?.let { normalizeScannedNumToken(it, "GRAND") }
 
         ScannedStudentRow(
             id = UUID.randomUUID().toString(),
@@ -1882,8 +1902,8 @@ class DirectGeminiAiRepository(
             বাংলাদেশ প্রাথমিক নম্বরপত্র OCR। শুধু JSON দিন।
             নোট: ${cleanNote.ifBlank { "নেই" }}
             বিষয়: BAN, ENG, MATH, SOC(১-২), SCI(৩-৫), BGW, REL, ART, PE। অংশ: TB, ACT, LANG, CT, WR, CONT, TOTAL। কী: "<SUB>_<TERM>_<COMP>"।
-            নম্বর নিয়ম: ১ম-২য় শ্রেণিতে SOC, REL, ART, PE এবং ৩য়-৫ম শ্রেণিতে ART, PE বিষয়ে সামষ্টিক (WR) নেই (শুধু ধারাবাহিক ৫০)। মিশ্র ভগ্নাংশ (`45 1/2`, `47½`, `৪৫ ১/২`) ও উপরের/মাঝের বিন্দু (`49·5`) দশমিকে (`45.5`, `47.5`, `49.5`) লিখুন এবং ২ ঘর পর্যন্ত দশমিক (`39.16`) পূর্ণাঙ্গ রাখুন।
-            অস্পষ্ট থাকলে (বা দশমিক বিন্দু সন্দেহজনক হলে) uncertainNotes-এ বাংলায় লিখুন।
+            নম্বর নিয়ম: ১ম-২য় শ্রেণিতে SOC, REL, ART, PE এবং ৩য়-৫ম শ্রেণিতে ART, PE বিষয়ে সামষ্টিক (WR) নেই (শুধু ধারাবাহিক ৫০)। মিশ্র ভগ্নাংশ (`45 1/2`, `47½`, `৪৫ ১/২`) ও উপরের/মাঝের বিন্দু (`49·5`) স্পষ্ট থাকলে দশমিকে (`45.5`, `47.5`, `49.5`) লিখুন এবং ২ ঘর পর্যন্ত দশমিক (`39.16`) পূর্ণাঙ্গ রাখুন।
+            কোনো মিশ্র ভগ্নাংশ, দশমিক বিন্দু (`3.1` বনাম `31`) বা অঙ্ক অস্পষ্ট/সন্দেহজনক হয়ে পড়তে অসুবিধা হলে অবশ্যই uncertainNotes-এ বাংলায় চেক করার কথা লিখুন; স্পষ্ট থাকলে কিছু লেখার দরকার নেই।
             "subjectLabel"-এ অবশ্যই স্পষ্ট পূর্ণ বাংলা নাম দিন (যেমন: "বাংলা (১ম প্রান্তিক) - ধারাবাহিক মোট", "গণিত (১ম প্রান্তিক) - পাঠ্যপুস্তক"); কখনো "Ban Cont 1" বা ইংরেজি সংক্ষিপ্ত কোড দেবেন না।
             {"summary":"","term":1,"student":{"name":"","cls":3,"roll":1,"guardian":"","religion":"ইসলাম"},"marks":[{"key":"MATH_1_TB","value":9.0,"subjectLabel":"গণিত (১ম প্রান্তিক) - পাঠ্যপুস্তক"}],"attendanceAndTraits":{"days":"","present":"","act":"","disc":"","cond":"","remark":""},"uncertainNotes":[]}
         """.trimIndent()
@@ -2025,7 +2045,7 @@ class DirectGeminiAiRepository(
             appendLine("3. `A`/`অনু` থাকলে \"0\" ও `rawNotes`-এ \"অনুপস্থিত (A)\"; ফাঁকা ঘর \"\"। গ্রেড/জিপি/স্বাক্ষর কলাম বাদ দিন।")
             appendLine(scopeRule)
             appendLine("5. টেবিলে মুদ্রিত প্রতিটি শিক্ষার্থীর সারি (থাকলে `roll` ও `name`) অবশ্যই `rows`-এ রাখুন, এমনকি তাদের মান ফাঁকা থাকলেও (`marks:{}`)। যে ঘরগুলোতে কোনো মান নেই, সেগুলোর ফাঁকা কী (`\"\"`) বাদ দিয়ে JSON সংক্ষিপ্ত রাখুন। `refCode`-এ ফুটারে `REF:...` পেলে সেটি দিন, নাহলে \"${resolvedQr?.refCode.orEmpty()}\"।")
-            appendLine("6. ছবিতে কোনো লেখা/সংখ্যা বা দশমিক বিন্দু (`3.1` বনাম `31`) অস্পষ্ট হলে `uncertainFields`-এ কারণ দিন। `metaFound`-এ শ্রেণি/প্রান্তিক/বিষয় পেলে true দিন।")
+            appendLine("6. ছবিতে কোনো লেখা/সংখ্যা, মিশ্র ভগ্নাংশ বা দশমিক বিন্দু (`3.1` বনাম `31`) অস্পষ্ট হয়ে পড়তে/রূপান্তর করতে অসুবিধা হলে `uncertainFields`-এ \"মিশ্র ভগ্নাংশ বা দশমিক অস্পষ্ট — চেক করুন\" লিখুন (স্পষ্ট থাকলে নয়)। `metaFound`-এ শ্রেণি/প্রান্তিক/বিষয় পেলে true দিন।")
             append("JSON: $dynamicSchemaJson")
         }
 
@@ -2114,7 +2134,7 @@ class DirectGeminiAiRepository(
             appendLine("ঐচ্ছিক ইঙ্গিত: শ্রেণি=${clsHint ?: "ছবি_থেকে_শনাক্ত(1-20)"}, প্রান্তিক=${termHint ?: "ছবি_থেকে_শনাক্ত(1-3)"}, বিষয়=${subKeyHint ?: "ছবি_থেকে_শনাক্ত(BAN/ENG/MATH/SOC/SCI/BGW/REL/PE/ART)"}, শিট=${sheetKindHint?.name ?: "অটো"}, নোট=${cleanNote.ifBlank { "নেই" }}")
             appendLine("বিষয় কাঠামো: $subsInfo")
             appendLine("নিয়ম:")
-            appendLine("1. সব সংখ্যা ইংরেজি অঙ্কে (০৭->\"7\"); মিশ্র ভগ্নাংশ (`45 1/2`, `47½`) -> `\"45.5\"`, মাঝের বিন্দু (`49·5`) -> `\"49.5\"` লিখুন এবং ২ ঘর দশমিক (`\"39.16\"`) হুবহু রাখুন; দশমিক/ভগ্নাংশ অস্পষ্ট হলে `uncertainFields`-এ দিন। ফুটারে `REF:...` পেলে `refCode`-এ দিন।")
+            appendLine("1. সব সংখ্যা ইংরেজি অঙ্কে (০৭->\"7\"); মিশ্র ভগ্নাংশ (`45 1/2`, `47½`) স্পষ্ট হলে -> `\"45.5\"`, মাঝের বিন্দু (`49·5`) -> `\"49.5\"` লিখুন এবং ২ ঘর দশমিক (`\"39.16\"`) হুবহু রাখুন; কোনো মিশ্র ভগ্নাংশ বা দশমিক পড়তে/রূপান্তর করতে অসুবিধা হলে `uncertainFields`-এ চেক করার জন্য লিখুন (স্পষ্ট হলে নয়)। ফুটারে `REF:...` পেলে `refCode`-এ দিন।")
             appendLine("2. `CLASS_SHEET` হলে `sheetKind`:")
             appendLine("   - \"SINGLE_TERM_MARKS\": ১ প্রান্তিক নম্বর (রোল, নাম, `TB,ACT,LANG,CT,CONT,WR,TOTAL`)।")
             appendLine("   - \"THREE_TERM_MARKS\": ৩ প্রান্তিক নম্বর (`T1_CONT,T1_WR,T1_TOTAL .. T3_TOTAL`)।")

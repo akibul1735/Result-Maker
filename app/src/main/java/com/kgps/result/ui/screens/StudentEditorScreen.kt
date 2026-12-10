@@ -1256,7 +1256,12 @@ private fun MarkField(
         label = { Text(label, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         isError = err,
         singleLine = true,
-        supportingText = if (err) ({ Text("সর্বোচ্চ ${bn(fmtExactEn(max))}") }) else null,
+        supportingText = if (err) ({
+            Text(
+                if (v == null) "মিশ্র ভগ্নাংশ বা দশমিক সঠিক নয় — চেক করুন"
+                else "সর্বোচ্চ ${bn(fmtExactEn(max))}"
+            )
+        }) else null,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
         modifier = Modifier
             .fillMaxWidth()

@@ -191,4 +191,114 @@ class MarkPrecisionAndFractionTest {
         assertEquals(49.5, merged.candidate.m[mk("BAN", 2, "CONT")]!!, 0.0001)
         assertEquals(50.0, merged.candidate.m[mk("BAN", 2, "WR")]!!, 0.0001)
     }
+
+    @Test
+    fun verifyRow_staysSilentOnValidMixedFractionsAndAlertsOnInvalidFractionsOrDecimals() {
+        val validRow = ScannedStudentRow(
+            rollText = "1",
+            name = "মোসাঃ মাহামুদা",
+            marksText = mapOf(
+                "T1_CONT" to "45 1/2",
+                "T1_WR" to "48",
+                "T2_CONT" to "49·5",
+                "T2_WR" to "50"
+            )
+        )
+        val validReconciled = ScanConstraintSolver.reconcileInterdependencies(
+            row = validRow,
+            cls = 2,
+            subKey = "BAN",
+            scope = ClassSheetImportScope.BOTH,
+            sheetKind = ClassSheetKind.THREE_TERM_MARKS
+        )
+        val validReport = ScanConstraintSolver.validateRow(
+            row = validReconciled,
+            cls = 2,
+            subKey = "BAN",
+            duplicateRolls = emptySet(),
+            scope = ClassSheetImportScope.BOTH,
+            sheetKind = ClassSheetKind.THREE_TERM_MARKS
+        )
+        assertTrue(validReport.hardErrors.isEmpty())
+        assertTrue(validReport.uncertainWarnings.isEmpty())
+        assertTrue(!validReport.hasAnyIssue)
+
+        val badRow = ScannedStudentRow(
+            rollText = "2",
+            name = "তাসকিয়া",
+            marksText = mapOf(
+                "T1_CONT" to "45 1/",
+                "T1_WR" to "49..5",
+                "T1_TOTAL" to "94.5"
+            )
+        )
+        val badReport = ScanConstraintSolver.validateRow(
+            row = badRow,
+            cls = 2,
+            subKey = "BAN",
+            duplicateRolls = emptySet(),
+            scope = ClassSheetImportScope.BOTH,
+            sheetKind = ClassSheetKind.THREE_TERM_MARKS
+        )
+        assertTrue(badReport.hardErrors["T1_CONT"]?.contains("চেক করুন") == true)
+        assertTrue(badReport.hardErrors["T1_WR"]?.contains("চেক করুন") == true)
+    }
+
+    @Test
+    fun finalViewRanking_computesAverageTotalGradeRankAndStatusAcrossThreeTerms() {
+        val rules = ResultEvaluationRules(markDecimalPrecision = MarkDecimalPrecision.ONE_DECIMAL)
+        val s1 = Student(
+            id = "s1",
+            cls = 2,
+            roll = 1,
+            name = "মাহামুদা",
+            m = mapOf(
+                mk("BAN", 1, "CONT") to 48.0, mk("BAN", 1, "WR") to 45.5,
+                mk("BAN", 2, "CONT") to 49.5, mk("BAN", 2, "WR") to 50.0,
+                mk("BAN", 3, "CONT") to 48.0, mk("BAN", 3, "WR") to 50.0,
+                mk("ENG", 1, "CONT") to 45.0, mk("ENG", 1, "WR") to 45.0,
+                mk("ENG", 2, "CONT") to 46.0, mk("ENG", 2, "WR") to 46.0,
+                mk("ENG", 3, "CONT") to 47.0, mk("ENG", 3, "WR") to 47.0,
+                mk("MATH", 1, "CONT") to 48.0, mk("MATH", 1, "WR") to 48.0,
+                mk("MATH", 2, "CONT") to 48.0, mk("MATH", 2, "WR") to 48.0,
+                mk("MATH", 3, "CONT") to 48.0, mk("MATH", 3, "WR") to 48.0,
+                mk("SOC", 1, "CONT") to 45.0, mk("SOC", 2, "CONT") to 46.0, mk("SOC", 3, "CONT") to 47.0,
+                mk("REL", 1, "CONT") to 46.0, mk("REL", 2, "CONT") to 47.0, mk("REL", 3, "CONT") to 48.0,
+                mk("PE", 1, "CONT") to 45.0, mk("PE", 2, "CONT") to 46.0, mk("PE", 3, "CONT") to 47.0,
+                mk("ART", 1, "CONT") to 48.0, mk("ART", 2, "CONT") to 48.0, mk("ART", 3, "CONT") to 49.0
+            ),
+            x = mapOf("DAYS_1" to "60", "PRES_1" to "57")
+        )
+        val s2 = Student(
+            id = "s2",
+            cls = 2,
+            roll = 2,
+            name = "বুরহান",
+            m = mapOf(
+                mk("BAN", 1, "CONT") to 28.0, mk("BAN", 1, "WR") to 17.0,
+                mk("BAN", 2, "CONT") to 26.0, mk("BAN", 2, "WR") to 14.0,
+                mk("BAN", 3, "CONT") to 15.0, mk("BAN", 3, "WR") to 0.0,
+                mk("ENG", 1, "CONT") to 35.0, mk("ENG", 1, "WR") to 30.0,
+                mk("ENG", 2, "CONT") to 35.0, mk("ENG", 2, "WR") to 30.0,
+                mk("ENG", 3, "CONT") to 35.0, mk("ENG", 3, "WR") to 30.0,
+                mk("MATH", 1, "CONT") to 30.0, mk("MATH", 1, "WR") to 30.0,
+                mk("MATH", 2, "CONT") to 30.0, mk("MATH", 2, "WR") to 30.0,
+                mk("MATH", 3, "CONT") to 30.0, mk("MATH", 3, "WR") to 30.0
+            )
+        )
+        val rankMap = ResultRulesEngine.rankMapForClass(listOf(s1, s2), rules)
+        val r1 = rankMap["s1"]!!
+        val r2 = rankMap["s2"]!!
+
+        assertEquals(1, r1.rank)
+        assertTrue(r1.eval.isPromoted)
+        assertEquals("A", r1.eval.grade)
+        assertEquals("অতি উত্তম", gradeLabelBn(r1.eval.grade))
+        assertEquals(95.0, r1.eval.attendancePct!!, 0.01)
+
+        assertEquals(2, r2.rank)
+        assertTrue(!r2.eval.allSubjectsPassed)
+        assertTrue("BAN" in r2.eval.failedSubjectKeys)
+    }
 }
+

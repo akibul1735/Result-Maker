@@ -208,6 +208,14 @@ data class StartupDriveRestorePromptState(
     val error: String? = null
 )
 
+data class BulkSheetUiState(
+    val mode: String = "subject",
+    val term: Int = 1,
+    val subKey: String = "",
+    val navDir: String = "down",
+    val useBnDigits: Boolean = true
+)
+
 @OptIn(ExperimentalCoroutinesApi::class, kotlinx.coroutines.FlowPreview::class)
 class ResultMakerViewModel(
     private val appContext: Context,
@@ -718,6 +726,17 @@ class ResultMakerViewModel(
         reportPrefs.getBoolean("booklet_show_ct_sig", false)
     )
     val bookletShowClassTeacherSignature: StateFlow<Boolean> = _bookletShowClassTeacherSignature.asStateFlow()
+
+    private val _bulkSheetState = MutableStateFlow(
+        BulkSheetUiState(
+            mode = reportPrefs.getString("bulk_sheet_mode", "subject").orEmpty().ifBlank { "subject" },
+            term = reportPrefs.getInt("bulk_sheet_term", 1).coerceIn(1, 3),
+            subKey = reportPrefs.getString("bulk_sheet_sub_key", "").orEmpty(),
+            navDir = if (reportPrefs.getString("bulk_sheet_nav_dir", "down") == "right") "right" else "down",
+            useBnDigits = reportPrefs.getBoolean("bulk_sheet_bn_digits", true)
+        )
+    )
+    val bulkSheetState: StateFlow<BulkSheetUiState> = _bulkSheetState.asStateFlow()
 
     private val _snackbarMessage = MutableStateFlow<String?>(null)
     val snackbarMessage: StateFlow<String?> = _snackbarMessage.asStateFlow()
@@ -2037,6 +2056,35 @@ class ResultMakerViewModel(
         _bookletShowClassTeacherSignature.value = enabled
         reportPrefs.edit().putBoolean("booklet_show_ct_sig", enabled).apply()
         LocalDataChangeBus.emitAreaChanged(LocalDataArea.REPORT_PREFS)
+    }
+
+    fun setBulkSheetMode(mode: String) {
+        val clean = mode.trim().ifBlank { "subject" }
+        _bulkSheetState.value = _bulkSheetState.value.copy(mode = clean)
+        reportPrefs.edit().putString("bulk_sheet_mode", clean).apply()
+    }
+
+    fun setBulkSheetTerm(term: Int) {
+        val safe = term.coerceIn(1, 3)
+        _bulkSheetState.value = _bulkSheetState.value.copy(term = safe)
+        reportPrefs.edit().putInt("bulk_sheet_term", safe).apply()
+    }
+
+    fun setBulkSheetSubKey(subKey: String) {
+        val clean = subKey.trim()
+        _bulkSheetState.value = _bulkSheetState.value.copy(subKey = clean)
+        reportPrefs.edit().putString("bulk_sheet_sub_key", clean).apply()
+    }
+
+    fun setBulkSheetNavDir(navDir: String) {
+        val clean = if (navDir == "right") "right" else "down"
+        _bulkSheetState.value = _bulkSheetState.value.copy(navDir = clean)
+        reportPrefs.edit().putString("bulk_sheet_nav_dir", clean).apply()
+    }
+
+    fun setBulkSheetUseBnDigits(useBn: Boolean) {
+        _bulkSheetState.value = _bulkSheetState.value.copy(useBnDigits = useBn)
+        reportPrefs.edit().putBoolean("bulk_sheet_bn_digits", useBn).apply()
     }
 
     fun openCsvImport(initialText: String = "") {

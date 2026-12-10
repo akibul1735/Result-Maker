@@ -33,6 +33,15 @@ object ScanConstraintSolver {
         return num.coerceIn(0.0, maxVal.toDouble())
     }
 
+    private fun invalidNumberMessage(raw: String): String {
+        val clean = raw.trim()
+        return if (hasFractionOrNonStandardDecimal(clean) || clean.contains('.')) {
+            "মিশ্র ভগ্নাংশ বা দশমিক \"$clean\" পার্স করা যায়নি — অনুগ্রহ করে চেক করুন"
+        } else {
+            "\"$clean\" সঠিক সংখ্যা নয় — অনুগ্রহ করে চেক করুন"
+        }
+    }
+
     private fun normalizeMarkTextToken(raw: String): String {
         val trimmed = raw.trim()
         if (trimmed.isEmpty()) return ""
@@ -583,7 +592,7 @@ object ScanConstraintSolver {
             val num = parseMarkNumberOrNull(raw)
             if (num == null) {
                 if (cKey != "WR") hasAllComps = false
-                hard[cKey] = "\"$raw\" সঠিক সংখ্যা নয়"
+                hard[cKey] = invalidNumberMessage(raw)
             } else if (num < 0.0 || num > maxVal.toDouble()) {
                 if (cKey != "WR") hasAllComps = false
                 hard[cKey] = "সর্বোচ্চ ${bn(maxVal.toString())}-এর মধ্যে হতে হবে"
@@ -602,7 +611,7 @@ object ScanConstraintSolver {
                 hard["CONT"] = "সর্বোচ্চ ${bn(maxCont.toString())}-এর মধ্যে হতে হবে"
             }
         } ?: run {
-            hard["CONT"] = "\"$rawCont\" সঠিক সংখ্যা নয়"
+            hard["CONT"] = invalidNumberMessage(rawCont)
             null
         }
         if (expectCont && !isArt && !isGrandTotalOnlyMode && rawCont.isEmpty() && "CONT" !in row.resolvedFields && "CONT" !in warn) {
@@ -615,7 +624,7 @@ object ScanConstraintSolver {
                 hard["GRAND"] = "সর্বোচ্চ ${bn(maxGrand.toString())}-এর মধ্যে হতে হবে"
             }
         } ?: run {
-            hard["GRAND"] = "\"$rawGrand\" সঠিক সংখ্যা নয়"
+            hard["GRAND"] = invalidNumberMessage(rawGrand)
             null
         }
         if (expectGrand && rawGrand.isEmpty() && "GRAND" !in row.resolvedFields && "GRAND" !in warn) {
@@ -846,7 +855,7 @@ object ScanConstraintSolver {
                 val num = parseMarkNumberOrNull(raw)
                 return when {
                     num == null -> {
-                        hard[k] = "\"$raw\" সঠিক সংখ্যা নয়"
+                        hard[k] = invalidNumberMessage(raw)
                         null
                     }
                     num < 0.0 || num > maxVal.toDouble() -> {
