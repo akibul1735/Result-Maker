@@ -99,6 +99,7 @@ fun DashboardAnalyticsCard(
     onPreviewStudent: (Student) -> Unit,
     onOpenBatchSheet: (Int) -> Unit,
     onOpenTieDetails: () -> Unit,
+    onOpenGradeDetails: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     Card(
@@ -134,7 +135,8 @@ fun DashboardAnalyticsCard(
                         showSubjectRestrictionNote = showSubjectRestrictionNote,
                         onOpenStudent = onOpenStudent,
                         onPreviewStudent = onPreviewStudent,
-                        onOpenTieDetails = onOpenTieDetails
+                        onOpenTieDetails = onOpenTieDetails,
+                        onOpenGradeDetails = onOpenGradeDetails
                     )
 
                     DashboardAnalyticsTab.PROGRESS -> ProgressTabBody(
@@ -183,7 +185,7 @@ private fun AnalyticsTabBar(
 
                 Surface(
                     onClick = { onSelectTab(tab) },
-                    color = if (selected) Color.White else Color.Transparent,
+                    color = if (selected) MaterialTheme.colorScheme.surface else Color.Transparent,
                     shadowElevation = if (selected) 1.dp else 0.dp,
                     shape = RoundedCornerShape(9.dp),
                     modifier = Modifier
@@ -246,7 +248,8 @@ private fun MeritTabBody(
     showSubjectRestrictionNote: Boolean,
     onOpenStudent: (Student) -> Unit,
     onPreviewStudent: (Student) -> Unit,
-    onOpenTieDetails: () -> Unit
+    onOpenTieDetails: () -> Unit,
+    onOpenGradeDetails: (String) -> Unit
 ) {
     var showAllMerit by remember { mutableStateOf(false) }
 
@@ -333,10 +336,38 @@ private fun MeritTabBody(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
-                GradeStatPill("A", "অতি উত্তম", summary.gradeCounts["A"] ?: 0, EmeraldGrade, Modifier.weight(1f))
-                GradeStatPill("B", "উত্তম", summary.gradeCounts["B"] ?: 0, TealPrimary, Modifier.weight(1f))
-                GradeStatPill("C", "সন্তোষজনক", summary.gradeCounts["C"] ?: 0, AmberNotice, Modifier.weight(1f))
-                GradeStatPill("D", "সহায়তা", summary.gradeCounts["D"] ?: 0, RoseDanger, Modifier.weight(1f))
+                GradeStatPill(
+                    gradeLetter = "A",
+                    caption = "অতি উত্তম",
+                    count = summary.gradeCounts["A"] ?: 0,
+                    color = EmeraldGrade,
+                    onClick = { onOpenGradeDetails("A") },
+                    modifier = Modifier.weight(1f)
+                )
+                GradeStatPill(
+                    gradeLetter = "B",
+                    caption = "উত্তম",
+                    count = summary.gradeCounts["B"] ?: 0,
+                    color = TealPrimary,
+                    onClick = { onOpenGradeDetails("B") },
+                    modifier = Modifier.weight(1f)
+                )
+                GradeStatPill(
+                    gradeLetter = "C",
+                    caption = "সন্তোষজনক",
+                    count = summary.gradeCounts["C"] ?: 0,
+                    color = AmberNotice,
+                    onClick = { onOpenGradeDetails("C") },
+                    modifier = Modifier.weight(1f)
+                )
+                GradeStatPill(
+                    gradeLetter = "D",
+                    caption = "সহায়তা",
+                    count = summary.gradeCounts["D"] ?: 0,
+                    color = RoseDanger,
+                    onClick = { onOpenGradeDetails("D") },
+                    modifier = Modifier.weight(1f)
+                )
             }
 
             HorizontalDivider(color = SlateOutline.copy(alpha = 0.65f))
@@ -491,17 +522,22 @@ private fun GradeStatPill(
     caption: String,
     count: Int,
     color: Color,
+    onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Surface(
-        color = color.copy(alpha = 0.08f),
+        onClick = onClick,
+        color = color.copy(alpha = 0.09f),
+        border = BorderStroke(1.dp, color.copy(alpha = 0.28f)),
         shape = RoundedCornerShape(10.dp),
         modifier = modifier
+            .defaultMinSize(minHeight = 48.dp)
+            .testTag("dash_grade_pill_$gradeLetter")
     ) {
         Column(
             modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(1.dp)
+            verticalArrangement = Arrangement.Center
         ) {
             Text(
                 "$gradeLetter · ${bn(count.toString())}",

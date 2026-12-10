@@ -34,10 +34,13 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.AccountBalance
+import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.Badge
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.DateRange
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.DocumentScanner
 import androidx.compose.material.icons.rounded.EditNote
@@ -57,6 +60,8 @@ import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -169,11 +174,16 @@ fun DashboardScreen(
     var showBatchDialog by remember { mutableStateOf(false) }
     var showImportChooserDialog by remember { mutableStateOf(false) }
     var showTieDialog by remember { mutableStateOf(false) }
+    var selectedGradeForDialog by remember { mutableStateOf<String?>(null) }
     val sessionToolUsageStats = remember(context) { DashboardToolUsageStore.getSessionSnapshotStats(context) }
 
     val allowedStudentCount = remember(students, visibleClasses) {
         val allowed = visibleClasses.toSet()
         students.count { it.cls in allowed }
+    }
+    val studentCountsByClass = remember(students, visibleClasses) {
+        val allowed = visibleClasses.toSet()
+        students.filter { it.cls in allowed }.groupingBy { it.cls }.eachCount()
     }
 
     val summaryState = produceState<DashboardSummary?>(
@@ -423,7 +433,7 @@ fun DashboardScreen(
                     modifier = Modifier
                         .weight(0.45f)
                         .verticalScroll(rememberScrollState())
-                        .padding(bottom = 18.dp),
+                        .padding(bottom = 78.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     if (isAdmin && pendingRequestCount > 0) {
@@ -437,14 +447,6 @@ fun DashboardScreen(
                         avgAttendancePct = summary.avgAttendancePct,
                         isRestricted = isRestricted,
                         permissionsSummary = permissions.summaryBn()
-                    )
-                    ScopeFilterCard(
-                        settings = settings,
-                        visibleClasses = visibleClasses,
-                        classFilter = classFilter,
-                        termFilter = termFilter,
-                        onSelectClass = { classFilter = it },
-                        onSelectTerm = { termFilter = it }
                     )
                     QuickActionsCard(
                         primaryTools = primaryTools,
@@ -460,7 +462,7 @@ fun DashboardScreen(
                     modifier = Modifier
                         .weight(0.55f)
                         .verticalScroll(rememberScrollState())
-                        .padding(bottom = 18.dp)
+                        .padding(bottom = 78.dp)
                 ) {
                     DashboardAnalyticsCard(
                         summary = summary,
@@ -475,7 +477,8 @@ fun DashboardScreen(
                         onOpenStudent = onOpenStudent,
                         onPreviewStudent = onPreviewStudent,
                         onOpenBatchSheet = onOpenSheetInClass,
-                        onOpenTieDetails = { showTieDialog = true }
+                        onOpenTieDetails = { showTieDialog = true },
+                        onOpenGradeDetails = { selectedGradeForDialog = it }
                     )
                 }
             }
@@ -485,7 +488,12 @@ fun DashboardScreen(
                     .widthIn(max = 680.dp)
                     .fillMaxSize(),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
-                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 20.dp)
+                contentPadding = PaddingValues(
+                    start = 12.dp,
+                    end = 12.dp,
+                    top = 8.dp,
+                    bottom = if (visibleClasses.isNotEmpty()) 82.dp else 20.dp
+                )
             ) {
                 if (isAdmin && pendingRequestCount > 0) {
                     item(key = "admin_requests") {
@@ -510,17 +518,6 @@ fun DashboardScreen(
                         NoClassAccessCard()
                     }
                     return@LazyColumn
-                }
-
-                item(key = "analytics_filters") {
-                    ScopeFilterCard(
-                        settings = settings,
-                        visibleClasses = visibleClasses,
-                        classFilter = classFilter,
-                        termFilter = termFilter,
-                        onSelectClass = { classFilter = it },
-                        onSelectTerm = { termFilter = it }
-                    )
                 }
 
                 item(key = "quick_tools") {
@@ -548,10 +545,27 @@ fun DashboardScreen(
                         onOpenStudent = onOpenStudent,
                         onPreviewStudent = onPreviewStudent,
                         onOpenBatchSheet = onOpenSheetInClass,
-                        onOpenTieDetails = { showTieDialog = true }
+                        onOpenTieDetails = { showTieDialog = true },
+                        onOpenGradeDetails = { selectedGradeForDialog = it }
                     )
                 }
             }
+        }
+
+        if (visibleClasses.isNotEmpty()) {
+            FloatingDashboardScopeBar(
+                settings = settings,
+                visibleClasses = visibleClasses,
+                totalStudents = allowedStudentCount,
+                studentCountsByClass = studentCountsByClass,
+                classFilter = classFilter,
+                termFilter = termFilter,
+                onSelectClass = { classFilter = it },
+                onSelectTerm = { termFilter = it },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(horizontal = 12.dp, vertical = 10.dp)
+            )
         }
     }
 
@@ -564,6 +578,22 @@ fun DashboardScreen(
             onOpenStudent = onOpenStudent,
             onPreviewStudent = onPreviewStudent,
             onDismiss = { showTieDialog = false }
+        )
+    }
+
+    selectedGradeForDialog?.let { activeGrade ->
+        val scopeLabel = classFilter?.let { "${classNameBn(it, settings)} শ্রেণি" } ?: "সব শ্রেণি"
+        DashboardGradeStudentsDialog(
+            selectedGrade = activeGrade,
+            studentsByGrade = summary.studentsByGrade,
+            scopeLabel = scopeLabel,
+            termLabel = termLabel,
+            settings = settings,
+            canPreviewReport = permissions.canExportPdf,
+            onSelectGrade = { selectedGradeForDialog = it },
+            onOpenStudent = onOpenStudent,
+            onPreviewStudent = onPreviewStudent,
+            onDismiss = { selectedGradeForDialog = null }
         )
     }
 
@@ -817,108 +847,198 @@ private fun HeroKpiDivider() {
 }
 
 @Composable
-private fun ScopeFilterCard(
+private fun FloatingDashboardScopeBar(
     settings: Settings,
     visibleClasses: List<Int>,
+    totalStudents: Int,
+    studentCountsByClass: Map<Int, Int>,
     classFilter: Int?,
     termFilter: Int,
     onSelectClass: (Int?) -> Unit,
-    onSelectTerm: (Int) -> Unit
+    onSelectTerm: (Int) -> Unit,
+    modifier: Modifier = Modifier
 ) {
+    var classMenuOpen by remember { mutableStateOf(false) }
+    var termMenuOpen by remember { mutableStateOf(false) }
+
+    val selectedClassLabel = classFilter?.let { "${classNameBn(it, settings)} শ্রেণি" } ?: "সব শ্রেণি"
+    val termOptions = listOf(
+        0 to "চূড়ান্ত মূল্যায়ন",
+        1 to "১ম প্রান্তিক",
+        2 to "২য় প্রান্তিক",
+        3 to "৩য় প্রান্তিক"
+    )
+    val selectedTermLabel = termOptions.firstOrNull { it.first == termFilter }?.second ?: "চূড়ান্ত মূল্যায়ন"
+
     Surface(
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, SlateOutline.copy(alpha = 0.85f)),
-        shape = RoundedCornerShape(14.dp),
-        modifier = Modifier.fillMaxWidth()
+        tonalElevation = 4.dp,
+        shadowElevation = 8.dp,
+        border = BorderStroke(1.dp, TealContainer),
+        shape = RoundedCornerShape(16.dp),
+        modifier = modifier
+            .widthIn(max = 520.dp)
+            .fillMaxWidth()
+            .testTag("dash_floating_scope_bar")
     ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(7.dp)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                ScopeClassPill(
-                    label = "সব শ্রেণি",
-                    selected = classFilter == null,
-                    onClick = { onSelectClass(null) }
-                )
-                visibleClasses.forEach { c ->
-                    ScopeClassPill(
-                        label = "${classNameBn(c, settings)} শ্রেণি",
-                        selected = classFilter == c,
-                        onClick = { onSelectClass(c) }
+            Box(modifier = Modifier.weight(1f)) {
+                Surface(
+                    onClick = { classMenuOpen = true },
+                    color = TealSoft,
+                    border = BorderStroke(1.dp, TealContainer),
+                    shape = RoundedCornerShape(11.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 42.dp)
+                        .testTag("dash_floating_class_btn")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(start = 9.dp, end = 5.dp, top = 6.dp, bottom = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            Icons.Rounded.School,
+                            contentDescription = "শ্রেণি নির্বাচন",
+                            tint = TealPrimary,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Text(
+                            text = selectedClassLabel,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = TealDark,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Icon(
+                            Icons.Rounded.ArrowDropDown,
+                            contentDescription = null,
+                            tint = TealDark,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+                DropdownMenu(
+                    expanded = classMenuOpen,
+                    onDismissRequest = { classMenuOpen = false }
+                ) {
+                    val isAllSelected = classFilter == null
+                    DropdownMenuItem(
+                        modifier = Modifier.background(if (isAllSelected) TealContainer else Color.Transparent),
+                        text = {
+                            Text(
+                                text = "সব শ্রেণি (${bn(totalStudents.toString())} জন)",
+                                fontWeight = if (isAllSelected) FontWeight.Bold else FontWeight.Normal,
+                                color = if (isAllSelected) TealDark else SlateText
+                            )
+                        },
+                        trailingIcon = if (isAllSelected) {
+                            { Icon(Icons.Rounded.Check, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(16.dp)) }
+                        } else null,
+                        onClick = {
+                            onSelectClass(null)
+                            classMenuOpen = false
+                        }
                     )
+                    visibleClasses.forEach { c ->
+                        val isSelected = classFilter == c
+                        val cCount = studentCountsByClass[c] ?: 0
+                        DropdownMenuItem(
+                            modifier = Modifier.background(if (isSelected) TealContainer else Color.Transparent),
+                            text = {
+                                Text(
+                                    text = "${classNameBn(c, settings)} শ্রেণি (${bn(cCount.toString())} জন)",
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                    color = if (isSelected) TealDark else SlateText
+                                )
+                            },
+                            trailingIcon = if (isSelected) {
+                                { Icon(Icons.Rounded.Check, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(16.dp)) }
+                            } else null,
+                            onClick = {
+                                onSelectClass(c)
+                                classMenuOpen = false
+                            }
+                        )
+                    }
                 }
             }
 
-            Surface(
-                color = SlateSurfaceVariant,
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier.padding(3.dp),
-                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+            Box(modifier = Modifier.weight(1.1f)) {
+                Surface(
+                    onClick = { termMenuOpen = true },
+                    color = SlateBg,
+                    border = BorderStroke(1.dp, SlateOutline),
+                    shape = RoundedCornerShape(11.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 42.dp)
+                        .testTag("dash_floating_term_btn")
                 ) {
-                    listOf(
-                        0 to "চূড়ান্ত মূল্যায়ন",
-                        1 to "১ম প্রান্তিক",
-                        2 to "২য় প্রান্তিক",
-                        3 to "৩য় প্রান্তিক"
-                    ).forEach { (t, lbl) ->
-                        val sel = termFilter == t
-                        Surface(
-                            onClick = { onSelectTerm(t) },
-                            color = if (sel) MaterialTheme.colorScheme.surface else Color.Transparent,
-                            shadowElevation = if (sel) 1.dp else 0.dp,
-                            shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier
-                                .weight(if (t == 0) 1.32f else 1f)
-                                .defaultMinSize(minHeight = 32.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(vertical = 5.dp, horizontal = 3.dp)) {
+                    Row(
+                        modifier = Modifier.padding(start = 9.dp, end = 5.dp, top = 6.dp, bottom = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            Icons.Rounded.DateRange,
+                            contentDescription = "প্রান্তিক নির্বাচন",
+                            tint = TealPrimary,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Text(
+                            text = selectedTermLabel,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = SlateText,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Icon(
+                            Icons.Rounded.ArrowDropDown,
+                            contentDescription = null,
+                            tint = SlateMuted,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+                DropdownMenu(
+                    expanded = termMenuOpen,
+                    onDismissRequest = { termMenuOpen = false }
+                ) {
+                    termOptions.forEach { (t, lbl) ->
+                        val isSelected = termFilter == t
+                        DropdownMenuItem(
+                            modifier = Modifier.background(if (isSelected) TealContainer else Color.Transparent),
+                            text = {
                                 Text(
                                     text = lbl,
-                                    fontSize = 10.sp,
-                                    fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (sel) TealDark else SlateMuted,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                    color = if (isSelected) TealDark else SlateText
                                 )
+                            },
+                            trailingIcon = if (isSelected) {
+                                { Icon(Icons.Rounded.Check, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(16.dp)) }
+                            } else null,
+                            onClick = {
+                                onSelectTerm(t)
+                                termMenuOpen = false
                             }
-                        }
+                        )
                     }
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun ScopeClassPill(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit
-) {
-    Surface(
-        onClick = onClick,
-        color = if (selected) TealPrimary else SlateBg,
-        border = BorderStroke(1.dp, if (selected) TealPrimary else SlateOutline),
-        shape = RoundedCornerShape(50),
-        modifier = Modifier.defaultMinSize(minHeight = 30.dp)
-    ) {
-        Text(
-            text = label,
-            fontSize = 11.sp,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-            color = if (selected) Color.White else SlateText,
-            modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp)
-        )
     }
 }
 

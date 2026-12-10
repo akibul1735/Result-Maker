@@ -92,7 +92,8 @@ data class DashboardSummary(
     val meritList: List<MeritEntry>,
     val classBreakdown: List<ClassProgressItem>,
     val gapItems: List<GapStudentItem>,
-    val tieGroups: List<ClassTotalTieGroup> = emptyList()
+    val tieGroups: List<ClassTotalTieGroup> = emptyList(),
+    val studentsByGrade: Map<String, List<MeritEntry>> = emptyMap()
 )
 
 private fun parseNum(raw: String?): Double? {
@@ -251,10 +252,26 @@ fun buildDashboardSummary(
         scoreFor(s)?.let { (obt, max, pct) -> Triple(s, obt to max, pct) }
     }
 
-    val gradeCounts = mutableMapOf("A" to 0, "B" to 0, "C" to 0, "D" to 0)
-    scored.forEach { (_, _, pct) ->
-        val g = gradeOf(pct)
-        gradeCounts[g] = (gradeCounts[g] ?: 0) + 1
+    val rankedByClassByStudentId = if (showAllSubjects) {
+        visibleClasses
+            .filter { classFilter == null || it == classFilter }
+            .associateWith { c ->
+                ResultRulesEngine.rankClassStudents(
+                    classStudents = studentsByCls[c].orEmpty(),
+                    rules = rules,
+                    scopedTerm = termFilter,
+                    settings = settings
+                ).associateBy { it.student.id }
+            }
+    } else {
+        emptyMap()
+    }
+    val rankedByStudentIdFlat = if (showAllSubjects) {
+        buildMap {
+            rankedByClassByStudentId.values.forEach { putAll(it) }
+        }
+    } else {
+        emptyMap()
     }
 
     val avgScorePct = if (scored.isNotEmpty()) scored.sumOf { it.third } / scored.size else 0.0
@@ -279,7 +296,7 @@ fun buildDashboardSummary(
         scored
             .sortedWith(
                 compareByDescending<Triple<Student, Pair<Double, Double>, Double>> { it.third }
-                    .thenBy { it.first.cls }
+                    .thenBy { classSortOrder(it.first.cls, settings) }
                     .thenBy { it.first.roll }
             )
             .mapIndexed { idx, (student, pair, pct) ->
@@ -293,6 +310,40 @@ fun buildDashboardSummary(
                 )
             }
     }
+
+    val meritById = meritList.associateBy { it.student.id }
+    val studentsByGradeMutable = linkedMapOf<String, MutableList<MeritEntry>>(
+        "A" to mutableListOf(),
+        "B" to mutableListOf(),
+        "C" to mutableListOf(),
+        "D" to mutableListOf()
+    )
+    scored.forEach { (student, pair, pct) ->
+        val g = gradeOf(pct)
+        val meritMatch = meritById[student.id]
+        val clsRanked = rankedByStudentIdFlat[student.id]
+        val entry = MeritEntry(
+            rank = meritMatch?.rank ?: clsRanked?.rank ?: 0,
+            student = student,
+            pct = pct,
+            obtained = pair.first,
+            maxMarks = pair.second,
+            grade = g,
+            isJointRank = meritMatch?.isJointRank ?: (clsRanked?.isJointRank == true),
+            isPromoted = clsRanked?.eval?.isPromoted ?: true,
+            isSpecialNeeds = student.isSpecialNeeds && rules.specialNeedsRuleEnabled
+        )
+        studentsByGradeMutable.getOrPut(g) { mutableListOf() }.add(entry)
+    }
+    val studentsByGrade = studentsByGradeMutable.mapValues { (_, list) ->
+        list.sortedWith(
+            compareByDescending<MeritEntry> { it.isPromoted }
+                .thenByDescending { it.pct }
+                .thenBy { classSortOrder(it.student.cls, settings) }
+                .thenBy { it.student.roll }
+        )
+    }
+    val gradeCounts = studentsByGrade.mapValues { (_, list) -> list.size }
 
     val classBreakdown = visibleClasses.map { c ->
         val inCls = studentsByCls[c].orEmpty()
@@ -375,16 +426,7 @@ fun buildDashboardSummary(
             if (clsScored.size < 2) {
                 emptyList()
             } else {
-                val rankedByStudentId = if (showAllSubjects) {
-                    ResultRulesEngine.rankClassStudents(
-                        classStudents = studentsByCls[cls].orEmpty(),
-                        rules = rules,
-                        scopedTerm = termFilter,
-                        settings = settings
-                    ).associateBy { it.student.id }
-                } else {
-                    emptyMap()
-                }
+                val rankedByStudentId = rankedByClassByStudentId[cls].orEmpty()
                 clsScored
                     .groupBy { (_, pair, _) -> (pair.first * 100.0).roundToLong() }
                     .entries
@@ -436,7 +478,8 @@ fun buildDashboardSummary(
         meritList = meritList,
         classBreakdown = classBreakdown,
         gapItems = gapItems,
-        tieGroups = tieGroups
+        tieGroups = tieGroups,
+        studentsByGrade = studentsByGrade
     )
 }
 

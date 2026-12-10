@@ -49,4 +49,53 @@ class DashboardTieAnalyticsTest {
         )
         assertTrue(summaryCls4.tieGroups.isEmpty())
     }
+
+    @Test
+    fun buildDashboardSummaryGroupsAllStudentsByGradeIncludingUnpromotedSupportBand() {
+        val perms = TeacherPermissions(allClasses = true, allSubjects = true)
+        val subs = subjectsFor(1, RELIGIONS.first())
+        fun fullMarksAtPct(pct: Double): Map<String, Double> = buildMap {
+            subs.forEach { sub ->
+                val target = (sub.max * pct / 100.0)
+                if ((sub.written) > 0) {
+                    val wrPart = (target * 0.6).coerceAtMost(sub.written.toDouble())
+                    val contPart = (target - wrPart).coerceAtLeast(0.0)
+                    put(mk(sub.key, 1, "CONT"), contPart)
+                    put(mk(sub.key, 1, "WR"), wrPart)
+                } else if (sub.comps.any { it.key == "TOTAL" }) {
+                    put(mk(sub.key, 1, "TOTAL"), target)
+                } else {
+                    put(mk(sub.key, 1, "CONT"), target)
+                }
+            }
+        }
+
+        val students = listOf(
+            Student(id = "a1", cls = 1, roll = 1, name = "অতি উত্তম", m = fullMarksAtPct(88.0)),
+            Student(id = "b1", cls = 1, roll = 2, name = "উত্তম", m = fullMarksAtPct(70.0)),
+            Student(id = "c1", cls = 1, roll = 3, name = "সন্তোষজনক", m = fullMarksAtPct(50.0)),
+            Student(id = "d1", cls = 1, roll = 4, name = "সহায়তা ১", m = fullMarksAtPct(30.0)),
+            Student(id = "d2", cls = 1, roll = 5, name = "সহায়তা ২", m = fullMarksAtPct(20.0))
+        )
+
+        val summary = buildDashboardSummary(
+            allStudents = students,
+            visibleClasses = listOf(1),
+            classFilter = 1,
+            termFilter = 1,
+            permissions = perms,
+            rules = ResultEvaluationRules(meritRankForFailedStudents = false)
+        )
+
+        assertEquals(1, summary.gradeCounts["A"])
+        assertEquals(1, summary.gradeCounts["B"])
+        assertEquals(1, summary.gradeCounts["C"])
+        assertEquals(2, summary.gradeCounts["D"])
+
+        assertEquals(listOf("a1"), summary.studentsByGrade["A"]?.map { it.student.id })
+        assertEquals(listOf("b1"), summary.studentsByGrade["B"]?.map { it.student.id })
+        assertEquals(listOf("c1"), summary.studentsByGrade["C"]?.map { it.student.id })
+        assertEquals(listOf("d1", "d2"), summary.studentsByGrade["D"]?.map { it.student.id })
+        assertEquals(listOf(false, false), summary.studentsByGrade["D"]?.map { it.isPromoted })
+    }
 }
