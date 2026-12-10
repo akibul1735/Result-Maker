@@ -337,39 +337,195 @@ fun ordinalBn(n: Int): String = when (n) {
 fun termOrdinalBn(term: Int): String = ordinalBn(term)
 fun termNameBn(term: Int): String = "${termOrdinalBn(term)} প্রান্তিক"
 fun fromBn(s: String): String = s.map { if (it in '০'..'৯') '0' + (it - '০') else it }.joinToString("")
-fun fmtEn(d: Double): String { val r = Math.round(d * 10) / 10.0; return if (r == r.toLong().toDouble()) r.toLong().toString() else r.toString() }
-fun fmt(d: Double): String = bn(fmtEn(d))
+
+object MarkPrecisionRegistry {
+    @Volatile
+    private var currentPrecision: MarkDecimalPrecision = MarkDecimalPrecision.TWO_DECIMALS
+
+    fun update(precision: MarkDecimalPrecision) {
+        currentPrecision = precision
+    }
+
+    fun current(): MarkDecimalPrecision = currentPrecision
+}
+
+fun roundMark(
+    d: Double,
+    precision: MarkDecimalPrecision = MarkPrecisionRegistry.current()
+): Double {
+    if (!d.isFinite()) return 0.0
+    val safe = if (d == 0.0) 0.0 else d
+    return java.math.BigDecimal.valueOf(safe)
+        .setScale(precision.decimals, java.math.RoundingMode.HALF_UP)
+        .toDouble()
+        .let { if (it == 0.0) 0.0 else it }
+}
+
+private fun formatBigDecimalClean(bd: java.math.BigDecimal): String {
+    if (bd.compareTo(java.math.BigDecimal.ZERO) == 0) return "0"
+    return bd.stripTrailingZeros().toPlainString()
+}
+
+@JvmOverloads
+fun fmtEn(
+    d: Double,
+    precision: MarkDecimalPrecision = MarkPrecisionRegistry.current()
+): String {
+    if (!d.isFinite()) return "0"
+    val safe = if (d == 0.0) 0.0 else d
+    val bd = java.math.BigDecimal.valueOf(safe)
+        .setScale(precision.decimals, java.math.RoundingMode.HALF_UP)
+    return formatBigDecimalClean(bd)
+}
+
+@JvmOverloads
+fun fmt(
+    d: Double,
+    precision: MarkDecimalPrecision = MarkPrecisionRegistry.current()
+): String = bn(fmtEn(d, precision))
+
+@JvmOverloads
+fun fmtExactEn(d: Double, maxDecimals: Int = 4): String {
+    if (!d.isFinite()) return "0"
+    val safe = if (d == 0.0) 0.0 else d
+    val bd = java.math.BigDecimal.valueOf(safe)
+        .setScale(maxDecimals.coerceIn(0, 6), java.math.RoundingMode.HALF_UP)
+    return formatBigDecimalClean(bd)
+}
+
+private val VULGAR_FRACTIONS = mapOf(
+    '½' to 0.5,
+    '¼' to 0.25,
+    '¾' to 0.75,
+    '⅓' to (1.0 / 3.0),
+    '⅔' to (2.0 / 3.0),
+    '⅕' to 0.2,
+    '⅖' to 0.4,
+    '⅗' to 0.6,
+    '⅘' to 0.8,
+    '⅙' to (1.0 / 6.0),
+    '⅚' to (5.0 / 6.0),
+    '⅛' to 0.125,
+    '⅜' to 0.375,
+    '⅝' to 0.625,
+    '⅞' to 0.875
+)
+
+private val VULGAR_FRACTION_REGEX = Regex("^([+-]?\\d+)?[\\s-]*([½¼¾⅓⅔⅕⅖⅗⅘⅙⅚⅛⅜⅝⅞])$")
+private val MIXED_FRACTION_REGEX = Regex("^([+-]?\\d+)(?:\\s+|-)(\\d+)\\s*/\\s*(\\d+)$")
+private val SIMPLE_FRACTION_REGEX = Regex("^([+-]?\\d+(?:\\.\\d+)?)\\s*/\\s*(\\d+(?:\\.\\d+)?)$")
+private val DECIMAL_COMMA_REGEX = Regex("(?<=\\d)[,،](?=\\d)")
+
+fun parseMarkNumberOrNull(raw: String?): Double? {
+    if (raw == null) return null
+    val ascii = fromBn(raw)
+        .trim()
+        .replace('⁄', '/')
+        .replace('·', '.')
+        .replace('•', '.')
+        .replace('∙', '.')
+        .replace('⋅', '.')
+        .replace('‧', '.')
+        .replace(DECIMAL_COMMA_REGEX, ".")
+        .replace(Regex("\\s+"), " ")
+    if (ascii.isEmpty()) return null
+
+    VULGAR_FRACTION_REGEX.matchEntire(ascii)?.let { match ->
+        val wholeToken = match.groupValues[1]
+        val fracChar = match.groupValues[2].firstOrNull() ?: return null
+        val fracVal = VULGAR_FRACTIONS[fracChar] ?: return null
+        if (wholeToken.isEmpty()) return fracVal
+        val whole = wholeToken.toDoubleOrNull() ?: return null
+        val sign = if (wholeToken.startsWith("-")) -1.0 else 1.0
+        return sign * (kotlin.math.abs(whole) + fracVal)
+    }
+
+    MIXED_FRACTION_REGEX.matchEntire(ascii)?.let { match ->
+        val wholeToken = match.groupValues[1]
+        val whole = wholeToken.toDoubleOrNull() ?: return null
+        val num = match.groupValues[2].toDoubleOrNull() ?: return null
+        val den = match.groupValues[3].toDoubleOrNull() ?: return null
+        if (den == 0.0) return null
+        val sign = if (wholeToken.startsWith("-")) -1.0 else 1.0
+        val res = sign * (kotlin.math.abs(whole) + (num / den))
+        return if (res.isFinite()) res else null
+    }
+
+    SIMPLE_FRACTION_REGEX.matchEntire(ascii)?.let { match ->
+        val num = match.groupValues[1].toDoubleOrNull() ?: return null
+        val den = match.groupValues[2].toDoubleOrNull() ?: return null
+        if (den == 0.0) return null
+        val res = num / den
+        return if (res.isFinite()) res else null
+    }
+
+    return ascii.toDoubleOrNull()?.takeIf { it.isFinite() }
+}
+
+fun hasFractionOrNonStandardDecimal(raw: String): Boolean {
+    val trimmed = raw.trim()
+    if (trimmed.isEmpty()) return false
+    return trimmed.any { it in VULGAR_FRACTIONS.keys || it == '/' || it == '⁄' || it == '·' || it == '•' || it == '∙' || it == '⋅' || it == '‧' || it == ',' || it == '،' } ||
+        trimmed.any { it in '০'..'৯' }
+}
 
 fun Student.subs() = subjectsFor(cls, religion)
 fun Student.hasTerm(t: Int) = m.keys.any { it.contains("_${t}_") } || hasTermAbsent(t)
 fun Student.hasSub(s: Sub, t: Int) = m.keys.any { it.startsWith("${s.key}_${t}_") } || hasSubAbsent(s, t)
-fun Student.cont(s: Sub, t: Int): Double {
+
+@JvmOverloads
+fun Student.cont(
+    s: Sub,
+    t: Int,
+    precision: MarkDecimalPrecision = MarkPrecisionRegistry.current()
+): Double {
     if (isCompAbsent(s.key, t, "CONT")) return 0.0
     val hasBreakdown = s.comps.any { m.containsKey(mk(s.key, t, it.key)) }
-    return if (hasBreakdown) {
+    val raw = if (hasBreakdown) {
         s.comps.sumOf { m[mk(s.key, t, it.key)] ?: 0.0 }
     } else {
         m[mk(s.key, t, "CONT")]
             ?: (if (s.key == "ART" || s.written == 0) m[mk(s.key, t, "TOTAL")] else null)
             ?: 0.0
     }
+    return roundMark(raw, precision)
 }
-fun Student.wr(s: Sub, t: Int) =
-    if (s.written > 0 && !isCompAbsent(s.key, t, "WR")) (m[mk(s.key, t, "WR")] ?: 0.0) else 0.0
-fun Student.total(s: Sub, t: Int): Double {
+
+@JvmOverloads
+fun Student.wr(
+    s: Sub,
+    t: Int,
+    precision: MarkDecimalPrecision = MarkPrecisionRegistry.current()
+): Double {
+    val raw = if (s.written > 0 && !isCompAbsent(s.key, t, "WR")) (m[mk(s.key, t, "WR")] ?: 0.0) else 0.0
+    return roundMark(raw, precision)
+}
+
+@JvmOverloads
+fun Student.total(
+    s: Sub,
+    t: Int,
+    precision: MarkDecimalPrecision = MarkPrecisionRegistry.current()
+): Double {
     val hasParts = s.comps.any { m.containsKey(mk(s.key, t, it.key)) } ||
         m.containsKey(mk(s.key, t, "CONT")) ||
         (s.written > 0 && m.containsKey(mk(s.key, t, "WR")))
     return if (hasParts) {
-        cont(s, t) + wr(s, t)
+        roundMark(cont(s, t, precision) + wr(s, t, precision), precision)
     } else {
         if (isCompAbsent(s.key, t, "CONT") && (s.written == 0 || isCompAbsent(s.key, t, "WR"))) 0.0
-        else m[mk(s.key, t, "TOTAL")] ?: 0.0
+        else roundMark(m[mk(s.key, t, "TOTAL")] ?: 0.0, precision)
     }
 }
-fun Student.avg(s: Sub, activeTerms: List<Int>): Double {
+
+@JvmOverloads
+fun Student.avg(
+    s: Sub,
+    activeTerms: List<Int>,
+    precision: MarkDecimalPrecision = MarkPrecisionRegistry.current()
+): Double {
     if (activeTerms.isEmpty()) return 0.0
-    return activeTerms.sumOf { total(s, it) } / activeTerms.size.toDouble()
+    return roundMark(activeTerms.sumOf { total(s, it, precision) } / activeTerms.size.toDouble(), precision)
 }
 fun Student.avg(s: Sub): Double {
     val active = ResultRulesEngine.activeTermsForStudent(this, dynamicTermAveraging = true)

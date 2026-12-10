@@ -849,6 +849,7 @@ object Repo {
             exportMarkKeysForClass(targetCls)
         }
         val rules = settings?.resultRules ?: ResultEvaluationRules()
+        val precision = rules.markDecimalPrecision
         val filtered = if (targetCls != null) list.filter { it.cls == targetCls } else list
         val rows = filtered.sortedWith(compareBy({ classSortOrder(it.cls, settings) }, { it.roll })).map { s ->
             val clsCell = when (style) {
@@ -865,7 +866,7 @@ object Repo {
                 if (eval.hasAnyData) {
                     val g = eval.grade
                     val gText = if (style == CsvHeaderStyle.FRIENDLY_BN) "$g (${gradeLabelBn(g)})" else g
-                    listOf(fmtEn(eval.pct), gText)
+                    listOf(fmtEn(eval.pct, precision), gText)
                 } else {
                     listOf("", "")
                 }
@@ -900,14 +901,14 @@ object Repo {
                     val explicit = s.m[k]
                     when {
                         isWrAbs || isContAbs -> "A"
-                        isTotAbs -> if (s.isSubFullyAbsent(subObj!!, term!!)) "A" else fmtEn(s.total(subObj, term))
-                        explicit != null -> fmtEn(explicit)
+                        isTotAbs -> if (s.isSubFullyAbsent(subObj!!, term!!)) "A" else fmtEn(s.total(subObj, term, precision), precision)
+                        explicit != null -> fmtExactEn(explicit)
                         style != CsvHeaderStyle.SYSTEM_KEYS && subObj != null && term != null && s.hasSub(subObj, term) -> {
                             val hasGranularOrCont = subObj.comps.any { s.m.containsKey(mk(subObj.key, term, it.key)) } ||
                                 s.m.containsKey(mk(subObj.key, term, "CONT"))
                             when {
-                                comp == "CONT" && hasGranularOrCont -> fmtEn(s.cont(subObj, term))
-                                comp == "TOTAL" -> fmtEn(s.total(subObj, term))
+                                comp == "CONT" && hasGranularOrCont -> fmtEn(s.cont(subObj, term, precision), precision)
+                                comp == "TOTAL" -> fmtEn(s.total(subObj, term, precision), precision)
                                 else -> ""
                             }
                         }
@@ -1735,7 +1736,7 @@ object Repo {
                                 }
                             }
                         } else {
-                            fromBn(raw).toDoubleOrNull()?.let { importedMarks[col.targetKey] = it }
+                            parseMarkNumberOrNull(raw)?.let { importedMarks[col.targetKey] = it }
                         }
                     }
                     "text", "custom" -> if (!isBlankOrDashPlaceholder(raw)) {

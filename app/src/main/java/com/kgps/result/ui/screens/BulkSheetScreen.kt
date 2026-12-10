@@ -118,6 +118,7 @@ import com.kgps.result.cloud.TeacherPermissions
 import com.kgps.result.cont
 import com.kgps.result.fmt
 import com.kgps.result.fmtEn
+import com.kgps.result.fmtExactEn
 import com.kgps.result.fromBn
 import com.kgps.result.gradeOf
 import com.kgps.result.hasSub
@@ -125,6 +126,7 @@ import com.kgps.result.isAbsentToken
 import com.kgps.result.isCompAbsent
 import com.kgps.result.isSubFullyAbsent
 import com.kgps.result.mk
+import com.kgps.result.parseMarkNumberOrNull
 import com.kgps.result.subjectsFor
 import com.kgps.result.subs
 import com.kgps.result.termNameBn
@@ -260,7 +262,9 @@ fun BulkSheetScreen(
         }
     }
 
-    fun fmtSheetNum(v: Double): String = if (useBnDigits) fmt(v) else fmtEn(v)
+    val precision = settings.resultRules.markDecimalPrecision
+    fun fmtSheetNum(v: Double): String = if (useBnDigits) fmt(v, precision) else fmtEn(v, precision)
+    fun fmtSheetExactNum(v: Double): String = if (useBnDigits) bn(fmtExactEn(v)) else fmtExactEn(v)
     fun fmtSheetDigits(raw: String): String = if (useBnDigits) bn(fromBn(raw)) else fromBn(raw)
 
     LaunchedEffect(availableModes) {
@@ -443,7 +447,7 @@ fun BulkSheetScreen(
                         }
                         updatedCells++
                     } else {
-                        val d = fromBn(trimmed).toDoubleOrNull()
+                        val d = parseMarkNumberOrNull(trimmed)
                         if (d != null && d in 0.0..col.max.toDouble()) {
                             nextX.remove(aKey)
                             nextM[mk(col.markSubKey, term, col.markCompKey)] = d
@@ -1746,7 +1750,7 @@ fun BulkSheetScreen(
                                         cols.forEachIndexed { cIdx, col ->
                                             if (mode == "subject" && col.markCompKey == "WR" && !renderedContCell && subForStudent != null) {
                                                 renderedContCell = true
-                                                val cScore = s.cont(subForStudent, term)
+                                                val cScore = s.cont(subForStudent, term, precision)
                                                 val contAbs = s.isCompAbsent(subForStudent.key, term, "CONT")
                                                 SheetComputedCell(
                                                     text = if (contAbs) "A" else fmtSheetNum(cScore),
@@ -1968,7 +1972,7 @@ fun BulkSheetScreen(
                                             val cellIsAbsent = col.isMark && col.markSubKey != null && col.markCompKey != null &&
                                                 s.isCompAbsent(col.markSubKey, term, cellAbsComp)
 
-                                            val initialVal = remember(s.id, s.m, s.x, s.guardian, s.mobile, s.village, s.union, s.upazila, s.district, s.religion, col.key, term, useBnDigits, cellIsAbsent) {
+                                            val initialVal = remember(s.id, s.m, s.x, s.guardian, s.mobile, s.village, s.union, s.upazila, s.district, s.religion, col.key, term, useBnDigits, cellIsAbsent, isEditMode, precision) {
                                                 when {
                                                     col.isMark && col.markSubKey != null && col.markCompKey != null -> {
                                                         if (cellIsAbsent) {
@@ -1976,10 +1980,10 @@ fun BulkSheetScreen(
                                                         } else {
                                                             val explicit = s.m[mk(col.markSubKey, term, col.markCompKey)]
                                                             if (explicit != null) {
-                                                                fmtSheetNum(explicit)
+                                                                if (isEditMode) fmtSheetExactNum(explicit) else fmtSheetNum(explicit)
                                                             } else if (col.markCompKey == "CONT") {
                                                                 val subDef = allSubsForClass.find { it.key == col.markSubKey }
-                                                                if (subDef != null && s.hasSub(subDef, term)) fmtSheetNum(s.cont(subDef, term)) else ""
+                                                                if (subDef != null && s.hasSub(subDef, term)) fmtSheetNum(s.cont(subDef, term, precision)) else ""
                                                             } else {
                                                                 ""
                                                             }
@@ -2012,7 +2016,9 @@ fun BulkSheetScreen(
                                             }
 
                                             val draftIsAbsent = col.isMark && isAbsentToken(draft)
-                                            val parsedNum = if (col.isNumeric && col.infoFieldKey != "mobile" && !draftIsAbsent) fromBn(draft.trim()).toDoubleOrNull() else null
+                                            val parsedNum = if (col.isNumeric && col.infoFieldKey != "mobile" && !draftIsAbsent) {
+                                                if (col.isMark) parseMarkNumberOrNull(draft) else fromBn(draft.trim()).toDoubleOrNull()
+                                            } else null
                                             val invalid = col.isNumeric && col.infoFieldKey != "mobile" && !draftIsAbsent && draft.isNotBlank() &&
                                                 (parsedNum == null || parsedNum < 0 || parsedNum > col.max)
 
@@ -2038,6 +2044,7 @@ fun BulkSheetScreen(
                                             fun commitDraft(text: String) {
                                                 if (!hasPerm) return
                                                 val rawTrimmed = text.trim()
+                                                if (rawTrimmed == initialVal.trim()) return
                                                 val clean = fromBn(rawTrimmed)
                                                 if (col.isMark && col.markSubKey != null && col.markCompKey != null) {
                                                     val k = mk(col.markSubKey, term, col.markCompKey)
@@ -2069,13 +2076,14 @@ fun BulkSheetScreen(
                                                             }
                                                         }
                                                     } else {
-                                                        clean.toDoubleOrNull()?.let { d ->
+                                                        parseMarkNumberOrNull(rawTrimmed)?.let { d ->
                                                             if (d in 0.0..col.max.toDouble()) {
                                                                 if (cellIsAbsent) {
                                                                     onPatchStudentField(s.id, "x.$aKey", null)
                                                                 }
-                                                                val currentShown = s.m[k] ?: if (col.markCompKey == "CONT" && subDef != null && s.hasSub(subDef, term)) s.cont(subDef, term) else null
-                                                                if (currentShown != d || cellIsAbsent) {
+                                                                val currentShown = s.m[k] ?: if (col.markCompKey == "CONT" && subDef != null && s.hasSub(subDef, term)) s.cont(subDef, term, precision) else null
+                                                                val isChanged = currentShown == null || kotlin.math.abs(currentShown - d) > 1e-9
+                                                                if (isChanged || cellIsAbsent) {
                                                                     onPatchStudentField(s.id, "m.$k", d)
                                                                     if (col.markCompKey == "CONT") {
                                                                         listOf("TB", "ACT", "LANG", "CT", "TOTAL").forEach { comp ->
@@ -2226,7 +2234,7 @@ fun BulkSheetScreen(
                                                 settings = settings
                                             )
                                             if (!renderedContCell) {
-                                                val cScore = s.cont(subForStudent, term)
+                                                val cScore = s.cont(subForStudent, term, precision)
                                                 val contAbs = s.isCompAbsent(subForStudent.key, term, "CONT")
                                                 SheetComputedCell(
                                                     text = if (contAbs) "A" else fmtSheetNum(cScore),
@@ -2235,7 +2243,7 @@ fun BulkSheetScreen(
                                                     bold = contAbs && showAbsAsFail
                                                 )
                                             }
-                                            val tScore = s.total(subForStudent, term)
+                                            val tScore = s.total(subForStudent, term, precision)
                                             val subAbs = s.isSubFullyAbsent(subForStudent, term)
                                             val subFailed = ResultRulesEngine.isSubjectTermDisplayFailed(
                                                 student = s,

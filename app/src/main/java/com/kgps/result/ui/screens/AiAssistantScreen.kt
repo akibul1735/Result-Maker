@@ -186,7 +186,9 @@ import com.kgps.result.classShortBn
 import com.kgps.result.cloud.TeacherPermissions
 import com.kgps.result.fmt
 import com.kgps.result.fmtEn
+import com.kgps.result.fmtExactEn
 import com.kgps.result.fromBn
+import com.kgps.result.parseMarkNumberOrNull
 import com.kgps.result.subjectsFor
 import com.kgps.result.termNameBn
 import com.kgps.result.termOrdinalBn
@@ -1282,7 +1284,7 @@ fun AiAssistantScreen(
                                             color = SlateMuted
                                         )
                                         ext.marks.forEach { item ->
-                                            Text("• ${item.subjectLabel}: ${fmt(item.value)}", fontSize = 12.sp)
+                                            Text("• ${item.subjectLabel}: ${bn(fmtExactEn(item.value))}", fontSize = 12.sp)
                                         }
                                         ext.attendanceAndTraits.remark?.let { r ->
                                             Text("মতামত: $r", fontSize = 12.sp, color = SlateMuted)
@@ -3401,7 +3403,7 @@ private fun ScannedStudentPreviewCard(
     onRemoveRow: () -> Unit
 ) {
     val fDigits: (String) -> String = { s -> BlankSheetCatalog.formatDigits(s, numeralStyle) }
-    val fNum: (Double) -> String = { d -> BlankSheetCatalog.formatDigits(fmtEn(d), numeralStyle) }
+    val fNum: (Double) -> String = { d -> BlankSheetCatalog.formatDigits(fmtExactEn(d), numeralStyle) }
     val hasSuspect = report.hasAnyIssue || report.fieldConfidences.values.any { it == FieldConfidence.SUSPECT }
     val borderColor = when {
         !row.selected -> SlateOutline
@@ -3666,8 +3668,8 @@ private fun ScannedStudentPreviewCard(
                                 val wRaw = row.marksText[kWr]?.trim().orEmpty()
                                 val totRaw = row.marksText[kTot]?.trim().orEmpty()
 
-                                val cNum = cRaw.takeIf { it.isNotBlank() }?.let { fromBn(it).toDoubleOrNull() }
-                                val wNum = wRaw.takeIf { it.isNotBlank() }?.let { fromBn(it).toDoubleOrNull() }
+                                val cNum = cRaw.takeIf { it.isNotBlank() }?.let { parseMarkNumberOrNull(it) }
+                                val wNum = wRaw.takeIf { it.isNotBlank() }?.let { parseMarkNumberOrNull(it) }
                                 val calcTot = if (totRaw.isBlank() && (cNum != null || wNum != null)) {
                                     (cNum ?: 0.0) + (wNum ?: 0.0)
                                 } else null

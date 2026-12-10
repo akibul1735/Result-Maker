@@ -3,8 +3,10 @@ package com.kgps.result.ai
 import com.kgps.result.BlankSheetCatalog
 import com.kgps.result.RELIGIONS
 import com.kgps.result.bn
-import com.kgps.result.fmtEn
+import com.kgps.result.fmtExactEn
 import com.kgps.result.fromBn
+import com.kgps.result.hasFractionOrNonStandardDecimal
+import com.kgps.result.parseMarkNumberOrNull
 import com.kgps.result.subjectsFor
 import com.kgps.result.termOrdinalBn
 import kotlin.math.abs
@@ -26,9 +28,18 @@ object ScanConstraintSolver {
     private fun parseValidMark(raw: String?, maxVal: Int): Double? {
         val clean = raw?.trim().orEmpty()
         if (clean.isEmpty()) return null
-        val num = fromBn(clean).toDoubleOrNull() ?: return null
+        val num = parseMarkNumberOrNull(clean) ?: return null
         if (num < -0.001 || num > maxVal.toDouble() + 0.001) return null
         return num.coerceIn(0.0, maxVal.toDouble())
+    }
+
+    private fun normalizeMarkTextToken(raw: String): String {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return ""
+        if (hasFractionOrNonStandardDecimal(trimmed)) {
+            parseMarkNumberOrNull(trimmed)?.let { return fmtExactEn(it) }
+        }
+        return fromBn(trimmed)
     }
 
     private fun normalizeIssueKey(rawKey: String): String = when (rawKey.trim().lowercase()) {
@@ -79,7 +90,7 @@ object ScanConstraintSolver {
                 if (raw.isNotEmpty()) {
                     val clean = fromBn(raw)
                     marks[mKey] = clean
-                    val n = clean.toDoubleOrNull()
+                    val n = parseMarkNumberOrNull(clean)
                     val isUncertain = aiIssuesNorm.containsKey(mKey) && mKey !in resolved
                     val maxWd = fromBn(monthlyWorkingDays[m].orEmpty()).toIntOrNull() ?: 31
                     if (n != null && n >= -0.001 && n <= maxWd.toDouble() + 0.001 && !isUncertain) {
@@ -93,10 +104,10 @@ object ScanConstraintSolver {
             val rawTotal = marks[totalKey]?.trim().orEmpty().let { fromBn(it) }
             if (rawTotal.isNotEmpty()) marks[totalKey] = rawTotal
             val isTotalUncertain = aiIssuesNorm.containsKey(totalKey) && totalKey !in resolved
-            val validExistingTotal = rawTotal.toDoubleOrNull()?.takeIf { it >= -0.001 && !isTotalUncertain }
+            val validExistingTotal = parseMarkNumberOrNull(rawTotal)?.takeIf { it >= -0.001 && !isTotalUncertain }
 
             if (anyMonthVal && validExistingTotal == null && totalKey !in resolved) {
-                val formatted = fmtEn(monthSum)
+                val formatted = fmtExactEn(monthSum)
                 marks[totalKey] = formatted
                 resolved.add(totalKey)
                 deduced[totalKey] = "মাসগুলোর যোগফল = ${bn(formatted)}"
@@ -154,6 +165,13 @@ object ScanConstraintSolver {
         fun fitsRange(v: Double, maxVal: Int): Boolean = v >= -0.001 && v <= maxVal.toDouble() + 0.001
 
         if (sheetKind == ClassSheetKind.THREE_TERM_MARKS) {
+            marks.keys.toList().forEach { k ->
+                if (k.startsWith("T1_") || k.startsWith("T2_") || k.startsWith("T3_")) {
+                    val norm = normalizeMarkTextToken(marks[k].orEmpty())
+                    if (norm.isNotEmpty()) marks[k] = norm
+                }
+            }
+
             fun maxForThreeTermKey(k: String): Int = when {
                 k.endsWith("_CONT") -> maxCont
                 k.endsWith("_WR") -> maxWr
@@ -174,7 +192,7 @@ object ScanConstraintSolver {
             }
 
             fun setDeduced3(k: String, value: Double, reason: String) {
-                marks[k] = fmtEn(value)
+                marks[k] = fmtExactEn(value)
                 resolved.add(k)
                 deduced[k] = reason
             }
@@ -197,26 +215,26 @@ object ScanConstraintSolver {
                         val g = contNow + wrNow
                         if (fitsRange(g, maxGrand)) {
                             val clamped = g.coerceIn(0.0, maxGrand.toDouble())
-                            setDeduced3(kTot, clamped, "ধারাবাহিক (${bn(fmtEn(contNow))}) + সামষ্টিক (${bn(fmtEn(wrNow))}) = ${bn(fmtEn(clamped))}")
+                            setDeduced3(kTot, clamped, "ধারাবাহিক (${bn(fmtExactEn(contNow))}) + সামষ্টিক (${bn(fmtExactEn(wrNow))}) = ${bn(fmtExactEn(clamped))}")
                         }
                     } else if (totNow != null && contNow != null && canDeduce3(kWr)) {
                         val w = totNow - contNow
                         if (fitsRange(w, maxWr)) {
                             val clamped = w.coerceIn(0.0, maxWr.toDouble())
-                            setDeduced3(kWr, clamped, "মোট (${bn(fmtEn(totNow))}) − ধারাবাহিক (${bn(fmtEn(contNow))}) = ${bn(fmtEn(clamped))}")
+                            setDeduced3(kWr, clamped, "মোট (${bn(fmtExactEn(totNow))}) − ধারাবাহিক (${bn(fmtExactEn(contNow))}) = ${bn(fmtExactEn(clamped))}")
                         }
                     } else if (totNow != null && wrNow != null && canDeduce3(kCont)) {
                         val c = totNow - wrNow
                         if (fitsRange(c, maxCont)) {
                             val clamped = c.coerceIn(0.0, maxCont.toDouble())
-                            setDeduced3(kCont, clamped, "মোট (${bn(fmtEn(totNow))}) − সামষ্টিক (${bn(fmtEn(wrNow))}) = ${bn(fmtEn(clamped))}")
+                            setDeduced3(kCont, clamped, "মোট (${bn(fmtExactEn(totNow))}) − সামষ্টিক (${bn(fmtExactEn(wrNow))}) = ${bn(fmtExactEn(clamped))}")
                         }
                     }
                 } else {
                     if (contNow != null && canDeduce3(kTot)) {
-                        setDeduced3(kTot, contNow, "ধারাবাহিক (${bn(fmtEn(contNow))}) সমান")
+                        setDeduced3(kTot, contNow, "ধারাবাহিক (${bn(fmtExactEn(contNow))}) সমান")
                     } else if (totNow != null && canDeduce3(kCont)) {
-                        setDeduced3(kCont, totNow, "মোট (${bn(fmtEn(totNow))}) সমান")
+                        setDeduced3(kCont, totNow, "মোট (${bn(fmtExactEn(totNow))}) সমান")
                     }
                 }
             }
@@ -229,10 +247,21 @@ object ScanConstraintSolver {
         }
 
         // SINGLE_TERM_MARKS
-        if (scope == ClassSheetImportScope.WR_ONLY) return row
-
-        var contText = row.sheetContinuousTotal?.trim().orEmpty()
-        var grandText = row.sheetGrandTotal?.trim().orEmpty()
+        marks.keys.toList().forEach { k ->
+            if (!k.startsWith("CUS_") && !k.startsWith("M_ATT_")) {
+                val norm = normalizeMarkTextToken(marks[k].orEmpty())
+                if (norm.isNotEmpty()) marks[k] = norm
+            }
+        }
+        var contText = normalizeMarkTextToken(row.sheetContinuousTotal.orEmpty())
+        var grandText = normalizeMarkTextToken(row.sheetGrandTotal.orEmpty())
+        if (scope == ClassSheetImportScope.WR_ONLY) {
+            return row.copy(
+                marksText = marks,
+                sheetContinuousTotal = contText.ifBlank { null },
+                sheetGrandTotal = grandText.ifBlank { null }
+            )
+        }
 
         val isPureGrandTotalOnly = !isArt &&
             compKeys.all { marks[it]?.trim().isNullOrEmpty() } &&
@@ -242,7 +271,11 @@ object ScanConstraintSolver {
             scope == ClassSheetImportScope.BOTH
 
         if (isPureGrandTotalOnly) {
-            return row
+            return row.copy(
+                marksText = marks,
+                sheetContinuousTotal = contText.ifBlank { null },
+                sheetGrandTotal = grandText.ifBlank { null }
+            )
         }
 
         fun getMax(k: String): Int = when (k) {
@@ -259,7 +292,7 @@ object ScanConstraintSolver {
         }
 
         fun setDeduced(k: String, value: Double, reason: String) {
-            val formatted = fmtEn(value)
+            val formatted = fmtExactEn(value)
             when (k) {
                 "CONT" -> contText = formatted
                 "GRAND" -> grandText = formatted
@@ -290,10 +323,10 @@ object ScanConstraintSolver {
                 val totalVal = sureVal("TOTAL")
                 val grandVal = sureVal("GRAND")
                 if (totalVal != null && canDeduce("GRAND")) {
-                    setDeduced("GRAND", totalVal, "মোট (${bn(fmtEn(totalVal))}) থেকে নিশ্চিত")
+                    setDeduced("GRAND", totalVal, "মোট (${bn(fmtExactEn(totalVal))}) থেকে নিশ্চিত")
                     changed = true
                 } else if (grandVal != null && canDeduce("TOTAL")) {
-                    setDeduced("TOTAL", grandVal, "সর্বমোট (${bn(fmtEn(grandVal))}) থেকে নিশ্চিত")
+                    setDeduced("TOTAL", grandVal, "সর্বমোট (${bn(fmtExactEn(grandVal))}) থেকে নিশ্চিত")
                     changed = true
                 }
             } else {
@@ -308,7 +341,7 @@ object ScanConstraintSolver {
                         setDeduced(
                             "CONT",
                             sum.coerceIn(0.0, maxCont.toDouble()),
-                            "ধারাবাহিক অংশগুলোর যোগফল = ${bn(fmtEn(sum))}"
+                            "ধারাবাহিক অংশগুলোর যোগফল = ${bn(fmtExactEn(sum))}"
                         )
                         changed = true
                     }
@@ -323,7 +356,7 @@ object ScanConstraintSolver {
                             setDeduced(
                                 missingKey,
                                 clamped,
-                                "ধারাবাহিক মোট (${bn(fmtEn(contSure))}) − বাকি (${bn(fmtEn(restSum))}) = ${bn(fmtEn(clamped))}"
+                                "ধারাবাহিক মোট (${bn(fmtExactEn(contSure))}) − বাকি (${bn(fmtExactEn(restSum))}) = ${bn(fmtExactEn(clamped))}"
                             )
                             changed = true
                         }
@@ -344,7 +377,7 @@ object ScanConstraintSolver {
                                 setDeduced(
                                     "GRAND",
                                     clamped,
-                                    "ধারাবাহিক (${bn(fmtEn(contNow))}) + সামষ্টিক (${bn(fmtEn(wrNow))}) = ${bn(fmtEn(clamped))}"
+                                    "ধারাবাহিক (${bn(fmtExactEn(contNow))}) + সামষ্টিক (${bn(fmtExactEn(wrNow))}) = ${bn(fmtExactEn(clamped))}"
                                 )
                                 changed = true
                             }
@@ -355,7 +388,7 @@ object ScanConstraintSolver {
                                 setDeduced(
                                     "WR",
                                     clamped,
-                                    "মোট (${bn(fmtEn(grandNow))}) − ধারাবাহিক (${bn(fmtEn(contNow))}) = ${bn(fmtEn(clamped))}"
+                                    "মোট (${bn(fmtExactEn(grandNow))}) − ধারাবাহিক (${bn(fmtExactEn(contNow))}) = ${bn(fmtExactEn(clamped))}"
                                 )
                                 changed = true
                             }
@@ -366,17 +399,17 @@ object ScanConstraintSolver {
                                 setDeduced(
                                     "CONT",
                                     clamped,
-                                    "মোট (${bn(fmtEn(grandNow))}) − সামষ্টিক (${bn(fmtEn(wrNow))}) = ${bn(fmtEn(clamped))}"
+                                    "মোট (${bn(fmtExactEn(grandNow))}) − সামষ্টিক (${bn(fmtExactEn(wrNow))}) = ${bn(fmtExactEn(clamped))}"
                                 )
                                 changed = true
                             }
                         }
                     } else {
                         if (contNow != null && canDeduce("GRAND")) {
-                            setDeduced("GRAND", contNow, "ধারাবাহিক মোট (${bn(fmtEn(contNow))}) সমান")
+                            setDeduced("GRAND", contNow, "ধারাবাহিক মোট (${bn(fmtExactEn(contNow))}) সমান")
                             changed = true
                         } else if (grandNow != null && canDeduce("CONT")) {
-                            setDeduced("CONT", grandNow, "মোট (${bn(fmtEn(grandNow))}) সমান")
+                            setDeduced("CONT", grandNow, "মোট (${bn(fmtExactEn(grandNow))}) সমান")
                             changed = true
                         }
                     }
@@ -547,7 +580,7 @@ object ScanConstraintSolver {
                 }
                 return@forEach
             }
-            val num = fromBn(raw).toDoubleOrNull()
+            val num = parseMarkNumberOrNull(raw)
             if (num == null) {
                 if (cKey != "WR") hasAllComps = false
                 hard[cKey] = "\"$raw\" সঠিক সংখ্যা নয়"
@@ -564,7 +597,7 @@ object ScanConstraintSolver {
         }
 
         // ধারাবাহিক মোট (CONT) পার্সিং
-        val sheetCont = if (!expectCont || rawCont.isEmpty()) null else fromBn(rawCont).toDoubleOrNull()?.also {
+        val sheetCont = if (!expectCont || rawCont.isEmpty()) null else parseMarkNumberOrNull(rawCont)?.also {
             if (it < 0.0 || it > maxCont.toDouble()) {
                 hard["CONT"] = "সর্বোচ্চ ${bn(maxCont.toString())}-এর মধ্যে হতে হবে"
             }
@@ -577,7 +610,7 @@ object ScanConstraintSolver {
         }
 
         // সর্বমোট (GRAND) পার্সিং (কেবল BOTH মোডে)
-        val sheetGrand = if (!expectGrand || rawGrand.isEmpty()) null else fromBn(rawGrand).toDoubleOrNull()?.also {
+        val sheetGrand = if (!expectGrand || rawGrand.isEmpty()) null else parseMarkNumberOrNull(rawGrand)?.also {
             if (it < 0.0 || it > maxGrand.toDouble()) {
                 hard["GRAND"] = "সর্বোচ্চ ${bn(maxGrand.toString())}-এর মধ্যে হতে হবে"
             }
@@ -615,8 +648,8 @@ object ScanConstraintSolver {
                 val totalVal = parsedMarks["TOTAL"]
                 if (totalVal != null && sheetGrand != null && abs(totalVal - sheetGrand) > 0.01) {
                     mismatchFields.addAll(listOf("TOTAL", "GRAND"))
-                    arithWarn = "শিল্পকলা (${bn(fmtEn(totalVal))}) ও মোট (${bn(fmtEn(sheetGrand))}) মিলছে না"
-                    fixes.add(ArithFixSuggestion("মোট = ${bn(fmtEn(totalVal))}", "GRAND", fmtEn(totalVal)))
+                    arithWarn = "শিল্পকলা (${bn(fmtExactEn(totalVal))}) ও মোট (${bn(fmtExactEn(sheetGrand))}) মিলছে না"
+                    fixes.add(ArithFixSuggestion("মোট = ${bn(fmtExactEn(totalVal))}", "GRAND", fmtExactEn(totalVal)))
                 }
             } else {
                 val contMismatch = hasAllComps && sheetCont != null && abs(contSum - sheetCont) > 0.01
@@ -638,9 +671,9 @@ object ScanConstraintSolver {
                     }
                     fixes.add(
                         ArithFixSuggestion(
-                            "ধারাবাহিক = ${bn(fmtEn(contSum))} করুন",
+                            "ধারাবাহিক = ${bn(fmtExactEn(contSum))} করুন",
                             "CONT",
-                            fmtEn(contSum)
+                            fmtExactEn(contSum)
                         )
                     )
                 }
@@ -658,9 +691,9 @@ object ScanConstraintSolver {
                         if (impliedWr >= 0.0 && impliedWr <= maxWr.toDouble()) {
                             fixes.add(
                                 ArithFixSuggestion(
-                                    "সামষ্টিক = ${bn(fmtEn(impliedWr))} (${bn(fmtEn(sheetGrand))}−${bn(fmtEn(contRefForGrand))})",
+                                    "সামষ্টিক = ${bn(fmtExactEn(impliedWr))} (${bn(fmtExactEn(sheetGrand))}−${bn(fmtExactEn(contRefForGrand))})",
                                     "WR",
-                                    fmtEn(impliedWr)
+                                    fmtExactEn(impliedWr)
                                 )
                             )
                         }
@@ -668,9 +701,9 @@ object ScanConstraintSolver {
                         if (impliedCont >= 0.0 && impliedCont <= maxCont.toDouble() && !contMismatch) {
                             fixes.add(
                                 ArithFixSuggestion(
-                                    "ধারাবাহিক = ${bn(fmtEn(impliedCont))} (${bn(fmtEn(sheetGrand))}−${bn(fmtEn(wrVal))})",
+                                    "ধারাবাহিক = ${bn(fmtExactEn(impliedCont))} (${bn(fmtExactEn(sheetGrand))}−${bn(fmtExactEn(wrVal))})",
                                     "CONT",
-                                    fmtEn(impliedCont)
+                                    fmtExactEn(impliedCont)
                                 )
                             )
                         }
@@ -678,18 +711,18 @@ object ScanConstraintSolver {
                         if (impliedGrand >= 0.0 && impliedGrand <= maxGrand.toDouble()) {
                             fixes.add(
                                 ArithFixSuggestion(
-                                    "মোট = ${bn(fmtEn(impliedGrand))} (${bn(fmtEn(contRefForGrand))}+${bn(fmtEn(wrVal))})",
+                                    "মোট = ${bn(fmtExactEn(impliedGrand))} (${bn(fmtExactEn(contRefForGrand))}+${bn(fmtExactEn(wrVal))})",
                                     "GRAND",
-                                    fmtEn(impliedGrand)
+                                    fmtExactEn(impliedGrand)
                                 )
                             )
                         }
                     } else if (!hasWritten) {
                         fixes.add(
                             ArithFixSuggestion(
-                                "মোট = ${bn(fmtEn(contRefForGrand))} করুন",
+                                "মোট = ${bn(fmtExactEn(contRefForGrand))} করুন",
                                 "GRAND",
-                                fmtEn(contRefForGrand)
+                                fmtExactEn(contRefForGrand)
                             )
                         )
                     }
@@ -697,13 +730,13 @@ object ScanConstraintSolver {
 
                 arithWarn = when {
                     contMismatch && grandMismatch ->
-                        "ধারাবাহিক (${bn(fmtEn(contSum))} ≠ ${bn(fmtEn(sheetCont!!))}) ও সর্বমোট (${bn(fmtEn(sheetGrand!!))}) হিসাবে অমিল আছে"
+                        "ধারাবাহিক (${bn(fmtExactEn(contSum))} ≠ ${bn(fmtExactEn(sheetCont!!))}) ও সর্বমোট (${bn(fmtExactEn(sheetGrand!!))}) হিসাবে অমিল আছে"
                     contMismatch ->
-                        "অংশগুলোর যোগফল ${bn(fmtEn(contSum))}, কিন্তু ধারাবাহিক মোট ${bn(fmtEn(sheetCont!!))}"
+                        "অংশগুলোর যোগফল ${bn(fmtExactEn(contSum))}, কিন্তু ধারাবাহিক মোট ${bn(fmtExactEn(sheetCont!!))}"
                     grandMismatch && hasWritten && wrVal != null ->
-                        "ধারাবাহিক (${bn(fmtEn(contRefForGrand!!))}) + সামষ্টিক (${bn(fmtEn(wrVal))}) = ${bn(fmtEn(contRefForGrand + wrVal))}, কিন্তু মোট ${bn(fmtEn(sheetGrand!!))}"
+                        "ধারাবাহিক (${bn(fmtExactEn(contRefForGrand!!))}) + সামষ্টিক (${bn(fmtExactEn(wrVal))}) = ${bn(fmtExactEn(contRefForGrand + wrVal))}, কিন্তু মোট ${bn(fmtExactEn(sheetGrand!!))}"
                     grandMismatch ->
-                        "ধারাবাহিক (${bn(fmtEn(contRefForGrand!!))}) ও মোট (${bn(fmtEn(sheetGrand!!))}) মিলছে না"
+                        "ধারাবাহিক (${bn(fmtExactEn(contRefForGrand!!))}) ও মোট (${bn(fmtExactEn(sheetGrand!!))}) মিলছে না"
                     else -> null
                 }
             }
@@ -810,7 +843,7 @@ object ScanConstraintSolver {
                     }
                     return null
                 }
-                val num = fromBn(raw).toDoubleOrNull()
+                val num = parseMarkNumberOrNull(raw)
                 return when {
                     num == null -> {
                         hard[k] = "\"$raw\" সঠিক সংখ্যা নয়"
@@ -840,24 +873,24 @@ object ScanConstraintSolver {
                 ) {
                     mismatchFields.addAll(listOf(kCont, kWr, kTot))
                     val tLabel = "${termOrdinalBn(t)} প্রান্তিক"
-                    arithMsgs.add("$tLabel: ${bn(fmtEn(contVal))}+${bn(fmtEn(wrVal))} ≠ ${bn(fmtEn(totVal))}")
+                    arithMsgs.add("$tLabel: ${bn(fmtExactEn(contVal))}+${bn(fmtExactEn(wrVal))} ≠ ${bn(fmtExactEn(totVal))}")
                     val sumG = contVal + wrVal
                     if (sumG <= maxGrand.toDouble()) {
-                        fixes.add(ArithFixSuggestion("$tLabel মোট = ${bn(fmtEn(sumG))}", kTot, fmtEn(sumG)))
+                        fixes.add(ArithFixSuggestion("$tLabel মোট = ${bn(fmtExactEn(sumG))}", kTot, fmtExactEn(sumG)))
                     }
                     val impWr = totVal - contVal
                     if (impWr >= 0.0 && impWr <= maxWr.toDouble()) {
-                        fixes.add(ArithFixSuggestion("$tLabel সামষ্টিক = ${bn(fmtEn(impWr))}", kWr, fmtEn(impWr)))
+                        fixes.add(ArithFixSuggestion("$tLabel সামষ্টিক = ${bn(fmtExactEn(impWr))}", kWr, fmtExactEn(impWr)))
                     }
                     val impCont = totVal - wrVal
                     if (impCont >= 0.0 && impCont <= maxCont.toDouble()) {
-                        fixes.add(ArithFixSuggestion("$tLabel ধারাবাহিক = ${bn(fmtEn(impCont))}", kCont, fmtEn(impCont)))
+                        fixes.add(ArithFixSuggestion("$tLabel ধারাবাহিক = ${bn(fmtExactEn(impCont))}", kCont, fmtExactEn(impCont)))
                     }
                 } else if (!hasWritten && contVal != null && totVal != null && abs(contVal - totVal) > 0.01) {
                     mismatchFields.addAll(listOf(kCont, kTot))
                     val tLabel = "${termOrdinalBn(t)} প্রান্তিক"
-                    arithMsgs.add("$tLabel: ধারাবাহিক ${bn(fmtEn(contVal))} ≠ মোট ${bn(fmtEn(totVal))}")
-                    fixes.add(ArithFixSuggestion("$tLabel মোট = ${bn(fmtEn(contVal))}", kTot, fmtEn(contVal)))
+                    arithMsgs.add("$tLabel: ধারাবাহিক ${bn(fmtExactEn(contVal))} ≠ মোট ${bn(fmtExactEn(totVal))}")
+                    fixes.add(ArithFixSuggestion("$tLabel মোট = ${bn(fmtExactEn(contVal))}", kTot, fmtExactEn(contVal)))
                 }
             }
 
@@ -1042,7 +1075,7 @@ object ScanConstraintSolver {
             if (raw.isEmpty()) {
                 confidences[mKey] = if (mKey in warn) FieldConfidence.SUSPECT else FieldConfidence.NEUTRAL
             } else {
-                val n = fromBn(raw).toDoubleOrNull()
+                val n = parseMarkNumberOrNull(raw)
                 if (n == null || n < 0.0 || n > 31.0) {
                     hard[mKey] = "০–৩১ এর মধ্যে সঠিক দিন লিখুন"
                     confidences[mKey] = FieldConfidence.SUSPECT
@@ -1060,7 +1093,7 @@ object ScanConstraintSolver {
         val totalKey = BlankSheetCatalog.MONTHLY_TOTAL_ID
         val rawTotal = row.marksText[totalKey]?.trim().orEmpty()
         val parsedTotal = if (rawTotal.isNotEmpty()) {
-            val n = fromBn(rawTotal).toDoubleOrNull()
+            val n = parseMarkNumberOrNull(rawTotal)
             when {
                 n == null || n < 0.0 -> {
                     hard[totalKey] = "সঠিক মোট সংখ্যা লিখুন"
@@ -1084,12 +1117,12 @@ object ScanConstraintSolver {
                 val mk = BlankSheetCatalog.monthColId(m)
                 if (!row.marksText[mk].isNullOrBlank()) mismatchFields.add(mk)
             }
-            arithWarn = "মাসগুলোর যোগফল ${bn(fmtEn(calcSum))}, কিন্তু মোট ${bn(fmtEn(parsedTotal))}"
+            arithWarn = "মাসগুলোর যোগফল ${bn(fmtExactEn(calcSum))}, কিন্তু মোট ${bn(fmtExactEn(parsedTotal))}"
             fixes.add(
                 ArithFixSuggestion(
-                    labelBn = "মোট = ${bn(fmtEn(calcSum))} করুন",
+                    labelBn = "মোট = ${bn(fmtExactEn(calcSum))} করুন",
                     targetField = totalKey,
-                    newValue = fmtEn(calcSum)
+                    newValue = fmtExactEn(calcSum)
                 )
             )
         }

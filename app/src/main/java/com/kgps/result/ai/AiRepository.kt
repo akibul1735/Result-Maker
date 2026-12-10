@@ -14,7 +14,10 @@ import com.kgps.result.SheetQrCodec
 import com.kgps.result.bn
 import com.kgps.result.classNameBn
 import com.kgps.result.fmtEn
+import com.kgps.result.fmtExactEn
 import com.kgps.result.fromBn
+import com.kgps.result.hasFractionOrNonStandardDecimal
+import com.kgps.result.parseMarkNumberOrNull
 import com.kgps.result.subjectsFor
 import com.kgps.result.termNameBn
 import kotlinx.coroutines.Dispatchers
@@ -905,9 +908,15 @@ internal fun parseExtractedMarksheetJson(json: JSONObject): ExtractedMarksheet {
         val k = m.optString("key").trim()
         if (k.isBlank()) return@mapNotNull null
         val rawLabel = m.optString("subjectLabel", "").trim()
+        val rawVal = m.opt("value")
+        val parsedVal = when (rawVal) {
+            is Number -> rawVal.toDouble()
+            is String -> parseMarkNumberOrNull(rawVal) ?: 0.0
+            else -> m.optDouble("value", 0.0)
+        }
         ExtractedMarkItem(
             key = k,
-            value = m.optDouble("value", 0.0),
+            value = parsedVal,
             subjectLabel = friendlyMarksheetSubjectLabelBn(k, rawLabel)
         )
     }
@@ -1279,6 +1288,15 @@ internal fun parseExtractedClassSheetJson(
             if (cleanVal.isNotEmpty()) traitsMap[normKey] = cleanVal
         }
 
+        fun normalizeScannedNumToken(raw: String): String {
+            val trimmed = raw.trim()
+            if (trimmed.isEmpty()) return ""
+            if (hasFractionOrNonStandardDecimal(trimmed)) {
+                parseMarkNumberOrNull(trimmed)?.let { return fmtExactEn(it) }
+            }
+            return fromBn(trimmed)
+        }
+
         marksObj.keys().forEach { k ->
             val v = marksObj.optCleanString(k)
             if (v.isNotEmpty()) {
@@ -1289,9 +1307,9 @@ internal fun parseExtractedClassSheetJson(
                     val normMark = normalizeMarkJsonKey(k)
                     when {
                         normMark == null -> Unit
-                        normMark == "CONT" -> if (promotedCont.isBlank()) promotedCont = fromBn(v)
+                        normMark == "CONT" -> if (promotedCont.isBlank()) promotedCont = normalizeScannedNumToken(v)
                         normMark == "TOTAL" -> {
-                            val numStr = fromBn(v)
+                            val numStr = normalizeScannedNumToken(v)
                             if (promotedGrand.isBlank()) promotedGrand = numStr
                             if (looksLikeMonthlyHint) {
                                 marksMap[BlankSheetCatalog.MONTHLY_TOTAL_ID] = numStr
@@ -1300,7 +1318,7 @@ internal fun parseExtractedClassSheetJson(
                             }
                         }
                         normMark.startsWith("CUS_") -> marksMap[normMark] = v.trim()
-                        else -> marksMap[normMark] = fromBn(v)
+                        else -> marksMap[normMark] = normalizeScannedNumToken(v)
                     }
                 }
             }
@@ -1333,11 +1351,11 @@ internal fun parseExtractedClassSheetJson(
         val sheetCont = obj.optCleanString("sheetContinuousTotal")
             .ifBlank { promotedCont }
             .takeIf { it.isNotEmpty() }
-            ?.let { fromBn(it) }
+            ?.let { normalizeScannedNumToken(it) }
         val sheetGrand = obj.optCleanString("sheetGrandTotal")
             .ifBlank { promotedGrand }
             .takeIf { it.isNotEmpty() }
-            ?.let { fromBn(it) }
+            ?.let { normalizeScannedNumToken(it) }
 
         ScannedStudentRow(
             id = UUID.randomUUID().toString(),
@@ -1864,8 +1882,8 @@ class DirectGeminiAiRepository(
             বাংলাদেশ প্রাথমিক নম্বরপত্র OCR। শুধু JSON দিন।
             নোট: ${cleanNote.ifBlank { "নেই" }}
             বিষয়: BAN, ENG, MATH, SOC(১-২), SCI(৩-৫), BGW, REL, ART, PE। অংশ: TB, ACT, LANG, CT, WR, CONT, TOTAL। কী: "<SUB>_<TERM>_<COMP>"।
-            নম্বর নিয়ম: ১ম-২য় শ্রেণিতে SOC, REL, ART, PE এবং ৩য়-৫ম শ্রেণিতে ART, PE বিষয়ে সামষ্টিক (WR) নেই (শুধু ধারাবাহিক ৫০)।
-            অস্পষ্ট থাকলে uncertainNotes-এ বাংলায় লিখুন।
+            নম্বর নিয়ম: ১ম-২য় শ্রেণিতে SOC, REL, ART, PE এবং ৩য়-৫ম শ্রেণিতে ART, PE বিষয়ে সামষ্টিক (WR) নেই (শুধু ধারাবাহিক ৫০)। মিশ্র ভগ্নাংশ (`45 1/2`, `47½`, `৪৫ ১/২`) ও উপরের/মাঝের বিন্দু (`49·5`) দশমিকে (`45.5`, `47.5`, `49.5`) লিখুন এবং ২ ঘর পর্যন্ত দশমিক (`39.16`) পূর্ণাঙ্গ রাখুন।
+            অস্পষ্ট থাকলে (বা দশমিক বিন্দু সন্দেহজনক হলে) uncertainNotes-এ বাংলায় লিখুন।
             "subjectLabel"-এ অবশ্যই স্পষ্ট পূর্ণ বাংলা নাম দিন (যেমন: "বাংলা (১ম প্রান্তিক) - ধারাবাহিক মোট", "গণিত (১ম প্রান্তিক) - পাঠ্যপুস্তক"); কখনো "Ban Cont 1" বা ইংরেজি সংক্ষিপ্ত কোড দেবেন না।
             {"summary":"","term":1,"student":{"name":"","cls":3,"roll":1,"guardian":"","religion":"ইসলাম"},"marks":[{"key":"MATH_1_TB","value":9.0,"subjectLabel":"গণিত (১ম প্রান্তিক) - পাঠ্যপুস্তক"}],"attendanceAndTraits":{"days":"","present":"","act":"","disc":"","cond":"","remark":""},"uncertainNotes":[]}
         """.trimIndent()
@@ -2002,12 +2020,12 @@ class DirectGeminiAiRepository(
             }
             appendLine(structLine)
             appendLine("নিয়ম:")
-            appendLine("1. সব সংখ্যা ইংরেজি অঙ্কে (০৭->\"7\"); নাম ও মন্তব্য থাকলে বাংলায়, না থাকলে \"\"।")
+            appendLine("1. সব সংখ্যা ইংরেজি অঙ্কে (০৭->\"7\")। হাতে লেখা মিশ্র ভগ্নাংশ (`45 1/2`, `47½`, `৪৫ ১/২`) থাকলে দশমিকে (`\"45.5\"`, `\"47.5\"`), উপরের/মাঝের দশমিক বিন্দু (`49·5`, `44·5`) থাকলে `\"49.5\"`, `\"44.5\"` লিখুন এবং ২ ঘর পর্যন্ত দশমিক (`\"39.16\"`) রাউন্ড না করে হুবহু রাখুন; নাম ও মন্তব্য থাকলে বাংলায়, না থাকলে \"\"।")
             appendLine("2. CT ঘরে \"০৬+০৭=১৩/২=০৭\" থাকলে \"=\" পরের গড় মান (\"7\") ও `rawNotes`-এ সংক্ষেপে লিখুন।")
             appendLine("3. `A`/`অনু` থাকলে \"0\" ও `rawNotes`-এ \"অনুপস্থিত (A)\"; ফাঁকা ঘর \"\"। গ্রেড/জিপি/স্বাক্ষর কলাম বাদ দিন।")
             appendLine(scopeRule)
             appendLine("5. টেবিলে মুদ্রিত প্রতিটি শিক্ষার্থীর সারি (থাকলে `roll` ও `name`) অবশ্যই `rows`-এ রাখুন, এমনকি তাদের মান ফাঁকা থাকলেও (`marks:{}`)। যে ঘরগুলোতে কোনো মান নেই, সেগুলোর ফাঁকা কী (`\"\"`) বাদ দিয়ে JSON সংক্ষিপ্ত রাখুন। `refCode`-এ ফুটারে `REF:...` পেলে সেটি দিন, নাহলে \"${resolvedQr?.refCode.orEmpty()}\"।")
-            appendLine("6. ছবিতে আসলে কোনো লেখা/সংখ্যা অস্পষ্ট হলে তবেই `uncertainFields`-এ কারণ দিন। `metaFound`-এ শ্রেণি/প্রান্তিক/বিষয় পেলে true দিন।")
+            appendLine("6. ছবিতে কোনো লেখা/সংখ্যা বা দশমিক বিন্দু (`3.1` বনাম `31`) অস্পষ্ট হলে `uncertainFields`-এ কারণ দিন। `metaFound`-এ শ্রেণি/প্রান্তিক/বিষয় পেলে true দিন।")
             append("JSON: $dynamicSchemaJson")
         }
 
@@ -2096,7 +2114,7 @@ class DirectGeminiAiRepository(
             appendLine("ঐচ্ছিক ইঙ্গিত: শ্রেণি=${clsHint ?: "ছবি_থেকে_শনাক্ত(1-20)"}, প্রান্তিক=${termHint ?: "ছবি_থেকে_শনাক্ত(1-3)"}, বিষয়=${subKeyHint ?: "ছবি_থেকে_শনাক্ত(BAN/ENG/MATH/SOC/SCI/BGW/REL/PE/ART)"}, শিট=${sheetKindHint?.name ?: "অটো"}, নোট=${cleanNote.ifBlank { "নেই" }}")
             appendLine("বিষয় কাঠামো: $subsInfo")
             appendLine("নিয়ম:")
-            appendLine("1. সব সংখ্যা ইংরেজি অঙ্কে (০৭->\"7\"); ফুটারে `REF:...` পেলে `refCode`-এ দিন।")
+            appendLine("1. সব সংখ্যা ইংরেজি অঙ্কে (০৭->\"7\"); মিশ্র ভগ্নাংশ (`45 1/2`, `47½`) -> `\"45.5\"`, মাঝের বিন্দু (`49·5`) -> `\"49.5\"` লিখুন এবং ২ ঘর দশমিক (`\"39.16\"`) হুবহু রাখুন; দশমিক/ভগ্নাংশ অস্পষ্ট হলে `uncertainFields`-এ দিন। ফুটারে `REF:...` পেলে `refCode`-এ দিন।")
             appendLine("2. `CLASS_SHEET` হলে `sheetKind`:")
             appendLine("   - \"SINGLE_TERM_MARKS\": ১ প্রান্তিক নম্বর (রোল, নাম, `TB,ACT,LANG,CT,CONT,WR,TOTAL`)।")
             appendLine("   - \"THREE_TERM_MARKS\": ৩ প্রান্তিক নম্বর (`T1_CONT,T1_WR,T1_TOTAL .. T3_TOTAL`)।")

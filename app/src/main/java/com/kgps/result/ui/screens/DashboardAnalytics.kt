@@ -13,6 +13,7 @@ import com.kgps.result.gradeOf
 import com.kgps.result.hasSub
 import com.kgps.result.hasTerm
 import com.kgps.result.isSpecialNeeds
+import com.kgps.result.roundMark
 import com.kgps.result.Sub
 import com.kgps.result.subjectsFor
 import com.kgps.result.total
@@ -192,10 +193,11 @@ fun buildDashboardSummary(
         val maxSum = subs.sumOf { it.max }.toDouble()
         if (maxSum <= 0.0) return null
 
+        val precision = rules.markDecimalPrecision
         if (termFilter in 1..3) {
             if (!hasTermMarks(s, termFilter)) return null
-            val obtained = subs.sumOf { s.total(it, termFilter) }
-            val pct = (obtained / maxSum) * 100.0
+            val obtained = roundMark(subs.sumOf { s.total(it, termFilter, precision) }, precision)
+            val pct = roundMark((obtained / maxSum) * 100.0, precision)
             return Triple(obtained, maxSum, pct)
         } else {
             val activeTerms = classActiveTermsCache[s.cls]
@@ -203,8 +205,8 @@ fun buildDashboardSummary(
             if (activeTerms.isEmpty()) return null
             val hasAny = activeTerms.any { hasTermMarks(s, it) }
             if (!hasAny) return null
-            val obtained = subs.sumOf { sub -> ResultRulesEngine.subjectAvg(s, sub, activeTerms) }
-            val pct = (obtained / maxSum) * 100.0
+            val obtained = roundMark(subs.sumOf { sub -> ResultRulesEngine.subjectAvg(s, sub, activeTerms, precision) }, precision)
+            val pct = roundMark((obtained / maxSum) * 100.0, precision)
             return Triple(obtained, maxSum, pct)
         }
     }

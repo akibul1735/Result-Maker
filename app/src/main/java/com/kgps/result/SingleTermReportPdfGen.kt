@@ -75,6 +75,7 @@ object SingleTermReportPdfGen {
     ): SingleTermSummaryData {
         val safeTerm = term.coerceIn(1, 3)
         val rules = settings.resultRules
+        val precision = rules.markDecimalPrecision
         val subs = subjectsFor(student.cls, student.religion, settings)
         val evalSubs = ResultRulesEngine.evaluatedSubjectsFor(student, rules, settings)
         val classPeers = allStudents
@@ -102,18 +103,18 @@ object SingleTermReportPdfGen {
 
             val contText = when {
                 contAbs -> "A"
-                hasSub -> fmt(student.cont(sub, safeTerm))
+                hasSub -> fmt(student.cont(sub, safeTerm, precision), precision)
                 else -> ""
             }
             val wrText = when {
                 sub.written == 0 -> "......"
                 wrAbs -> "A"
-                hasSub -> fmt(student.wr(sub, safeTerm))
+                hasSub -> fmt(student.wr(sub, safeTerm, precision), precision)
                 else -> ""
             }
             val rawTot = when {
                 subAbs -> "A"
-                hasSub -> fmt(student.total(sub, safeTerm))
+                hasSub -> fmt(student.total(sub, safeTerm, precision), precision)
                 else -> ""
             }
             val totText = if (hasSub) {
@@ -123,7 +124,7 @@ object SingleTermReportPdfGen {
             }
             val classHighestSub = classPeers
                 .filter { it.hasSub(sub, safeTerm) }
-                .maxOfOrNull { it.total(sub, safeTerm) }
+                .maxOfOrNull { it.total(sub, safeTerm, precision) }
 
             SubjectTermRowData(
                 serialNo = idx + 1,
@@ -132,7 +133,7 @@ object SingleTermReportPdfGen {
                 continuousText = contText,
                 summativeText = wrText,
                 totalText = totText,
-                classHighestText = classHighestSub?.let { fmt(it) }.orEmpty(),
+                classHighestText = classHighestSub?.let { fmt(it, precision) }.orEmpty(),
                 contAbsent = contAbs && showAbsAsFail,
                 summativeAbsent = wrAbs && showAbsAsFail,
                 totalFailedOrAbsent = (subFailed && rules.showFailIndicator) || (subAbs && showAbsAsFail)
@@ -141,20 +142,23 @@ object SingleTermReportPdfGen {
 
         val totMax = evalSubs.sumOf { it.max }
         val hasTermData = evalSubs.any { student.hasSub(it, safeTerm) }
-        val totalContText = if (hasTermData) fmt(evalSubs.sumOf { student.cont(it, safeTerm) }) else ""
-        val totalWrText = if (hasTermData) fmt(evalSubs.sumOf { if (it.written > 0) student.wr(it, safeTerm) else 0.0 }) else ""
-        val totalObtText = if (hasTermData) fmt(evalSubs.sumOf { student.total(it, safeTerm) }) else ""
+        val totalContText = if (hasTermData) fmt(evalSubs.sumOf { student.cont(it, safeTerm, precision) }, precision) else ""
+        val totalWrText = if (hasTermData) fmt(evalSubs.sumOf { if (it.written > 0) student.wr(it, safeTerm, precision) else 0.0 }, precision) else ""
+        val totalObtText = if (hasTermData) fmt(evalSubs.sumOf { student.total(it, safeTerm, precision) }, precision) else ""
         val classHighestTotal = classPeers
             .filter { peer ->
                 ResultRulesEngine.evaluatedSubjectsFor(peer, rules, settings)
                     .any { peer.hasSub(it, safeTerm) }
             }
             .maxOfOrNull { peer ->
-                ResultRulesEngine.evaluatedSubjectsFor(peer, rules, settings)
-                    .sumOf { peer.total(it, safeTerm) }
+                roundMark(
+                    ResultRulesEngine.evaluatedSubjectsFor(peer, rules, settings)
+                        .sumOf { peer.total(it, safeTerm, precision) },
+                    precision
+                )
             }
 
-        val pctText = if (eval.hasAnyData) "${fmt(eval.pct)}%" else ""
+        val pctText = if (eval.hasAnyData) "${fmt(eval.pct, precision)}%" else ""
         val posLabel = if (eval.hasAnyData) gradeLabelBn(eval.grade) else ""
         val meritLabel = ranked?.takeIf { eval.hasAnyData && it.rank > 0 }?.let { r ->
             val base = bn(r.rank.toString())
@@ -169,7 +173,7 @@ object SingleTermReportPdfGen {
             totalContinuousText = totalContText,
             totalSummativeText = totalWrText,
             totalObtainedText = totalObtText,
-            totalClassHighestText = classHighestTotal?.let { fmt(it) }.orEmpty(),
+            totalClassHighestText = classHighestTotal?.let { fmt(it, precision) }.orEmpty(),
             percentageText = pctText,
             gradePositionText = posLabel,
             meritRankText = meritLabel

@@ -146,11 +146,11 @@ object XlsxExporter {
             val avgPctStr = if (evaluated.isEmpty()) {
                 "0"
             } else {
-                String.format(Locale.US, "%.1f", evaluated.map { it.eval.pct }.average())
+                com.kgps.result.fmtEn(evaluated.map { it.eval.pct }.average(), rules.markDecimalPrecision)
             }
             val topStudent = ranked.firstOrNull { it.rank == 1 }?.let { r ->
                 val label = r.student.name.ifBlank { "Roll ${r.student.roll}" }
-                "$label (${String.format(Locale.US, "%.1f", r.eval.pct)}%)"
+                "$label (${com.kgps.result.fmtEn(r.eval.pct, rules.markDecimalPrecision)}%)"
             }.orEmpty()
             listOf(
                 classNameBn(cls, settings),

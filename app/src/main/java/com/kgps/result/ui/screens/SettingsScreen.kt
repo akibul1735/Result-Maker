@@ -1541,6 +1541,28 @@ fun SettingsScreen(
             SettingsCategoryHeader(title = "রিপোর্ট, প্রিন্ট ও ফর্ম", icon = Icons.Rounded.Description)
 
             SettingsTrackedGroup(
+                groupKey = "mark_precision",
+                title = "নম্বর ও ফলাফলের দশমিক ঘর",
+                subtitle = "সক্রিয়: ${s.resultRules.markDecimalPrecision.labelBn}",
+                badgeText = s.resultRules.markDecimalPrecision.shortLabelBn,
+                icon = Icons.Rounded.Tune,
+                headerTestTag = "settings_group_mark_precision"
+            ) {
+                TreeBranchItem(isLast = true) {
+                    MarkDecimalPrecisionSelectorBody(
+                        selectedPrecision = s.resultRules.markDecimalPrecision,
+                        enabled = isAdmin,
+                        onSelect = { prec ->
+                            val nextRules = s.resultRules.copy(markDecimalPrecision = prec)
+                            s = s.copy(resultRules = nextRules)
+                            onUpdateResultRules(nextRules)
+                            onShowMessage("নম্বর হিসাবের দশমিক ঘর '${prec.labelBn}' নির্ধারিত হয়েছে")
+                        }
+                    )
+                }
+            }
+
+            SettingsTrackedGroup(
                 groupKey = "logo",
                 title = "প্রাথমিক শিক্ষা অধিদপ্তর লোগো",
                 subtitle = "সক্রিয়: $activeLogoLabel",

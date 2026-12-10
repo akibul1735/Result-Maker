@@ -76,6 +76,7 @@ import androidx.compose.ui.unit.sp
 import com.kgps.result.DEFAULT_CORE_LOWER_SUBJECTS
 import com.kgps.result.DEFAULT_CORE_UPPER_SUBJECTS
 import com.kgps.result.FailIndicatorStyle
+import com.kgps.result.MarkDecimalPrecision
 import com.kgps.result.OFFICIAL_EVAL_GUIDELINES
 import com.kgps.result.ResultEvaluationRules
 import com.kgps.result.ResultRulesEngine
@@ -84,6 +85,7 @@ import com.kgps.result.bn
 import com.kgps.result.fmt
 import com.kgps.result.fmtEn
 import com.kgps.result.fromBn
+import com.kgps.result.roundMark
 import com.kgps.result.subjectsFor
 import com.kgps.result.ui.components.TrackedGroupBox
 import com.kgps.result.ui.components.TrackedGroupInfo
@@ -342,6 +344,10 @@ fun SettingsRulesTab(
                                 "মূল বিষয় (${bn(lowerEvalFullMarks.toString())}/${bn(upperEvalFullMarks.toString())})"
                         },
                         active = rules.coreSubjectsOnlyEnabled
+                    )
+                    SummaryChip(
+                        text = "দশমিক: ${rules.markDecimalPrecision.shortLabelBn}",
+                        active = true
                     )
                 }
 
@@ -1121,11 +1127,11 @@ fun SettingsRulesTab(
         }
         }
 
-        // গ্রুপ ৩: উপস্থিতি ও প্রান্তিক গড় হিসাব (শর্ত ১ ও ৬)
+        // গ্রুপ ৩: উপস্থিতি, প্রান্তিক গড় ও দশমিক (শর্ত ১, ৬ ও ১০)
         TrackedGroupBox(
             key = "rules_$GROUP_ATTENDANCE_TERM",
-            title = "উপস্থিতি ও প্রান্তিক গড়",
-            badgeText = "${bn(listOf(rules.attendanceRuleEnabled, rules.dynamicTermAveraging).count { it }.toString())}/২ অন",
+            title = "উপস্থিতি, প্রান্তিক গড় ও দশমিক",
+            badgeText = "${rules.markDecimalPrecision.shortLabelBn} · ${bn(listOf(rules.attendanceRuleEnabled, rules.dynamicTermAveraging).count { it }.toString())}/২ অন",
             icon = Icons.Rounded.DateRange,
             expanded = GROUP_ATTENDANCE_TERM in expandedGroups,
             contentRootY = contentRootY,
@@ -1133,11 +1139,11 @@ fun SettingsRulesTab(
             onCollapse = { expandedGroups = expandedGroups - GROUP_ATTENDANCE_TERM }
         ) {
         RuleGroupCard(
-            title = "উপস্থিতি ও প্রান্তিক গড়",
-            subtitle = "শর্ত ১ (${if (rules.attendanceRuleEnabled) "${fmt(rules.minAttendancePct)}% অন" else "অফ"}) · শর্ত ৬ (${if (rules.dynamicTermAveraging) "১/২/৩ প্রান্তিক গড়" else "স্থির ÷৩"})",
+            title = "উপস্থিতি, প্রান্তিক গড় ও দশমিক",
+            subtitle = "দশমিক: ${rules.markDecimalPrecision.labelBn} · শর্ত ১ (${if (rules.attendanceRuleEnabled) "${fmt(rules.minAttendancePct)}% অন" else "অফ"}) · শর্ত ৬ (${if (rules.dynamicTermAveraging) "১/২/৩ প্রান্তিক গড়" else "স্থির ÷৩"})",
             icon = Icons.Rounded.DateRange,
-            badgeText = "${bn(listOf(rules.attendanceRuleEnabled, rules.dynamicTermAveraging).count { it }.toString())}/২ অন",
-            badgeActive = rules.attendanceRuleEnabled || rules.dynamicTermAveraging,
+            badgeText = rules.markDecimalPrecision.shortLabelBn,
+            badgeActive = rules.attendanceRuleEnabled || rules.dynamicTermAveraging || rules.markDecimalPrecision != MarkDecimalPrecision.TWO_DECIMALS,
             expanded = GROUP_ATTENDANCE_TERM in expandedGroups,
             headerTestTag = "rules_group_attendance_terms",
             onToggle = { toggleGroup(GROUP_ATTENDANCE_TERM) }
@@ -1246,6 +1252,20 @@ fun SettingsRulesTab(
                             dynamicTermAveraging = checked,
                             ignoredGuidelineIds = nextIgnored
                         )
+                    )
+                }
+            )
+
+            GroupDivider()
+
+            CompactRuleHeader(numberBn = "১০", title = "নম্বর ও ফলাফলের দশমিক ঘর", icon = Icons.Rounded.Tune)
+            MarkDecimalPrecisionSelectorBody(
+                selectedPrecision = rules.markDecimalPrecision,
+                enabled = isAdmin,
+                onSelect = { prec ->
+                    applyRulesUpdate(
+                        rules.copy(markDecimalPrecision = prec),
+                        "নম্বর হিসাবের দশমিক ঘর '${prec.labelBn}' নির্ধারিত হয়েছে"
                     )
                 }
             )
@@ -1791,3 +1811,100 @@ private fun RuleCheckboxRow(
         }
     }
 }
+
+@Composable
+internal fun MarkDecimalPrecisionSelectorBody(
+    selectedPrecision: MarkDecimalPrecision,
+    enabled: Boolean,
+    onSelect: (MarkDecimalPrecision) -> Unit
+) {
+    val sampleContRaw = 45.5 // যেমন: ৪৫ ১/২ -> ৪৫.৫
+    val sampleWrRaw = 39.16
+    val sampleContAdj = roundMark(sampleContRaw, selectedPrecision)
+    val sampleWrAdj = roundMark(sampleWrRaw, selectedPrecision)
+    val sampleTotAdj = roundMark(sampleContAdj + sampleWrAdj, selectedPrecision)
+    val cleanZeroDemo1 = fmt(84.80, selectedPrecision)
+    val cleanZeroDemo2 = fmt(84.00, selectedPrecision)
+
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            "ধারাবাহিক, সামষ্টিক, মোট, গড় ও শতাংশ কত ঘর পর্যন্ত দেখাবে ও যোগ-বিয়োগে সমন্বয় হবে তা নির্বাচন করুন। মিশ্র ভগ্নাংশ (যেমন: ৪৫ ১/২ বা ৪৭½) স্বয়ংক্রিয়ভাবে দশমিকে (.৫) রূপান্তরিত হবে এবং অপ্রয়োজনীয় শূন্য (.৮০ → .৮, .০০ → পূর্ণসংখ্যা) বাদ যাবে।",
+            fontSize = 10.5.sp,
+            color = SlateMuted,
+            lineHeight = 14.5.sp
+        )
+        MarkDecimalPrecision.entries.forEach { prec ->
+            val selected = selectedPrecision == prec
+            Surface(
+                color = if (selected) TealContainer.copy(alpha = 0.55f) else SlateBg,
+                border = BorderStroke(
+                    if (selected) 1.5.dp else 1.dp,
+                    if (selected) TealPrimary else SlateOutline.copy(alpha = 0.45f)
+                ),
+                shape = RoundedCornerShape(9.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(enabled = enabled) { onSelect(prec) }
+                    .testTag("mark_precision_${prec.id}")
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    RadioButton(
+                        selected = selected,
+                        onClick = { if (enabled) onSelect(prec) },
+                        enabled = enabled
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = prec.labelBn,
+                            fontSize = 12.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                            color = if (selected) TealDark else SlateText
+                        )
+                        Text(
+                            text = prec.descriptionBn,
+                            fontSize = 10.5.sp,
+                            color = SlateMuted,
+                            lineHeight = 14.sp
+                        )
+                    }
+                }
+            }
+        }
+        Surface(
+            color = TealSoft.copy(alpha = 0.65f),
+            border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.25f)),
+            shape = RoundedCornerShape(9.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Text(
+                    "উদাহরণ (চোখে দেখা মিল): ৪৫ ১/২ + ৩৯.১৬",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = TealDark
+                )
+                Text(
+                    "ধারাবাহিক ${fmt(sampleContAdj, selectedPrecision)} + সামষ্টিক ${fmt(sampleWrAdj, selectedPrecision)} = মোট ${fmt(sampleTotAdj, selectedPrecision)} · শূন্য ছাঁটাই: ৮৪.৮০ → $cleanZeroDemo1, ৮৪.০০ → $cleanZeroDemo2",
+                    fontSize = 10.5.sp,
+                    color = SlateText,
+                    lineHeight = 14.5.sp
+                )
+                Text(
+                    "মূল নম্বর সংরক্ষিত থাকে — সেটিং বদলালে ফলাফল সাথে সাথে সমন্বয় হয়।",
+                    fontSize = 9.5.sp,
+                    color = SlateMuted
+                )
+            }
+        }
+    }
+}
+

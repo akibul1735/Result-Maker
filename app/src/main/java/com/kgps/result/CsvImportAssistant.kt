@@ -1110,7 +1110,7 @@ object CsvImportAssistant {
                     "mark" -> {
                         if (!Repo.isBlankOrDashPlaceholder(raw)) {
                             val markLabel = Repo.friendlyCsvPreviewLabelBn("mark", col.targetKey)
-                            val num = fromBn(raw).toDoubleOrNull()
+                            val num = parseMarkNumberOrNull(raw)
                             if (num == null) {
                                 hasWarning = true
                                 messages.add("$markLabel [${col.targetKey}] এর মান \"$raw\" সংখ্যা নয় (বাদ যাবে)")
@@ -1118,10 +1118,10 @@ object CsvImportAssistant {
                                 parsedMarksCount++
                                 if (num < 0) {
                                     hasWarning = true
-                                    messages.add("$markLabel [${col.targetKey}] ঋণাত্মক নম্বর (${fmt(num)})")
+                                    messages.add("$markLabel [${col.targetKey}] ঋণাত্মক নম্বর (${bn(fmtExactEn(num))})")
                                 }
                                 if (previewItems.size < 3) {
-                                    previewItems.add("$markLabel: ${bn(fmt(num))}")
+                                    previewItems.add("$markLabel: ${bn(fmtExactEn(num))}")
                                 }
                             }
                         }
@@ -1199,7 +1199,7 @@ object CsvImportAssistant {
                 columns.filter { it.targetType == "mark" }.forEach { col ->
                     val raw = r.getOrNull(col.colIndex)?.trim().orEmpty()
                     if (Repo.isBlankOrDashPlaceholder(raw)) return@forEach
-                    val num = fromBn(raw).toDoubleOrNull() ?: return@forEach
+                    val num = parseMarkNumberOrNull(raw) ?: return@forEach
                     val parts = col.targetKey.split("_")
                     if (parts.size == 3) {
                         val subKey = parts[0]

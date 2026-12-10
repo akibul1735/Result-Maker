@@ -61,6 +61,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -87,6 +88,7 @@ import com.kgps.result.cloud.StudentSyncMeta
 import com.kgps.result.cloud.TeacherPermissions
 import com.kgps.result.fmt
 import com.kgps.result.fmtEn
+import com.kgps.result.fmtExactEn
 import com.kgps.result.fromBn
 import com.kgps.result.gradeLabelBn
 import com.kgps.result.gradeOf
@@ -99,6 +101,8 @@ import com.kgps.result.isStudentProfileXKey
 import com.kgps.result.isSubFullyAbsent
 import com.kgps.result.isSystemAuditXKey
 import com.kgps.result.mk
+import com.kgps.result.parseMarkNumberOrNull
+import com.kgps.result.roundMark
 import com.kgps.result.subs
 import com.kgps.result.termNameBn
 import com.kgps.result.total
@@ -774,6 +778,7 @@ fun StudentEditorScreen(
                         }
 
                         val rules = settings.resultRules
+                        val precision = rules.markDecimalPrecision
                         val studentActiveTerms = ResultRulesEngine.activeTermsForStudent(s, rules, settings)
                         val studentEval = ResultRulesEngine.evaluateStudent(s, rules, studentActiveTerms, settings = settings)
 
@@ -807,7 +812,7 @@ fun StudentEditorScreen(
                                         Column(Modifier.weight(1f)) {
                                             Text(termsHint, fontSize = 11.5.sp, color = SlateMuted)
                                             Text(
-                                                "${fmt(overall)}% — ${gradeLabelBn(overallGrade)}",
+                                                "${fmt(overall, precision)}% — ${gradeLabelBn(overallGrade)}",
                                                 fontWeight = FontWeight.Bold,
                                                 fontSize = 15.sp,
                                                 color = if (studentEval.hasAnyData && !studentEval.isPromoted) RoseDanger else TealPrimary
@@ -862,14 +867,14 @@ fun StudentEditorScreen(
 
                         (1..3).forEach { t ->
                             val hasT = termEvalSubs.any { s.hasSub(it, t) }
-                            val termSum = termEvalSubs.sumOf { s.total(it, t) }
-                            val termPct = termSum / maxAll * 100.0
+                            val termSum = roundMark(termEvalSubs.sumOf { s.total(it, t, precision) }, precision)
+                            val termPct = roundMark(termSum / maxAll * 100.0, precision)
                             val termGrade = gradeOf(termPct)
 
                             TreeGroupCard(
                                 title = "${termNameBn(t)} মূল্যায়ন",
-                                subtitle = if (hasT) "নির্ধারিত বিষয়ে মোট ${fmt(termSum)} / ${bn(maxAll.toString())}" else "এখনো নম্বর এন্ট্রি হয়নি",
-                                badgeText = if (hasT) "$termGrade · ${fmt(termPct)}%" else "খালি",
+                                subtitle = if (hasT) "নির্ধারিত বিষয়ে মোট ${fmt(termSum, precision)} / ${bn(maxAll.toString())}" else "এখনো নম্বর এন্ট্রি হয়নি",
+                                badgeText = if (hasT) "$termGrade · ${fmt(termPct, precision)}%" else "খালি",
                                 badgeColor = if (hasT) EmeraldGrade else SlateMuted,
                                 icon = Icons.Rounded.FolderOpen,
                                 expanded = expandedTerm == t,
@@ -881,7 +886,7 @@ fun StudentEditorScreen(
                                 visibleSubs.forEachIndexed { sIdx, sub ->
                                     val isLastSub = sIdx == visibleSubs.lastIndex
                                     val subKeyForTerm = "${t}_${sub.key}"
-                                    val subTot = s.total(sub, t)
+                                    val subTot = s.total(sub, t, precision)
                                     val subHas = s.hasSub(sub, t)
                                     val subGrade = gradeOf(subTot / sub.max.toDouble() * 100.0)
                                     val isEvaluatedSub = ResultRulesEngine.isSubjectEvaluated(s.cls, sub.key, rules, settings)
@@ -890,7 +895,7 @@ fun StudentEditorScreen(
                                     val isContAbs = s.isCompAbsent(sub.key, t, "CONT")
                                     val isWrAbs = sub.written > 0 && s.isCompAbsent(sub.key, t, "WR")
                                     val canEditSub = permissions.canEditSubject(sub.key)
-                                    val rawTotalLabel = if (subFullyAbs) "A" else fmt(subTot)
+                                    val rawTotalLabel = if (subFullyAbs) "A" else fmt(subTot, precision)
                                     val formattedTotalLabel = ResultRulesEngine.formatTermTotalCell(rawTotalLabel, subFailed, rules)
 
                                     TreeBranchItem(isLast = isLastSub) {
@@ -900,7 +905,7 @@ fun StudentEditorScreen(
                                                 append("পূর্ণমান ")
                                                 append(bn(sub.max.toString()))
                                                 if (!isEvaluatedSub) append(" · গণনা বহির্ভূত")
-                                                if (subFailed) append(" · অকৃতকার্য (<${fmt(ResultRulesEngine.effectivePassPct(s, rules))}%)")
+                                                if (subFailed) append(" · অকৃতকার্য (<${fmt(ResultRulesEngine.effectivePassPct(s, rules), precision)}%)")
                                             },
                                             badgeText = if (subHas) "$formattedTotalLabel ($subGrade)" else "—",
                                             badgeColor = when {
@@ -1041,7 +1046,7 @@ fun StudentEditorScreen(
                             val remarkText = s.x[remKey] ?: ""
                             val dVal = s.x["DAYS_$t"]?.let { fromBn(it).toDoubleOrNull() }
                             val pVal = s.x["PRES_$t"]?.let { fromBn(it).toDoubleOrNull() }
-                            val attPct = if (dVal != null && pVal != null && dVal > 0) "${fmt((pVal / dVal) * 100.0)}%" else null
+                            val attPct = if (dVal != null && pVal != null && dVal > 0) "${fmt((pVal / dVal) * 100.0, settings.resultRules.markDecimalPrecision)}%" else null
 
                             TreeGroupCard(
                                 title = "${termNameBn(t)} — উপস্থিতি ও গুণাবলি",
@@ -1220,8 +1225,24 @@ private fun MarkField(
     enabled: Boolean = true,
     onValue: (Double?) -> Unit
 ) {
-    var t by remember(k, value) { mutableStateOf(value?.let { fmtEn(it) } ?: "") }
-    val v = fromBn(t).toDoubleOrNull()
+    var t by remember(k) { mutableStateOf(value?.let { fmtExactEn(it) } ?: "") }
+    var isFocused by remember(k) { mutableStateOf(false) }
+
+    LaunchedEffect(value, isFocused) {
+        val currentParsed = parseMarkNumberOrNull(t)
+        val same = when {
+            value == null && t.isBlank() -> true
+            value != null && currentParsed != null -> kotlin.math.abs(value - currentParsed) < 1e-9
+            else -> false
+        }
+        if (!isFocused && (!same || t.trim() != (value?.let { fmtExactEn(it) } ?: ""))) {
+            t = value?.let { fmtExactEn(it) } ?: ""
+        } else if (isFocused && !same) {
+            t = value?.let { fmtExactEn(it) } ?: ""
+        }
+    }
+
+    val v = parseMarkNumberOrNull(t)
     val err = t.isNotBlank() && (v == null || v > max || v < 0)
     OutlinedTextField(
         value = t,
@@ -1229,14 +1250,24 @@ private fun MarkField(
             if (!enabled) return@OutlinedTextField
             t = it
             if (it.isBlank()) onValue(null)
-            else fromBn(it).toDoubleOrNull()?.let { d -> if (d in 0.0..max) onValue(d) }
+            else parseMarkNumberOrNull(it)?.let { d -> if (d in 0.0..max) onValue(d) }
         },
         enabled = enabled,
         label = { Text(label, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         isError = err,
         singleLine = true,
-        supportingText = if (err) ({ Text("সর্বোচ্চ ${fmt(max)}") }) else null,
+        supportingText = if (err) ({ Text("সর্বোচ্চ ${bn(fmtExactEn(max))}") }) else null,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-        modifier = Modifier.fillMaxWidth().padding(vertical = 1.dp)
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 1.dp)
+            .onFocusChanged { fs ->
+                if (isFocused && !fs.isFocused && !err && t.isNotBlank()) {
+                    parseMarkNumberOrNull(t)?.let { d ->
+                        if (d in 0.0..max) t = fmtExactEn(d)
+                    }
+                }
+                isFocused = fs.isFocused
+            }
     )
 }

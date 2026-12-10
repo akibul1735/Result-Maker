@@ -1056,6 +1056,7 @@ object SheetQrCodec {
                 appendLine("- দ্রষ্টব্য: টেবিলে ${if (!hasRoll) "রোল কলাম নেই" else ""}${if (!hasRoll && !hasName) " এবং " else ""}${if (!hasName) "নাম কলাম নেই" else ""} — টেবিলের ক্রম অনুযায়ী প্রতিটি সারি দিন (`roll` না থাকলে \"\" দিন)।")
             }
             appendLine("- মুদ্রিত সংখ্যা ধরন: ${meta.numeralStyle.labelBn}; তবে আউটপুট JSON-এ সব সংখ্যা ইংরেজি অঙ্কে (0-9) দিন।")
+            appendLine("- হাতে লেখা মিশ্র ভগ্নাংশ (`45 1/2`, `47½`) ও উপরের/মাঝের দশমিক বিন্দু (`49·5`, `28·5`) দশমিকে (`45.5`, `47.5`, `49.5`, `28.5`) লিখুন এবং ২ ঘর পর্যন্ত দশমিক (`39.16`) রাউন্ড না করে হুবহু রাখুন।")
             if (meta.monthlyWorkingDays.isNotEmpty()) {
                 val mWdStr = meta.monthlyWorkingDays.entries.sortedBy { it.key }.joinToString(", ") { (m, d) ->
                     "${BlankSheetCatalog.MONTH_SHORT_NAMES_BN.getOrElse(m - 1) { m.toString() }}=$d"

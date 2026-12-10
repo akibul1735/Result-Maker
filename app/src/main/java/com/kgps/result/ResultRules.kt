@@ -61,6 +61,41 @@ enum class RollOrderSequence(
     }
 }
 
+enum class MarkDecimalPrecision(
+    val id: String,
+    val decimals: Int,
+    val labelBn: String,
+    val shortLabelBn: String,
+    val descriptionBn: String
+) {
+    INTEGER(
+        id = "INTEGER",
+        decimals = 0,
+        labelBn = "পূর্ণসংখ্যা (দশমিক ছাড়া)",
+        shortLabelBn = "পূর্ণসংখ্যা (৮৪)",
+        descriptionBn = "ধারাবাহিক ও সামষ্টিক পূর্ণসংখ্যায় রাউন্ড হবে (যেমন: ৪৫.৫ → ৪৬, ৩৯.১৬ → ৩৯) এবং মোট হুবহু সেই দুইয়ের যোগফল হবে"
+    ),
+    ONE_DECIMAL(
+        id = "ONE_DECIMAL",
+        decimals = 1,
+        labelBn = "১ ঘর দশমিক (প্রয়োজনে .৮)",
+        shortLabelBn = "১ ঘর (৮৪.৮)",
+        descriptionBn = "১ ঘর পর্যন্ত রাউন্ড হবে; দশমিক না থাকলে শুধু পূর্ণসংখ্যা দেখাবে (যেমন: ৮৪.৮০ → ৮৪.৮, ৮৪.০০ → ৮৪)"
+    ),
+    TWO_DECIMALS(
+        id = "TWO_DECIMALS",
+        decimals = 2,
+        labelBn = "২ ঘর দশমিক (সর্বোচ্চ নিখুঁত)",
+        shortLabelBn = "২ ঘর (৮৪.৮৫)",
+        descriptionBn = "২ ঘর পর্যন্ত নিখুঁত রাখবে; অপ্রয়োজনীয় শেষ শূন্য দেখাবে না (যেমন: ৩৯.১৬, ৮৪.৮, ৮৪)"
+    );
+
+    companion object {
+        fun fromId(raw: String?): MarkDecimalPrecision =
+            entries.firstOrNull { it.id == raw?.trim() } ?: TWO_DECIMALS
+    }
+}
+
 data class OfficialGuidelineItem(
     val id: String,
     val sectionLabelBn: String,
@@ -196,7 +231,10 @@ data class ResultEvaluationRules(
     val ignoredGuidelineIds: Set<String> = emptySet(),
 
     // প্রমোশন ও ভর্তির সময় নতুন শ্রেণিতে রোল সাজানোর ক্রম
-    val rollOrderSequence: RollOrderSequence = RollOrderSequence.MERIT_REPEATER_NEW
+    val rollOrderSequence: RollOrderSequence = RollOrderSequence.MERIT_REPEATER_NEW,
+
+    // নম্বর, গড় ও শতাংশ প্রদর্শনে দশমিক ঘরের সংখ্যা (০ = পূর্ণসংখ্যা, ১ = ১ ঘর, ২ = ২ ঘর)
+    val markDecimalPrecision: MarkDecimalPrecision = MarkDecimalPrecision.TWO_DECIMALS
 ) {
     fun isGuidelineIgnored(id: String): Boolean = id in ignoredGuidelineIds
 
@@ -243,7 +281,8 @@ data class ResultEvaluationRules(
         "customUpperCoreKeys" to customUpperCoreKeys.sorted(),
         "ageBaseDate" to ageBaseDate.trim(),
         "ignoredGuidelineIds" to ignoredGuidelineIds.sorted(),
-        "rollOrderSequence" to rollOrderSequence.id
+        "rollOrderSequence" to rollOrderSequence.id,
+        "markDecimalPrecision" to markDecimalPrecision.id
     )
 
     fun toJsonObject(): JSONObject = JSONObject().apply {
@@ -276,6 +315,7 @@ data class ResultEvaluationRules(
         put("ageBaseDate", ageBaseDate.trim())
         put("ignoredGuidelineIds", JSONArray(ignoredGuidelineIds.sorted()))
         put("rollOrderSequence", rollOrderSequence.id)
+        put("markDecimalPrecision", markDecimalPrecision.id)
     }
 
     companion object {
@@ -325,7 +365,8 @@ data class ResultEvaluationRules(
                 customUpperCoreKeys = keySet("customUpperCoreKeys", DEFAULT_CORE_UPPER_SUBJECTS),
                 ageBaseDate = (map["ageBaseDate"] as? String)?.trim().orEmpty(),
                 ignoredGuidelineIds = ignored,
-                rollOrderSequence = RollOrderSequence.fromId(map["rollOrderSequence"] as? String)
+                rollOrderSequence = RollOrderSequence.fromId(map["rollOrderSequence"] as? String),
+                markDecimalPrecision = MarkDecimalPrecision.fromId(map["markDecimalPrecision"] as? String)
             )
         }
 
@@ -377,7 +418,8 @@ data class ResultEvaluationRules(
                 customUpperCoreKeys = readSet("customUpperCoreKeys", DEFAULT_CORE_UPPER_SUBJECTS),
                 ageBaseDate = obj.optString("ageBaseDate", "").trim(),
                 ignoredGuidelineIds = ignored,
-                rollOrderSequence = RollOrderSequence.fromId(obj.optString("rollOrderSequence", ""))
+                rollOrderSequence = RollOrderSequence.fromId(obj.optString("rollOrderSequence", "")),
+                markDecimalPrecision = MarkDecimalPrecision.fromId(obj.optString("markDecimalPrecision", ""))
             )
         }
     }
@@ -596,9 +638,16 @@ object ResultRulesEngine {
             rules.regularPassPct
         }
 
-    fun subjectAvg(student: Student, sub: Sub, activeTerms: List<Int>): Double {
+    @JvmOverloads
+    fun subjectAvg(
+        student: Student,
+        sub: Sub,
+        activeTerms: List<Int>,
+        precision: MarkDecimalPrecision = MarkPrecisionRegistry.current()
+    ): Double {
         if (activeTerms.isEmpty()) return 0.0
-        return activeTerms.sumOf { student.total(sub, it) } / activeTerms.size.toDouble()
+        val rawAvg = activeTerms.sumOf { student.total(sub, it, precision) } / activeTerms.size.toDouble()
+        return roundMark(rawAvg, precision)
     }
 
     fun isSubjectTermFailed(
@@ -612,7 +661,7 @@ object ResultRulesEngine {
         if (rules.absentCountsAsFail && student.isSubTermAbsent(sub, term)) return true
         val passPct = effectivePassPct(student, rules)
         val threshold = sub.max * (passPct / 100.0)
-        return student.total(sub, term) + 1e-6 < threshold
+        return student.total(sub, term, rules.markDecimalPrecision) + 1e-6 < threshold
     }
 
     fun isSubjectAnnualFailed(
@@ -625,7 +674,7 @@ object ResultRulesEngine {
         val enteredTerms = activeTerms.filter { student.hasSub(sub, it) }
         if (enteredTerms.isEmpty()) return false
         if (rules.absentCountsAsFail && enteredTerms.any { student.isSubTermAbsent(sub, it) }) return true
-        val avgVal = subjectAvg(student, sub, activeTerms)
+        val avgVal = subjectAvg(student, sub, activeTerms, rules.markDecimalPrecision)
         val passPct = effectivePassPct(student, rules)
         val threshold = sub.max * (passPct / 100.0)
         return avgVal + 1e-6 < threshold
@@ -740,10 +789,11 @@ object ResultRulesEngine {
         val maxTotal = subs.sumOf { it.max }.toDouble()
         val hasAnyData = terms.isNotEmpty() && terms.any { t -> subs.any { student.hasSub(it, t) } }
 
+        val precision = rules.markDecimalPrecision
         val obtainedAvgTotal = if (!hasAnyData || terms.isEmpty()) {
             0.0
         } else {
-            subs.sumOf { sub -> subjectAvg(student, sub, terms) }
+            roundMark(subs.sumOf { sub -> subjectAvg(student, sub, terms, precision) }, precision)
         }
         val pct = if (maxTotal > 0.0 && hasAnyData) (obtainedAvgTotal / maxTotal) * 100.0 else 0.0
         val grade = gradeOf(pct)
@@ -786,16 +836,16 @@ object ResultRulesEngine {
                 add("মূল্যায়ন নম্বর নেই")
             } else {
                 if (rules.promotionCheckAvgPass && !avgPassed) {
-                    add("গড় নম্বর ${fmt(passPct)}%-এর নিচে (${fmt(pct)}%)")
+                    add("গড় নম্বর ${fmt(passPct, precision)}%-এর নিচে (${fmt(pct, precision)}%)")
                 }
                 if (rules.promotionCheckAllSubjects && !allSubjectsPassed) {
                     add("${bn(failedSubKeys.size.toString())}টি বিষয়ে অকৃতকার্য")
                 }
                 if (checkAttendanceNow) {
                     if (attPct == null) {
-                        add("উপস্থিতির তথ্য নেই (ন্যূনতম ${fmt(rules.minAttendancePct)}%)")
+                        add("উপস্থিতির তথ্য নেই (ন্যূনতম ${fmt(rules.minAttendancePct, precision)}%)")
                     } else if (attPct + 1e-6 < rules.minAttendancePct) {
-                        add("উপস্থিতি ${fmt(rules.minAttendancePct)}%-এর নিচে (${fmt(attPct)}%)")
+                        add("উপস্থিতি ${fmt(rules.minAttendancePct, precision)}%-এর নিচে (${fmt(attPct, precision)}%)")
                     }
                 }
             }

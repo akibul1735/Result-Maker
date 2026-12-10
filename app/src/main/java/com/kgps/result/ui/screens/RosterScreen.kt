@@ -137,6 +137,7 @@ import com.kgps.result.fromBn
 import com.kgps.result.isSpecialNeeds
 import com.kgps.result.isSubTermAbsent
 import com.kgps.result.ordinalBn
+import com.kgps.result.roundMark
 import com.kgps.result.subjectsFor
 import com.kgps.result.termNameBn
 import com.kgps.result.total
@@ -1794,7 +1795,8 @@ private fun StudentDeckExpandedDetail(
                     student.m.keys.any { it.startsWith("${sub.key}_${term}_") } ||
                         student.isSubTermAbsent(sub, term)
                 }
-                val termTotal = if (hasMarks) subjects.sumOf { student.total(it, term) } else 0.0
+                val precision = settings.resultRules.markDecimalPrecision
+                val termTotal = if (hasMarks) roundMark(subjects.sumOf { student.total(it, term, precision) }, precision) else 0.0
                 val days = student.x["DAYS_$term"].orEmpty().trim()
                 val pres = student.x["PRES_$term"].orEmpty().trim()
                 val traits = listOf("ACT_$term", "DISC_$term", "COND_$term")
@@ -1817,7 +1819,7 @@ private fun StudentDeckExpandedDetail(
                             color = TealDark
                         )
                         Text(
-                            text = if (hasMarks) "${fmt(termTotal)}/${bn(maxTotal.toString())}" else "নম্বর নেই",
+                            text = if (hasMarks) "${fmt(termTotal, precision)}/${bn(maxTotal.toString())}" else "নম্বর নেই",
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.Bold,
                             color = if (hasMarks) SlateText else SlateMuted
@@ -1865,8 +1867,9 @@ private fun StudentDeckExpandedDetail(
                         }
                     }
                     val activeTerms = eval.activeTerms
+                    val precision = settings.resultRules.markDecimalPrecision
                     val avgScore = if (activeTerms.isNotEmpty()) {
-                        ResultRulesEngine.subjectAvg(student, sub, activeTerms)
+                        ResultRulesEngine.subjectAvg(student, sub, activeTerms, precision)
                     } else 0.0
                     val isFailed = sub.key in eval.failedSubjectKeys
                     val isAbsent = sub.key in eval.absentSubjectKeys
@@ -1879,7 +1882,7 @@ private fun StudentDeckExpandedDetail(
                         shape = RoundedCornerShape(7.dp)
                     ) {
                         Text(
-                            text = "$shortTitle: ${fmt(avgScore)}/${bn(sub.max.toString())}" +
+                            text = "$shortTitle: ${fmt(avgScore, precision)}/${bn(sub.max.toString())}" +
                                 if (isAbsent) " (অনু)" else if (isFailed) "*" else "",
                             fontSize = 10.5.sp,
                             fontWeight = if (isFailed || isAbsent) FontWeight.Bold else FontWeight.Medium,

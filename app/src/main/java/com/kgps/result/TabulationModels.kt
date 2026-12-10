@@ -136,8 +136,12 @@ object TabulationPlanner {
         TabulationNumeralMode.ENGLISH -> fromBn(raw)
     }
 
-    fun formatNum(value: Double, mode: TabulationNumeralMode): String =
-        formatDigits(fmtEn(value), mode)
+    @JvmOverloads
+    fun formatNum(
+        value: Double,
+        mode: TabulationNumeralMode,
+        precision: MarkDecimalPrecision = MarkPrecisionRegistry.current()
+    ): String = formatDigits(fmtEn(value, precision), mode)
 
     fun shortSubjectTitle(sub: Sub): String = when (sub.key) {
         "BAN" -> "বাংলা"
@@ -198,6 +202,7 @@ object TabulationPlanner {
         if (classStudents.isEmpty()) return emptyList()
 
         val rules = settings.resultRules
+        val precision = rules.markDecimalPrecision
         val scopedTerm = config.termScope.term
         val rankedList = ResultRulesEngine.rankClassStudents(
             classStudents = classStudents,
@@ -216,7 +221,7 @@ object TabulationPlanner {
         val highestObtained = rankedList
             .filter { it.eval.hasAnyData }
             .maxOfOrNull { it.eval.obtainedAvgTotal }
-        val highestStr = highestObtained?.let { formatNum(it, config.numeralMode) } ?: "—"
+        val highestStr = highestObtained?.let { formatNum(it, config.numeralMode, precision) } ?: "—"
 
         val subjectGroups = buildSubjectGroups(cls, settings, config)
 
@@ -251,19 +256,19 @@ object TabulationPlanner {
                         when (colType) {
                             TabulationSubColType.CONT -> when {
                                 contAbs -> TabulationCellValue("A", isAbsent = showAbsAsFail, isBold = true)
-                                hasSub -> TabulationCellValue(formatNum(student.cont(sub, scopedTerm), config.numeralMode))
+                                hasSub -> TabulationCellValue(formatNum(student.cont(sub, scopedTerm, precision), config.numeralMode, precision))
                                 else -> TabulationCellValue("")
                             }
                             TabulationSubColType.WR -> when {
                                 sub.written == 0 -> TabulationCellValue("—")
                                 wrAbs -> TabulationCellValue("A", isAbsent = showAbsAsFail, isBold = true)
-                                hasSub -> TabulationCellValue(formatNum(student.wr(sub, scopedTerm), config.numeralMode))
+                                hasSub -> TabulationCellValue(formatNum(student.wr(sub, scopedTerm, precision), config.numeralMode, precision))
                                 else -> TabulationCellValue("")
                             }
                             TabulationSubColType.TOTAL -> when {
                                 subAbs -> TabulationCellValue("A", isAbsent = showAbsAsFail, isBold = true)
                                 hasSub -> {
-                                    val raw = formatNum(student.total(sub, scopedTerm), config.numeralMode)
+                                    val raw = formatNum(student.total(sub, scopedTerm, precision), config.numeralMode, precision)
                                     val txt = ResultRulesEngine.formatTermTotalCell(raw, subFailed, rules)
                                     TabulationCellValue(txt, isFailed = subFailed && rules.showFailIndicator, isBold = true)
                                 }
@@ -297,7 +302,7 @@ object TabulationPlanner {
                                 when {
                                     termAbs -> TabulationCellValue("A", isAbsent = showAbsAsFail, isBold = false)
                                     hasTermSub -> {
-                                        val raw = formatNum(student.total(sub, tNum), config.numeralMode)
+                                        val raw = formatNum(student.total(sub, tNum, precision), config.numeralMode, precision)
                                         val txt = ResultRulesEngine.formatTermTotalCell(raw, termFailed, rules)
                                         TabulationCellValue(
                                             text = txt,
@@ -315,8 +320,8 @@ object TabulationPlanner {
                                 if (!anySubData) {
                                     TabulationCellValue("")
                                 } else {
-                                    val avg = ResultRulesEngine.subjectAvg(student, sub, activeTerms)
-                                    val raw = formatNum(avg, config.numeralMode)
+                                    val avg = ResultRulesEngine.subjectAvg(student, sub, activeTerms, precision)
+                                    val raw = formatNum(avg, config.numeralMode, precision)
                                     val txt = ResultRulesEngine.formatTermTotalCell(raw, subAvgFailed, rules)
                                     TabulationCellValue(
                                         text = txt,
@@ -330,8 +335,8 @@ object TabulationPlanner {
                 }
             }
 
-            val totalText = if (anyData && eval != null) formatNum(eval.obtainedAvgTotal, config.numeralMode) else ""
-            val pctText = if (anyData && eval != null) "${formatNum(eval.pct, config.numeralMode)}%" else ""
+            val totalText = if (anyData && eval != null) formatNum(eval.obtainedAvgTotal, config.numeralMode, precision) else ""
+            val pctText = if (anyData && eval != null) "${formatNum(eval.pct, config.numeralMode, precision)}%" else ""
             val gradeText = if (anyData && eval != null) eval.grade else ""
             val meritText = if (anyData && ranked != null && ranked.rank > 0) {
                 val baseRank = formatDigits(ranked.rank.toString(), config.numeralMode)
@@ -366,7 +371,7 @@ object TabulationPlanner {
             evaluatedStudents = evaluatedRows.size,
             promotedStudents = promotedCount,
             notPromotedStudents = notPromotedCount,
-            passRateText = if (evaluatedRows.isNotEmpty()) "${formatNum(passPct, config.numeralMode)}%" else "—",
+            passRateText = if (evaluatedRows.isNotEmpty()) "${formatNum(passPct, config.numeralMode, precision)}%" else "—",
             highestTotalText = highestStr
         )
 

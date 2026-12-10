@@ -64,7 +64,9 @@ import com.kgps.result.Student
 import com.kgps.result.bn
 import com.kgps.result.classShortBn
 import com.kgps.result.fmt
+import com.kgps.result.fmtExactEn
 import com.kgps.result.fromBn
+import com.kgps.result.parseMarkNumberOrNull
 import com.kgps.result.termOrdinalBn
 import com.kgps.result.ui.components.CompactGridCell
 import com.kgps.result.ui.components.CompactSmartSuggestionPill
@@ -153,7 +155,7 @@ private fun csvSpecHasWarning(row: CsvValidatedRow, spec: CsvEditableColumnSpec)
 private fun csvParseCleanNum(raw: String): Double? {
     if (raw.isBlank() || Repo.isBlankOrDashPlaceholder(raw)) return null
     val cleaned = raw.replace(Regex("\\s*(দিন|days?)\\s*$", RegexOption.IGNORE_CASE), "")
-    return fromBn(cleaned).toDoubleOrNull()
+    return parseMarkNumberOrNull(cleaned)
 }
 
 internal fun computeCsvRowStructuredSummary(
@@ -503,9 +505,9 @@ internal fun computeCsvRowCompactSummary(
                 (spec.targetKey == "religion" && it.contains("ধর্ম"))
         }
 
-        val num = if (spec.isNumeric) fromBn(raw.replace(Regex("\\s*(দিন|days?)\\s*$", RegexOption.IGNORE_CASE), "")).toDoubleOrNull() else null
+        val num = if (spec.isNumeric) parseMarkNumberOrNull(raw.replace(Regex("\\s*(দিন|days?)\\s*$", RegexOption.IGNORE_CASE), "")) else null
         val displayVal = when {
-            spec.targetType == "mark" && num != null -> fmt(num)
+            spec.targetType == "mark" && num != null -> bn(fmtExactEn(num))
             spec.isNumeric && num != null -> bn(raw)
             else -> raw
         }

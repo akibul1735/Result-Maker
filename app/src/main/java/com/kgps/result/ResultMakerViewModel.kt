@@ -472,6 +472,7 @@ class ResultMakerViewModel(
             resultRules = optimisticRules ?: base.resultRules
         )
         SchoolClassRegistry.update(st.customClasses)
+        MarkPrecisionRegistry.update(st.resultRules.markDecimalPrecision)
         st
     }.stateIn(viewModelScope, SharingStarted.Eagerly, DEFAULT_SETTINGS)
 
@@ -2167,6 +2168,7 @@ class ResultMakerViewModel(
             val prevSettings = snapshot.prevSettings
             if (prevSettings != null) {
                 SchoolClassRegistry.update(prevSettings.customClasses)
+                MarkPrecisionRegistry.update(prevSettings.resultRules.markDecimalPrecision)
                 val settingsRes = cloudRepo.updateSchoolSettings(school, prevSettings)
                 if (settingsRes.isFailure) {
                     failedMsg = friendlyFirestoreErrorMessage(settingsRes.exceptionOrNull()!!)

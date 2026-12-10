@@ -9,6 +9,7 @@ import com.kgps.result.Student
 import com.kgps.result.createEmptyStudent
 import com.kgps.result.fromBn
 import com.kgps.result.mk
+import com.kgps.result.parseMarkNumberOrNull
 import com.kgps.result.subjectsFor
 
 data class ScannedRowMergeResult(
@@ -130,13 +131,13 @@ object ScannedSheetMergeHelper {
                     val existingHasTot = base.m.containsKey(mk(subKey, t, "TOTAL"))
 
                     if (isArt) {
-                        fromBn(rawTot).toDoubleOrNull()?.let { d ->
+                        parseMarkNumberOrNull(rawTot)?.let { d ->
                             putMarkIfAllowed(mk(subKey, t, "TOTAL"), d)
                         }
                     } else if (!hasWritten) {
                         compKeys.forEach { removeMarkIfAllowed(mk(subKey, t, it)) }
                         val chosen = rawCont.ifEmpty { rawTot }
-                        fromBn(chosen).toDoubleOrNull()?.let { d ->
+                        parseMarkNumberOrNull(chosen)?.let { d ->
                             if (!onlyFillEmptyCells || (!existingHasCont && !existingHasTot)) {
                                 putMarkIfAllowed(mk(subKey, t, "CONT"), d)
                             }
@@ -145,14 +146,14 @@ object ScannedSheetMergeHelper {
                     } else if (rawCont.isNotEmpty() || rawWr.isNotEmpty()) {
                         if (rawCont.isNotEmpty()) {
                             compKeys.forEach { removeMarkIfAllowed(mk(subKey, t, it)) }
-                            fromBn(rawCont).toDoubleOrNull()?.let { d ->
+                            parseMarkNumberOrNull(rawCont)?.let { d ->
                                 if (!onlyFillEmptyCells || (!existingHasCont && !existingHasTot)) {
                                     putMarkIfAllowed(mk(subKey, t, "CONT"), d)
                                 }
                             }
                         }
                         if (rawWr.isNotEmpty()) {
-                            fromBn(rawWr).toDoubleOrNull()?.let { d ->
+                            parseMarkNumberOrNull(rawWr)?.let { d ->
                                 if (!onlyFillEmptyCells || (!existingHasWr && !existingHasTot)) {
                                     putMarkIfAllowed(mk(subKey, t, "WR"), d)
                                 }
@@ -163,7 +164,7 @@ object ScannedSheetMergeHelper {
                         compKeys.forEach { removeMarkIfAllowed(mk(subKey, t, it)) }
                         removeMarkIfAllowed(mk(subKey, t, "CONT"))
                         removeMarkIfAllowed(mk(subKey, t, "WR"))
-                        fromBn(rawTot).toDoubleOrNull()?.let { d ->
+                        parseMarkNumberOrNull(rawTot)?.let { d ->
                             if (!onlyFillEmptyCells || (!existingHasCont && !existingHasWr && !existingHasTot)) {
                                 putMarkIfAllowed(mk(subKey, t, "TOTAL"), d)
                             }
@@ -195,7 +196,7 @@ object ScannedSheetMergeHelper {
                     compKeys.forEach { removeMarkIfAllowed(mk(subKey, term, it)) }
                     removeMarkIfAllowed(mk(subKey, term, "CONT"))
                     removeMarkIfAllowed(mk(subKey, term, "WR"))
-                    fromBn(row.sheetGrandTotal!!.trim()).toDoubleOrNull()?.let { d ->
+                    parseMarkNumberOrNull(row.sheetGrandTotal)?.let { d ->
                         if (!onlyFillEmptyCells || (!existingHasCont && !existingHasWr && !existingHasTot)) {
                             putMarkIfAllowed(mk(subKey, term, "TOTAL"), d)
                         }
@@ -209,7 +210,7 @@ object ScannedSheetMergeHelper {
                             if (totalRaw.isEmpty()) {
                                 removeMarkIfAllowed(fullKey)
                             } else {
-                                fromBn(totalRaw).toDoubleOrNull()?.let { d ->
+                                parseMarkNumberOrNull(totalRaw)?.let { d ->
                                     putMarkIfAllowed(fullKey, d)
                                 }
                             }
@@ -224,7 +225,7 @@ object ScannedSheetMergeHelper {
                                 if (raw.isEmpty()) {
                                     removeMarkIfAllowed(fullKey)
                                 } else if (canFillComps) {
-                                    fromBn(raw).toDoubleOrNull()?.let { d ->
+                                    parseMarkNumberOrNull(raw)?.let { d ->
                                         putMarkIfAllowed(fullKey, d)
                                     }
                                 }
@@ -238,7 +239,7 @@ object ScannedSheetMergeHelper {
                             if (rawCont.isEmpty()) {
                                 removeMarkIfAllowed(contKey)
                             } else if (!onlyFillEmptyCells || (!existingHasCont && !existingHasTot)) {
-                                fromBn(rawCont).toDoubleOrNull()?.let { d ->
+                                parseMarkNumberOrNull(rawCont)?.let { d ->
                                     putMarkIfAllowed(contKey, d)
                                 }
                             }
@@ -252,7 +253,7 @@ object ScannedSheetMergeHelper {
                         if (rawWr.isEmpty()) {
                             removeMarkIfAllowed(wrKey)
                         } else if (!onlyFillEmptyCells || (!existingHasWr && !existingHasTot)) {
-                            fromBn(rawWr).toDoubleOrNull()?.let { d ->
+                            parseMarkNumberOrNull(rawWr)?.let { d ->
                                 putMarkIfAllowed(wrKey, d)
                             }
                         }

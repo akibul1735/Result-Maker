@@ -927,6 +927,7 @@ object PdfGen {
         drawPanelFrames(c, showFoldGuide)
 
         val rules = st.resultRules
+        val precision = rules.markDecimalPrecision
         val classPeers = (allStudents + s).distinctBy { it.id }.filter { it.cls == s.cls }
         val activeTerms = ResultRulesEngine.activeTermsForClass(classPeers, rules, st)
             .ifEmpty { ResultRulesEngine.activeTermsForStudent(s, rules, st) }
@@ -984,9 +985,9 @@ object PdfGen {
                 val subAbs = s.isSubFullyAbsent(sub, t)
                 val subFailed = ResultRulesEngine.isSubjectTermDisplayFailed(s, sub, t, rules, st)
                 val b = lx + sw + (t - 1) * 3 * lcw
-                val contTxt = if (contAbs) "A" else if (has) fmt(s.cont(sub, t)) else ""
-                val wrTxt = if (sub.written == 0) "......" else if (wrAbs) "A" else if (has) fmt(s.wr(sub, t)) else ""
-                val rawTotTxt = if (subAbs) "A" else if (has) fmt(s.total(sub, t)) else ""
+                val contTxt = if (contAbs) "A" else if (has) fmt(s.cont(sub, t, precision), precision) else ""
+                val wrTxt = if (sub.written == 0) "......" else if (wrAbs) "A" else if (has) fmt(s.wr(sub, t, precision), precision) else ""
+                val rawTotTxt = if (subAbs) "A" else if (has) fmt(s.total(sub, t, precision), precision) else ""
                 val totTxt = if (has) ResultRulesEngine.formatTermTotalCell(rawTotTxt, subFailed, rules) else ""
 
                 cell(ctx, c, contTxt, b, ry, lcw, rh, 8f, contAbs && showAbsAsFail, false, f, fe, if (contAbs && showAbsAsFail) failColor else normalColor)
@@ -1021,7 +1022,7 @@ object PdfGen {
             cell(
                 ctx,
                 c,
-                if (has) fmt(evalSubs.sumOf { s.total(it, t) }) else "",
+                if (has) fmt(roundMark(evalSubs.sumOf { s.total(it, t, precision) }, precision), precision) else "",
                 b + 2 * lcw,
                 ty,
                 lcw,
@@ -1110,9 +1111,9 @@ object PdfGen {
                 val wrAbs3 = sub.written > 0 && s.isCompAbsent(sub.key, 3, "WR")
                 val subAbs3 = s.isSubFullyAbsent(sub, 3)
                 val subFailed3 = ResultRulesEngine.isSubjectTermDisplayFailed(s, sub, 3, rules, st)
-                val cont3 = if (contAbs3) "A" else if (has3) fmt(s.cont(sub, 3)) else ""
-                val wr3 = if (sub.written == 0) "......" else if (wrAbs3) "A" else if (has3) fmt(s.wr(sub, 3)) else ""
-                val rawTot3 = if (subAbs3) "A" else if (has3) fmt(s.total(sub, 3)) else ""
+                val cont3 = if (contAbs3) "A" else if (has3) fmt(s.cont(sub, 3, precision), precision) else ""
+                val wr3 = if (sub.written == 0) "......" else if (wrAbs3) "A" else if (has3) fmt(s.wr(sub, 3, precision), precision) else ""
+                val rawTot3 = if (subAbs3) "A" else if (has3) fmt(s.total(sub, 3, precision), precision) else ""
                 val tot3 = if (has3) ResultRulesEngine.formatTermTotalCell(rawTot3, subFailed3, rules) else ""
 
                 cell(ctx, c, cont3, rx, ry, rcw, rh, 8f, contAbs3 && showAbsAsFail, false, f, fe, if (contAbs3 && showAbsAsFail) failColor else normalColor)
@@ -1133,15 +1134,15 @@ object PdfGen {
                     if ((subFailed3 && rules.showFailIndicator) || (subAbs3 && showAbsAsFail)) failColor else normalColor
                 )
 
-                val a = ResultRulesEngine.subjectAvg(s, sub, activeTerms)
-                cell(ctx, c, if (anyData) fmt(a) else "", rx + 3 * rcw, ry, rcw, rh, 8.5f, true, false, f, fe)
+                val a = ResultRulesEngine.subjectAvg(s, sub, activeTerms, precision)
+                cell(ctx, c, if (anyData) fmt(a, precision) else "", rx + 3 * rcw, ry, rcw, rh, 8.5f, true, false, f, fe)
                 cell(ctx, c, if (anyData) gradeOf(a / sub.max * 100) else "", rx + 4 * rcw, ry, rcw, rh, 9.5f, true, false, f, fe)
             }
 
             cell(
                 ctx,
                 c,
-                if (anyData) "${eval.grade}\n${fmt(pct)}%" else "",
+                if (anyData) "${eval.grade}\n${fmt(pct, precision)}%" else "",
                 rx + 5 * rcw,
                 rowsStartY,
                 rcw,
@@ -1158,7 +1159,7 @@ object PdfGen {
             cell(
                 ctx,
                 c,
-                if (has3Term) fmt(evalSubs.sumOf { s.total(it, 3) }) else "",
+                if (has3Term) fmt(roundMark(evalSubs.sumOf { s.total(it, 3, precision) }, precision), precision) else "",
                 rx + 2 * rcw,
                 ty,
                 rcw,
@@ -1173,7 +1174,7 @@ object PdfGen {
             cell(
                 ctx,
                 c,
-                if (anyData) fmt(eval.obtainedAvgTotal) else "",
+                if (anyData) fmt(eval.obtainedAvgTotal, precision) else "",
                 rx + 4 * rcw,
                 ty,
                 rcw,
@@ -1230,8 +1231,11 @@ object PdfGen {
             val classHighestTotal = classPeers
                 .filter { peer -> activeTerms.any { ResultRulesEngine.hasEvaluatedTerm(peer, it, rules, st) } }
                 .maxOfOrNull { peer ->
-                    ResultRulesEngine.evaluatedSubjectsFor(peer, rules, st)
-                        .sumOf { ResultRulesEngine.subjectAvg(peer, it, activeTerms) }
+                    roundMark(
+                        ResultRulesEngine.evaluatedSubjectsFor(peer, rules, st)
+                            .sumOf { ResultRulesEngine.subjectAvg(peer, it, activeTerms, precision) },
+                        precision
+                    )
                 }
 
             subs.forEachIndexed { i, sub ->
@@ -1242,9 +1246,9 @@ object PdfGen {
                 val wrAbs3 = sub.written > 0 && s.isCompAbsent(sub.key, 3, "WR")
                 val subAbs3 = s.isSubFullyAbsent(sub, 3)
                 val subFailed3 = ResultRulesEngine.isSubjectTermDisplayFailed(s, sub, 3, rules, st)
-                val cont3 = if (contAbs3) "A" else if (has3) fmt(s.cont(sub, 3)) else ""
-                val wr3 = if (sub.written == 0) "......" else if (wrAbs3) "A" else if (has3) fmt(s.wr(sub, 3)) else ""
-                val rawTot3 = if (subAbs3) "A" else if (has3) fmt(s.total(sub, 3)) else ""
+                val cont3 = if (contAbs3) "A" else if (has3) fmt(s.cont(sub, 3, precision), precision) else ""
+                val wr3 = if (sub.written == 0) "......" else if (wrAbs3) "A" else if (has3) fmt(s.wr(sub, 3, precision), precision) else ""
+                val rawTot3 = if (subAbs3) "A" else if (has3) fmt(s.total(sub, 3, precision), precision) else ""
                 val tot3 = if (has3) ResultRulesEngine.formatTermTotalCell(rawTot3, subFailed3, rules) else ""
 
                 cell(ctx, c, cont3, rxCols[0], ry, rw[0], rh, 7.8f, contAbs3 && showAbsAsFail, false, f, fe, if (contAbs3 && showAbsAsFail) failColor else normalColor)
@@ -1265,20 +1269,20 @@ object PdfGen {
                     if ((subFailed3 && rules.showFailIndicator) || (subAbs3 && showAbsAsFail)) failColor else normalColor
                 )
 
-                val a = ResultRulesEngine.subjectAvg(s, sub, activeTerms)
+                val a = ResultRulesEngine.subjectAvg(s, sub, activeTerms, precision)
                 val classMaxSub = classPeers
                     .filter { peer -> activeTerms.any { peer.hasSub(sub, it) } }
-                    .maxOfOrNull { peer -> ResultRulesEngine.subjectAvg(peer, sub, activeTerms) }
+                    .maxOfOrNull { peer -> ResultRulesEngine.subjectAvg(peer, sub, activeTerms, precision) }
 
-                cell(ctx, c, if (anyData) fmt(a) else "", rxCols[3], ry, rw[3], rh, 8.2f, true, false, f, fe)
-                cell(ctx, c, if (classMaxSub != null) fmt(classMaxSub) else "", rxCols[4], ry, rw[4], rh, 8.2f, true, false, f, fe)
+                cell(ctx, c, if (anyData) fmt(a, precision) else "", rxCols[3], ry, rw[3], rh, 8.2f, true, false, f, fe)
+                cell(ctx, c, if (classMaxSub != null) fmt(classMaxSub, precision) else "", rxCols[4], ry, rw[4], rh, 8.2f, true, false, f, fe)
                 cell(ctx, c, if (anyData) gradeOf(a / sub.max * 100) else "", rxCols[5], ry, rw[5], rh, 9f, true, false, f, fe)
             }
 
             cell(
                 ctx,
                 c,
-                if (anyData) "${eval.grade}\n${fmt(pct)}%" else "",
+                if (anyData) "${eval.grade}\n${fmt(pct, precision)}%" else "",
                 rxCols[6],
                 rowsStartY,
                 rw[6],
@@ -1295,7 +1299,7 @@ object PdfGen {
             cell(
                 ctx,
                 c,
-                if (has3Term) fmt(evalSubs.sumOf { s.total(it, 3) }) else "",
+                if (has3Term) fmt(roundMark(evalSubs.sumOf { s.total(it, 3, precision) }, precision), precision) else "",
                 rxCols[2],
                 ty,
                 rw[2],
@@ -1309,7 +1313,7 @@ object PdfGen {
             cell(
                 ctx,
                 c,
-                if (anyData) "গড় মোট\n${fmt(eval.obtainedAvgTotal)}" else "গড় মোট",
+                if (anyData) "গড় মোট\n${fmt(eval.obtainedAvgTotal, precision)}" else "গড় মোট",
                 rxCols[3],
                 ty,
                 rw[3],
@@ -1323,7 +1327,7 @@ object PdfGen {
             cell(
                 ctx,
                 c,
-                if (classHighestTotal != null) "সর্বোচ্চ মোট\n${fmt(classHighestTotal)}" else "সর্বোচ্চ মোট",
+                if (classHighestTotal != null) "সর্বোচ্চ মোট\n${fmt(classHighestTotal, precision)}" else "সর্বোচ্চ মোট",
                 rxCols[4],
                 ty,
                 rw[4],
@@ -1382,12 +1386,12 @@ object PdfGen {
                 }
                 val hdrLabel = if (useCompactHeaders) col.compactHeaderBn else col.headerBn
                 val valueLabel = when (col) {
-                    ReportSummaryColumn.PERCENTAGE -> if (anyData) "${fmt(pct)}%" else ""
+                    ReportSummaryColumn.PERCENTAGE -> if (anyData) "${fmt(pct, precision)}%" else ""
                     ReportSummaryColumn.GRADE_POSITION -> if (anyData) gradeLabelBn(eval.grade) else ""
                     ReportSummaryColumn.MERIT_RANK -> meritRankLabel
                     ReportSummaryColumn.OVERALL_GRADE -> if (anyData) eval.grade else ""
-                    ReportSummaryColumn.ATTENDANCE_RATE -> attendanceAvgPct?.let { "${fmt(it)}%" } ?: ""
-                    ReportSummaryColumn.TOTAL_AVERAGE -> if (anyData) "${fmt(totalAvgObtained)} / ${bn(totMax.toString())}" else ""
+                    ReportSummaryColumn.ATTENDANCE_RATE -> attendanceAvgPct?.let { "${fmt(it, precision)}%" } ?: ""
+                    ReportSummaryColumn.TOTAL_AVERAGE -> if (anyData) "${fmt(totalAvgObtained, precision)} / ${bn(totMax.toString())}" else ""
                     ReportSummaryColumn.PROMOTION_STATUS -> if (!anyData) "" else if (eval.isPromoted) "উত্তীর্ণ" else "অনুত্তীর্ণ"
                 }
                 val valColor = if (col == ReportSummaryColumn.PROMOTION_STATUS && anyData && !eval.isPromoted) {
@@ -1430,9 +1434,9 @@ object PdfGen {
                 val d = s.x["DAYS_$t"]?.let { fromBn(it).toDoubleOrNull() }
                 val p = s.x["PRES_$t"]?.let { fromBn(it).toDoubleOrNull() }
                 val txt = when (r) {
-                    0 -> d?.let { fmt(it) } ?: ""
-                    1 -> p?.let { fmt(it) } ?: ""
-                    else -> if (d != null && p != null && d > 0) "${fmt(p / d * 100)}%" else ""
+                    0 -> d?.let { fmt(it, precision) } ?: ""
+                    1 -> p?.let { fmt(it, precision) } ?: ""
+                    else -> if (d != null && p != null && d > 0) "${fmt(p / d * 100, precision)}%" else ""
                 }
                 cell(ctx, c, txt, ax, yy, aw[t], attRowH, 9.2f, r == 2, false, f, fe)
                 ax += aw[t]
