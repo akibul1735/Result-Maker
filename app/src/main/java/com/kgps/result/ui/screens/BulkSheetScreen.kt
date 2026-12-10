@@ -1,5 +1,13 @@
 package com.kgps.result.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -19,13 +27,16 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -77,15 +88,20 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalFocusManager
@@ -611,11 +627,70 @@ fun BulkSheetScreen(
 
     val hScroll = rememberScrollState()
     val canPasteCurrentSheet = cols.any { isColumnEditable(it) }
+    val sheetListState = rememberLazyListState()
+    val remarksListState = rememberLazyListState()
+    val activeListState = if (mode == "remarks") remarksListState else sheetListState
+    val anySelectorMenuOpen = classMenuOpen || termMenuOpen || modeMenuOpen || subjectMenuOpen
+    var floatingBarVisible by remember { mutableStateOf(true) }
 
-    Column(
+    LaunchedEffect(activeCls, mode) {
+        floatingBarVisible = true
+    }
+    LaunchedEffect(anySelectorMenuOpen) {
+        if (anySelectorMenuOpen) {
+            floatingBarVisible = true
+        }
+    }
+    LaunchedEffect(activeListState) {
+        snapshotFlow { activeListState.canScrollBackward }
+            .collect { canScrollBack ->
+                if (!canScrollBack) {
+                    floatingBarVisible = true
+                }
+            }
+    }
+
+    val floatingScrollConnection = remember(activeListState, anySelectorMenuOpen) {
+        object : NestedScrollConnection {
+            private var accumulatedDy = 0f
+
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource
+            ): Offset {
+                if (anySelectorMenuOpen) {
+                    floatingBarVisible = true
+                    accumulatedDy = 0f
+                    return Offset.Zero
+                }
+                val dy = consumed.y
+                if (dy == 0f) return Offset.Zero
+                if ((dy < 0f && accumulatedDy > 0f) || (dy > 0f && accumulatedDy < 0f)) {
+                    accumulatedDy = 0f
+                }
+                accumulatedDy += dy
+                if (accumulatedDy < -18f && activeListState.canScrollBackward) {
+                    floatingBarVisible = false
+                    accumulatedDy = 0f
+                } else if (accumulatedDy > 14f) {
+                    floatingBarVisible = true
+                    accumulatedDy = 0f
+                }
+                return Offset.Zero
+            }
+        }
+    }
+
+    Box(
         Modifier
             .fillMaxSize()
             .imePadding()
+            .nestedScroll(floatingScrollConnection)
+    ) {
+    Column(
+        Modifier
+            .fillMaxSize()
             .padding(horizontal = 6.dp, vertical = 2.dp),
         verticalArrangement = Arrangement.spacedBy(3.dp)
     ) {
@@ -640,62 +715,6 @@ fun BulkSheetScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Box {
-                        val compactModeLabel = when (mode) {
-                            "subject" -> "বিষয়ভিত্তিক"
-                            "term_summary" -> "প্রান্তিক সংক্ষিপ্ত"
-                            "three_term" -> "৩ প্রান্তিক"
-                            "all" -> "সকল বিষয়"
-                            "final_view" -> "চূড়ান্ত (ভিউ)"
-                            "attendance" -> "উপস্থিতি"
-                            "traits" -> "গুণাবলি"
-                            "remarks" -> "মন্তব্য"
-                            "info" -> "তথ্য ও কাস্টম"
-                            else -> availableModes.find { it.first == mode }?.second ?: mode
-                        }
-                        Surface(
-                            onClick = { modeMenuOpen = true },
-                            shape = RoundedCornerShape(7.dp),
-                            color = MaterialTheme.colorScheme.surface,
-                            border = BorderStroke(1.dp, SlateOutline),
-                            modifier = Modifier.height(28.dp).testTag("sheet_mode_dropdown")
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(start = 7.dp, end = 3.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    compactModeLabel,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = SlateText,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                                Icon(Icons.Rounded.ArrowDropDown, contentDescription = null, modifier = Modifier.size(15.dp), tint = SlateMuted)
-                            }
-                        }
-                        DropdownMenu(expanded = modeMenuOpen, onDismissRequest = { modeMenuOpen = false }) {
-                            availableModes.forEach { (id, label) ->
-                                val isSelected = mode == id
-                                DropdownMenuItem(
-                                    modifier = Modifier.background(if (isSelected) TealContainer else Color.Transparent),
-                                    text = {
-                                        Text(
-                                            label,
-                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                            color = if (isSelected) TealDark else SlateText
-                                        )
-                                    },
-                                    trailingIcon = if (isSelected) {
-                                        { Icon(Icons.Rounded.Check, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(16.dp)) }
-                                    } else null,
-                                    onClick = { onChangeMode(id); modeMenuOpen = false }
-                                )
-                            }
-                        }
-                    }
-
                     if (mode == "final_view") {
                         Surface(
                             shape = RoundedCornerShape(7.dp),
@@ -1545,6 +1564,7 @@ fun BulkSheetScreen(
                     canEdit = permissions.canEditAttendance,
                     rules = settings.resultRules,
                     settings = settings,
+                    listState = remarksListState,
                     onApplySingle = { studentId, text ->
                         onPatchStudentField(studentId, "x.REM_$term", text)
                     },
@@ -1797,7 +1817,11 @@ fun BulkSheetScreen(
                         }
                     }
 
-                    LazyColumn(Modifier.fillMaxSize()) {
+                    LazyColumn(
+                        state = sheetListState,
+                        contentPadding = PaddingValues(bottom = 72.dp),
+                        modifier = Modifier.fillMaxSize()
+                    ) {
                         itemsIndexed(classStudents, key = { _, s -> s.id }) { rIdx, s ->
                             val rowHeight = 48.dp
                             val isTraitRowSelected = mode == "traits" && traitBatchSelectMode && (s.id in selectedTraitStudentIds)
@@ -2536,100 +2560,78 @@ fun BulkSheetScreen(
                 }
             }
         }
+    }
 
-        // Single bottom selector row: শ্রেণি, প্রান্তিক, বিষয়
-        val showTermSelector = mode !in listOf("info", "three_term", "final_view")
+        // Floating auto-hide/show bottom selector bar: প্রান্তিক (বামে), শ্রেণি (মাঝে), বিষয়/ধরন (ডানে)
         val showSubjectSelector = mode in listOf("subject", "term_summary", "three_term") && activeSub != null
-        Surface(
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, SlateOutline),
-            shape = RoundedCornerShape(9.dp),
+        val compactModeLabel = when (mode) {
+            "subject" -> "বিষয়ভিত্তিক"
+            "term_summary" -> "প্রান্তিক সংক্ষিপ্ত"
+            "three_term" -> "৩ প্রান্তিক"
+            "all" -> "সকল বিষয়"
+            "final_view" -> "চূড়ান্ত (ভিউ)"
+            "attendance" -> "উপস্থিতি"
+            "traits" -> "গুণাবলি"
+            "remarks" -> "মন্তব্য"
+            "info" -> "তথ্য ও কাস্টম"
+            else -> availableModes.find { it.first == mode }?.second ?: mode
+        }
+        val leftSelectorLabel = when (mode) {
+            "three_term" -> "৩ প্রান্তিক"
+            "term_summary" -> "${termNameBn(term)} · সং."
+            "final_view", "info" -> "প্রান্তিক"
+            else -> termNameBn(term)
+        }
+        val canSelectThreeTerm = availableModes.any { it.first == "three_term" }
+
+        AnimatedVisibility(
+            visible = floatingBarVisible,
+            enter = slideInVertically(
+                animationSpec = spring(stiffness = Spring.StiffnessMediumLow)
+            ) { it } + fadeIn(tween(180)),
+            exit = slideOutVertically(
+                animationSpec = tween(180)
+            ) { it } + fadeOut(tween(140)),
             modifier = Modifier
-                .fillMaxWidth()
-                .testTag("sheet_bottom_selector_bar")
+                .align(Alignment.BottomCenter)
+                .padding(horizontal = 10.dp, vertical = 8.dp)
         ) {
-            Row(
+            Surface(
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.97f),
+                border = BorderStroke(1.dp, TealContainer),
+                shape = RoundedCornerShape(16.dp),
+                shadowElevation = 8.dp,
+                tonalElevation = 4.dp,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 6.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    .testTag("sheet_bottom_selector_bar")
             ) {
-                Box(
-                    modifier = if (!showTermSelector && !showSubjectSelector) {
-                        Modifier.wrapContentWidth()
-                    } else {
-                        Modifier.weight(1f)
-                    }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 6.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Surface(
-                        onClick = { classMenuOpen = true },
-                        shape = RoundedCornerShape(7.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, SlateOutline),
-                        modifier = Modifier
-                            .then(if (!showTermSelector && !showSubjectSelector) Modifier.wrapContentWidth() else Modifier.fillMaxWidth())
-                            .height(34.dp)
-                            .testTag("sheet_class_dropdown")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(start = 8.dp, end = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = if (activeCls > 0) "${classShortBn(activeCls, settings)} শ্রেণি" else classShortBn(activeCls, settings),
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = SlateText,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = showTermSelector || showSubjectSelector)
-                            )
-                            Icon(Icons.Rounded.ArrowDropDown, contentDescription = null, modifier = Modifier.size(16.dp), tint = SlateMuted)
-                        }
-                    }
-                    DropdownMenu(expanded = classMenuOpen, onDismissRequest = { classMenuOpen = false }) {
-                        allowedClasses.forEach { c ->
-                            val count = students.count { it.cls == c }
-                            val isSelected = c == activeCls
-                            DropdownMenuItem(
-                                modifier = Modifier.background(if (isSelected) TealContainer else Color.Transparent),
-                                text = {
-                                    Text(
-                                        "${classNameBn(c, settings)} শ্রেণি (${bn(count.toString())} জন)",
-                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                        color = if (isSelected) TealDark else SlateText
-                                    )
-                                },
-                                trailingIcon = if (isSelected) {
-                                    { Icon(Icons.Rounded.Check, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(16.dp)) }
-                                } else null,
-                                onClick = { onSelectClass(c); classMenuOpen = false }
-                            )
-                        }
-                    }
-                }
-
-                if (showTermSelector) {
-                    Box(modifier = Modifier.weight(1f)) {
+                    // Left: প্রান্তিক ও এন্ট্রির ধরন
+                    Box(modifier = Modifier.weight(1.05f)) {
                         Surface(
                             onClick = { termMenuOpen = true },
-                            shape = RoundedCornerShape(7.dp),
+                            shape = RoundedCornerShape(11.dp),
                             color = MaterialTheme.colorScheme.surface,
                             border = BorderStroke(1.dp, SlateOutline),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(34.dp)
+                                .heightIn(min = 38.dp)
                                 .testTag("sheet_term_dropdown")
                         ) {
                             Row(
-                                modifier = Modifier.padding(start = 8.dp, end = 4.dp),
+                                modifier = Modifier.padding(start = 8.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Text(
-                                    termNameBn(term),
+                                    text = leftSelectorLabel,
                                     fontSize = 11.5.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = SlateText,
@@ -2637,12 +2639,17 @@ fun BulkSheetScreen(
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f)
                                 )
-                                Icon(Icons.Rounded.ArrowDropDown, contentDescription = null, modifier = Modifier.size(16.dp), tint = SlateMuted)
+                                Icon(
+                                    Icons.Rounded.ArrowDropDown,
+                                    contentDescription = "প্রান্তিক বাছাই",
+                                    modifier = Modifier.size(16.dp),
+                                    tint = SlateMuted
+                                )
                             }
                         }
                         DropdownMenu(expanded = termMenuOpen, onDismissRequest = { termMenuOpen = false }) {
                             (1..3).forEach { t ->
-                                val isSelected = t == term
+                                val isSelected = mode !in listOf("three_term", "final_view", "info") && t == term
                                 DropdownMenuItem(
                                     modifier = Modifier.background(if (isSelected) TealContainer else Color.Transparent),
                                     text = {
@@ -2655,60 +2662,231 @@ fun BulkSheetScreen(
                                     trailingIcon = if (isSelected) {
                                         { Icon(Icons.Rounded.Check, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(16.dp)) }
                                     } else null,
-                                    onClick = { onChangeTerm(t); termMenuOpen = false }
+                                    onClick = {
+                                        onChangeTerm(t)
+                                        if (mode in listOf("three_term", "final_view", "info")) {
+                                            val fallbackMode = availableModes.firstOrNull {
+                                                it.first in listOf("subject", "term_summary", "all", "attendance", "traits", "remarks")
+                                            }?.first ?: "subject"
+                                            onChangeMode(fallbackMode)
+                                        }
+                                        termMenuOpen = false
+                                    }
                                 )
+                            }
+                            if (canSelectThreeTerm) {
+                                val isThreeSelected = mode == "three_term"
+                                DropdownMenuItem(
+                                    modifier = Modifier.background(if (isThreeSelected) TealContainer else Color.Transparent),
+                                    text = {
+                                        Text(
+                                            "৩ প্রান্তিক (একসাথে)",
+                                            fontWeight = if (isThreeSelected) FontWeight.Bold else FontWeight.Normal,
+                                            color = if (isThreeSelected) TealDark else SlateText
+                                        )
+                                    },
+                                    trailingIcon = if (isThreeSelected) {
+                                        { Icon(Icons.Rounded.Check, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(16.dp)) }
+                                    } else null,
+                                    onClick = {
+                                        onChangeMode("three_term")
+                                        termMenuOpen = false
+                                    }
+                                )
+                            }
+                            val secondaryModes = availableModes.filter { it.first != "three_term" }
+                            if (secondaryModes.isNotEmpty()) {
+                                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp), color = SlateOutline)
+                                secondaryModes.forEach { (id, label) ->
+                                    val isModeSelected = mode == id
+                                    DropdownMenuItem(
+                                        modifier = Modifier.background(if (isModeSelected) TealContainer else Color.Transparent),
+                                        text = {
+                                            Text(
+                                                label,
+                                                fontSize = 13.sp,
+                                                fontWeight = if (isModeSelected) FontWeight.Bold else FontWeight.Normal,
+                                                color = if (isModeSelected) TealDark else SlateText
+                                            )
+                                        },
+                                        trailingIcon = if (isModeSelected) {
+                                            { Icon(Icons.Rounded.Check, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(16.dp)) }
+                                        } else null,
+                                        onClick = {
+                                            onChangeMode(id)
+                                            termMenuOpen = false
+                                        }
+                                    )
+                                }
                             }
                         }
                     }
-                }
 
-                if (showSubjectSelector && activeSub != null) {
-                    Box(modifier = Modifier.weight(1.25f)) {
+                    // Center: শ্রেণি (সবসময় মাঝে)
+                    Box(modifier = Modifier.weight(0.9f)) {
                         Surface(
-                            onClick = { subjectMenuOpen = true },
-                            shape = RoundedCornerShape(7.dp),
-                            color = MaterialTheme.colorScheme.surface,
-                            border = BorderStroke(1.dp, SlateOutline),
+                            onClick = { classMenuOpen = true },
+                            shape = RoundedCornerShape(11.dp),
+                            color = TealSoft,
+                            border = BorderStroke(1.dp, TealContainer),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(34.dp)
-                                .testTag("sheet_subject_dropdown")
+                                .heightIn(min = 38.dp)
+                                .testTag("sheet_class_dropdown")
                         ) {
                             Row(
-                                modifier = Modifier.padding(start = 8.dp, end = 4.dp),
+                                modifier = Modifier.padding(start = 8.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
+                                horizontalArrangement = Arrangement.Center
                             ) {
                                 Text(
-                                    activeSub.bn + if (!permissions.canEditSubject(activeSub.key)) " (দেখা)" else "",
+                                    text = if (activeCls > 0) "${classShortBn(activeCls, settings)} শ্রেণি" else classShortBn(activeCls, settings),
                                     fontSize = 11.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = SlateText,
+                                    fontWeight = FontWeight.Bold,
+                                    color = TealDark,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
+                                    textAlign = TextAlign.Center,
                                     modifier = Modifier.weight(1f)
                                 )
-                                Icon(Icons.Rounded.ArrowDropDown, contentDescription = null, modifier = Modifier.size(16.dp), tint = SlateMuted)
+                                Icon(
+                                    Icons.Rounded.ArrowDropDown,
+                                    contentDescription = "শ্রেণি বাছাই",
+                                    modifier = Modifier.size(16.dp),
+                                    tint = TealDark
+                                )
                             }
                         }
-                        DropdownMenu(expanded = subjectMenuOpen, onDismissRequest = { subjectMenuOpen = false }) {
-                            visibleSubs.forEach { s ->
-                                val editableSub = permissions.canEditSubject(s.key)
-                                val isSelected = subKey == s.key
+                        DropdownMenu(expanded = classMenuOpen, onDismissRequest = { classMenuOpen = false }) {
+                            allowedClasses.forEach { c ->
+                                val count = students.count { it.cls == c }
+                                val isSelected = c == activeCls
                                 DropdownMenuItem(
                                     modifier = Modifier.background(if (isSelected) TealContainer else Color.Transparent),
                                     text = {
                                         Text(
-                                            "${s.bn} (${fmtSheetDigits(s.max.toString())})" + if (!editableSub) " · শুধু দেখা" else "",
+                                            "${classNameBn(c, settings)} শ্রেণি (${bn(count.toString())} জন)",
                                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                            color = if (isSelected) TealDark else if (editableSub) SlateText else SlateMuted
+                                            color = if (isSelected) TealDark else SlateText
                                         )
                                     },
                                     trailingIcon = if (isSelected) {
                                         { Icon(Icons.Rounded.Check, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(16.dp)) }
                                     } else null,
-                                    onClick = { onChangeSubKey(s.key); subjectMenuOpen = false }
+                                    onClick = { onSelectClass(c); classMenuOpen = false }
                                 )
+                            }
+                        }
+                    }
+
+                    // Right: বিষয় (অথবা বিষয়হীন মোডে শীটের ধরন)
+                    if (showSubjectSelector && activeSub != null) {
+                        Box(modifier = Modifier.weight(1.05f)) {
+                            Surface(
+                                onClick = { subjectMenuOpen = true },
+                                shape = RoundedCornerShape(11.dp),
+                                color = MaterialTheme.colorScheme.surface,
+                                border = BorderStroke(1.dp, SlateOutline),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 38.dp)
+                                    .testTag("sheet_subject_dropdown")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(start = 8.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        activeSub.bn + if (!permissions.canEditSubject(activeSub.key)) " (দেখা)" else "",
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = SlateText,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Icon(
+                                        Icons.Rounded.ArrowDropDown,
+                                        contentDescription = "বিষয় বাছাই",
+                                        modifier = Modifier.size(16.dp),
+                                        tint = SlateMuted
+                                    )
+                                }
+                            }
+                            DropdownMenu(expanded = subjectMenuOpen, onDismissRequest = { subjectMenuOpen = false }) {
+                                visibleSubs.forEach { s ->
+                                    val editableSub = permissions.canEditSubject(s.key)
+                                    val isSelected = subKey == s.key
+                                    DropdownMenuItem(
+                                        modifier = Modifier.background(if (isSelected) TealContainer else Color.Transparent),
+                                        text = {
+                                            Text(
+                                                "${s.bn} (${fmtSheetDigits(s.max.toString())})" + if (!editableSub) " · শুধু দেখা" else "",
+                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                                color = if (isSelected) TealDark else if (editableSub) SlateText else SlateMuted
+                                            )
+                                        },
+                                        trailingIcon = if (isSelected) {
+                                            { Icon(Icons.Rounded.Check, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(16.dp)) }
+                                        } else null,
+                                        onClick = { onChangeSubKey(s.key); subjectMenuOpen = false }
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        Box(modifier = Modifier.weight(1.05f)) {
+                            Surface(
+                                onClick = { modeMenuOpen = true },
+                                shape = RoundedCornerShape(11.dp),
+                                color = MaterialTheme.colorScheme.surface,
+                                border = BorderStroke(1.dp, SlateOutline),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 38.dp)
+                                    .testTag("sheet_mode_dropdown")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(start = 8.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        compactModeLabel,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = SlateText,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Icon(
+                                        Icons.Rounded.ArrowDropDown,
+                                        contentDescription = "এন্ট্রির ধরন",
+                                        modifier = Modifier.size(16.dp),
+                                        tint = SlateMuted
+                                    )
+                                }
+                            }
+                            DropdownMenu(expanded = modeMenuOpen, onDismissRequest = { modeMenuOpen = false }) {
+                                availableModes.forEach { (id, label) ->
+                                    val isSelected = mode == id
+                                    DropdownMenuItem(
+                                        modifier = Modifier.background(if (isSelected) TealContainer else Color.Transparent),
+                                        text = {
+                                            Text(
+                                                label,
+                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                                color = if (isSelected) TealDark else SlateText
+                                            )
+                                        },
+                                        trailingIcon = if (isSelected) {
+                                            { Icon(Icons.Rounded.Check, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(16.dp)) }
+                                        } else null,
+                                        onClick = { onChangeMode(id); modeMenuOpen = false }
+                                    )
+                                }
                             }
                         }
                     }
@@ -2740,6 +2918,7 @@ private fun BulkRemarksPanel(
     canEdit: Boolean,
     rules: ResultEvaluationRules,
     settings: Settings,
+    listState: LazyListState = rememberLazyListState(),
     onApplySingle: (studentId: String, remark: String) -> Unit,
     onOpenPicker: (Student) -> Unit,
     onBatchFillAllWithData: () -> Unit,
@@ -2812,8 +2991,9 @@ private fun BulkRemarksPanel(
         HorizontalDivider(color = SlateOutline)
 
         LazyColumn(
+            state = listState,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(10.dp),
+            contentPadding = PaddingValues(start = 10.dp, top = 10.dp, end = 10.dp, bottom = 76.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             itemsIndexed(classStudents, key = { _, s -> s.id }) { _, student ->

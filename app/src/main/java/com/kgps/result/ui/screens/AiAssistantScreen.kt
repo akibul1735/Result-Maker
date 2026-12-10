@@ -5,10 +5,16 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -56,6 +62,8 @@ import androidx.compose.material.icons.rounded.DocumentScanner
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RotateRight
@@ -91,12 +99,16 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -107,8 +119,10 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
@@ -969,6 +983,18 @@ fun AiAssistantScreen(
                 }
             } else {
                 val showCompareToggle = hasScanPreview && scanComparePages.isNotEmpty()
+                val scannerScrollState = rememberScrollState()
+                val scannerScrollScope = rememberCoroutineScope()
+                val hapticFeedback = LocalHapticFeedback.current
+                val showScrollNavButtons by remember {
+                    derivedStateOf { scannerScrollState.maxValue > 0 }
+                }
+                val canScrollUp by remember {
+                    derivedStateOf { scannerScrollState.canScrollBackward }
+                }
+                val canScrollDown by remember {
+                    derivedStateOf { scannerScrollState.canScrollForward }
+                }
                 BackHandler(enabled = showCompareToggle && scanCompareState.isOpen) {
                     scanCompareState.close()
                 }
@@ -1007,7 +1033,7 @@ fun AiAssistantScreen(
                             Modifier
                                 .weight(1f)
                                 .fillMaxWidth()
-                                .verticalScroll(rememberScrollState())
+                                .verticalScroll(scannerScrollState)
                                 .padding(horizontal = 8.dp, vertical = 5.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
@@ -1304,10 +1330,43 @@ fun AiAssistantScreen(
                         }
                     }
 
-                            if (showCompareToggle) {
-                                Spacer(Modifier.height(60.dp))
+                            if (showCompareToggle || showScrollNavButtons) {
+                                Spacer(Modifier.height(if (showCompareToggle) 72.dp else 56.dp))
                             }
                         }
+                    }
+
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = showScrollNavButtons,
+                        enter = fadeIn() + scaleIn(initialScale = 0.88f),
+                        exit = fadeOut() + scaleOut(targetScale = 0.88f),
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .zIndex(19f)
+                            .padding(end = 10.dp, bottom = if (showCompareToggle) 68.dp else 12.dp)
+                    ) {
+                        ScannerScrollNavPill(
+                            canScrollUp = canScrollUp,
+                            canScrollDown = canScrollDown,
+                            onStepUp = {
+                                val step = (scannerScrollState.viewportSize * 0.65f).roundToInt().coerceAtLeast(360)
+                                val target = (scannerScrollState.value - step).coerceAtLeast(0)
+                                scannerScrollScope.launch { scannerScrollState.animateScrollTo(target) }
+                            },
+                            onJumpTop = {
+                                hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
+                                scannerScrollScope.launch { scannerScrollState.animateScrollTo(0) }
+                            },
+                            onStepDown = {
+                                val step = (scannerScrollState.viewportSize * 0.65f).roundToInt().coerceAtLeast(360)
+                                val target = (scannerScrollState.value + step).coerceAtMost(scannerScrollState.maxValue)
+                                scannerScrollScope.launch { scannerScrollState.animateScrollTo(target) }
+                            },
+                            onJumpBottom = {
+                                hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
+                                scannerScrollScope.launch { scannerScrollState.animateScrollTo(scannerScrollState.maxValue) }
+                            }
+                        )
                     }
 
                     if (showCompareToggle) {
@@ -4813,3 +4872,74 @@ private fun EditableCellField(
         }
     }
 }
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ScannerScrollNavPill(
+    canScrollUp: Boolean,
+    canScrollDown: Boolean,
+    onStepUp: () -> Unit,
+    onJumpTop: () -> Unit,
+    onStepDown: () -> Unit,
+    onJumpBottom: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+        tonalElevation = 4.dp,
+        shadowElevation = 6.dp,
+        border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.28f))
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+                    .combinedClickable(
+                        enabled = canScrollUp,
+                        onClick = onStepUp,
+                        onLongClick = onJumpTop
+                    )
+                    .testTag("scanner_scroll_up_btn")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.KeyboardArrowUp,
+                    contentDescription = "উপরে স্ক্রল করুন (চেপে ধরলে একদম উপরে)",
+                    tint = if (canScrollUp) TealDark else SlateMuted.copy(alpha = 0.35f),
+                    modifier = Modifier.size(26.dp)
+                )
+            }
+
+            HorizontalDivider(
+                modifier = Modifier.width(30.dp),
+                color = SlateOutline.copy(alpha = 0.65f)
+            )
+
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(RoundedCornerShape(bottomStart = 24.dp, bottomEnd = 24.dp))
+                    .combinedClickable(
+                        enabled = canScrollDown,
+                        onClick = onStepDown,
+                        onLongClick = onJumpBottom
+                    )
+                    .testTag("scanner_scroll_down_btn")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.KeyboardArrowDown,
+                    contentDescription = "নিচে স্ক্রল করুন (চেপে ধরলে একদম নিচে)",
+                    tint = if (canScrollDown) TealDark else SlateMuted.copy(alpha = 0.35f),
+                    modifier = Modifier.size(26.dp)
+                )
+            }
+        }
+    }
+}
+

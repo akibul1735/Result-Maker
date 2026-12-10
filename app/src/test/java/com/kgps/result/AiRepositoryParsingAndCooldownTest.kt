@@ -258,4 +258,56 @@ class AiRepositoryParsingAndCooldownTest {
         assertEquals(1, obj.getJSONArray("rows").length())
         assertEquals("তানভীর", obj.getJSONArray("rows").getJSONObject(0).getString("name"))
     }
+
+    @Test
+    fun `friendlyHttpError does not misclassify HTTP 400 unavailable message as HTTP 503`() {
+        val msg400 = DirectGeminiAiRepository.friendlyHttpError(
+            code = 400,
+            respText = """{"error":{"code":400,"status":"FAILED_PRECONDITION","message":"This feature is unavailable in your region."}}""",
+            modelId = "gemini-3.5-flash-lite"
+        )
+        assertTrue(msg400.contains("HTTP 400"))
+        assertFalse(msg400.contains("HTTP 503"))
+
+        val msg503 = DirectGeminiAiRepository.friendlyHttpError(
+            code = 503,
+            respText = """{"error":{"code":503,"status":"UNAVAILABLE","message":"This model is currently experiencing high demand."}}""",
+            modelId = "gemini-4-hydrogen"
+        )
+        assertTrue(msg503.contains("HTTP 503"))
+        assertTrue(msg503.contains("gemini-4-hydrogen"))
+    }
+
+    @Test
+    fun `shortErrorTag distinguishes 503 overload 429 quota and empty responses`() {
+        val err503 = DirectGeminiAiRepository.Companion.GeminiHttpException(
+            httpCode = 503,
+            modelId = "gemini-4-hydrogen",
+            userMessage = "busy"
+        )
+        val err429 = DirectGeminiAiRepository.Companion.GeminiHttpException(
+            httpCode = 429,
+            modelId = "gemini-3.5-flash-lite",
+            userMessage = "rate",
+            isZeroQuota = false
+        )
+        val err429Zero = DirectGeminiAiRepository.Companion.GeminiHttpException(
+            httpCode = 429,
+            modelId = "gemini-3.5-flash-lite",
+            userMessage = "zero",
+            isZeroQuota = true
+        )
+        val errTimeout = DirectGeminiAiRepository.Companion.GeminiNetworkException(
+            isTimeout = true,
+            isConnectionError = false,
+            userMessage = "timeout"
+        )
+        val errEmpty = IllegalStateException("AI মডেল থেকে কোনো টেক্সট পাওয়া যায়নি (EMPTY_RESPONSE)।")
+
+        assertEquals("HTTP 503 (অতিরিক্ত চাপ)", DirectGeminiAiRepository.shortErrorTag(err503))
+        assertEquals("HTTP 429 (রেট-লিমিট)", DirectGeminiAiRepository.shortErrorTag(err429))
+        assertEquals("HTTP 429 (কোটা ০)", DirectGeminiAiRepository.shortErrorTag(err429Zero))
+        assertEquals("টাইমআউট", DirectGeminiAiRepository.shortErrorTag(errTimeout))
+        assertEquals("খালি উত্তর", DirectGeminiAiRepository.shortErrorTag(errEmpty))
+    }
 }

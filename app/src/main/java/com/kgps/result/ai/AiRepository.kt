@@ -1602,6 +1602,7 @@ class DirectGeminiAiRepository(
     @Volatile
     private var lastSeenApiKey: String? = null
     private val modelCooldownUntilMs = ConcurrentHashMap<String, Long>()
+    private val modelCooldownReasons = ConcurrentHashMap<String, String>()
     private val cacheLock = Any()
     private val singleSheetCache = object : LinkedHashMap<String, ExtractedMarksheet>(8, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ExtractedMarksheet>?): Boolean = size > 8
@@ -1623,6 +1624,7 @@ class DirectGeminiAiRepository(
         val prev = lastSeenApiKey
         if (prev != null && prev != apiKey) {
             modelCooldownUntilMs.clear()
+            modelCooldownReasons.clear()
             synchronized(cacheLock) {
                 singleSheetCache.clear()
                 classSheetCache.clear()
@@ -1635,11 +1637,15 @@ class DirectGeminiAiRepository(
 
     fun clearCooldowns() {
         modelCooldownUntilMs.clear()
+        modelCooldownReasons.clear()
     }
 
     fun clearCooldownFor(modelId: String) {
         val clean = stripModelPrefix(modelId)
-        if (clean.isNotBlank()) modelCooldownUntilMs.remove(clean)
+        if (clean.isNotBlank()) {
+            modelCooldownUntilMs.remove(clean)
+            modelCooldownReasons.remove(clean)
+        }
     }
 
     private fun remainingCooldownSeconds(modelId: String): Int {
@@ -1649,6 +1655,7 @@ class DirectGeminiAiRepository(
         val diff = until - System.currentTimeMillis()
         if (diff <= 0L) {
             modelCooldownUntilMs.remove(clean)
+            modelCooldownReasons.remove(clean)
             return 0
         }
         return ceil(diff / 1000.0).toInt().coerceAtLeast(1)
@@ -1662,18 +1669,21 @@ class DirectGeminiAiRepository(
         val waitSec = maxOf(retryAfterSec ?: defaultWait, minWait)
             .coerceIn(5, if (isZeroQuota) ZERO_QUOTA_LONG_COOLDOWN_SEC else MAX_RETRY_AFTER_COOLDOWN_SEC)
         modelCooldownUntilMs[clean] = System.currentTimeMillis() + waitSec * 1000L
+        modelCooldownReasons[clean] = if (isZeroQuota) "429_ZERO" else "429"
     }
 
     private fun recordNotFoundCooldown(modelId: String) {
         val clean = stripModelPrefix(modelId)
         if (clean.isBlank()) return
         modelCooldownUntilMs[clean] = System.currentTimeMillis() + ZERO_QUOTA_LONG_COOLDOWN_SEC * 1000L
+        modelCooldownReasons[clean] = "404"
     }
 
-    private fun recordServerBusyCooldown(modelId: String, waitSec: Int = 20) {
+    private fun recordServerBusyCooldown(modelId: String, waitSec: Int = 8) {
         val clean = stripModelPrefix(modelId)
         if (clean.isBlank()) return
-        modelCooldownUntilMs[clean] = System.currentTimeMillis() + waitSec.coerceIn(5, 60) * 1000L
+        modelCooldownUntilMs[clean] = System.currentTimeMillis() + waitSec.coerceIn(4, 30) * 1000L
+        modelCooldownReasons[clean] = "503"
     }
 
     private suspend fun callGenerateContentResilient(
@@ -1693,17 +1703,44 @@ class DirectGeminiAiRepository(
         val userOrdered = requireOrderedModels()
         val cachedIds = GeminiApiConfig.getCachedModels(appContext).map { it.id }.toSet() +
             userOrdered.map { stripModelPrefix(it) }.toSet()
-        val plan = buildModelQueuePlan(userOrdered, modelCooldownUntilMs, System.currentTimeMillis(), cachedIds)
-        plan.expiredKeysToPrune.forEach { modelCooldownUntilMs.remove(it) }
+        var nowMs = System.currentTimeMillis()
+        var plan = buildModelQueuePlan(userOrdered, modelCooldownUntilMs, nowMs, cachedIds)
+        plan.expiredKeysToPrune.forEach {
+            modelCooldownUntilMs.remove(it)
+            modelCooldownReasons.remove(it)
+        }
 
         if (plan.healthyModels.isEmpty()) {
-            val waitText = bn(plan.shortestCooldownSec.toString())
-            throw GeminiHttpException(
-                httpCode = 429,
-                modelId = userOrdered.first(),
-                userMessage = "সব নির্বাচিত মডেলে রেট-লিমিট কুলডাউন চলছে (${plan.coolingSummary}) — অযথা কল এড়াতে ${waitText} সেকেন্ড অপেক্ষা করে আবার চেষ্টা করুন।",
-                retryAfterSeconds = plan.shortestCooldownSec
-            )
+            val cleanOrdered = userOrdered.mapNotNull { GeminiApiConfig.normalizeModelId(it, cachedIds).ifBlank { null } }
+            val allServerBusyOnly = cleanOrdered.isNotEmpty() &&
+                cleanOrdered.all { modelCooldownReasons[it] == "503" }
+            if (allServerBusyOnly && plan.shortestCooldownSec <= 10) {
+                // সংক্ষিপ্ত 503 কুলডাউনের ক্ষেত্রে 'আবার চেষ্টা করুন' ব্লক না করে স্বল্প অপেক্ষা করে পুনরায় চেষ্টা
+                delay(plan.shortestCooldownSec * 1000L + 150L)
+                nowMs = System.currentTimeMillis()
+                plan = buildModelQueuePlan(userOrdered, modelCooldownUntilMs, nowMs, cachedIds)
+                plan.expiredKeysToPrune.forEach {
+                    modelCooldownUntilMs.remove(it)
+                    modelCooldownReasons.remove(it)
+                }
+            }
+            if (plan.healthyModels.isEmpty()) {
+                val waitText = bn(plan.shortestCooldownSec.toString())
+                if (allServerBusyOnly) {
+                    throw GeminiHttpException(
+                        httpCode = 503,
+                        modelId = userOrdered.first(),
+                        userMessage = "সব নির্বাচিত মডেলে সাময়িক সার্ভার-চাপ কুলডাউন চলছে (${plan.coolingSummary}) — ${waitText} সেকেন্ড পর আবার চেষ্টা করুন।",
+                        retryAfterSeconds = plan.shortestCooldownSec
+                    )
+                }
+                throw GeminiHttpException(
+                    httpCode = 429,
+                    modelId = userOrdered.first(),
+                    userMessage = "সব নির্বাচিত মডেলে রেট-লিমিট কুলডাউন চলছে (${plan.coolingSummary}) — অযথা কল এড়াতে ${waitText} সেকেন্ড অপেক্ষা করে আবার চেষ্টা করুন।",
+                    retryAfterSeconds = plan.shortestCooldownSec
+                )
+            }
         }
 
         // স্থানীয় RPM ট্র্যাকার অনুযায়ী যেসব মডেলের এখনো কোটা খালি আছে সেগুলোকে আগে রাখুন;
@@ -1723,14 +1760,14 @@ class DirectGeminiAiRepository(
         val isVisionOrHeavy = serializedBody.size > 80_000 || bodyHasInlineImage(body)
         val maxAttemptsPerModel = 2
         var lastError: Exception? = null
-        val attemptedModels = mutableListOf<String>()
+        val attemptOutcomes = linkedMapOf<String, String>()
 
         for ((idx, candidateModel) in orderedCandidates.withIndex()) {
             if (!hasNetworkTransport(appContext)) break
             if (idx > 0) {
                 delay(if (isVisionOrHeavy) 1_200L else 450L)
             }
-            attemptedModels.add(candidateModel)
+            attemptOutcomes.putIfAbsent(candidateModel, "ব্যর্থ")
             for (attempt in 0 until maxAttemptsPerModel) {
                 try {
                     val text = callGenerateContent(
@@ -1744,19 +1781,27 @@ class DirectGeminiAiRepository(
                         GeminiQuotaTracker.markVisionScanCompleted()
                     }
                     modelCooldownUntilMs.remove(candidateModel)
+                    modelCooldownReasons.remove(candidateModel)
                     return text to candidateModel
                 } catch (e: GeminiHttpException) {
                     if (isVisionOrHeavy) {
                         GeminiQuotaTracker.markVisionScanCompleted()
                     }
                     lastError = e
+                    attemptOutcomes[candidateModel] = shortErrorTag(e)
                     if (e.httpCode == 401 || e.httpCode == 403) throw e
                     if (e.httpCode == 429) {
                         recordRateLimitCooldown(e.modelId, e.retryAfterSeconds, e.isZeroQuota)
                         break
                     }
                     if (e.httpCode == 503) {
-                        recordServerBusyCooldown(e.modelId)
+                        if (attempt == 0 && idx == orderedCandidates.lastIndex) {
+                            val backoffMs = (e.retryAfterSeconds?.times(1000L)?.coerceIn(1_500L, 4_500L))
+                                ?: (1_800L + (0..500).random())
+                            delay(backoffMs)
+                            continue
+                        }
+                        recordServerBusyCooldown(e.modelId, e.retryAfterSeconds ?: 8)
                         break
                     }
                     if (e.httpCode == 404) {
@@ -1768,7 +1813,7 @@ class DirectGeminiAiRepository(
                     }
                     val isTransient = e.httpCode in setOf(500, 502, 504)
                     if (isTransient && attempt == 0 && idx == orderedCandidates.lastIndex) {
-                        delay(800L)
+                        delay(1_200L)
                         continue
                     }
                     break
@@ -1777,6 +1822,7 @@ class DirectGeminiAiRepository(
                         GeminiQuotaTracker.markVisionScanCompleted()
                     }
                     lastError = e
+                    attemptOutcomes[candidateModel] = shortErrorTag(e)
                     if (e.isTimeout) {
                         break
                     }
@@ -1790,14 +1836,16 @@ class DirectGeminiAiRepository(
                         GeminiQuotaTracker.markVisionScanCompleted()
                     }
                     lastError = e
+                    attemptOutcomes[candidateModel] = shortErrorTag(e)
                     break
                 }
             }
         }
 
         val baseErr = lastError ?: IllegalStateException("Gemini API সংযোগ ব্যর্থ হয়েছে।")
-        if (attemptedModels.size > 1) {
-            val msg = "${baseErr.message ?: "Gemini API ত্রুটি"}\n(চেষ্টা করা হয়েছে: ${attemptedModels.distinct().joinToString(" → ")})"
+        if (attemptOutcomes.size > 1) {
+            val trace = attemptOutcomes.entries.joinToString(" → ") { "${it.key} [${it.value}]" }
+            val msg = "${baseErr.message ?: "Gemini API ত্রুটি"}\n(চেষ্টা করা হয়েছে: $trace)"
             throw IllegalStateException(msg, baseErr)
         }
         throw baseErr
@@ -2579,7 +2627,7 @@ class DirectGeminiAiRepository(
                 val respText = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
                 if (code !in 200..299) {
                     val headerRetry = conn.getHeaderField("Retry-After")?.trim()?.toIntOrNull()
-                    val retrySec = if (code == 429) parseRetryAfterSeconds(headerRetry, respText) else null
+                    val retrySec = if (code == 429 || code == 503) parseRetryAfterSeconds(headerRetry, respText) else null
                     val zeroQuota = code == 429 && isZeroQuotaError(respText)
                     throw GeminiHttpException(
                         httpCode = code,
@@ -2901,16 +2949,39 @@ class DirectGeminiAiRepository(
             return "ফ্রি-টিয়ার রেট-লিমিট পূর্ণ ($modelId) — $waitText অথবা সেটিংস থেকে Flash-Lite/অন্য মডেল বেছে নিন।"
         }
 
-        private fun friendlyHttpError(
+        internal fun shortErrorTag(err: Throwable): String = when (err) {
+            is GeminiHttpException -> when (err.httpCode) {
+                429 -> if (err.isZeroQuota) "HTTP 429 (কোটা ০)" else "HTTP 429 (রেট-লিমিট)"
+                503 -> "HTTP 503 (অতিরিক্ত চাপ)"
+                404 -> "HTTP 404 (মডেল নেই)"
+                else -> "HTTP ${err.httpCode}"
+            }
+            is GeminiNetworkException -> if (err.isTimeout) "টাইমআউট" else "নেটওয়ার্ক ত্রুটি"
+            else -> {
+                val msg = err.message.orEmpty()
+                when {
+                    msg.contains("MAX_TOKENS") || msg.contains("টোকেন সীমা") -> "টোকেন সীমা"
+                    msg.contains("THOUGHT_ONLY") -> "উত্তর অসম্পূর্ণ"
+                    msg.contains("EMPTY_RESPONSE") || msg.contains("কোনো উত্তর পাওয়া যায়নি") -> "খালি উত্তর"
+                    msg.contains("ফিল্টার") -> "সার্ভার ফিল্টার"
+                    else -> "প্রতিক্রিয়া ত্রুটি"
+                }
+            }
+        }
+
+        internal fun friendlyHttpError(
             code: Int,
             respText: String,
             modelId: String,
             retryAfterSec: Int? = null
         ): String {
-            val apiMsg = runCatching {
-                JSONObject(respText).optJSONObject("error")?.optString("message").orEmpty()
-            }.getOrDefault("")
+            val errObj = runCatching { JSONObject(respText).optJSONObject("error") }.getOrNull()
+            val apiMsg = errObj?.optString("message").orEmpty().trim()
+            val apiStatus = errObj?.optString("status").orEmpty().trim().uppercase()
             val lower = (apiMsg + " " + respText).lowercase()
+            val isServerOverload = code == 503 ||
+                apiStatus == "UNAVAILABLE" ||
+                (code in listOf(500, 502, 504) && (lower.contains("high demand") || lower.contains("overloaded") || lower.contains("unavailable")))
             return when {
                 lower.contains("api_key_invalid") || lower.contains("api key not valid") || code == 401 ->
                     "আপনার Gemini API Key সঠিক নয়। Google AI Studio থেকে বৈধ কী কপি করে আবার চেষ্টা করুন।"
@@ -2918,10 +2989,17 @@ class DirectGeminiAiRepository(
                     "এই Gemini API Key-এর অনুমতি নেই বা প্রজেক্টে Generative Language API চালু করা নেই।"
                 code == 404 || lower.contains("not found") || lower.contains("not supported for generatecontent") ->
                     "নির্বাচিত মডেল ($modelId) এই API Key-এর জন্য উপলব্ধ নয়। সেটিংস থেকে প্রস্তাবিত বা লোড করা অন্য একটি মডেল বেছে নিন।"
-                code == 429 || lower.contains("quota") || lower.contains("resource_exhausted") ->
+                code == 429 || apiStatus == "RESOURCE_EXHAUSTED" || lower.contains("quota") || lower.contains("resource_exhausted") ->
                     formatRateLimitMessage(modelId, retryAfterSec, isZeroQuota = isZeroQuotaError(respText))
-                code == 503 || lower.contains("high demand") || lower.contains("overloaded") || lower.contains("unavailable") ->
-                    "নির্বাচিত মডেলটিতে ($modelId) এই মুহূর্তে অতিরিক্ত চাপ (HTTP 503) চলছে। কিছুক্ষণ পর আবার চেষ্টা করুন অথবা সেটিংস থেকে অন্য একটি মডেল নির্বাচন করুন।"
+                isServerOverload -> {
+                    val reasonHint = if (apiMsg.isNotBlank() &&
+                        !apiMsg.contains("high demand", ignoreCase = true) &&
+                        !apiMsg.contains("overloaded", ignoreCase = true)
+                    ) {
+                        " (${apiMsg.take(100)})"
+                    } else ""
+                    "নির্বাচিত মডেলটিতে ($modelId) এই মুহূর্তে সার্ভার-চাপ (HTTP $code) চলছে — অনুরোধ পৌঁছালেও সার্ভার উত্তর তৈরি করতে পারেনি$reasonHint। কিছুক্ষণ পর আবার চেষ্টা করুন অথবা সেটিংস থেকে অন্য একটি মডেল নির্বাচন করুন।"
+                }
                 code in listOf(500, 502, 504) ->
                     "Gemini সার্ভারে সাময়িক সমস্যা হচ্ছে (HTTP $code)। কিছুক্ষণ পর আবার চেষ্টা করুন বা অন্য মডেল বেছে নিন।"
                 else ->
