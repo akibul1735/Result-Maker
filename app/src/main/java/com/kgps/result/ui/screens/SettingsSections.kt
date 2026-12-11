@@ -46,6 +46,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -189,7 +190,7 @@ internal fun SettingsOverviewCard(
     Surface(
         color = TealSoft,
         border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.28f)),
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(16.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
@@ -218,7 +219,7 @@ internal fun SettingsOverviewCard(
                 }
                 Surface(
                     color = TealPrimary,
-                    shape = RoundedCornerShape(8.dp)
+                    shape = RoundedCornerShape(16.dp)
                 ) {
                     Text(
                         text = roleText,
@@ -236,9 +237,9 @@ internal fun SettingsOverviewCard(
             ) {
                 if (showCollaborationUi && activeSchool != null) {
                     Surface(
-                        color = Color.White,
-                        border = BorderStroke(1.dp, SlateOutline),
-                        shape = RoundedCornerShape(8.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        border = null,
+                        shape = RoundedCornerShape(16.dp),
                         modifier = Modifier.weight(1f)
                     ) {
                         Column(Modifier.padding(horizontal = 8.dp, vertical = 5.dp)) {
@@ -253,9 +254,9 @@ internal fun SettingsOverviewCard(
                         }
                     }
                     Surface(
-                        color = Color.White,
-                        border = BorderStroke(1.dp, SlateOutline),
-                        shape = RoundedCornerShape(8.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        border = null,
+                        shape = RoundedCornerShape(16.dp),
                         modifier = Modifier.weight(1f)
                     ) {
                         Column(Modifier.padding(horizontal = 8.dp, vertical = 5.dp)) {
@@ -271,9 +272,9 @@ internal fun SettingsOverviewCard(
                     }
                 } else {
                     Surface(
-                        color = Color.White,
-                        border = BorderStroke(1.dp, SlateOutline),
-                        shape = RoundedCornerShape(8.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        border = null,
+                        shape = RoundedCornerShape(16.dp),
                         modifier = Modifier.weight(1.1f)
                     ) {
                         Column(Modifier.padding(horizontal = 8.dp, vertical = 5.dp)) {
@@ -290,9 +291,9 @@ internal fun SettingsOverviewCard(
                     }
                 }
                 Surface(
-                    color = Color.White,
-                    border = BorderStroke(1.dp, SlateOutline),
-                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    border = null,
+                    shape = RoundedCornerShape(16.dp),
                     modifier = Modifier.weight(1.2f)
                 ) {
                     Column(Modifier.padding(horizontal = 8.dp, vertical = 5.dp)) {
@@ -379,8 +380,8 @@ private fun BackupScheduleControl(
         // Single-row compact segmented selector — all 5 modes always stay on one line
         Surface(
             color = segmentBackgroundColor,
-            border = BorderStroke(1.dp, SlateOutline),
-            shape = RoundedCornerShape(9.dp),
+            border = null,
+            shape = RoundedCornerShape(16.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
             Row(
@@ -438,8 +439,8 @@ private fun BackupScheduleControl(
             )
             Surface(
                 color = segmentBackgroundColor,
-                border = BorderStroke(1.dp, SlateOutline),
-                shape = RoundedCornerShape(8.dp),
+                border = null,
+                shape = RoundedCornerShape(16.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
@@ -496,10 +497,10 @@ private fun BackupScheduleControl(
                     color = SlateText,
                     modifier = Modifier.weight(1f).padding(end = 6.dp)
                 )
-                OutlinedButton(
+                FilledTonalButton(
                     onClick = { showTimePicker = true },
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                    shape = RoundedCornerShape(7.dp),
+                    shape = RoundedCornerShape(50),
                     modifier = Modifier.testTag("settings_backup_time_btn_${kind.name.lowercase()}")
                 ) {
                     Icon(Icons.Rounded.AccessTime, contentDescription = null, modifier = Modifier.size(13.dp))
@@ -558,7 +559,7 @@ private fun BackupScheduleControl(
                             20 to 0 to "রাত ৮:০০",
                             22 to 0 to "রাত ১০:০০"
                         ).forEach { (hm, label) ->
-                            OutlinedButton(
+                            FilledTonalButton(
                                 onClick = {
                                     val nextMode = if (schedule.mode == BackupScheduleMode.ON_CHANGE) {
                                         BackupScheduleMode.DAILY
@@ -575,7 +576,7 @@ private fun BackupScheduleControl(
                                     showTimePicker = false
                                 },
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                shape = RoundedCornerShape(6.dp)
+                                shape = RoundedCornerShape(50)
                             ) {
                                 Text(label, fontSize = 10.5.sp)
                             }
@@ -626,8 +627,8 @@ internal fun CsvHeaderStyleSelector(
         // Single-row 3-option segmented bar — never wraps "সিস্টেম কোড" onto a second line
         Surface(
             color = segmentBackgroundColor,
-            border = BorderStroke(1.dp, SlateOutline),
-            shape = RoundedCornerShape(9.dp),
+            border = null,
+            shape = RoundedCornerShape(16.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
             Row(
@@ -731,7 +732,7 @@ private fun AutoBackupTierCard(
             ) {
                 Surface(
                     color = iconBgColor,
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(16.dp),
                     modifier = Modifier.size(40.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
@@ -892,7 +893,7 @@ internal fun SettingsAutoBackupContent(
                 Button(
                     onClick = onBackupNowAll,
                     enabled = !anyDriveBusy,
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(50),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -938,7 +939,7 @@ internal fun SettingsAutoBackupContent(
             if (backupStatus.lastDriveSyncMs > 0L) {
                 Surface(
                     color = TealSoft.copy(alpha = 0.65f),
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(16.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
@@ -955,7 +956,7 @@ internal fun SettingsAutoBackupContent(
                 Surface(
                     color = RoseBg,
                     border = BorderStroke(1.dp, RoseDanger.copy(alpha = 0.25f)),
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(16.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
@@ -969,9 +970,9 @@ internal fun SettingsAutoBackupContent(
 
             // Idle-After-Edit Interval Selector (10s / 15s / 30s / 1m)
             Surface(
-                color = SlateBg,
-                border = BorderStroke(1.dp, SlateOutline),
-                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                border = null,
+                shape = RoundedCornerShape(16.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
@@ -996,9 +997,9 @@ internal fun SettingsAutoBackupContent(
                         )
                     }
                     Surface(
-                        color = Color.White,
-                        border = BorderStroke(1.dp, SlateOutline),
-                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = null,
+                        shape = RoundedCornerShape(16.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
@@ -1015,7 +1016,7 @@ internal fun SettingsAutoBackupContent(
                                     modifier = Modifier
                                         .weight(1f)
                                         .heightIn(min = 48.dp)
-                                        .clip(RoundedCornerShape(8.dp))
+                                        .clip(RoundedCornerShape(16.dp))
                                         .background(
                                             when {
                                                 selected && backupStatus.driveSyncEnabled -> TealPrimary
@@ -1051,11 +1052,11 @@ internal fun SettingsAutoBackupContent(
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                OutlinedButton(
+                FilledTonalButton(
                     onClick = onSyncDriveNow,
                     enabled = !backupStatus.driveSyncBusy && !backupStatus.driveBusy,
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(50),
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = 48.dp)
@@ -1069,11 +1070,11 @@ internal fun SettingsAutoBackupContent(
                         maxLines = 1
                     )
                 }
-                OutlinedButton(
+                FilledTonalButton(
                     onClick = onRestoreAllFromDrive,
                     enabled = !backupStatus.driveSyncBusy && !backupStatus.driveBusy,
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(50),
                     modifier = Modifier
                         .weight(1.15f)
                         .heightIn(min = 48.dp)
@@ -1102,9 +1103,9 @@ internal fun SettingsAutoBackupContent(
             onCheckedChange = onTogglePhotoSync
         ) {
             Surface(
-                color = SlateBg,
-                border = BorderStroke(1.dp, SlateOutline),
-                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                border = null,
+                shape = RoundedCornerShape(16.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
@@ -1132,7 +1133,7 @@ internal fun SettingsAutoBackupContent(
             if (backupStatus.lastPhotoSyncMs > 0L || backupStatus.lastPhotoSyncSummary.isNotBlank()) {
                 Surface(
                     color = TealSoft.copy(alpha = 0.55f),
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(16.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     val timePart = if (backupStatus.lastPhotoSyncMs > 0L) "সর্বশেষ: ${formatTime(backupStatus.lastPhotoSyncMs)}" else ""
@@ -1152,7 +1153,7 @@ internal fun SettingsAutoBackupContent(
                 Surface(
                     color = RoseBg,
                     border = BorderStroke(1.dp, RoseDanger.copy(alpha = 0.25f)),
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(16.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
@@ -1165,11 +1166,11 @@ internal fun SettingsAutoBackupContent(
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                OutlinedButton(
+                FilledTonalButton(
                     onClick = onSyncPhotosNow,
                     enabled = !backupStatus.photoSyncBusy && !backupStatus.photoImportBusy,
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(50),
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = 48.dp)
@@ -1183,11 +1184,11 @@ internal fun SettingsAutoBackupContent(
                         maxLines = 1
                     )
                 }
-                OutlinedButton(
+                FilledTonalButton(
                     onClick = onImportPhotosFromDrive,
                     enabled = !backupStatus.photoSyncBusy && !backupStatus.photoImportBusy,
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(50),
                     modifier = Modifier
                         .weight(1.1f)
                         .heightIn(min = 48.dp)
@@ -1203,10 +1204,10 @@ internal fun SettingsAutoBackupContent(
                 }
             }
 
-            OutlinedButton(
+            FilledTonalButton(
                 onClick = onOpenPhotoArchive,
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(50),
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 48.dp)
@@ -1258,7 +1259,7 @@ internal fun SettingsAutoBackupContent(
                 Surface(
                     color = RoseBg,
                     border = BorderStroke(1.dp, RoseDanger.copy(alpha = 0.25f)),
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(16.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
@@ -1275,7 +1276,7 @@ internal fun SettingsAutoBackupContent(
                 titleBn = "প্রাইমারি পূর্ণ এক-ফাইল ব্যাকআপ",
                 schedule = backupStatus.driveSchedule,
                 enabled = backupStatus.driveEnabled,
-                segmentBackgroundColor = SlateBg,
+                segmentBackgroundColor = MaterialTheme.colorScheme.surfaceVariant,
                 allowedModes = listOf(
                     BackupScheduleMode.EVERY_6_HOURS,
                     BackupScheduleMode.EVERY_12_HOURS,
@@ -1289,27 +1290,27 @@ internal fun SettingsAutoBackupContent(
                 kind = BackupSystemKind.DRIVE,
                 selectedMode = backupStatus.driveRetentionMode,
                 enabled = backupStatus.driveEnabled,
-                segmentBackgroundColor = SlateBg,
+                segmentBackgroundColor = MaterialTheme.colorScheme.surfaceVariant,
                 onSelectMode = { mode -> onUpdateBackupRetentionMode(BackupSystemKind.DRIVE, mode) }
             )
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                OutlinedButton(
+                FilledTonalButton(
                     onClick = onShowDriveBackups,
                     enabled = !backupStatus.driveBusy,
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(50),
                     modifier = Modifier.weight(1.35f).heightIn(min = 48.dp)
                 ) {
                     Icon(Icons.Rounded.Restore, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.size(5.dp))
                     Text("Drive তালিকা ও রিস্টোর", fontSize = 11.sp, maxLines = 1)
                 }
-                OutlinedButton(
+                FilledTonalButton(
                     onClick = onBackupDriveNow,
                     enabled = !backupStatus.driveBusy,
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(50),
                     modifier = Modifier
                         .weight(0.85f)
                         .heightIn(min = 48.dp)
@@ -1337,9 +1338,9 @@ internal fun SettingsAutoBackupContent(
             onCheckedChange = onToggleSecondaryDriveBackup
         ) {
             Surface(
-                color = SlateBg,
-                border = BorderStroke(1.dp, SlateOutline),
-                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                border = null,
+                shape = RoundedCornerShape(16.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
@@ -1389,7 +1390,7 @@ internal fun SettingsAutoBackupContent(
                 Surface(
                     color = RoseBg,
                     border = BorderStroke(1.dp, RoseDanger.copy(alpha = 0.25f)),
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(16.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
@@ -1406,7 +1407,7 @@ internal fun SettingsAutoBackupContent(
                 titleBn = "সেকেন্ডারি ইমেইল পূর্ণ ব্যাকআপ",
                 schedule = backupStatus.secondaryDriveSchedule,
                 enabled = backupStatus.secondaryDriveEnabled,
-                segmentBackgroundColor = SlateBg,
+                segmentBackgroundColor = MaterialTheme.colorScheme.surfaceVariant,
                 allowedModes = listOf(
                     BackupScheduleMode.EVERY_6_HOURS,
                     BackupScheduleMode.EVERY_12_HOURS,
@@ -1420,16 +1421,16 @@ internal fun SettingsAutoBackupContent(
                 kind = BackupSystemKind.SECONDARY_DRIVE,
                 selectedMode = backupStatus.secondaryDriveRetentionMode,
                 enabled = backupStatus.secondaryDriveEnabled,
-                segmentBackgroundColor = SlateBg,
+                segmentBackgroundColor = MaterialTheme.colorScheme.surfaceVariant,
                 onSelectMode = { mode -> onUpdateBackupRetentionMode(BackupSystemKind.SECONDARY_DRIVE, mode) }
             )
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                OutlinedButton(
+                FilledTonalButton(
                     onClick = onPickSecondaryDriveEmail,
                     enabled = !backupStatus.secondaryDriveBusy,
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(50),
                     modifier = Modifier
                         .weight(1.25f)
                         .heightIn(min = 48.dp)
@@ -1439,11 +1440,11 @@ internal fun SettingsAutoBackupContent(
                     Spacer(Modifier.size(5.dp))
                     Text("Gmail বাছুন / যোগ", fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                OutlinedButton(
+                FilledTonalButton(
                     onClick = onBackupSecondaryDriveNow,
                     enabled = !backupStatus.secondaryDriveBusy && backupStatus.secondaryDriveEmail.isNotBlank(),
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(50),
                     modifier = Modifier
                         .weight(0.95f)
                         .heightIn(min = 48.dp)
@@ -1487,7 +1488,7 @@ internal fun SettingsAutoBackupContent(
                 titleBn = "লোকাল JSON ব্যাকআপ",
                 schedule = backupStatus.localSchedule,
                 enabled = backupStatus.localEnabled,
-                segmentBackgroundColor = SlateBg,
+                segmentBackgroundColor = MaterialTheme.colorScheme.surfaceVariant,
                 onUpdateSchedule = { cfg -> onUpdateBackupSchedule(BackupSystemKind.LOCAL, cfg) }
             )
 
@@ -1495,14 +1496,14 @@ internal fun SettingsAutoBackupContent(
                 kind = BackupSystemKind.LOCAL,
                 selectedMode = backupStatus.localRetentionMode,
                 enabled = backupStatus.localEnabled,
-                segmentBackgroundColor = SlateBg,
+                segmentBackgroundColor = MaterialTheme.colorScheme.surfaceVariant,
                 onSelectMode = { mode -> onUpdateBackupRetentionMode(BackupSystemKind.LOCAL, mode) }
             )
 
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                OutlinedButton(
+                FilledTonalButton(
                     onClick = onPickLocalFolder,
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(50),
                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
                     modifier = Modifier.weight(0.95f).heightIn(min = 48.dp)
                 ) {
@@ -1510,9 +1511,9 @@ internal fun SettingsAutoBackupContent(
                     Spacer(Modifier.size(3.dp))
                     Text("ফোল্ডার", fontSize = 11.sp, maxLines = 1)
                 }
-                OutlinedButton(
+                FilledTonalButton(
                     onClick = onShowLocalSnapshots,
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(50),
                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
                     modifier = Modifier.weight(1.15f).heightIn(min = 48.dp)
                 ) {
@@ -1520,9 +1521,9 @@ internal fun SettingsAutoBackupContent(
                     Spacer(Modifier.size(3.dp))
                     Text("স্ন্যাপশট (${bn(backupStatus.localSnapshots.size.toString())})", fontSize = 11.sp, maxLines = 1)
                 }
-                OutlinedButton(
+                FilledTonalButton(
                     onClick = onBackupLocalNow,
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(50),
                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
                     modifier = Modifier
                         .weight(0.9f)
@@ -1571,9 +1572,9 @@ internal fun SettingsAutoBackupContent(
                     color = SlateText
                 )
                 Surface(
-                    color = SlateBg,
-                    border = BorderStroke(1.dp, SlateOutline),
-                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    border = null,
+                    shape = RoundedCornerShape(16.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
@@ -1590,7 +1591,7 @@ internal fun SettingsAutoBackupContent(
                                 modifier = Modifier
                                     .weight(1f)
                                     .heightIn(min = 48.dp)
-                                    .clip(RoundedCornerShape(8.dp))
+                                    .clip(RoundedCornerShape(16.dp))
                                     .background(if (selected) TealPrimary else Color.Transparent)
                                     .clickable { onSelectCsvBackupFormat(fmt) }
                                     .testTag("settings_csv_auto_fmt_${fmt.id}")
@@ -1624,7 +1625,7 @@ internal fun SettingsAutoBackupContent(
                 titleBn = "CSV / Excel অটো ব্যাকআপ",
                 schedule = backupStatus.csvSchedule,
                 enabled = backupStatus.csvEnabled,
-                segmentBackgroundColor = SlateBg,
+                segmentBackgroundColor = MaterialTheme.colorScheme.surfaceVariant,
                 onUpdateSchedule = { cfg -> onUpdateBackupSchedule(BackupSystemKind.CSV, cfg) }
             )
 
@@ -1632,7 +1633,7 @@ internal fun SettingsAutoBackupContent(
                 kind = BackupSystemKind.CSV,
                 selectedMode = backupStatus.csvRetentionMode,
                 enabled = backupStatus.csvEnabled,
-                segmentBackgroundColor = SlateBg,
+                segmentBackgroundColor = MaterialTheme.colorScheme.surfaceVariant,
                 onSelectMode = { mode -> onUpdateBackupRetentionMode(BackupSystemKind.CSV, mode) }
             )
 
@@ -1641,13 +1642,13 @@ internal fun SettingsAutoBackupContent(
             CsvHeaderStyleSelector(
                 selectedStyle = backupStatus.csvHeaderStyle,
                 onSelectStyle = onSelectCsvHeaderStyle,
-                segmentBackgroundColor = SlateBg
+                segmentBackgroundColor = MaterialTheme.colorScheme.surfaceVariant
             )
 
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                OutlinedButton(
+                FilledTonalButton(
                     onClick = onPickCsvFolder,
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(50),
                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
                     modifier = Modifier.weight(0.9f).heightIn(min = 48.dp)
                 ) {
@@ -1655,9 +1656,9 @@ internal fun SettingsAutoBackupContent(
                     Spacer(Modifier.size(3.dp))
                     Text("ফোল্ডার", fontSize = 11.sp, maxLines = 1)
                 }
-                OutlinedButton(
+                FilledTonalButton(
                     onClick = onShowCsvSnapshots,
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(50),
                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
                     modifier = Modifier
                         .weight(1.05f)
@@ -1670,7 +1671,7 @@ internal fun SettingsAutoBackupContent(
                 }
                 Button(
                     onClick = onBackupCsvNow,
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(50),
                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
                     modifier = Modifier
                         .weight(1.15f)
@@ -1703,8 +1704,8 @@ private fun BackupRetentionModeSelector(
         )
         Surface(
             color = segmentBackgroundColor,
-            border = BorderStroke(1.dp, SlateOutline),
-            shape = RoundedCornerShape(9.dp),
+            border = null,
+            shape = RoundedCornerShape(16.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
             Row(
@@ -1793,21 +1794,21 @@ internal fun SettingsCsvJsonContent(
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("settings_all_pdf_btn"),
-                    shape = RoundedCornerShape(8.dp)
+                    shape = RoundedCornerShape(50)
                 ) { Text("সব শ্রেণির সব শিক্ষার্থীর PDF ডাউনলোড", fontSize = 12.sp) }
             }
 
             Surface(
-                color = SlateBg,
-                border = BorderStroke(1.dp, SlateOutline),
-                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                border = null,
+                shape = RoundedCornerShape(16.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     CsvHeaderStyleSelector(
                         selectedStyle = csvHeaderStyle,
                         onSelectStyle = onSelectCsvHeaderStyle,
-                        segmentBackgroundColor = Color.White
+                        segmentBackgroundColor = MaterialTheme.colorScheme.surface
                     )
 
                     HorizontalDivider(color = SlateOutline.copy(alpha = 0.65f))
@@ -1821,7 +1822,7 @@ internal fun SettingsCsvJsonContent(
 
                     Button(
                         onClick = onInstantCsvExport,
-                        shape = RoundedCornerShape(8.dp),
+                        shape = RoundedCornerShape(50),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1833,9 +1834,9 @@ internal fun SettingsCsvJsonContent(
                     }
 
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                        OutlinedButton(
+                        FilledTonalButton(
                             onClick = onExportAllCsvSingleFile,
-                            shape = RoundedCornerShape(8.dp),
+                            shape = RoundedCornerShape(50),
                             contentPadding = PaddingValues(horizontal = 6.dp, vertical = 5.dp),
                             modifier = Modifier
                                 .weight(1f)
@@ -1843,9 +1844,9 @@ internal fun SettingsCsvJsonContent(
                         ) {
                             Text("সব শ্রেণি ১টি CSV", fontSize = 11.sp, maxLines = 1)
                         }
-                        OutlinedButton(
+                        FilledTonalButton(
                             onClick = onExportExcelMultiTab,
-                            shape = RoundedCornerShape(8.dp),
+                            shape = RoundedCornerShape(50),
                             contentPadding = PaddingValues(horizontal = 6.dp, vertical = 5.dp),
                             modifier = Modifier
                                 .weight(1.1f)
@@ -1857,9 +1858,9 @@ internal fun SettingsCsvJsonContent(
 
                     // Single-row horizontally scrollable class selector pills
                     Surface(
-                        color = Color.White,
-                        border = BorderStroke(1.dp, SlateOutline),
-                        shape = RoundedCornerShape(9.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = null,
+                        shape = RoundedCornerShape(16.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
@@ -1900,31 +1901,31 @@ internal fun SettingsCsvJsonContent(
 
                     val clsLabel = classShortBn(selectedExportCls)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                        OutlinedButton(
+                        FilledTonalButton(
                             onClick = { onExportCsvForClass(selectedExportCls) },
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                             modifier = Modifier
                                 .weight(1f)
                                 .testTag("settings_csv_export_btn"),
-                            shape = RoundedCornerShape(8.dp)
+                            shape = RoundedCornerShape(50)
                         ) { Text("$clsLabel শ্রেণি CSV", fontSize = 11.sp, maxLines = 1) }
-                        OutlinedButton(
+                        FilledTonalButton(
                             onClick = { onExportCsvTemplateForClass(selectedExportCls) },
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                             modifier = Modifier
                                 .weight(1f)
                                 .testTag("settings_csv_template_btn"),
-                            shape = RoundedCornerShape(8.dp)
+                            shape = RoundedCornerShape(50)
                         ) { Text("$clsLabel টেমপ্লেট", fontSize = 11.sp, maxLines = 1) }
                     }
 
-                    OutlinedButton(
+                    FilledTonalButton(
                         onClick = onExportPerClassCsvZip,
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("settings_csv_zip_export_btn"),
-                        shape = RoundedCornerShape(8.dp)
+                        shape = RoundedCornerShape(50)
                     ) { Text("সব শ্রেণির আলাদা CSV ফাইল (ZIP আর্কাইভ)", fontSize = 11.sp, maxLines = 1) }
                 }
             }
@@ -1935,42 +1936,42 @@ internal fun SettingsCsvJsonContent(
                         .fillMaxWidth()
                         .heightIn(min = 48.dp)
                         .testTag("settings_basic_import_btn"),
-                    shape = RoundedCornerShape(8.dp)
+                    shape = RoundedCornerShape(50)
                 ) {
                     Text("শিক্ষার্থীর পূর্ণাঙ্গ বেসিক ডেটা ইমপোর্ট (.xlsx / CSV)", fontSize = 12.sp)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                    OutlinedButton(
+                    FilledTonalButton(
                         onClick = onOpenSmartCsvImport,
                         modifier = Modifier
                             .weight(1f)
                             .testTag("settings_smart_csv_btn"),
-                        shape = RoundedCornerShape(8.dp)
+                        shape = RoundedCornerShape(50)
                     ) { Text("স্মার্ট CSV ইমপোর্ট", fontSize = 12.sp) }
-                    OutlinedButton(
+                    FilledTonalButton(
                         onClick = onPickCsvFile,
                         modifier = Modifier
                             .weight(1f)
                             .testTag("settings_pick_csv_btn"),
-                        shape = RoundedCornerShape(8.dp)
+                        shape = RoundedCornerShape(50)
                     ) { Text("CSV / Excel খুলুন", fontSize = 12.sp) }
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                OutlinedButton(
+                FilledTonalButton(
                     onClick = onExportJson,
                     modifier = Modifier
                         .weight(1f)
                         .testTag("settings_json_export_btn"),
-                    shape = RoundedCornerShape(8.dp)
+                    shape = RoundedCornerShape(50)
                 ) { Text("JSON এক্সপোর্ট", fontSize = 12.sp) }
                 if (isAdmin) {
-                    OutlinedButton(
+                    FilledTonalButton(
                         onClick = onRestoreJsonFile,
                         modifier = Modifier
                             .weight(1f)
                             .testTag("settings_json_restore_btn"),
-                        shape = RoundedCornerShape(8.dp)
+                        shape = RoundedCornerShape(50)
                     ) { Text("ফাইল থেকে রিস্টোর", fontSize = 12.sp) }
                 }
             }
@@ -2064,7 +2065,7 @@ internal fun SettingsGeminiAiContent(
                 Surface(
                     color = TealSoft,
                     border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.35f)),
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(16.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
@@ -2092,10 +2093,10 @@ internal fun SettingsGeminiAiContent(
                                 color = SlateMuted
                             )
                         }
-                        OutlinedButton(
+                        FilledTonalButton(
                             onClick = { editingApiKey = true },
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                            shape = RoundedCornerShape(8.dp),
+                            shape = RoundedCornerShape(50),
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
                                 .testTag("settings_gemini_change_key_btn")
@@ -2113,7 +2114,7 @@ internal fun SettingsGeminiAiContent(
                         fontSize = 11.sp,
                         color = SlateMuted
                     )
-                    OutlinedTextField(
+                    ChromeTextField(
                         value = apiKeyInput,
                         onValueChange = onApiKeyChange,
                         label = { Text("Gemini API Key", fontSize = 12.sp) },
@@ -2166,12 +2167,12 @@ internal fun SettingsGeminiAiContent(
                             }
                         }
                         if (apiKeyInput.isNotBlank() && apiKeyInput.trim() != geminiApiKey) {
-                            OutlinedButton(
+                            FilledTonalButton(
                                 onClick = {
                                     editingApiKey = false
                                     onSaveGeminiConfig(apiKeyInput)
                                 },
-                                shape = RoundedCornerShape(8.dp),
+                                shape = RoundedCornerShape(50),
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                                 modifier = Modifier
                                     .minimumInteractiveComponentSize()
@@ -2238,7 +2239,7 @@ internal fun SettingsGeminiAiContent(
             Button(
                 onClick = { onRefreshGeminiModels(effectiveKey) },
                 enabled = !geminiRefreshingModels,
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(50),
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -2272,7 +2273,7 @@ internal fun SettingsGeminiAiContent(
                 Surface(
                     color = RoseBg,
                     border = BorderStroke(1.dp, RoseDanger.copy(alpha = 0.35f)),
-                    shape = RoundedCornerShape(8.dp),
+                    shape = RoundedCornerShape(16.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
@@ -2286,9 +2287,9 @@ internal fun SettingsGeminiAiContent(
 
             if (geminiAvailableModels.isEmpty()) {
                 Surface(
-                    color = SlateBg,
-                    border = BorderStroke(1.dp, SlateOutline),
-                    shape = RoundedCornerShape(9.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    border = null,
+                    shape = RoundedCornerShape(16.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
@@ -2307,7 +2308,7 @@ internal fun SettingsGeminiAiContent(
                 )
 
                 if (geminiAvailableModels.size > 5) {
-                    OutlinedTextField(
+                    ChromeTextField(
                         value = modelSearchQuery,
                         onValueChange = onModelSearchChange,
                         placeholder = { Text("মডেল খুঁজুন (যেমন: flash, pro)...", fontSize = 11.5.sp) },
@@ -2350,7 +2351,7 @@ internal fun SettingsGeminiAiContent(
                                     if (isSelected) 1.5.dp else 1.dp,
                                     if (isSelected) TealPrimary else SlateOutline
                                 ),
-                                shape = RoundedCornerShape(9.dp),
+                                shape = RoundedCornerShape(16.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable { onToggleOrderedModel(item.id) }
@@ -2410,8 +2411,8 @@ internal fun SettingsGeminiAiContent(
                                         }
                                     } else {
                                         Surface(
-                                            color = MaterialTheme.colorScheme.surface,
-                                            border = BorderStroke(1.dp, SlateOutline),
+                                            color = MaterialTheme.colorScheme.surfaceVariant,
+                                            border = null,
                                             shape = RoundedCornerShape(6.dp)
                                         ) {
                                             Text(
@@ -2479,9 +2480,9 @@ internal fun SettingsGeminiAiContent(
 
             // ঐচ্ছিক কাস্টম মডেল আইডি (সংকুচিত)
             Surface(
-                color = SlateBg,
-                border = BorderStroke(1.dp, SlateOutline.copy(alpha = 0.7f)),
-                shape = RoundedCornerShape(8.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                border = null,
+                shape = RoundedCornerShape(16.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable { showCustomInput = !showCustomInput }
@@ -2512,7 +2513,7 @@ internal fun SettingsGeminiAiContent(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    OutlinedTextField(
+                    ChromeTextField(
                         value = customModelInput,
                         onValueChange = { customModelInput = it },
                         label = { Text("মডেল আইডি লিখুন", fontSize = 11.sp) },
@@ -2529,7 +2530,7 @@ internal fun SettingsGeminiAiContent(
                             customModelInput = ""
                         },
                         enabled = customModelInput.trim().removePrefix("models/").trim().isNotBlank(),
-                        shape = RoundedCornerShape(8.dp),
+                        shape = RoundedCornerShape(50),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
@@ -2581,11 +2582,11 @@ internal fun SettingsGeminiAiContent(
                         .weight(0.9f)
                         .heightIn(min = 48.dp)
                         .testTag("settings_gemini_save_btn"),
-                    shape = RoundedCornerShape(9.dp)
+                    shape = RoundedCornerShape(50)
                 ) {
                     Text("সংরক্ষণ", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
                 }
-                OutlinedButton(
+                FilledTonalButton(
                     onClick = { onTestGeminiConnection(apiKeyInput) },
                     enabled = !geminiTesting,
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
@@ -2593,7 +2594,7 @@ internal fun SettingsGeminiAiContent(
                         .weight(1.1f)
                         .heightIn(min = 48.dp)
                         .testTag("settings_gemini_test_btn"),
-                    shape = RoundedCornerShape(9.dp)
+                    shape = RoundedCornerShape(50)
                 ) {
                     if (geminiTesting) {
                         CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
@@ -2613,7 +2614,7 @@ internal fun SettingsGeminiAiContent(
                         1.dp,
                         if (isSuccess) TealPrimary.copy(alpha = 0.4f) else RoseDanger.copy(alpha = 0.35f)
                     ),
-                    shape = RoundedCornerShape(8.dp),
+                    shape = RoundedCornerShape(16.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(

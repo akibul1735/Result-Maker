@@ -27,8 +27,10 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -106,7 +108,7 @@ fun SettingsAcademicYearCard(
             1.dp,
             if (isViewingArchivedYear) AmberBorder else TealPrimary.copy(alpha = 0.28f)
         ),
-        shape = RoundedCornerShape(10.dp),
+        shape = RoundedCornerShape(16.dp),
         modifier = Modifier
             .fillMaxWidth()
             .testTag("settings_academic_year_card")
@@ -217,7 +219,7 @@ fun SettingsAcademicYearCard(
                                 containerColor = AmberNotice,
                                 contentColor = com.kgps.result.ui.theme.OnSoftAccentContent
                             ),
-                            shape = RoundedCornerShape(8.dp),
+                            shape = RoundedCornerShape(50),
                             modifier = Modifier
                                 .weight(1f)
                                 .heightIn(min = 48.dp)
@@ -230,7 +232,7 @@ fun SettingsAcademicYearCard(
                     } else {
                         OutlinedButton(
                             onClick = onRelockYear,
-                            shape = RoundedCornerShape(8.dp),
+                            shape = RoundedCornerShape(50),
                             border = BorderStroke(1.dp, AmberNotice),
                             modifier = Modifier
                                 .weight(1f)
@@ -242,9 +244,9 @@ fun SettingsAcademicYearCard(
                             Text("আবার লক করুন", fontSize = 11.5.sp, color = AmberNotice, fontWeight = FontWeight.Bold)
                         }
                     }
-                    OutlinedButton(
+                    FilledTonalButton(
                         onClick = { onSelectAcademicYear(activeYearLabel) },
-                        shape = RoundedCornerShape(8.dp),
+                        shape = RoundedCornerShape(50),
                         modifier = Modifier
                             .weight(1f)
                             .heightIn(min = 48.dp)
@@ -260,7 +262,7 @@ fun SettingsAcademicYearCard(
                 ) {
                     OutlinedButton(
                         onClick = onOpenSwitchYearSetup,
-                        shape = RoundedCornerShape(8.dp),
+                        shape = RoundedCornerShape(50),
                         border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.55f)),
                         modifier = Modifier
                             .weight(1f)
@@ -274,7 +276,7 @@ fun SettingsAcademicYearCard(
                     Button(
                         onClick = onOpenPromotionWizard,
                         colors = ButtonDefaults.buttonColors(containerColor = TealPrimary),
-                        shape = RoundedCornerShape(8.dp),
+                        shape = RoundedCornerShape(50),
                         modifier = Modifier
                             .weight(1f)
                             .heightIn(min = 48.dp)
@@ -345,7 +347,7 @@ fun SwitchActiveAcademicYearSetupDialog(
                         }
                     }
                 }
-                OutlinedTextField(
+                ChromeTextField(
                     value = targetYearInput,
                     onValueChange = { targetYearInput = it },
                     label = { Text("নতুন সক্রিয় শিক্ষাবর্ষ (যেমন: ২০২৭)") },
@@ -359,9 +361,9 @@ fun SwitchActiveAcademicYearSetupDialog(
                         .testTag("settings_switch_target_year_input")
                 )
                 Surface(
-                    color = SlateBg,
-                    border = BorderStroke(1.dp, SlateOutline),
-                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    border = null,
+                    shape = RoundedCornerShape(16.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable { carryStudentsChecked = !carryStudentsChecked }

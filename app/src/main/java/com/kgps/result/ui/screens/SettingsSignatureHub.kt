@@ -41,6 +41,7 @@ import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -230,7 +231,7 @@ internal fun SettingsSignatureHubContent(
         Surface(
             color = TealSoft,
             border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.30f)),
-            shape = RoundedCornerShape(10.dp),
+            shape = RoundedCornerShape(16.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
@@ -254,9 +255,9 @@ internal fun SettingsSignatureHubContent(
 
         // Part 1: Universal Headmaster & Common Designation Card
         Surface(
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, SlateOutline.copy(alpha = 0.85f)),
-            shape = RoundedCornerShape(12.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant,
+            border = null,
+            shape = RoundedCornerShape(16.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
@@ -280,7 +281,7 @@ internal fun SettingsSignatureHubContent(
                         }
                     }
                     Surface(
-                        color = if (hmSigBitmap != null) TealSoft else SlateBg,
+                        color = if (hmSigBitmap != null) TealSoft else MaterialTheme.colorScheme.surface,
                         shape = RoundedCornerShape(999.dp)
                     ) {
                         Text(
@@ -310,29 +311,32 @@ internal fun SettingsSignatureHubContent(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    OutlinedTextField(
+                    ChromeTextField(
                         value = hmName,
                         onValueChange = { hmName = it },
                         label = { Text("প্রধান শিক্ষকের নাম (ঐচ্ছিক)", fontSize = 11.sp) },
                         singleLine = true,
+                        containerColor = MaterialTheme.colorScheme.surface,
                         modifier = Modifier.weight(1.1f).testTag("settings_hub_hm_name_input")
                     )
-                    OutlinedTextField(
+                    ChromeTextField(
                         value = hmTitle,
                         onValueChange = { hmTitle = it },
                         label = { Text("পদবি", fontSize = 11.sp) },
                         placeholder = { Text("প্রধান শিক্ষক", fontSize = 11.sp) },
                         singleLine = true,
+                        containerColor = MaterialTheme.colorScheme.surface,
                         modifier = Modifier.weight(0.9f).testTag("settings_hub_hm_title_input")
                     )
                 }
 
-                OutlinedTextField(
+                ChromeTextField(
                     value = ctTitle,
                     onValueChange = { ctTitle = it },
                     label = { Text("শ্রেণি শিক্ষকের কমন পদবি (সব শ্রেণির জন্য)", fontSize = 11.sp) },
                     placeholder = { Text("শ্রেণি শিক্ষক", fontSize = 11.sp) },
                     singleLine = true,
+                    containerColor = MaterialTheme.colorScheme.surface,
                     modifier = Modifier.fillMaxWidth().testTag("settings_hub_ct_title_input")
                 )
 
@@ -355,7 +359,7 @@ internal fun SettingsSignatureHubContent(
                             onSignatureChanged()
                             onShowMessage("প্রধান শিক্ষক ও কমন পদবি সংরক্ষিত হয়েছে")
                         },
-                        shape = RoundedCornerShape(8.dp),
+                        shape = RoundedCornerShape(50),
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("settings_hub_save_meta_btn")
                     ) {
                         Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -368,9 +372,9 @@ internal fun SettingsSignatureHubContent(
 
         // Part 2: Unified Per-Class Cards (Class Management + Teacher & Mobile + Class Teacher Signature)
         Surface(
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, SlateOutline.copy(alpha = 0.85f)),
-            shape = RoundedCornerShape(12.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant,
+            border = null,
+            shape = RoundedCornerShape(16.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
@@ -425,7 +429,7 @@ internal fun SettingsSignatureHubContent(
                             width = if (isFocused || isExpanded) 1.5.dp else 1.dp,
                             color = if (isFocused || isExpanded) TealPrimary.copy(alpha = 0.75f) else SlateOutline.copy(alpha = 0.75f)
                         ),
-                        shape = RoundedCornerShape(10.dp),
+                        shape = RoundedCornerShape(16.dp),
                         modifier = Modifier.fillMaxWidth().testTag("settings_hub_class_card_$cId")
                     ) {
                         Column(modifier = Modifier.fillMaxWidth()) {
@@ -433,7 +437,7 @@ internal fun SettingsSignatureHubContent(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
+                                    .clip(RoundedCornerShape(16.dp))
                                     .clickable {
                                         expandedClassId = if (isExpanded) null else cId
                                     }
@@ -577,16 +581,17 @@ internal fun SettingsSignatureHubContent(
                                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                                             modifier = Modifier.fillMaxWidth()
                                         ) {
-                                            OutlinedTextField(
+                                            ChromeTextField(
                                                 value = teacherName,
                                                 onValueChange = { v ->
                                                     teacherNamesDraft = teacherNamesDraft + (cId to v)
                                                 },
                                                 label = { Text("শিক্ষকের নাম", fontSize = 10.5.sp) },
                                                 singleLine = true,
+                                                containerColor = if (isFocused) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceVariant,
                                                 modifier = Modifier.weight(1f).testTag("settings_hub_ct_name_$cId")
                                             )
-                                            OutlinedTextField(
+                                            ChromeTextField(
                                                 value = teacherMobile,
                                                 onValueChange = { v ->
                                                     teacherMobilesDraft = teacherMobilesDraft + (cId to v)
@@ -594,6 +599,7 @@ internal fun SettingsSignatureHubContent(
                                                 label = { Text("মোবাইল", fontSize = 10.5.sp) },
                                                 singleLine = true,
                                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                                                containerColor = if (isFocused) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceVariant,
                                                 modifier = Modifier.weight(0.85f).testTag("settings_hub_ct_mobile_$cId")
                                             )
                                         }
@@ -601,9 +607,9 @@ internal fun SettingsSignatureHubContent(
                                         val thisCardDirty = (teacherNamesDraft[cId].orEmpty() != settings.teachers[cId].orEmpty()) ||
                                             (teacherMobilesDraft[cId].orEmpty() != settings.teacherMobiles[cId].orEmpty())
                                         if (thisCardDirty) {
-                                            OutlinedButton(
+                                            FilledTonalButton(
                                                 onClick = { saveTeacherNamesAndMobiles() },
-                                                shape = RoundedCornerShape(8.dp),
+                                                shape = RoundedCornerShape(50),
                                                 modifier = Modifier
                                                     .fillMaxWidth()
                                                     .heightIn(min = 48.dp)
@@ -648,7 +654,7 @@ internal fun SettingsSignatureHubContent(
                 if (isAdmin && teacherInfoDirty) {
                     Button(
                         onClick = { saveTeacherNamesAndMobiles() },
-                        shape = RoundedCornerShape(8.dp),
+                        shape = RoundedCornerShape(50),
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 48.dp)
@@ -663,10 +669,10 @@ internal fun SettingsSignatureHubContent(
                 // Part 3: Add New Custom Class Button
                 if (isAdmin) {
                     HorizontalDivider(color = SlateOutline.copy(alpha = 0.40f))
-                    OutlinedButton(
+                    FilledTonalButton(
                         onClick = onRequestAddCustomClass,
                         enabled = nextAvailableCustomClassId(settings.customClasses) != null,
-                        shape = RoundedCornerShape(8.dp),
+                        shape = RoundedCornerShape(50),
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 48.dp)
@@ -822,7 +828,7 @@ private fun SignaturePreviewBox(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(48.dp)
-                    .background(Color.White, RoundedCornerShape(8.dp))
+                    .background(Color.White, RoundedCornerShape(16.dp))
                     .padding(4.dp),
                 contentAlignment = Alignment.Center
             ) {
@@ -846,9 +852,9 @@ private fun SignaturePreviewBox(
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            OutlinedButton(
+            FilledTonalButton(
                 onClick = onCaptureCamera,
-                shape = RoundedCornerShape(8.dp),
+                shape = RoundedCornerShape(50),
                 contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
                 modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("${tagPrefix}_camera_btn")
             ) {
@@ -856,9 +862,9 @@ private fun SignaturePreviewBox(
                 Spacer(Modifier.width(3.dp))
                 Text("ক্যামেরা", fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            OutlinedButton(
+            FilledTonalButton(
                 onClick = onPickGallery,
-                shape = RoundedCornerShape(8.dp),
+                shape = RoundedCornerShape(50),
                 contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
                 modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("${tagPrefix}_gallery_btn")
             ) {
@@ -866,9 +872,9 @@ private fun SignaturePreviewBox(
                 Spacer(Modifier.width(3.dp))
                 Text("গ্যালারি", fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            OutlinedButton(
+            FilledTonalButton(
                 onClick = onPickFile,
-                shape = RoundedCornerShape(8.dp),
+                shape = RoundedCornerShape(50),
                 contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
                 modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("${tagPrefix}_file_btn")
             ) {
@@ -879,7 +885,7 @@ private fun SignaturePreviewBox(
             if (onDelete != null) {
                 OutlinedButton(
                     onClick = onDelete,
-                    shape = RoundedCornerShape(8.dp),
+                    shape = RoundedCornerShape(50),
                     border = BorderStroke(1.dp, RoseDanger.copy(alpha = 0.45f)),
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                     modifier = Modifier.heightIn(min = 48.dp).testTag("${tagPrefix}_clear_btn")

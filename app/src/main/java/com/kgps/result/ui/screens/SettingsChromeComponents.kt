@@ -6,6 +6,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,6 +23,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Close
@@ -30,9 +33,13 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
+import androidx.compose.material3.Shapes
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -40,6 +47,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -48,10 +56,11 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.kgps.result.ui.theme.SlateBg
+import com.kgps.result.ui.theme.AppThemeState
 import com.kgps.result.ui.theme.SlateMuted
 import com.kgps.result.ui.theme.SlateOutline
 import com.kgps.result.ui.theme.SlateText
@@ -59,6 +68,18 @@ import com.kgps.result.ui.theme.TealContainer
 import com.kgps.result.ui.theme.TealDark
 import com.kgps.result.ui.theme.TealPrimary
 import com.kgps.result.ui.theme.TealSoft
+
+/**
+ * Slightly tinted Light canvas (`#F1F5F9`) so borderless pure-white (`#FFFFFF`) M3 groups
+ * stay clearly separated in Light mode, while Dark mode uses the standard deep backdrop.
+ */
+@Composable
+internal fun chromeSettingsCanvasColor(): Color =
+    if (AppThemeState.isDark) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.surfaceVariant
+
+@Composable
+private fun chromeSearchPillColor(): Color =
+    if (AppThemeState.isDark) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface
 
 /**
  * Android Chrome–style hierarchical drill-down destinations for [SettingsScreen].
@@ -153,7 +174,7 @@ internal data class ChromeSettingsSearchItem(
     val sectionLabelBn: String,
     val keywords: String,
     val icon: ImageVector,
-    val iconTint: Color = SlateMuted,
+    val iconTint: Color? = null,
     val titleColor: Color = SlateText,
     val badgeText: String? = null,
     val badgeColor: Color = TealDark,
@@ -197,48 +218,46 @@ internal fun ChromeSettingsTopBar(
     }
 
     Surface(
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 1.dp,
+        color = chromeSettingsCanvasColor(),
+        tonalElevation = 0.dp,
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(Modifier.fillMaxWidth()) {
-            Box(
-                modifier = Modifier.fillMaxWidth(),
-                contentAlignment = Alignment.Center
+        Box(
+            modifier = Modifier.fillMaxWidth(),
+            contentAlignment = Alignment.Center
+        ) {
+            Row(
+                modifier = Modifier
+                    .widthIn(max = 820.dp)
+                    .fillMaxWidth()
+                    .heightIn(min = if (canNavigateBack) 56.dp else 64.dp)
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    modifier = Modifier
-                        .widthIn(max = 820.dp)
-                        .fillMaxWidth()
-                        .heightIn(min = 54.dp)
-                        .padding(horizontal = 6.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (searchOpen) {
-                        IconButton(
-                            onClick = {
-                                onSearchQueryChange("")
-                                onToggleSearch(false)
-                            },
-                            modifier = Modifier
-                                .size(48.dp)
-                                .testTag("settings_chrome_search_close")
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                contentDescription = "খোঁজা বন্ধ করুন",
-                                tint = SlateText
-                            )
-                        }
-                        Surface(
-                            color = SlateBg,
-                            shape = RoundedCornerShape(24.dp),
-                            border = BorderStroke(1.dp, SlateOutline.copy(alpha = 0.65f)),
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 42.dp)
-                                .padding(end = 6.dp)
-                        ) {
+                if (searchOpen) {
+                    IconButton(
+                        onClick = {
+                            onSearchQueryChange("")
+                            onToggleSearch(false)
+                        },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("settings_chrome_search_close")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "খোঁজা বন্ধ করুন",
+                            tint = SlateText
+                        )
+                    }
+                    Surface(
+                        color = chromeSearchPillColor(),
+                        shape = RoundedCornerShape(28.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .padding(end = 6.dp)
+                    ) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -314,8 +333,8 @@ internal fun ChromeSettingsTopBar(
                             }
                             Text(
                                 text = title,
-                                fontSize = if (canNavigateBack) 17.5.sp else 19.sp,
-                                fontWeight = FontWeight.SemiBold,
+                                fontSize = if (canNavigateBack) 20.sp else 24.sp,
+                                fontWeight = if (canNavigateBack) FontWeight.Medium else FontWeight.SemiBold,
                                 color = SlateText,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -340,12 +359,7 @@ internal fun ChromeSettingsTopBar(
                             Spacer(Modifier.width(8.dp))
                         }
                     }
-                }
             }
-            HorizontalDivider(
-                thickness = 0.75.dp,
-                color = SlateOutline.copy(alpha = 0.55f)
-            )
         }
     }
 }
@@ -362,9 +376,8 @@ internal fun ChromeSchoolHeroCard(
 ) {
     Surface(
         onClick = onClick,
-        color = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(20.dp),
-        border = BorderStroke(0.75.dp, SlateOutline.copy(alpha = 0.65f)),
+        color = TealContainer.copy(alpha = 0.55f),
+        shape = RoundedCornerShape(28.dp),
         modifier = Modifier
             .fillMaxWidth()
             .testTag("settings_chrome_school_hero")
@@ -372,22 +385,22 @@ internal fun ChromeSchoolHeroCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 72.dp)
+                .heightIn(min = 76.dp)
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Surface(
-                color = TealContainer,
+                color = TealPrimary,
                 shape = CircleShape,
-                modifier = Modifier.size(46.dp)
+                modifier = Modifier.size(48.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = Icons.Rounded.School,
                         contentDescription = "বিদ্যালয়ের তথ্য",
-                        tint = TealDark,
-                        modifier = Modifier.size(24.dp)
+                        tint = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.size(26.dp)
                     )
                 }
             }
@@ -439,13 +452,13 @@ internal fun ChromeSectionTitle(
 ) {
     Text(
         text = title,
-        fontSize = 12.5.sp,
-        fontWeight = FontWeight.SemiBold,
+        fontSize = 13.sp,
+        fontWeight = FontWeight.Medium,
         color = TealDark,
         letterSpacing = 0.15.sp,
         modifier = modifier
             .fillMaxWidth()
-            .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 6.dp)
+            .padding(start = 20.dp, end = 16.dp, top = 18.dp, bottom = 8.dp)
     )
 }
 
@@ -457,14 +470,17 @@ internal fun ChromePreferenceGroup(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val groupShape = RoundedCornerShape(26.dp)
     Surface(
         color = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(18.dp),
-        border = BorderStroke(0.75.dp, SlateOutline.copy(alpha = 0.55f)),
+        shape = groupShape,
+        tonalElevation = 0.dp,
         modifier = modifier.fillMaxWidth()
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(groupShape),
             content = content
         )
     }
@@ -473,15 +489,15 @@ internal fun ChromePreferenceGroup(
 @Composable
 internal fun ChromeRowDivider() {
     HorizontalDivider(
-        modifier = Modifier.padding(start = 56.dp, end = 14.dp),
-        thickness = 0.6.dp,
+        modifier = Modifier.padding(start = 72.dp, end = 20.dp),
+        thickness = 0.5.dp,
         color = SlateOutline.copy(alpha = 0.45f)
     )
 }
 
 /**
- * Authentic Android Chrome preference list row:
- * leading icon, title, live value subtitle, optional compact status pill —
+ * Authentic Android Chrome / M3 preference list row:
+ * circular tinted leading icon container, title, live value subtitle, optional compact pill —
  * intentionally without trailing `>` chevrons.
  */
 @Composable
@@ -489,7 +505,7 @@ internal fun ChromePreferenceRow(
     title: String,
     subtitle: String? = null,
     icon: ImageVector,
-    iconTint: Color = SlateMuted,
+    iconTint: Color? = null,
     titleColor: Color = SlateText,
     badgeText: String? = null,
     badgeColor: Color = TealDark,
@@ -497,34 +513,44 @@ internal fun ChromePreferenceRow(
     testTag: String,
     onClick: () -> Unit
 ) {
+    val resolvedContainerColor = iconTint?.copy(alpha = 0.12f) ?: TealSoft
+    val resolvedIconTint = iconTint ?: TealDark
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 60.dp)
+            .heightIn(min = 68.dp)
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 12.dp)
             .testTag(testTag),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = iconTint,
-            modifier = Modifier.size(22.dp)
-        )
-        Spacer(Modifier.width(18.dp))
+        Surface(
+            color = resolvedContainerColor,
+            shape = CircleShape,
+            modifier = Modifier.size(40.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = resolvedIconTint,
+                    modifier = Modifier.size(21.dp)
+                )
+            }
+        }
+        Spacer(Modifier.width(16.dp))
         Column(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             Text(
                 text = title,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Medium,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Normal,
                 color = titleColor,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                lineHeight = 20.sp
+                lineHeight = 21.sp
             )
             if (!subtitle.isNullOrBlank()) {
                 Text(
@@ -559,8 +585,8 @@ internal fun ChromePreferenceRow(
 @Composable
 internal fun ChromeRadioDivider() {
     HorizontalDivider(
-        modifier = Modifier.padding(start = 52.dp, end = 14.dp),
-        thickness = 0.6.dp,
+        modifier = Modifier.padding(start = 46.dp, end = 20.dp),
+        thickness = 0.5.dp,
         color = SlateOutline.copy(alpha = 0.45f)
     )
 }
@@ -577,12 +603,11 @@ internal fun ChromeInlineFilterBar(
     onQueryChange: (String) -> Unit
 ) {
     Surface(
-        color = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(24.dp),
-        border = BorderStroke(0.9.dp, SlateOutline.copy(alpha = 0.65f)),
+        color = chromeSearchPillColor(),
+        shape = RoundedCornerShape(28.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 46.dp)
+            .heightIn(min = 48.dp)
     ) {
         Row(
             modifier = Modifier
@@ -722,4 +747,83 @@ internal fun ChromeSubpageFooterNote(
                 .padding(horizontal = 14.dp, vertical = 6.dp)
         )
     }
+}
+
+@Composable
+internal fun ChromeSettingsThemedColumn(
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val canvasColor = chromeSettingsCanvasColor()
+    MaterialTheme(
+        colorScheme = MaterialTheme.colorScheme,
+        typography = MaterialTheme.typography,
+        shapes = Shapes(
+            extraSmall = RoundedCornerShape(12.dp),
+            small = RoundedCornerShape(16.dp),
+            medium = RoundedCornerShape(20.dp),
+            large = RoundedCornerShape(28.dp),
+            extraLarge = RoundedCornerShape(28.dp)
+        )
+    ) {
+        Column(
+            modifier = modifier.background(canvasColor),
+            content = content
+        )
+    }
+}
+
+@Composable
+internal fun ChromeTextField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    readOnly: Boolean = false,
+    textStyle: TextStyle = LocalTextStyle.current,
+    label: (@Composable () -> Unit)? = null,
+    placeholder: (@Composable () -> Unit)? = null,
+    leadingIcon: (@Composable () -> Unit)? = null,
+    trailingIcon: (@Composable () -> Unit)? = null,
+    supportingText: (@Composable () -> Unit)? = null,
+    isError: Boolean = false,
+    visualTransformation: VisualTransformation = VisualTransformation.None,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    keyboardActions: KeyboardActions = KeyboardActions.Default,
+    singleLine: Boolean = false,
+    maxLines: Int = if (singleLine) 1 else Int.MAX_VALUE,
+    minLines: Int = 1,
+    containerColor: Color = MaterialTheme.colorScheme.surfaceVariant
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        modifier = modifier,
+        enabled = enabled,
+        readOnly = readOnly,
+        textStyle = textStyle,
+        label = label,
+        placeholder = placeholder,
+        leadingIcon = leadingIcon,
+        trailingIcon = trailingIcon,
+        supportingText = supportingText,
+        isError = isError,
+        visualTransformation = visualTransformation,
+        keyboardOptions = keyboardOptions,
+        keyboardActions = keyboardActions,
+        singleLine = singleLine,
+        maxLines = maxLines,
+        minLines = minLines,
+        shape = RoundedCornerShape(16.dp),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedContainerColor = containerColor,
+            unfocusedContainerColor = containerColor,
+            disabledContainerColor = containerColor.copy(alpha = 0.5f),
+            errorContainerColor = containerColor,
+            focusedBorderColor = TealPrimary,
+            unfocusedBorderColor = Color.Transparent,
+            disabledBorderColor = Color.Transparent,
+            errorBorderColor = MaterialTheme.colorScheme.error
+        )
+    )
 }

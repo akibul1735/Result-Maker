@@ -76,6 +76,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -893,8 +894,8 @@ fun SettingsScreen(
         if (activePage.groupKey != groupKey) return
         Surface(
             color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(0.75.dp, SlateOutline.copy(alpha = 0.55f)),
-            shape = RoundedCornerShape(18.dp),
+            shape = RoundedCornerShape(26.dp),
+            tonalElevation = 0.dp,
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag(headerTestTag)
@@ -902,8 +903,8 @@ fun SettingsScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                    .padding(horizontal = 16.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
                 content = content
             )
         }
@@ -911,7 +912,7 @@ fun SettingsScreen(
 
     val parentBreadcrumb = if (pageStack.size > 2) pageStack[pageStack.lastIndex - 1].titleBn else null
 
-    Column(
+    ChromeSettingsThemedColumn(
         modifier = Modifier
             .fillMaxSize()
             .imePadding()
@@ -946,7 +947,7 @@ fun SettingsScreen(
                             contentRootY = y
                         }
                     }
-                    .padding(horizontal = 8.dp, vertical = 10.dp),
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
         Column(
@@ -961,8 +962,8 @@ fun SettingsScreen(
                     if (matches.isEmpty()) {
                         Surface(
                             color = MaterialTheme.colorScheme.surface,
-                            shape = RoundedCornerShape(18.dp),
-                            border = BorderStroke(0.75.dp, SlateOutline.copy(alpha = 0.55f)),
+                            shape = RoundedCornerShape(26.dp),
+                            tonalElevation = 0.dp,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(
@@ -1022,7 +1023,7 @@ fun SettingsScreen(
                         Surface(
                             color = AmberBg,
                             border = BorderStroke(1.dp, AmberBorder),
-                            shape = RoundedCornerShape(14.dp),
+                            shape = RoundedCornerShape(16.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -1211,7 +1212,7 @@ fun SettingsScreen(
                 Surface(
                     color = TealSoft.copy(alpha = 0.6f),
                     border = BorderStroke(0.75.dp, TealPrimary.copy(alpha = 0.22f)),
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(16.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
@@ -1252,7 +1253,7 @@ fun SettingsScreen(
                 Surface(
                     color = TealSoft.copy(alpha = 0.6f),
                     border = BorderStroke(0.75.dp, TealPrimary.copy(alpha = 0.22f)),
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(16.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
@@ -1510,7 +1511,7 @@ fun SettingsScreen(
             ) {
                 TreeBranchItem(isLast = true) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
+                        ChromeTextField(
                             value = s.school,
                             onValueChange = { if (isAdmin) s = s.copy(school = it) },
                             enabled = isAdmin,
@@ -1518,7 +1519,7 @@ fun SettingsScreen(
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth().testTag("settings_school_input")
                         )
-                        OutlinedTextField(
+                        ChromeTextField(
                             value = s.schoolAddress,
                             onValueChange = { if (isAdmin) s = s.copy(schoolAddress = it) },
                             enabled = isAdmin,
@@ -1532,7 +1533,7 @@ fun SettingsScreen(
                                     onUpdateSettings(s)
                                     onShowMessage("বিদ্যালয়ের তথ্য সংরক্ষিত হয়েছে")
                                 },
-                                shape = RoundedCornerShape(8.dp),
+                                shape = RoundedCornerShape(50),
                                 modifier = Modifier.fillMaxWidth().testTag("settings_save_school_btn")
                             ) {
                                 Text("বিদ্যালয়ের তথ্য সংরক্ষণ করুন")
@@ -1566,7 +1567,7 @@ fun SettingsScreen(
                         Surface(
                             color = TealSoft,
                             border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.25f)),
-                            shape = RoundedCornerShape(10.dp),
+                            shape = RoundedCornerShape(16.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("settings_age_base_date_card")
@@ -1611,10 +1612,10 @@ fun SettingsScreen(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    OutlinedButton(
+                                    FilledTonalButton(
                                         onClick = { showAgeBaseDatePicker = true },
                                         enabled = isAdmin,
-                                        shape = RoundedCornerShape(8.dp),
+                                        shape = RoundedCornerShape(50),
                                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                                         modifier = Modifier
                                             .heightIn(min = 48.dp)
@@ -1679,7 +1680,7 @@ fun SettingsScreen(
                         Surface(
                             color = TealSoft,
                             border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.25f)),
-                            shape = RoundedCornerShape(10.dp),
+                            shape = RoundedCornerShape(16.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(
@@ -1764,7 +1765,7 @@ fun SettingsScreen(
                             Surface(
                                 color = TealSoft,
                                 border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.35f)),
-                                shape = RoundedCornerShape(12.dp),
+                                shape = RoundedCornerShape(16.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Row(
@@ -1783,12 +1784,12 @@ fun SettingsScreen(
                                             modifier = Modifier.testTag("settings_join_code_text")
                                         )
                                     }
-                                    OutlinedButton(
+                                    FilledTonalButton(
                                         onClick = {
                                             clipboard.setText(AnnotatedString(activeSchool.joinCode))
                                             onShowMessage("স্কুল কোড কপি হয়েছে: ${activeSchool.joinCode}")
                                         },
-                                        shape = RoundedCornerShape(8.dp),
+                                        shape = RoundedCornerShape(50),
                                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                                         modifier = Modifier.testTag("settings_copy_code_btn")
                                     ) {
@@ -1808,9 +1809,9 @@ fun SettingsScreen(
                             }
 
                             Surface(
-                                color = SlateBg,
-                                border = BorderStroke(1.dp, SlateOutline),
-                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                border = null,
+                                shape = RoundedCornerShape(16.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
@@ -1839,7 +1840,7 @@ fun SettingsScreen(
                                     Surface(
                                         color = AmberBg,
                                         border = BorderStroke(1.dp, AmberBorder),
-                                        shape = RoundedCornerShape(10.dp),
+                                        shape = RoundedCornerShape(16.dp),
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
                                         Column(
@@ -1859,13 +1860,14 @@ fun SettingsScreen(
                                                 OutlinedButton(
                                                     onClick = { onRejectJoinRequest(req.uid) },
                                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                                    shape = RoundedCornerShape(8.dp),
+                                                    shape = RoundedCornerShape(50),
+                                                    border = BorderStroke(1.dp, RoseDanger.copy(alpha = 0.5f)),
                                                     modifier = Modifier.weight(1f)
                                                 ) { Text("বাতিল", fontSize = 11.5.sp, color = RoseDanger) }
                                                 Button(
                                                     onClick = { pendingApproveRequest = req },
                                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                                    shape = RoundedCornerShape(8.dp),
+                                                    shape = RoundedCornerShape(50),
                                                     modifier = Modifier.weight(1.4f)
                                                 ) { Text("অনুমোদন ও অ্যাক্সেস দিন", fontSize = 11.5.sp) }
                                             }
@@ -1891,9 +1893,9 @@ fun SettingsScreen(
                                 val memberIsOwner = member.uid == activeSchool.ownerUid
                                 val isSelf = member.uid == currentUserId
                                 Surface(
-                                    color = SlateBg,
-                                    border = BorderStroke(1.dp, SlateOutline),
-                                    shape = RoundedCornerShape(10.dp),
+                                    color = MaterialTheme.colorScheme.surfaceVariant,
+                                    border = null,
+                                    shape = RoundedCornerShape(16.dp),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Column(
@@ -1917,7 +1919,7 @@ fun SettingsScreen(
                                                 }
                                             }
                                             Surface(
-                                                color = if (member.role == MemberRole.ADMIN) TealContainer else MaterialTheme.colorScheme.surfaceVariant,
+                                                color = if (member.role == MemberRole.ADMIN) TealContainer else MaterialTheme.colorScheme.surface,
                                                 shape = RoundedCornerShape(6.dp)
                                             ) {
                                                 Text(
@@ -1943,9 +1945,9 @@ fun SettingsScreen(
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
                                                 if (member.role == MemberRole.TEACHER) {
-                                                    OutlinedButton(
+                                                    FilledTonalButton(
                                                         onClick = { pendingEditMember = member },
-                                                        shape = RoundedCornerShape(8.dp),
+                                                        shape = RoundedCornerShape(50),
                                                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                                                         modifier = Modifier.weight(1f)
                                                     ) {
@@ -2031,7 +2033,7 @@ fun SettingsScreen(
                         Surface(
                             color = TealSoft,
                             border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.25f)),
-                            shape = RoundedCornerShape(10.dp),
+                            shape = RoundedCornerShape(16.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(
@@ -2115,7 +2117,7 @@ fun SettingsScreen(
                                     },
                                 color = if (selected) TealContainer.copy(alpha = 0.65f) else SlateBg,
                                 border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) TealPrimary else SlateOutline),
-                                shape = RoundedCornerShape(10.dp)
+                                shape = RoundedCornerShape(16.dp)
                             ) {
                                 Row(
                                     Modifier.padding(8.dp),
@@ -2184,7 +2186,7 @@ fun SettingsScreen(
                         Surface(
                             color = TealSoft,
                             border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.25f)),
-                            shape = RoundedCornerShape(10.dp),
+                            shape = RoundedCornerShape(16.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(
@@ -2270,7 +2272,7 @@ fun SettingsScreen(
                                     },
                                 color = if (selected) TealContainer.copy(alpha = 0.65f) else SlateBg,
                                 border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) TealPrimary else SlateOutline),
-                                shape = RoundedCornerShape(10.dp)
+                                shape = RoundedCornerShape(16.dp)
                             ) {
                                 Row(
                                     Modifier.padding(8.dp),
@@ -2359,7 +2361,7 @@ fun SettingsScreen(
                                     },
                                 color = if (selected) TealContainer.copy(alpha = 0.65f) else SlateBg,
                                 border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) TealPrimary else SlateOutline),
-                                shape = RoundedCornerShape(10.dp)
+                                shape = RoundedCornerShape(16.dp)
                             ) {
                                 Row(
                                     Modifier.padding(8.dp),
@@ -2406,7 +2408,7 @@ fun SettingsScreen(
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         if (isAdmin) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                OutlinedTextField(
+                                ChromeTextField(
                                     value = newFieldLabel,
                                     onValueChange = { newFieldLabel = it },
                                     placeholder = { Text("যেমন: রক্তের গ্রুপ", fontSize = 12.sp) },
@@ -2418,7 +2420,7 @@ fun SettingsScreen(
                                         if (onAddCustomField(newFieldLabel)) newFieldLabel = ""
                                     },
                                     enabled = newFieldLabel.isNotBlank(),
-                                    shape = RoundedCornerShape(8.dp),
+                                    shape = RoundedCornerShape(50),
                                     modifier = Modifier.testTag("settings_add_custom_field_btn")
                                 ) { Text("+ যোগ", fontSize = 12.sp) }
                             }
@@ -2453,8 +2455,8 @@ fun SettingsScreen(
             if (activePage == SettingsChromePage.BACKUP) {
                 Surface(
                     color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(0.75.dp, SlateOutline.copy(alpha = 0.55f)),
-                    shape = RoundedCornerShape(18.dp),
+                    shape = RoundedCornerShape(26.dp),
+                    tonalElevation = 0.dp,
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("settings_group_backup")
@@ -2462,8 +2464,8 @@ fun SettingsScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                            .padding(horizontal = 16.dp, vertical = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         SettingsAutoBackupContent(
                             backupStatus = backupStatus,
@@ -2587,7 +2589,7 @@ fun SettingsScreen(
                                     showDataResetWizard = true
                                 },
                                 colors = ButtonDefaults.buttonColors(containerColor = TealPrimary),
-                                shape = RoundedCornerShape(10.dp),
+                                shape = RoundedCornerShape(50),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .heightIn(min = 48.dp)
@@ -2598,13 +2600,13 @@ fun SettingsScreen(
                                 Text("ধাপে ধাপে ডাটা রিসেট (শ্রেণি, বিষয়, বেসিক তথ্য)", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                                OutlinedButton(
+                                FilledTonalButton(
                                     onClick = {
                                         dataResetInitialCategory = DataResetCategory.SAMPLE_DATA
                                         showDataResetWizard = true
                                     },
                                     modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("settings_reset_sample_btn"),
-                                    shape = RoundedCornerShape(8.dp)
+                                    shape = RoundedCornerShape(50)
                                 ) { Text("নমুনা রিসেট", fontSize = 12.sp) }
                                 Button(
                                     onClick = {
@@ -2613,7 +2615,7 @@ fun SettingsScreen(
                                     },
                                     colors = ButtonDefaults.buttonColors(containerColor = RoseDanger),
                                     modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("settings_clear_all_btn"),
-                                    shape = RoundedCornerShape(8.dp)
+                                    shape = RoundedCornerShape(50)
                                 ) { Text("সব মুছুন", fontSize = 12.sp) }
                             }
                         }
@@ -2692,7 +2694,7 @@ fun SettingsScreen(
                         if (showCollaborationUi && activeSchool != null && !isOwner) {
                             OutlinedButton(
                                 onClick = { askLeaveSchool = true },
-                                shape = RoundedCornerShape(8.dp),
+                                shape = RoundedCornerShape(50),
                                 border = BorderStroke(1.dp, RoseDanger.copy(alpha = 0.5f)),
                                 modifier = Modifier.fillMaxWidth().testTag("settings_leave_school_btn")
                             ) {
@@ -2703,7 +2705,8 @@ fun SettingsScreen(
                         }
                         OutlinedButton(
                             onClick = { askSignOut = true },
-                            shape = RoundedCornerShape(8.dp),
+                            shape = RoundedCornerShape(50),
+                            border = BorderStroke(1.dp, RoseDanger.copy(alpha = 0.5f)),
                             modifier = Modifier.fillMaxWidth().testTag("settings_sign_out_btn")
                         ) {
                             Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = null, modifier = Modifier.size(16.dp), tint = RoseDanger)
@@ -2715,9 +2718,9 @@ fun SettingsScreen(
 
                 TreeBranchItem(isLast = true) {
                     Surface(
-                        color = SlateBg,
-                        border = BorderStroke(1.dp, SlateOutline),
-                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        border = null,
+                        shape = RoundedCornerShape(16.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -2815,9 +2818,9 @@ fun SettingsScreen(
                     ) {
                         backupStatus.localSnapshots.forEach { entry ->
                             Surface(
-                                color = SlateBg,
-                                border = BorderStroke(1.dp, SlateOutline),
-                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                border = null,
+                                shape = RoundedCornerShape(16.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable(enabled = isAdmin) {
@@ -2873,7 +2876,7 @@ fun SettingsScreen(
                         Surface(
                             color = if (isPreferred) TealSoft else SlateBg,
                             border = BorderStroke(if (isPreferred) 1.5.dp else 1.dp, if (isPreferred) TealPrimary else SlateOutline),
-                            shape = RoundedCornerShape(10.dp),
+                            shape = RoundedCornerShape(16.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("instant_export_choice_${fmt.id}")
@@ -2928,9 +2931,9 @@ fun SettingsScreen(
                     ) {
                         backupStatus.csvSnapshots.forEach { entry ->
                             Surface(
-                                color = SlateBg,
-                                border = BorderStroke(1.dp, SlateOutline),
-                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                border = null,
+                                shape = RoundedCornerShape(16.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable {
@@ -3009,7 +3012,7 @@ fun SettingsScreen(
                             Surface(
                                 color = TealSoft,
                                 border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.3f)),
-                                shape = RoundedCornerShape(10.dp),
+                                shape = RoundedCornerShape(16.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable(enabled = isAdmin) {

@@ -43,6 +43,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -222,7 +223,7 @@ fun SettingsRulesTab(
             Surface(
                 color = AmberBg,
                 border = BorderStroke(1.dp, AmberBorder),
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(16.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
@@ -239,8 +240,7 @@ fun SettingsRulesTab(
         if (!chromeDrillDown || activeRuleGroupKey == null) {
         Card(
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            border = BorderStroke(0.75.dp, SlateOutline.copy(alpha = 0.55f)),
-            shape = RoundedCornerShape(18.dp),
+            shape = RoundedCornerShape(26.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
@@ -271,9 +271,9 @@ fun SettingsRulesTab(
                     }
                     if (!chromeDrillDown) {
                         Surface(
-                            color = SlateBg,
-                            border = BorderStroke(1.dp, SlateOutline.copy(alpha = 0.45f)),
-                            shape = RoundedCornerShape(8.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            border = null,
+                            shape = RoundedCornerShape(16.dp),
                             modifier = Modifier
                                 .defaultMinSize(minHeight = 32.dp)
                                 .clickable {
@@ -635,7 +635,7 @@ fun SettingsRulesTab(
                     Surface(
                         color = TealSoft,
                         border = BorderStroke(1.dp, TealContainer),
-                        shape = RoundedCornerShape(8.dp),
+                        shape = RoundedCornerShape(16.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
@@ -693,9 +693,9 @@ fun SettingsRulesTab(
                     )
 
                     Surface(
-                        color = SlateBg,
-                        border = BorderStroke(1.dp, SlateOutline.copy(alpha = 0.45f)),
-                        shape = RoundedCornerShape(9.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        border = null,
+                        shape = RoundedCornerShape(16.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(Modifier.fillMaxWidth()) {
@@ -772,7 +772,7 @@ fun SettingsRulesTab(
                                         rules.customLowerCoreKeys != DEFAULT_CORE_LOWER_SUBJECTS ||
                                         rules.customUpperCoreKeys != DEFAULT_CORE_UPPER_SUBJECTS
                                     ) {
-                                        OutlinedButton(
+                                        FilledTonalButton(
                                             onClick = {
                                                 applyRulesUpdate(
                                                     rules.copy(
@@ -784,7 +784,7 @@ fun SettingsRulesTab(
                                                 )
                                             },
                                             enabled = isAdmin,
-                                            shape = RoundedCornerShape(8.dp),
+                                            shape = RoundedCornerShape(50),
                                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                                             modifier = Modifier
                                                 .fillMaxWidth()
@@ -1113,7 +1113,7 @@ fun SettingsRulesTab(
                     Surface(
                         color = if (selected) TealSoft else SlateBg,
                         border = BorderStroke(1.dp, if (selected) TealPrimary else SlateOutline),
-                        shape = RoundedCornerShape(8.dp),
+                        shape = RoundedCornerShape(16.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable(enabled = isAdmin) {
@@ -1214,7 +1214,7 @@ fun SettingsRulesTab(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                OutlinedTextField(
+                ChromeTextField(
                     value = attendanceInputText,
                     onValueChange = { raw ->
                         attendanceInputText = fromBn(raw).filter { it.isDigit() || it == '.' }
@@ -1240,7 +1240,7 @@ fun SettingsRulesTab(
                         }
                     },
                     enabled = isAdmin,
-                    shape = RoundedCornerShape(9.dp),
+                    shape = RoundedCornerShape(50),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                     modifier = Modifier
                         .defaultMinSize(minHeight = 48.dp)
@@ -1389,7 +1389,7 @@ fun SettingsRulesTab(
                         1.dp,
                         if (isIgnored) AmberBorder else SlateOutline.copy(alpha = 0.4f)
                     ),
-                    shape = RoundedCornerShape(9.dp),
+                    shape = RoundedCornerShape(16.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("guideline_card_${item.id}")
@@ -1499,9 +1499,9 @@ fun SettingsRulesTab(
         }
 
         if (isAdmin && (!chromeDrillDown || activeRuleGroupKey == null)) {
-            OutlinedButton(
+            FilledTonalButton(
                 onClick = { confirmResetDefaults = true },
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(50),
                 contentPadding = PaddingValues(vertical = 8.dp),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1619,7 +1619,7 @@ private fun RuleGroupCard(
                     title = title,
                     subtitle = subtitle,
                     icon = icon,
-                    iconTint = if (badgeWarning) AmberNotice else SlateMuted,
+                    iconTint = if (badgeWarning) AmberNotice else null,
                     badgeText = badgeText,
                     badgeColor = when {
                         badgeWarning -> AmberNotice
@@ -1640,15 +1640,15 @@ private fun RuleGroupCard(
         RuleCardDisplayMode.CHROME_SUBPAGE_BODY -> {
             Surface(
                 color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(0.75.dp, SlateOutline.copy(alpha = 0.55f)),
-                shape = RoundedCornerShape(18.dp),
+                shape = RoundedCornerShape(26.dp),
+                tonalElevation = 0.dp,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                        .padding(horizontal = 16.dp, vertical = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     content()
                 }
@@ -1668,7 +1668,7 @@ private fun RuleGroupCard(
                 else -> SlateOutline.copy(alpha = 0.45f)
             }
         ),
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(16.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(Modifier.fillMaxWidth()) {
@@ -1688,7 +1688,7 @@ private fun RuleGroupCard(
                         badgeActive -> TealSoft
                         else -> SlateBg
                     },
-                    shape = RoundedCornerShape(8.dp)
+                    shape = RoundedCornerShape(16.dp)
                 ) {
                     Box(
                         modifier = Modifier.padding(6.dp),
@@ -1948,7 +1948,7 @@ internal fun MarkDecimalPrecisionSelectorBody(
         Surface(
             color = TealSoft.copy(alpha = 0.65f),
             border = BorderStroke(0.75.dp, TealPrimary.copy(alpha = 0.25f)),
-            shape = RoundedCornerShape(14.dp),
+            shape = RoundedCornerShape(16.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(

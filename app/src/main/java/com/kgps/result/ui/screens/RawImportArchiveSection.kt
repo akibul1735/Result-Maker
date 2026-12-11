@@ -100,7 +100,7 @@ internal fun RawImportArchiveBody(
     ) {
         Surface(
             color = SkyInfo.copy(alpha = 0.08f),
-            shape = RoundedCornerShape(12.dp),
+            shape = RoundedCornerShape(16.dp),
             border = BorderStroke(1.dp, SkyInfo.copy(alpha = 0.28f)),
             modifier = Modifier.fillMaxWidth()
         ) {
@@ -194,7 +194,7 @@ internal fun RawImportArchiveBody(
         if (records.isEmpty()) {
             Surface(
                 color = SlateSurfaceVariant.copy(alpha = 0.6f),
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(16.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
@@ -228,9 +228,9 @@ internal fun RawImportArchiveBody(
                 val accent = if (rec.source == RawImportSource.AI_SCAN) IndigoOffice else SkyInfo
                 Card(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    border = BorderStroke(1.dp, SlateOutline.copy(alpha = 0.72f)),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                    border = null,
                     elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
                 ) {
                     Column(
@@ -254,7 +254,7 @@ internal fun RawImportArchiveBody(
                             Spacer(Modifier.width(6.dp))
                             Surface(
                                 color = accent.copy(alpha = 0.12f),
-                                shape = RoundedCornerShape(8.dp)
+                                shape = RoundedCornerShape(16.dp)
                             ) {
                                 Text(
                                     text = rec.source.labelBn,
@@ -273,8 +273,8 @@ internal fun RawImportArchiveBody(
                         )
 
                         Surface(
-                            color = SlateSurfaceVariant.copy(alpha = 0.65f),
-                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            shape = RoundedCornerShape(16.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
@@ -293,7 +293,7 @@ internal fun RawImportArchiveBody(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            OutlinedButton(
+                            FilledTonalButton(
                                 onClick = { viewingRecord = rec },
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                                 modifier = Modifier
@@ -386,7 +386,7 @@ internal fun RawImportArchiveBody(
             text = {
                 Surface(
                     color = SlateSurfaceVariant.copy(alpha = 0.7f),
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(16.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 120.dp, max = 360.dp)
@@ -449,9 +449,9 @@ internal fun SettingsRawImportBackupCard(
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, SlateOutline),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+        border = null,
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
         Column(
@@ -465,7 +465,7 @@ internal fun SettingsRawImportBackupCard(
                 Box(
                     modifier = Modifier
                         .size(36.dp)
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(RoundedCornerShape(16.dp))
                         .background(SkyInfo.copy(alpha = 0.14f)),
                     contentAlignment = Alignment.Center
                 ) {
@@ -548,7 +548,7 @@ internal fun SettingsRawImportBackupCard(
                 Text(text = status.lastError, fontSize = 11.sp, color = AmberNotice)
             }
 
-            OutlinedButton(
+            FilledTonalButton(
                 onClick = onSyncNow,
                 enabled = !status.syncing,
                 modifier = Modifier
