@@ -3,9 +3,10 @@ package com.kgps.result.ui.screens
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -352,16 +353,15 @@ internal fun BulkSheetFilterBar(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .horizontalScroll(scrollState)
-            .padding(vertical = 1.dp),
+            .horizontalScroll(scrollState),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp)
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         Icon(
             imageVector = Icons.Rounded.FilterList,
             contentDescription = "ফিল্টার",
             tint = if (activeFilter == SheetRowFilter.ALL) SlateMuted else TealPrimary,
-            modifier = Modifier.size(15.dp)
+            modifier = Modifier.size(13.dp)
         )
         filters.forEach { filter ->
             val selected = filter == activeFilter
@@ -395,20 +395,25 @@ internal fun BulkSheetFilterBar(
                 onClick = { onSelectFilter(if (selected && filter != SheetRowFilter.ALL) SheetRowFilter.ALL else filter) },
                 color = if (selected) selectedBg else unselectedBg,
                 border = BorderStroke(1.dp, if (selected) selectedBg else unselectedBorder),
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(12.dp),
                 modifier = Modifier
-                    .heightIn(min = 28.dp)
+                    .height(25.dp)
                     .testTag("sheet_filter_${filter.key}")
             ) {
-                Text(
-                    text = "${filter.labelBn} (${formatDigits(count.toString())})",
-                    fontSize = 10.5.sp,
-                    fontWeight = if (selected || (count > 0 && filter == SheetRowFilter.FAIL)) FontWeight.Bold else FontWeight.Medium,
-                    color = if (selected) selectedFg else unselectedFg,
-                    maxLines = 1,
-                    softWrap = false,
-                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
-                )
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.padding(horizontal = 8.dp)
+                ) {
+                    Text(
+                        text = "${filter.labelBn} (${formatDigits(count.toString())})",
+                        fontSize = 10.sp,
+                        lineHeight = 12.sp,
+                        fontWeight = if (selected || (count > 0 && filter == SheetRowFilter.FAIL)) FontWeight.Bold else FontWeight.Medium,
+                        color = if (selected) selectedFg else unselectedFg,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
             }
         }
     }

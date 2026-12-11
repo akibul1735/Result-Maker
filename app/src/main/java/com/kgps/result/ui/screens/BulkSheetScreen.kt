@@ -4,8 +4,10 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
@@ -823,7 +825,7 @@ fun BulkSheetScreen(
     val anySelectorMenuOpen = classMenuOpen || termMenuOpen || modeMenuOpen || subjectMenuOpen
     var floatingBarVisible by remember { mutableStateOf(true) }
 
-    LaunchedEffect(activeCls, mode) {
+    LaunchedEffect(activeCls, mode, activeFilter) {
         floatingBarVisible = true
     }
     LaunchedEffect(anySelectorMenuOpen) {
@@ -1310,8 +1312,12 @@ fun BulkSheetScreen(
             }
         }
 
-        // Filter chip bar (সব, ফেইল, পাস, ০, অনুপস্থিত, ফাঁকা, আংশিক)
-        if (classStudents.isNotEmpty() && !traitBatchSelectMode && !attBatchFillMode) {
+        // Filter chip bar (সব, ফেইল, পাস, ০, অনুপস্থিত, ফাঁকা, আংশিক) — auto-hides on scroll down
+        AnimatedVisibility(
+            visible = classStudents.isNotEmpty() && !traitBatchSelectMode && !attBatchFillMode && floatingBarVisible,
+            enter = expandVertically(tween(180)) + fadeIn(tween(150)),
+            exit = shrinkVertically(tween(160)) + fadeOut(tween(120))
+        ) {
             BulkSheetFilterBar(
                 filters = availableFilters,
                 activeFilter = activeFilter,

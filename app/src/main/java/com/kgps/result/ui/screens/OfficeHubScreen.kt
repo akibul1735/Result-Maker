@@ -1,7 +1,6 @@
 package com.kgps.result.ui.screens
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,7 +22,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.EventSeat
@@ -49,35 +47,24 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.kgps.result.MonthlyReturnLocalStore
-import com.kgps.result.PdfGen
 import com.kgps.result.ReportSummaryColumn
 import com.kgps.result.Settings
 import com.kgps.result.Student
 import com.kgps.result.activeClassIds
-import com.kgps.result.bn
 import com.kgps.result.cloud.TeacherPermissions
-import com.kgps.result.fiscalYearRangeLabelBn
 import com.kgps.result.ui.components.BatchReportDialog
 import com.kgps.result.ui.theme.AmberBg
 import com.kgps.result.ui.theme.AmberBorder
 import com.kgps.result.ui.theme.AmberNotice
 import com.kgps.result.ui.theme.EmeraldGrade
 import com.kgps.result.ui.theme.EmeraldSoft
-import com.kgps.result.ui.theme.HeroOfficeGradientColors
 import com.kgps.result.ui.theme.IndigoOffice
 import com.kgps.result.ui.theme.IndigoSoft
 import com.kgps.result.ui.theme.SkyInfo
@@ -87,7 +74,6 @@ import com.kgps.result.ui.theme.SlateMuted
 import com.kgps.result.ui.theme.SlateOutline
 import com.kgps.result.ui.theme.SlateSurfaceVariant
 import com.kgps.result.ui.theme.SlateText
-import com.kgps.result.ui.theme.TealContainer
 import com.kgps.result.ui.theme.TealDark
 import com.kgps.result.ui.theme.TealPrimary
 import com.kgps.result.ui.theme.TealSoft
@@ -132,7 +118,6 @@ fun OfficeHubScreen(
     onExportBatchPdf: (List<Student>, String) -> Unit,
     onOpenSettings: () -> Unit
 ) {
-    val context = LocalContext.current
     var showBatchDialog by remember { mutableStateOf(false) }
 
     val availableClassIds = remember(settings.customClasses) { activeClassIds(settings) }
@@ -142,12 +127,6 @@ fun OfficeHubScreen(
     val sortedAllowedStudents = remember(students, visibleClasses) {
         val allowed = visibleClasses.toSet()
         students.filter { it.cls in allowed }.sortedWith(compareBy({ it.cls }, { it.roll }))
-    }
-    val logoBitmap = remember(context, settings.dpeLogo) {
-        PdfGen.resolveLogoBitmap(context, settings.dpeLogo)
-    }
-    val fiscalStartMonth = remember(context, settings.year) {
-        MonthlyReturnLocalStore.loadFiscalYearStartMonth(context)
     }
     val canPrint = permissions.canExportPdf
 
@@ -282,85 +261,17 @@ fun OfficeHubScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item(key = "office_header") {
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = Color(0xFF0F2F4F),
-                    shadowElevation = 2.dp,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(
-                                Brush.linearGradient(
-                                    colors = HeroOfficeGradientColors
-                                )
-                            )
-                            .drawBehind {
-                                drawCircle(
-                                    color = Color.White.copy(alpha = 0.06f),
-                                    radius = size.height * 0.8f,
-                                    center = Offset(size.width * 0.92f, size.height * 0.15f)
-                                )
-                            }
-                            .padding(horizontal = 14.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(11.dp)
-                    ) {
-                        Surface(
-                            color = Color.White.copy(alpha = 0.16f),
-                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f)),
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.size(46.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                                if (logoBitmap != null) {
-                                    Image(
-                                        bitmap = logoBitmap.asImageBitmap(),
-                                        contentDescription = "বিদ্যালয়ের লোগো",
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .padding(4.dp)
-                                            .clip(RoundedCornerShape(8.dp))
-                                    )
-                                } else {
-                                    Icon(
-                                        Icons.Rounded.AccountBalance,
-                                        contentDescription = "বিদ্যালয় অফিস",
-                                        tint = Color.White,
-                                        modifier = Modifier.size(23.dp)
-                                    )
-                                }
-                            }
-                        }
-
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text(
-                                text = "বিদ্যালয় অফিস ও প্রিন্ট হাব",
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 16.sp,
-                                color = Color.White,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = "${settings.school.ifBlank { "বিদ্যালয়" }} · শিক্ষাবর্ষ ${bn(settings.year)}",
-                                fontSize = 11.5.sp,
-                                color = Color.White.copy(alpha = 0.85f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                OfficeHeaderBadge("অর্থবছর: ${fiscalYearRangeLabelBn(fiscalStartMonth)}")
-                                OfficeHeaderBadge("${bn(visibleClasses.size.toString())} শ্রেণি · ${bn(sortedAllowedStudents.size.toString())} জন")
-                            }
-                        }
-                    }
-                }
+                Text(
+                    text = "বিদ্যালয় অফিস ও প্রিন্ট হাব",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 16.sp,
+                    color = SlateText,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .padding(horizontal = 4.dp, vertical = 2.dp)
+                        .testTag("office_hub_title")
+                )
             }
 
             if (!canPrint) {
@@ -436,24 +347,6 @@ fun OfficeHubScreen(
             onPrintBatch = onPrintBatch,
             onExportBatchPdf = onExportBatchPdf,
             onDismiss = { showBatchDialog = false }
-        )
-    }
-}
-
-@Composable
-private fun OfficeHeaderBadge(text: String) {
-    Surface(
-        color = Color.White.copy(alpha = 0.14f),
-        shape = RoundedCornerShape(50)
-    ) {
-        Text(
-            text = text,
-            fontSize = 10.sp,
-            fontWeight = FontWeight.Medium,
-            color = Color.White.copy(alpha = 0.94f),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
         )
     }
 }
