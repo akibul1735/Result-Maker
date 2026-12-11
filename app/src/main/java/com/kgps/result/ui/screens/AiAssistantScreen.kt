@@ -204,6 +204,7 @@ import com.kgps.result.ai.GeminiQuotaTracker
 import com.kgps.result.ai.ModelRateUsageSnapshot
 import com.kgps.result.ai.MultiPageScanQueue
 import com.kgps.result.ai.NormalizedCropQuad
+import com.kgps.result.ai.QueuedPageStatus
 import com.kgps.result.ai.RowValidationReport
 import com.kgps.result.ai.ScannedSheetGroup
 import com.kgps.result.ai.ScannedSheetMergeHelper
@@ -1172,18 +1173,23 @@ fun AiAssistantScreen(
             } else {
                 val showCompareToggle = hasScanPreview && scanComparePages.isNotEmpty()
                 val hasScanResult = state.classSheetResult != null || state.analysisResult != null
+                val totalQueuedCount = state.queuedPages.size
+                val scannedDoneCount = state.queuedPages.count { it.status == QueuedPageStatus.DONE }
+                val failedQueuedCount = state.queuedPages.count { it.status == QueuedPageStatus.FAILED }
+                val isAnyScanRunning = state.multiScanProgress.isRunning || state.analyzingImage ||
+                    state.queuedPages.any { it.status == QueuedPageStatus.SCANNING }
                 var setupCardExpanded by remember { mutableStateOf(!hasScanResult) }
                 var hadResult by remember { mutableStateOf(hasScanResult) }
-                var wasAnalyzing by remember { mutableStateOf(state.analyzingImage) }
+                var wasAnalyzing by remember { mutableStateOf(isAnyScanRunning) }
 
-                LaunchedEffect(hasScanResult, state.analyzingImage) {
+                LaunchedEffect(hasScanResult, isAnyScanRunning) {
                     if (!hasScanResult) {
                         setupCardExpanded = true
-                    } else if ((wasAnalyzing && !state.analyzingImage) || !hadResult) {
+                    } else if (!isAnyScanRunning && (wasAnalyzing || !hadResult)) {
                         setupCardExpanded = false
                     }
                     hadResult = hasScanResult
-                    wasAnalyzing = state.analyzingImage
+                    wasAnalyzing = isAnyScanRunning
                 }
 
                 val showScrollNavButtons by remember {
@@ -1235,7 +1241,10 @@ fun AiAssistantScreen(
                         if (hasScanResult) {
                             ScannerSetupCollapseToggleBar(
                                 expanded = setupCardExpanded,
-                                pageCount = state.queuedPages.size,
+                                totalPages = totalQueuedCount,
+                                scannedPages = scannedDoneCount,
+                                failedPages = failedQueuedCount,
+                                isScanning = isAnyScanRunning,
                                 onToggle = { setupCardExpanded = !setupCardExpanded },
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                             )
@@ -5593,16 +5602,67 @@ private fun EditableCellField(
     }
 }
 
+internal fun formatScannerToggleBarText(
+    expanded: Boolean,
+    totalPages: Int,
+    scannedPages: Int,
+    failedPages: Int,
+    isScanning: Boolean
+): String {
+    if (expanded) return "ছবি ও স্ক্যান সেটিংস খোলা আছে"
+    if (totalPages <= 0) {
+        return if (isScanning) "স্ক্যান চলছে..." else "স্ক্যান সম্পন্ন · ছবি ও সেটিংস"
+    }
+    val safeDone = scannedPages.coerceIn(0, totalPages)
+    val safeFailed = failedPages.coerceIn(0, (totalPages - safeDone).coerceAtLeast(0))
+    val pending = (totalPages - safeDone - safeFailed).coerceAtLeast(0)
+    return when {
+        isScanning -> "${bn(safeDone.toString())}/${bn(totalPages.toString())} পাতা স্ক্যান হয়েছে · চলছে..."
+        safeDone == totalPages && safeFailed == 0 -> "${bn(totalPages.toString())} পাতা স্ক্যান সম্পন্ন · ছবি ও সেটিংস"
+        safeFailed > 0 && pending > 0 ->
+            "${bn(safeDone.toString())}/${bn(totalPages.toString())} পাতা স্ক্যান হয়েছে · ${bn(safeFailed.toString())}টি ব্যর্থ, ${bn(pending.toString())}টি বাকি"
+        safeFailed > 0 ->
+            "${bn(safeDone.toString())}/${bn(totalPages.toString())} পাতা স্ক্যান হয়েছে · ${bn(safeFailed.toString())}টি ব্যর্থ"
+        else ->
+            "${bn(safeDone.toString())}/${bn(totalPages.toString())} পাতা স্ক্যান হয়েছে · ${bn(pending.toString())}টি বাকি"
+    }
+}
+
 @Composable
 private fun ScannerSetupCollapseToggleBar(
     expanded: Boolean,
-    pageCount: Int,
+    totalPages: Int,
+    scannedPages: Int,
+    failedPages: Int,
+    isScanning: Boolean,
     onToggle: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val isPartialOrFailed = !expanded && totalPages > 0 && (scannedPages < totalPages || failedPages > 0)
+    val containerColor = when {
+        expanded -> SlateSurfaceVariant
+        isPartialOrFailed && !isScanning -> AmberBg
+        else -> TealSoft
+    }
+    val accentColor = when {
+        isPartialOrFailed && !isScanning -> AmberNotice
+        else -> TealDark
+    }
+    val borderColor = when {
+        expanded -> TealPrimary.copy(alpha = 0.25f)
+        isPartialOrFailed && !isScanning -> AmberNotice.copy(alpha = 0.5f)
+        else -> TealPrimary.copy(alpha = 0.38f)
+    }
+    val labelText = formatScannerToggleBarText(
+        expanded = expanded,
+        totalPages = totalPages,
+        scannedPages = scannedPages,
+        failedPages = failedPages,
+        isScanning = isScanning
+    )
     Surface(
-        color = if (expanded) SlateSurfaceVariant else TealSoft,
-        border = BorderStroke(1.dp, TealPrimary.copy(alpha = if (expanded) 0.25f else 0.38f)),
+        color = containerColor,
+        border = BorderStroke(1.dp, borderColor),
         shape = RoundedCornerShape(10.dp),
         modifier = modifier
             .fillMaxWidth()
@@ -5620,18 +5680,14 @@ private fun ScannerSetupCollapseToggleBar(
             Icon(
                 imageVector = if (expanded) Icons.Rounded.Tune else Icons.Rounded.CameraAlt,
                 contentDescription = null,
-                tint = TealDark,
+                tint = accentColor,
                 modifier = Modifier.size(16.dp)
             )
             Text(
-                text = when {
-                    expanded -> "ছবি ও স্ক্যান সেটিংস খোলা আছে"
-                    pageCount > 0 -> "${bn(pageCount.toString())} পাতা স্ক্যান সম্পন্ন · ছবি ও সেটিংস"
-                    else -> "স্ক্যান সম্পন্ন · ছবি ও সেটিংস"
-                },
+                text = labelText,
                 fontSize = 11.5.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = TealDark,
+                color = accentColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
@@ -5639,7 +5695,7 @@ private fun ScannerSetupCollapseToggleBar(
             Surface(
                 color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
                 shape = RoundedCornerShape(7.dp),
-                border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.25f))
+                border = BorderStroke(1.dp, borderColor)
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
@@ -5650,12 +5706,12 @@ private fun ScannerSetupCollapseToggleBar(
                         text = if (expanded) "লুকান" else "দেখুন",
                         fontSize = 10.5.sp,
                         fontWeight = FontWeight.Bold,
-                        color = TealDark
+                        color = accentColor
                     )
                     Icon(
                         imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
                         contentDescription = if (expanded) "সেটআপ অংশ লুকান" else "ছবি ও সেটিংস দেখুন",
-                        tint = TealDark,
+                        tint = accentColor,
                         modifier = Modifier.size(15.dp)
                     )
                 }

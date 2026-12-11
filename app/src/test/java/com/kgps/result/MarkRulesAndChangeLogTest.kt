@@ -291,5 +291,114 @@ class MarkRulesAndChangeLogTest {
         assertEquals("15", conflicts["WR"]?.savedRawForApply)
         assertNotNull(conflicts["CONT"])
     }
+
+    @Test
+    fun scannerToggleBarShowsExactScannedVsTotalCounts() {
+        assertEquals(
+            "১/৮ পাতা স্ক্যান হয়েছে · ৭টি বাকি",
+            com.kgps.result.ui.screens.formatScannerToggleBarText(
+                expanded = false,
+                totalPages = 8,
+                scannedPages = 1,
+                failedPages = 0,
+                isScanning = false
+            )
+        )
+        assertEquals(
+            "২/৮ পাতা স্ক্যান হয়েছে · ১টি ব্যর্থ, ৫টি বাকি",
+            com.kgps.result.ui.screens.formatScannerToggleBarText(
+                expanded = false,
+                totalPages = 8,
+                scannedPages = 2,
+                failedPages = 1,
+                isScanning = false
+            )
+        )
+        assertEquals(
+            "১/৮ পাতা স্ক্যান হয়েছে · চলছে...",
+            com.kgps.result.ui.screens.formatScannerToggleBarText(
+                expanded = false,
+                totalPages = 8,
+                scannedPages = 1,
+                failedPages = 0,
+                isScanning = true
+            )
+        )
+        assertEquals(
+            "৮ পাতা স্ক্যান সম্পন্ন · ছবি ও সেটিংস",
+            com.kgps.result.ui.screens.formatScannerToggleBarText(
+                expanded = false,
+                totalPages = 8,
+                scannedPages = 8,
+                failedPages = 0,
+                isScanning = false
+            )
+        )
+    }
+
+    @Test
+    fun bulkSheetRowFilterMatchesFailPassZeroAbsentEmptyAndPartial() {
+        val settings = Settings()
+        val passed = Student(
+            id = "st-pass",
+            cls = 3,
+            roll = 1,
+            name = "পাস শিক্ষার্থী",
+            m = mapOf("BAN_1_CONT" to 25.0, "BAN_1_WR" to 45.0)
+        )
+        val zeroMark = Student(
+            id = "st-zero",
+            cls = 3,
+            roll = 2,
+            name = "শূন্য শিক্ষার্থী",
+            m = mapOf("BAN_1_CONT" to 10.0, "BAN_1_WR" to 0.0)
+        )
+        val absent = Student(
+            id = "st-abs",
+            cls = 3,
+            roll = 3,
+            name = "অনুপস্থিত শিক্ষার্থী",
+            m = emptyMap(),
+            x = mapOf(absKey("BAN", 1, "CONT") to "1", absKey("BAN", 1, "WR") to "1")
+        )
+        val empty = Student(
+            id = "st-empty",
+            cls = 3,
+            roll = 4,
+            name = "ফাঁকা শিক্ষার্থী",
+            m = emptyMap()
+        )
+        val partial = Student(
+            id = "st-part",
+            cls = 3,
+            roll = 5,
+            name = "আংশিক শিক্ষার্থী",
+            m = mapOf("BAN_1_CONT" to 20.0)
+        )
+
+        fun matches(s: Student, f: com.kgps.result.ui.screens.SheetRowFilter): Boolean =
+            com.kgps.result.ui.screens.matchesSheetRowFilter(
+                student = s,
+                filter = f,
+                mode = "term_summary",
+                term = 1,
+                subKey = "BAN",
+                visibleSubKeys = setOf("BAN"),
+                classActiveTerms = listOf(1),
+                settings = settings
+            )
+
+        assertTrue(matches(passed, com.kgps.result.ui.screens.SheetRowFilter.PASS))
+        assertFalse(matches(passed, com.kgps.result.ui.screens.SheetRowFilter.FAIL))
+        assertTrue(matches(zeroMark, com.kgps.result.ui.screens.SheetRowFilter.ZERO))
+        assertTrue(matches(zeroMark, com.kgps.result.ui.screens.SheetRowFilter.FAIL))
+        assertFalse(matches(absent, com.kgps.result.ui.screens.SheetRowFilter.ZERO))
+        assertTrue(matches(absent, com.kgps.result.ui.screens.SheetRowFilter.ABSENT))
+        assertTrue(matches(empty, com.kgps.result.ui.screens.SheetRowFilter.EMPTY))
+        assertFalse(matches(empty, com.kgps.result.ui.screens.SheetRowFilter.FAIL))
+        assertTrue(matches(partial, com.kgps.result.ui.screens.SheetRowFilter.PARTIAL))
+        assertFalse(matches(passed, com.kgps.result.ui.screens.SheetRowFilter.PARTIAL))
+    }
 }
+
 

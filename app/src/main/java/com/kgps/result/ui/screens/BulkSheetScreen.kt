@@ -257,6 +257,7 @@ fun BulkSheetScreen(
     val navDir = if (sheetState.navDir == "right") "right" else "down"
     val useBnDigits = sheetState.useBnDigits
     var isEditMode by remember { mutableStateOf(false) }
+    var activeFilter by remember { mutableStateOf(SheetRowFilter.ALL) }
     var absentTapMode by remember { mutableStateOf(false) }
     var traitBatchSelectMode by remember { mutableStateOf(false) }
     var selectedTraitStudentIds by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -342,6 +343,36 @@ fun BulkSheetScreen(
 
     val classStudents = remember(students, activeCls) {
         students.filter { it.cls == activeCls }.sortedBy { it.roll }
+    }
+    val visibleSubKeys = remember(visibleSubs) { visibleSubs.map { it.key }.toSet() }
+    val classActiveTerms = remember(classStudents, settings.resultRules, settings) {
+        ResultRulesEngine.activeTermsForClass(
+            classStudents = classStudents,
+            rules = settings.resultRules,
+            settings = settings
+        )
+    }
+    val availableFilters = remember(mode, activeSub) {
+        availableFiltersForSheetMode(mode, activeSub)
+    }
+    LaunchedEffect(availableFilters) {
+        if (activeFilter !in availableFilters) {
+            activeFilter = SheetRowFilter.ALL
+        }
+    }
+    val filterCounts = remember(classStudents, availableFilters, mode, term, subKey, visibleSubKeys, classActiveTerms, settings) {
+        availableFilters.associateWith { f ->
+            if (f == SheetRowFilter.ALL) classStudents.size
+            else classStudents.count { st ->
+                matchesSheetRowFilter(st, f, mode, term, subKey, visibleSubKeys, classActiveTerms, settings)
+            }
+        }
+    }
+    val displayedStudents = remember(classStudents, activeFilter, mode, term, subKey, visibleSubKeys, classActiveTerms, settings) {
+        if (activeFilter == SheetRowFilter.ALL) classStudents
+        else classStudents.filter { st ->
+            matchesSheetRowFilter(st, activeFilter, mode, term, subKey, visibleSubKeys, classActiveTerms, settings)
+        }
     }
 
     val cols: List<SheetColDef> = remember(mode, activeSub, term, visibleSubs, settings.customFields, useBnDigits) {
@@ -491,16 +522,16 @@ fun BulkSheetScreen(
         }
     }
 
-    val focusMatrix = remember(classStudents.size, cols.size) {
-        List(classStudents.size) { List(cols.size) { FocusRequester() } }
+    val focusMatrix = remember(displayedStudents.size, cols.size) {
+        List(displayedStudents.size) { List(cols.size) { FocusRequester() } }
     }
 
     fun moveFocusFrom(r: Int, c: Int) {
-        if (classStudents.isEmpty() || cols.isEmpty()) return
+        if (displayedStudents.isEmpty() || cols.isEmpty()) return
         val nextR: Int
         val nextC: Int
         if (navDir == "down") {
-            if (r + 1 < classStudents.size) {
+            if (r + 1 < displayedStudents.size) {
                 nextR = r + 1; nextC = c
             } else if (c + 1 < cols.size) {
                 nextR = 0; nextC = c + 1
@@ -508,7 +539,7 @@ fun BulkSheetScreen(
         } else {
             if (c + 1 < cols.size) {
                 nextR = r; nextC = c + 1
-            } else if (r + 1 < classStudents.size) {
+            } else if (r + 1 < displayedStudents.size) {
                 nextR = r + 1; nextC = 0
             } else return
         }
@@ -1120,6 +1151,17 @@ fun BulkSheetScreen(
             }
         }
 
+        // Filter chip bar (সব, ফেইল, পাস, ০, অনুপস্থিত, ফাঁকা, আংশিক)
+        if (classStudents.isNotEmpty() && !traitBatchSelectMode && !attBatchFillMode) {
+            BulkSheetFilterBar(
+                filters = availableFilters,
+                activeFilter = activeFilter,
+                counts = filterCounts,
+                formatDigits = { fmtSheetDigits(it) },
+                onSelectFilter = { activeFilter = it }
+            )
+        }
+
         // Notice strip outside top toolbar so top bar remains strictly 1 row
         if (!traitBatchSelectMode && !attBatchFillMode) {
             if (mode in listOf("subject", "term_summary", "three_term") && activeSub != null && !permissions.canEditSubject(activeSub.key)) {
@@ -1557,9 +1599,31 @@ fun BulkSheetScreen(
                         textAlign = TextAlign.Center
                     )
                 }
+            } else if (displayedStudents.isEmpty()) {
+                Column(
+                    Modifier.fillMaxSize().padding(24.dp),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        "\"${activeFilter.labelBn}\" ফিল্টারে কোনো শিক্ষার্থী পাওয়া যায়নি",
+                        color = SlateMuted,
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = { activeFilter = SheetRowFilter.ALL },
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.testTag("sheet_filter_reset_btn")
+                    ) {
+                        Text("সব শিক্ষার্থী দেখুন", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
             } else if (mode == "remarks") {
                 BulkRemarksPanel(
-                    classStudents = classStudents,
+                    classStudents = displayedStudents,
                     term = term,
                     canEdit = permissions.canEditAttendance,
                     rules = settings.resultRules,
@@ -1798,13 +1862,6 @@ fun BulkSheetScreen(
                     }
                     HorizontalDivider(color = SlateOutline)
 
-                    val classActiveTerms = remember(classStudents, settings.resultRules, settings) {
-                        ResultRulesEngine.activeTermsForClass(
-                            classStudents = classStudents,
-                            rules = settings.resultRules,
-                            settings = settings
-                        )
-                    }
                     val rankedByStudentId = remember(mode, classStudents, settings.resultRules, settings) {
                         if (mode == "final_view") {
                             ResultRulesEngine.rankMapForClass(
@@ -1822,7 +1879,7 @@ fun BulkSheetScreen(
                         contentPadding = PaddingValues(bottom = 72.dp),
                         modifier = Modifier.fillMaxSize()
                     ) {
-                        itemsIndexed(classStudents, key = { _, s -> s.id }) { rIdx, s ->
+                        itemsIndexed(displayedStudents, key = { _, s -> s.id }) { rIdx, s ->
                             val rowHeight = 48.dp
                             val isTraitRowSelected = mode == "traits" && traitBatchSelectMode && (s.id in selectedTraitStudentIds)
                             val isAttRowSelected = mode == "attendance" && attBatchFillMode && (s.id in selectedAttStudentIds)
