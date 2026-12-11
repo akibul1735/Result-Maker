@@ -999,7 +999,8 @@ fun SettingsScreen(
             ) {
                 BrowseLockShield(
                     locked = browseLockEnabled,
-                    onBlockedTap = onBrowseLockedTap
+                    onBlockedTap = onBrowseLockedTap,
+                    onUnlock = { browseLockEnabled = false }
                 ) {
                     Column(
                         modifier = Modifier.fillMaxWidth(),
@@ -1139,6 +1140,7 @@ fun SettingsScreen(
                     isScrolling = { scrollState.isScrollInProgress },
                     browseLocked = browseLockEnabled,
                     onBlockedTap = onBrowseLockedTap,
+                    onUnlockBrowseLock = { browseLockEnabled = false },
                     focusedGroupRequest = focusedRuleGroupRequest
                 )
             } else {

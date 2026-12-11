@@ -134,6 +134,7 @@ fun SettingsRulesTab(
     isScrolling: () -> Boolean = { false },
     browseLocked: Boolean = false,
     onBlockedTap: () -> Unit = {},
+    onUnlockBrowseLock: (() -> Unit)? = null,
     focusedGroupRequest: Pair<String, Long>? = null
 ) {
     val chromeDrillDown = onOpenRuleGroup != null
@@ -479,6 +480,7 @@ fun SettingsRulesTab(
             isScrolling = isScrolling,
             browseLocked = browseLocked,
             onBlockedTap = onBlockedTap,
+            onUnlockBrowseLock = onUnlockBrowseLock,
             chromeDisplayMode = when {
                 !chromeDrillDown -> RuleCardDisplayMode.ACCORDION
                 activeRuleGroupKey == null -> RuleCardDisplayMode.CHROME_MENU_ROW
@@ -631,6 +633,7 @@ fun SettingsRulesTab(
             isScrolling = isScrolling,
             browseLocked = browseLocked,
             onBlockedTap = onBlockedTap,
+            onUnlockBrowseLock = onUnlockBrowseLock,
             chromeDisplayMode = when {
                 !chromeDrillDown -> RuleCardDisplayMode.ACCORDION
                 activeRuleGroupKey == null -> RuleCardDisplayMode.CHROME_MENU_ROW
@@ -932,6 +935,7 @@ fun SettingsRulesTab(
             isScrolling = isScrolling,
             browseLocked = browseLocked,
             onBlockedTap = onBlockedTap,
+            onUnlockBrowseLock = onUnlockBrowseLock,
             chromeDisplayMode = when {
                 !chromeDrillDown -> RuleCardDisplayMode.ACCORDION
                 activeRuleGroupKey == null -> RuleCardDisplayMode.CHROME_MENU_ROW
@@ -1210,6 +1214,7 @@ fun SettingsRulesTab(
             isScrolling = isScrolling,
             browseLocked = browseLocked,
             onBlockedTap = onBlockedTap,
+            onUnlockBrowseLock = onUnlockBrowseLock,
             chromeDisplayMode = when {
                 !chromeDrillDown -> RuleCardDisplayMode.ACCORDION
                 activeRuleGroupKey == null -> RuleCardDisplayMode.CHROME_MENU_ROW
@@ -1367,6 +1372,7 @@ fun SettingsRulesTab(
             isScrolling = isScrolling,
             browseLocked = browseLocked,
             onBlockedTap = onBlockedTap,
+            onUnlockBrowseLock = onUnlockBrowseLock,
             chromeDisplayMode = when {
                 !chromeDrillDown -> RuleCardDisplayMode.ACCORDION
                 activeRuleGroupKey == null -> RuleCardDisplayMode.CHROME_MENU_ROW
@@ -1647,6 +1653,7 @@ private fun RuleGroupCard(
     isScrolling: () -> Boolean = { false },
     browseLocked: Boolean = false,
     onBlockedTap: () -> Unit = {},
+    onUnlockBrowseLock: (() -> Unit)? = null,
     onToggle: () -> Unit,
     content: @Composable () -> Unit
 ) {
@@ -1729,7 +1736,8 @@ private fun RuleGroupCard(
     ) {
         BrowseLockShield(
             locked = browseLocked,
-            onBlockedTap = onBlockedTap
+            onBlockedTap = onBlockedTap,
+            onUnlock = onUnlockBrowseLock
         ) {
             Column(
                 modifier = Modifier.fillMaxWidth(),

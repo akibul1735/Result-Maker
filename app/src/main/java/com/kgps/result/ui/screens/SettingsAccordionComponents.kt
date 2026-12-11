@@ -597,34 +597,88 @@ internal fun ModernAccordionCard(
 }
 
 /**
- * Intercepts single taps while Read-Only Browse Lock is active without blocking vertical scrolling.
+ * Intercepts single taps while Read-Only Browse Lock is active without blocking vertical scrolling
+ * or dimming/rasterizing the text (avoiding Modifier.alpha keeps text crisp at full contrast).
  */
 @Composable
 internal fun BrowseLockShield(
     locked: Boolean,
     onBlockedTap: () -> Unit,
+    onUnlock: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
-    val contentAlpha by animateFloatAsState(
-        targetValue = if (locked) 0.72f else 1f,
-        animationSpec = tween(180),
-        label = "browse_lock_alpha"
-    )
-    Box(modifier = modifier.fillMaxWidth()) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .alpha(contentAlpha)
-        ) {
+    if (!locked) {
+        Box(modifier = modifier.fillMaxWidth()) {
             content()
         }
-        if (locked) {
+        return
+    }
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Surface(
+            color = AmberBg,
+            border = BorderStroke(1.dp, AmberBorder),
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Lock,
+                    contentDescription = null,
+                    tint = AmberNotice,
+                    modifier = Modifier.size(16.dp)
+                )
+                Text(
+                    text = "ভুল চাপ লক চালু · শুধু দেখার মোড",
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = AmberNotice,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                if (onUnlock != null) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, AmberBorder),
+                        shape = RoundedCornerShape(50),
+                        modifier = Modifier
+                            .heightIn(min = 36.dp)
+                            .clip(RoundedCornerShape(50))
+                            .clickable(onClick = onUnlock)
+                            .testTag("settings_inline_unlock_btn")
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = "আনলক",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = AmberNotice
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        Box(modifier = Modifier.fillMaxWidth()) {
+            content()
             Box(
                 modifier = Modifier
                     .matchParentSize()
                     .semantics {
-                        contentDescription = "ভুল চাপ লক চালু আছে। পরিবর্তন করতে উপরের আনলক বোতামে ট্যাপ করুন।"
+                        contentDescription = "ভুল চাপ লক চালু আছে। পরিবর্তন করতে আনলক বোতামে ট্যাপ করুন।"
                     }
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
