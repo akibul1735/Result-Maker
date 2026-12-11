@@ -551,8 +551,8 @@ object CommentGenerator {
         val joined = when (clauses.size) {
             0 -> ""
             1 -> clauses[0]
-            2 -> "${clauses[0]} ও ${clauses[1]}"
-            else -> "${clauses.dropLast(1).joinToString(", ")} ও ${clauses.last()}"
+            2 -> "${clauses[0]} এবং ${clauses[1]}"
+            else -> "${clauses.dropLast(1).joinToString(", ")} এবং ${clauses.last()}"
         }
         return if (joined.isNotBlank()) "$joined।" else ""
     }
@@ -615,7 +615,7 @@ object CommentGenerator {
                 if (compact) {
                     if (goodNames.size >= satNames.size) "গুণাবলি উত্তম।" else "গুণাবলি সন্তোষজনক।"
                 } else {
-                    "${joinNames(goodNames)} উত্তম ও ${joinNames(satNames)} সন্তোষজনক।"
+                    "${joinNames(goodNames)} উত্তম এবং ${joinNames(satNames)} সন্তোষজনক।"
                 }
             goodNames.isNotEmpty() -> "গুণাবলি উত্তম।"
             else -> "গুণাবলি সন্তোষজনক।"

@@ -422,7 +422,7 @@ object TeacherRemarkEngine {
         // ============================================================
         list += CandidateTemplate(
             id = "comb_exc_reg_exm_1",
-            text = "পাঠ্যবিষয়ে অত্যন্ত মনোযোগী ও নিয়মিত। অসাধারণ ফলাফল এবং শৃঙ্খলাবোধ প্রশংসনীয়।",
+            text = "পাঠ্যবিষয়ে অত্যন্ত মনোযোগী ও নিয়মিত। অসাধারণ ফলাফল ও শৃঙ্খলাবোধ প্রশংসনীয়।",
             category = RemarkCategory.COMBINED,
             toneLabel = "সমন্বিত ও প্রশংসামূলক",
             idealResults = setOf(ResultBand.EXCELLENT),
@@ -566,7 +566,7 @@ object TeacherRemarkEngine {
         )
         list += CandidateTemplate(
             id = "comb_supp_good_trait",
-            text = "শিক্ষার্থীর আচরণ ভদ্র ও আন্তরিক, তবে পাঠ্যবিষয়ে অতিরিক্ত যত্ন ও নিয়মিত চর্চা প্রয়োজন। অভিভাবকের সহযোগিতা কাম্য।",
+            text = "শিক্ষার্থীর আচরণ ভদ্র ও আন্তরিক। তবে পাঠ্যবিষয়ে অতিরিক্ত যত্ন ও নিয়মিত চর্চা প্রয়োজন। অভিভাবকের সহযোগিতা কাম্য।",
             category = RemarkCategory.COMBINED,
             toneLabel = "সহানুভূতিশীল পরামর্শ",
             idealResults = setOf(ResultBand.NEEDS_SUPPORT),
@@ -810,7 +810,7 @@ object TeacherRemarkEngine {
         if (actGood) {
             list += CandidateTemplate(
                 id = "trait_act_good",
-                text = "শ্রেণিকাজ ও সহপাঠক্রমিক কার্যক্রমে দারুণ সক্রিয় ও প্রাণবন্ত। নেতৃত্বগুণ ও সৃজনশীল আগ্রহ আরও বিকশিত হোক।",
+                text = "শ্রেণিকাজে সক্রিয় এবং সহপাঠক্রমিক কার্যক্রমে দারুণ প্রাণবন্ত। নেতৃত্বগুণ ও সৃজনশীল আগ্রহ আরও বিকশিত হোক।",
                 category = RemarkCategory.TRAITS,
                 toneLabel = "সক্রিয়তা ও নেতৃত্ব",
                 idealTraits = setOf(TraitsBand.EXEMPLARY, TraitsBand.GOOD),
@@ -845,7 +845,7 @@ object TeacherRemarkEngine {
         )
         list += CandidateTemplate(
             id = "trait_guide_1",
-            text = "শ্রেণিকক্ষে মনোযোগ ধরে রাখা এবং শৃঙ্খলা ও সময়ানুবর্তিতার চর্চা বাড়ানো প্রয়োজন। সঠিক দিকনির্দেশনায় সহজেই উন্নতি করবে।",
+            text = "শ্রেণিকক্ষে মনোযোগ, শৃঙ্খলা ও সময়ানুবর্তিতার চর্চা বাড়ানো প্রয়োজন। সঠিক দিকনির্দেশনায় সহজেই উন্নতি করবে।",
             category = RemarkCategory.TRAITS,
             toneLabel = "আচরণগত নির্দেশনা",
             idealTraits = setOf(TraitsBand.NEEDS_GUIDANCE),
