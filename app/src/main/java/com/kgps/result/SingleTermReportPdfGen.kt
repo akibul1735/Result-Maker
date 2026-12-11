@@ -754,7 +754,9 @@ object SingleTermReportPdfGen {
         val sigLineY = 758f
         val sigLabelY = 774f
         val hubPrefs = ctx?.let { SignatureHubStore.loadHubPrefs(it) }
-        val customCtTitle = hubPrefs?.classTeacherTitle?.trim()?.takeIf { it.isNotBlank() && it != "শ্রেণি শিক্ষক" }
+        val customCtTitle = ctx?.let { SignatureHubStore.resolveClassTeacherTitle(it, student.cls) }
+            ?.trim()
+            ?.takeIf { it.isNotBlank() && it != "শ্রেণি শিক্ষক" }
         val customHmTitle = hubPrefs?.headTeacherTitle?.trim()?.takeIf { it.isNotBlank() && it != "প্রধান শিক্ষক" }
 
         val sigDashPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {

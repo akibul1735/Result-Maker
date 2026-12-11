@@ -938,7 +938,8 @@ object TestimonialPdfGen {
             cfg = cfg,
             settings = settings,
             itemCls = item.cls,
-            fallbackClassTeacherTitle = hubPrefs?.classTeacherTitle?.takeIf { it != "শ্রেণি শিক্ষক" }.orEmpty()
+            fallbackClassTeacherTitle = ctx?.let { SignatureHubStore.resolveClassTeacherTitle(it, item.cls) }
+                ?.takeIf { it != "শ্রেণি শিক্ষক" }.orEmpty()
         )
 
         val maxSigW = min(240f, contentW * 0.45f)
@@ -1913,7 +1914,8 @@ object TestimonialPdfGen {
             cfg = cfg,
             settings = settings,
             itemCls = item.cls,
-            fallbackClassTeacherTitle = hubPrefs?.classTeacherTitle?.takeIf { it != "শ্রেণি শিক্ষক" }.orEmpty()
+            fallbackClassTeacherTitle = ctx?.let { SignatureHubStore.resolveClassTeacherTitle(it, item.cls) }
+                ?.takeIf { it != "শ্রেণি শিক্ষক" }.orEmpty()
         )
 
         val maxSigW = min(230f, contentW * 0.45f)

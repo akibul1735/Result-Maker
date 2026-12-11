@@ -683,6 +683,7 @@ fun SettingsScreen(
     }
 
     val allClassesList = remember(s.customClasses) { activeSchoolClasses(s) }
+    val teacherProfileCount = remember(signatureVersion) { SignatureHubStore.loadTeacherProfiles(ctx).size }
     val hmSigReady = remember(signatureVersion) { SignatureHubStore.hasHeadmasterSignature(ctx) }
     val ctSigCount = remember(signatureVersion, allClassesList) {
         val activeIds = allClassesList.map { it.id }.toSet()
@@ -726,7 +727,12 @@ fun SettingsScreen(
     val aiBadgeColor = if (geminiApiKey.isNotBlank() && geminiOrderedModels.isNotEmpty()) EmeraldGrade else AmberNotice
     val aiBadgeBg = if (geminiApiKey.isNotBlank() && geminiOrderedModels.isNotEmpty()) TealSoft else AmberBg
 
-    val signaturesSubtitle = "${bn(allClassesList.size.toString())}টি শ্রেণি$customSuffix · প্রধান: ${if (hmSigReady) "✓" else "খালি"} · স্বাক্ষর: ${bn(ctSigCount.toString())}/${bn(allClassesList.size.toString())}"
+    val signaturesSubtitle = buildString {
+        if (teacherProfileCount > 0) {
+            append("${bn(teacherProfileCount.toString())} জন শিক্ষক · ")
+        }
+        append("${bn(allClassesList.size.toString())}টি শ্রেণি$customSuffix · প্রধান: ${if (hmSigReady) "✓" else "খালি"} · স্বাক্ষর: ${bn(ctSigCount.toString())}/${bn(allClassesList.size.toString())}")
+    }
     val customFieldsSubtitle = if (s.customFields.isEmpty()) "কোনো অতিরিক্ত ফিল্ড নেই" else "বর্তমান ${bn(s.customFields.size.toString())}টি অতিরিক্ত ফিল্ড"
     val backupSubtitle = "মডুলার: ${if (backupStatus.driveSyncEnabled) "চালু" else "বন্ধ"} · পূর্ণ: ${if (backupStatus.driveEnabled) "চালু" else "বন্ধ"} · $thirdFmt"
 
@@ -1673,9 +1679,13 @@ fun SettingsScreen(
 
             SettingsTrackedGroup(
                 groupKey = "signatures",
-                title = "শ্রেণি, শিক্ষক ও স্বাক্ষর হাব",
-                subtitle = "${bn(allClassesList.size.toString())}টি শ্রেণি$customSuffix · প্রধান: ${if (hmSigReady) "✓" else "খালি"} · স্বাক্ষর: ${bn(ctSigCount.toString())}/${bn(allClassesList.size.toString())}",
-                badgeText = "${bn(allClassesList.size.toString())} শ্রেণি",
+                title = "শিক্ষক, শ্রেণি ও স্বাক্ষর হাব",
+                subtitle = signaturesSubtitle,
+                badgeText = if (teacherProfileCount > 0) {
+                    "${bn(teacherProfileCount.toString())} শিক্ষক"
+                } else {
+                    "${bn(allClassesList.size.toString())} শ্রেণি"
+                },
                 icon = Icons.Rounded.Badge,
                 headerTestTag = "settings_group_signatures"
             ) {
