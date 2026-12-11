@@ -941,7 +941,7 @@ private fun ReturnDataGroupDirectoryBody(
         horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Surface(
-            color = if (searchFocused) Color.White else SlateBg.copy(alpha = 0.7f),
+            color = if (searchFocused) MaterialTheme.colorScheme.surface else SlateBg.copy(alpha = 0.7f),
             border = BorderStroke(if (searchFocused) 1.3.dp else 1.dp, if (searchFocused) TealPrimary else SlateOutline),
             shape = RoundedCornerShape(8.dp),
             modifier = Modifier

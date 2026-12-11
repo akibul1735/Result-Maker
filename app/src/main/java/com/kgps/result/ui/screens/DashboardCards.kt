@@ -59,6 +59,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kgps.result.ActivityChangeLogEntry
+import com.kgps.result.ui.theme.SkyInfo
 import com.kgps.result.Settings
 import com.kgps.result.Student
 import com.kgps.result.bn
@@ -453,13 +454,13 @@ private fun MeritStudentRow(
     val rankBg = when (entry.rank) {
         1 -> AmberBg
         2 -> TealSoft
-        3 -> Color(0xFFE0F2FE)
+        3 -> SkyInfo.copy(alpha = 0.14f)
         else -> SlateSurfaceVariant
     }
     val rankFg = when (entry.rank) {
         1 -> AmberNotice
         2 -> TealPrimary
-        3 -> Color(0xFF0369A1)
+        3 -> SkyInfo
         else -> SlateText
     }
     val gradeColor = when (entry.grade) {

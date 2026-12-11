@@ -1,6 +1,7 @@
 package com.kgps.result.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -814,7 +815,7 @@ internal fun CompactCsvEditableRowCard(
                 if (editMode && onEditCell != null && editableColumns.isNotEmpty()) {
                     Surface(
                         onClick = { expanded = !expanded },
-                        color = if (expanded) TealSoft else Color.White,
+                        color = if (expanded) TealSoft else MaterialTheme.colorScheme.surface,
                         shape = RoundedCornerShape(5.dp),
                         border = BorderStroke(1.dp, if (expanded) TealPrimary.copy(alpha = 0.5f) else SlateOutline),
                         modifier = Modifier.testTag("csv_row_edit_toggle_${row.dataRowIndex}")

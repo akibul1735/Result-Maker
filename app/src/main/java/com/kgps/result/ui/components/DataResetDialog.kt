@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.AutoDelete
@@ -173,7 +174,7 @@ fun DataResetDialog(
     ) {
         Surface(
             shape = RoundedCornerShape(20.dp),
-            color = Color.White,
+            color = MaterialTheme.colorScheme.surface,
             tonalElevation = 4.dp,
             modifier = Modifier
                 .fillMaxWidth()
@@ -725,7 +726,7 @@ fun DataResetDialog(
                                     }
 
                                     Surface(
-                                        color = Color.White,
+                                        color = MaterialTheme.colorScheme.surface,
                                         border = BorderStroke(1.dp, RoseDanger.copy(alpha = 0.25f)),
                                         shape = RoundedCornerShape(10.dp),
                                         modifier = Modifier.fillMaxWidth()

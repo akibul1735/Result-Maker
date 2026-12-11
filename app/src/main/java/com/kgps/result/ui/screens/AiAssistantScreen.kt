@@ -1002,7 +1002,7 @@ fun AiAssistantScreen(
 
                         // Compact Clear Chat Action
                         Surface(
-                            color = Color.White,
+                            color = MaterialTheme.colorScheme.surface,
                             border = BorderStroke(1.dp, SlateOutline),
                             shape = RoundedCornerShape(8.dp),
                             modifier = Modifier
@@ -1037,7 +1037,7 @@ fun AiAssistantScreen(
                             "অভিভাবক সভার জন্য সংক্ষিপ্ত সারসংক্ষেপ তৈরি করুন" to "অভিভাবক সভা"
                         ).forEachIndexed { idx, (prompt, shortLabel) ->
                             Surface(
-                                color = Color.White,
+                                color = MaterialTheme.colorScheme.surface,
                                 border = BorderStroke(1.dp, SlateOutline),
                                 shape = RoundedCornerShape(16.dp),
                                 modifier = Modifier
@@ -2189,7 +2189,7 @@ private fun AiModelPickerDialog(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     Surface(
-                                        color = Color.White,
+                                        color = MaterialTheme.colorScheme.surface,
                                         shape = RoundedCornerShape(6.dp),
                                         border = BorderStroke(0.75.dp, SlateOutline),
                                         modifier = Modifier.weight(1f)
@@ -2204,7 +2204,7 @@ private fun AiModelPickerDialog(
                                         )
                                     }
                                     Surface(
-                                        color = Color.White,
+                                        color = MaterialTheme.colorScheme.surface,
                                         shape = RoundedCornerShape(6.dp),
                                         border = BorderStroke(0.75.dp, SlateOutline),
                                         modifier = Modifier.weight(1f)
@@ -2219,7 +2219,7 @@ private fun AiModelPickerDialog(
                                         )
                                     }
                                     Surface(
-                                        color = Color.White,
+                                        color = MaterialTheme.colorScheme.surface,
                                         shape = RoundedCornerShape(6.dp),
                                         border = BorderStroke(0.75.dp, SlateOutline),
                                         modifier = Modifier.weight(1f)
@@ -2645,7 +2645,7 @@ private fun ScannedGroupSwitcherBar(
                         )
                     }
                     Surface(
-                        color = Color.White,
+                        color = MaterialTheme.colorScheme.surface,
                         border = BorderStroke(1.dp, EmeraldGrade.copy(alpha = 0.45f)),
                         shape = RoundedCornerShape(8.dp)
                     ) {
@@ -2850,7 +2850,7 @@ private fun ScannedGroupSwitcherBar(
                             modifier = Modifier.weight(1f)
                         )
                         Surface(
-                            color = Color.White,
+                            color = MaterialTheme.colorScheme.surface,
                             border = BorderStroke(1.dp, EmeraldGrade.copy(alpha = 0.5f)),
                             shape = RoundedCornerShape(6.dp),
                             modifier = Modifier
@@ -5408,7 +5408,7 @@ private fun ScannedStudentPreviewCard(
                             ) {
                                 report.quickFixes.forEach { fix ->
                                     Surface(
-                                        color = Color.White,
+                                        color = MaterialTheme.colorScheme.surface,
                                         border = BorderStroke(1.dp, EmeraldGrade.copy(alpha = 0.6f)),
                                         shape = RoundedCornerShape(6.dp),
                                         modifier = Modifier.clickable {

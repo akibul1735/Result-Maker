@@ -325,7 +325,7 @@ fun ReturnTextField(
         verticalArrangement = Arrangement.spacedBy(3.dp)
     ) {
         Surface(
-            color = if (focused) Color.White else SlateBg.copy(alpha = 0.65f),
+            color = if (focused) MaterialTheme.colorScheme.surface else SlateBg.copy(alpha = 0.65f),
             border = BorderStroke(if (focused) 1.3.dp else 1.dp, if (focused) TealPrimary else SlateOutline),
             shape = RoundedCornerShape(7.dp),
             modifier = Modifier
@@ -429,7 +429,7 @@ fun ReturnIntField(
     val display = if (value == 0 && allowEmptyZero) "" else value.toString()
     var focused by remember { mutableStateOf(false) }
     Surface(
-        color = if (focused) Color.White else SlateBg.copy(alpha = 0.65f),
+        color = if (focused) MaterialTheme.colorScheme.surface else SlateBg.copy(alpha = 0.65f),
         border = BorderStroke(if (focused) 1.3.dp else 1.dp, if (focused) TealPrimary else SlateOutline),
         shape = RoundedCornerShape(7.dp),
         modifier = modifier.defaultMinSize(minHeight = 40.dp)

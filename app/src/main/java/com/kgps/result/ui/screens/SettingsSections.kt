@@ -85,6 +85,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kgps.result.CsvHeaderStyle
+import com.kgps.result.ui.theme.EmeraldSoft
+import com.kgps.result.ui.theme.SkyInfo
 import com.kgps.result.StudentPhotoStore
 import com.kgps.result.activeClassIds
 import com.kgps.result.ai.DiscoveredGeminiModel
@@ -1094,7 +1096,7 @@ internal fun SettingsAutoBackupContent(
             subtitle = "তথ্য ব্যাকআপ থেকে আলাদা: শিক্ষাবর্ষ/শ্রেণি অনুযায়ী ১ বার জমা থাকে, প্রমোশনে কপি হয় না — ১টি ছবি বদলালে শুধু সেটিই সিঙ্ক হয়",
             tagText = "আলাদা ছবি সিঙ্ক",
             icon = Icons.Rounded.PhotoLibrary,
-            iconBgColor = Color(0xFFE7F5EE),
+            iconBgColor = EmeraldSoft,
             iconTintColor = EmeraldGrade,
             borderColor = EmeraldGrade.copy(alpha = 0.4f),
             checked = backupStatus.photoSyncEnabled,
@@ -1238,8 +1240,8 @@ internal fun SettingsAutoBackupContent(
             subtitle = "নির্দিষ্ট সময় পরপর সবকিছুর ১টি পূর্ণাঙ্গ JSON ফাইল Google Drive-এ সংরক্ষণ (এটি sync নয়)",
             tagText = "পূর্ণ ফাইল",
             icon = Icons.Rounded.CloudDone,
-            iconBgColor = Color(0xFFE8EEF9),
-            iconTintColor = Color(0xFF28559A),
+            iconBgColor = SkyInfo.copy(alpha = 0.14f),
+            iconTintColor = SkyInfo,
             borderColor = SlateOutline,
             checked = backupStatus.driveEnabled,
             switchEnabled = !backupStatus.driveBusy,
@@ -1543,7 +1545,7 @@ internal fun SettingsAutoBackupContent(
             subtitle = backupStatus.csvFolderLabel,
             tagText = backupStatus.csvBackupFormat.shortBn,
             icon = Icons.Rounded.TableChart,
-            iconBgColor = Color(0xFFE6F4EA),
+            iconBgColor = EmeraldSoft,
             iconTintColor = EmeraldGrade,
             borderColor = SlateOutline,
             checked = backupStatus.csvEnabled,

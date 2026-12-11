@@ -3,6 +3,7 @@
 package com.kgps.result.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -1372,7 +1373,7 @@ private fun CompactPillStepper(
     onIncrement: () -> Unit
 ) {
     Surface(
-        color = Color.White,
+        color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, SlateOutline),
         shape = RoundedCornerShape(7.dp)
     ) {

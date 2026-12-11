@@ -327,7 +327,7 @@ fun OrderedThreeModelsCard(
 
                             if (isCustomLim) {
                                 Surface(
-                                    color = Color.White,
+                                    color = MaterialTheme.colorScheme.surface,
                                     border = BorderStroke(1.dp, SlateOutline),
                                     shape = RoundedCornerShape(6.dp),
                                     modifier = Modifier
@@ -346,7 +346,7 @@ fun OrderedThreeModelsCard(
                             }
 
                             Surface(
-                                color = Color.White,
+                                color = MaterialTheme.colorScheme.surface,
                                 border = BorderStroke(1.dp, SlateOutline),
                                 shape = RoundedCornerShape(7.dp)
                             ) {

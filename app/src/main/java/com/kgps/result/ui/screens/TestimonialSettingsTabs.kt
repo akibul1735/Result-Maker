@@ -2364,7 +2364,7 @@ private fun TestimonialCustomAssetSlotCard(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Surface(
-                    color = Color.White,
+                    color = if (bitmap != null) Color.White else MaterialTheme.colorScheme.surface,
                     border = BorderStroke(1.dp, SlateOutline),
                     shape = RoundedCornerShape(7.dp),
                     modifier = Modifier.size(40.dp)

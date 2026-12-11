@@ -2,6 +2,7 @@ package com.kgps.result.ui.screens
 
 import android.graphics.Bitmap
 import android.net.Uri
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -333,7 +334,7 @@ fun CsvAiBridgeTab(
 
         // 1. Compact Step 1: Multi-Photo Capture / Gallery + QR Detection
         Surface(
-            color = Color.White,
+            color = MaterialTheme.colorScheme.surface,
             shape = RoundedCornerShape(12.dp),
             border = BorderStroke(1.dp, SlateOutline),
             modifier = Modifier.fillMaxWidth()
@@ -1373,7 +1374,7 @@ fun CsvAiBridgeTab(
 
         // 2. Compact Step 2: Send Attached Photos + Auto-Copied Prompt to Gemini / ChatGPT
         Surface(
-            color = Color.White,
+            color = MaterialTheme.colorScheme.surface,
             shape = RoundedCornerShape(12.dp),
             border = BorderStroke(1.dp, SlateOutline),
             modifier = Modifier.fillMaxWidth()
@@ -1595,7 +1596,7 @@ fun CsvAiBridgeTab(
 
         // 3. Compact Step 3: Return & Paste
         Surface(
-            color = Color.White,
+            color = MaterialTheme.colorScheme.surface,
             shape = RoundedCornerShape(12.dp),
             border = BorderStroke(1.dp, if (awaitingAiReturnFrom != null) TealPrimary.copy(alpha = 0.6f) else SlateOutline),
             modifier = Modifier.fillMaxWidth()

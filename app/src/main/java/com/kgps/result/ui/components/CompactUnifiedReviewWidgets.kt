@@ -76,6 +76,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
@@ -157,7 +158,7 @@ fun CompactPinnedPhotoBar(
                 Surface(
                     shape = RoundedCornerShape(5.dp),
                     border = BorderStroke(0.8.dp, SlateOutline),
-                    color = Color.White,
+                    color = MaterialTheme.colorScheme.surface,
                     modifier = Modifier
                         .size(width = 30.dp, height = 24.dp)
                         .clickable { onOpenFullScreen() }
@@ -198,7 +199,7 @@ fun CompactPinnedPhotoBar(
                     Surface(
                         onClick = { if (safeIdx > 0) onSelectIndex(safeIdx - 1) },
                         enabled = safeIdx > 0,
-                        color = Color.White,
+                        color = MaterialTheme.colorScheme.surface,
                         shape = RoundedCornerShape(5.dp),
                         border = BorderStroke(1.dp, SlateOutline)
                     ) {
@@ -212,7 +213,7 @@ fun CompactPinnedPhotoBar(
                     Surface(
                         onClick = { if (safeIdx < photos.lastIndex) onSelectIndex(safeIdx + 1) },
                         enabled = safeIdx < photos.lastIndex,
-                        color = Color.White,
+                        color = MaterialTheme.colorScheme.surface,
                         shape = RoundedCornerShape(5.dp),
                         border = BorderStroke(1.dp, SlateOutline)
                     ) {
@@ -226,7 +227,7 @@ fun CompactPinnedPhotoBar(
                 }
                 Surface(
                     onClick = onOpenFullScreen,
-                    color = Color.White,
+                    color = MaterialTheme.colorScheme.surface,
                     shape = RoundedCornerShape(5.dp),
                     border = BorderStroke(1.dp, SlateOutline),
                     modifier = Modifier.testTag("${testTagPrefix}_zoom_btn")
@@ -393,7 +394,11 @@ fun CompactMetricFilterChip(
     testTag: String? = null
 ) {
     val bg = if (selected) accentColor else softBg
-    val fg = if (selected) Color.White else accentColor
+    val fg = if (selected) {
+        if (bg.luminance() > 0.42f) Color(0xFF0F172A) else Color.White
+    } else {
+        accentColor
+    }
     val borderColor = if (selected) accentColor else accentColor.copy(alpha = 0.28f)
     Surface(
         onClick = onClick,
@@ -527,7 +532,7 @@ fun CompactFocusReviewBanner(
             if (totalIssues > 1 || (forceShowNavigation && totalIssues >= 1)) {
                 Surface(
                     onClick = onPrev,
-                    color = Color.White,
+                    color = MaterialTheme.colorScheme.surface,
                     shape = RoundedCornerShape(6.dp),
                     border = BorderStroke(1.dp, SlateOutline),
                     modifier = Modifier.testTag("${testTagPrefix}_prev_btn")
@@ -536,7 +541,7 @@ fun CompactFocusReviewBanner(
                 }
                 Surface(
                     onClick = onNext,
-                    color = Color.White,
+                    color = MaterialTheme.colorScheme.surface,
                     shape = RoundedCornerShape(6.dp),
                     border = BorderStroke(1.dp, SlateOutline),
                     modifier = Modifier.testTag("${testTagPrefix}_next_btn")
@@ -546,7 +551,7 @@ fun CompactFocusReviewBanner(
             }
             Surface(
                 onClick = onExitFocus,
-                color = Color.White,
+                color = MaterialTheme.colorScheme.surface,
                 shape = RoundedCornerShape(6.dp),
                 border = BorderStroke(1.dp, SlateOutline),
                 modifier = Modifier.testTag("${testTagPrefix}_exit_btn")
@@ -651,7 +656,7 @@ fun CompactTableZoomControls(
     val pct = (zoom * 100f).roundToInt().coerceIn(50, 160)
 
     Surface(
-        color = Color.White,
+        color = MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(7.dp),
         border = BorderStroke(1.dp, SlateOutline),
         modifier = modifier
@@ -793,7 +798,7 @@ fun CompactTableCellInput(
         isError -> RoseBg
         isWarning -> AmberBg
         isSure -> EmeraldSoft
-        else -> Color.White
+        else -> MaterialTheme.colorScheme.surface
     }
     val border = when {
         isError -> RoseDanger
@@ -964,7 +969,7 @@ fun CompactStructuredGridRow(
 ) {
     if (cells.isEmpty()) return
     Surface(
-        color = Color.White,
+        color = MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(6.dp),
         border = BorderStroke(0.75.dp, SlateOutline),
         modifier = modifier.fillMaxWidth()
@@ -1005,8 +1010,8 @@ fun CompactStructuredGridRow(
                     cell.isError -> RoseBg
                     cell.isWarning -> AmberBg
                     cell.isHighlighted -> TealContainer.copy(alpha = 0.65f)
-                    cell.isSure -> EmeraldSoft.copy(alpha = 0.48f)
-                    else -> Color.White
+                    cell.isSure -> EmeraldSoft.copy(alpha = 0.72f)
+                    else -> MaterialTheme.colorScheme.surface
                 }
                 val labelColor = when {
                     cell.isError -> RoseDanger
@@ -1099,7 +1104,7 @@ fun CompactWorkingDaysStrip(
             daysByTerm.forEach { (term, days) ->
                 val clean = days.trim().takeIf { it.isNotBlank() && !Repo.isBlankOrDashPlaceholder(it) }
                 Surface(
-                    color = Color.White,
+                    color = MaterialTheme.colorScheme.surface,
                     shape = RoundedCornerShape(4.dp),
                     border = BorderStroke(0.6.dp, SlateOutline)
                 ) {

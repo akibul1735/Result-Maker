@@ -1333,7 +1333,7 @@ fun SmartCsvImportDialog(
             ) {
                 // Compact Material 3 Header + Slim 3-Mode Tab Bar
                 Surface(
-                    color = Color.White,
+                    color = MaterialTheme.colorScheme.surface,
                     shadowElevation = 1.dp
                 ) {
                     Column(

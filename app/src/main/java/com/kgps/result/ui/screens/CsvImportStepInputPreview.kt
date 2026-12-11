@@ -1,6 +1,7 @@
 package com.kgps.result.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -701,7 +702,7 @@ private fun CsvColumnMappingCard(
 
     Card(
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = if (col.isNew && col.targetType == "create_new") AmberBg else Color.White),
+        colors = CardDefaults.cardColors(containerColor = if (col.isNew && col.targetType == "create_new") AmberBg else MaterialTheme.colorScheme.surface),
         border = BorderStroke(1.dp, if (col.isNew && col.targetType == "create_new") AmberBorder else SlateOutline),
         shape = RoundedCornerShape(8.dp)
     ) {
@@ -913,7 +914,7 @@ fun CsvClassFilterAndDuplicateCard(
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        color = Color.White,
+        color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.35f)),
         shape = RoundedCornerShape(9.dp)
     ) {
@@ -2035,7 +2036,7 @@ internal fun UnregisteredClassesResolutionCard(
                 var mapMenuOpen by remember(det.canonicalKey) { mutableStateOf(false) }
 
                 Surface(
-                    color = if (isRejected) SlateBg else Color.White,
+                    color = if (isRejected) SlateBg else MaterialTheme.colorScheme.surface,
                     shape = RoundedCornerShape(8.dp),
                     border = BorderStroke(1.dp, if (isRejected) RoseDanger.copy(alpha = 0.35f) else SlateOutline)
                 ) {
@@ -2094,7 +2095,7 @@ internal fun UnregisteredClassesResolutionCard(
                                 Box {
                                     Surface(
                                         onClick = { mapMenuOpen = true },
-                                        color = Color.White,
+                                        color = MaterialTheme.colorScheme.surface,
                                         shape = RoundedCornerShape(7.dp),
                                         border = BorderStroke(1.dp, SlateOutline),
                                         modifier = Modifier.testTag("${tagPrefix}_class_override_btn_${det.canonicalKey}")

@@ -343,7 +343,7 @@ fun BasicStudentImportDialog(
                 .fillMaxHeight(0.92f)
                 .heightIn(min = 520.dp, max = 900.dp),
             shape = RoundedCornerShape(16.dp),
-            color = Color.White,
+            color = MaterialTheme.colorScheme.surface,
             tonalElevation = 4.dp
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
@@ -981,7 +981,7 @@ private fun BasicImportStepMapping(
                                     }
                                 )
                             },
-                            color = Color.White,
+                            color = MaterialTheme.colorScheme.surface,
                             shape = RoundedCornerShape(6.dp),
                             border = BorderStroke(1.dp, SlateOutline),
                             modifier = Modifier.testTag("basic_skip_new_fields_btn")
@@ -1114,7 +1114,7 @@ private fun BasicColumnMappingCard(
             Box {
                 Surface(
                     onClick = { dropdownOpen = true },
-                    color = if (col.targetType == "create_new") Color.White else SlateBg,
+                    color = if (col.targetType == "create_new") MaterialTheme.colorScheme.surface else SlateBg,
                     shape = RoundedCornerShape(7.dp),
                     border = BorderStroke(1.dp, SlateOutline),
                     modifier = Modifier

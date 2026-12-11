@@ -47,6 +47,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import com.kgps.result.ui.theme.SkyInfo
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -227,7 +228,7 @@ fun PhotoArchiveDialog(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(Color.White.copy(alpha = 0.72f))
+                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.72f))
                         .padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
@@ -245,9 +246,9 @@ fun PhotoArchiveDialog(
                             )
                             ArchiveSummaryPill(
                                 label = "মূল ফাইল: ${bn(index.assetsByHash.size.toString())}টি",
-                                bgColor = Color(0xFFE8EEF9),
-                                borderColor = Color(0xFF28559A).copy(alpha = 0.25f),
-                                textColor = Color(0xFF28559A),
+                                bgColor = SkyInfo.copy(alpha = 0.14f),
+                                borderColor = SkyInfo.copy(alpha = 0.35f),
+                                textColor = SkyInfo,
                                 modifier = Modifier.weight(1f)
                             )
                             ArchiveSummaryPill(
@@ -570,7 +571,7 @@ private fun PhotoArchiveGridCard(
     }
 
     Surface(
-        color = Color.White,
+        color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, if (item.archived) AmberBorder else SlateOutline),
         shape = RoundedCornerShape(14.dp),
         modifier = Modifier
@@ -680,7 +681,7 @@ private fun PhotoArchiveDetailDialog(
     Dialog(onDismissRequest = onDismiss) {
         Surface(
             shape = RoundedCornerShape(20.dp),
-            color = Color.White,
+            color = MaterialTheme.colorScheme.surface,
             border = BorderStroke(1.dp, SlateOutline),
             modifier = Modifier
                 .fillMaxWidth()

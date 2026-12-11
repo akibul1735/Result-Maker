@@ -1034,7 +1034,7 @@ fun BlankSheetPdfScreen(
                             )
                         }
                         Surface(
-                            color = if (settingsExpanded) Color.White else TealSoft,
+                            color = if (settingsExpanded) MaterialTheme.colorScheme.surface else TealSoft,
                             border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.35f)),
                             shape = RoundedCornerShape(8.dp)
                         ) {

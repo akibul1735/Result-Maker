@@ -1429,7 +1429,7 @@ private fun StudentDeckCard(
 
                 // 2. Compact 2-Column Upfront Box (Father, Mother, Village, Mobile)
                 Surface(
-                    color = Color.White,
+                    color = MaterialTheme.colorScheme.surface,
                     border = BorderStroke(0.8.dp, SlateOutline),
                     shape = RoundedCornerShape(9.dp),
                     modifier = Modifier.fillMaxWidth()
@@ -2117,7 +2117,7 @@ private fun LeaverArchiveHeaderCard(
                 modifier = Modifier.weight(1f)
             )
             Surface(
-                color = Color.White,
+                color = MaterialTheme.colorScheme.surface,
                 shape = RoundedCornerShape(8.dp)
             ) {
                 Text(

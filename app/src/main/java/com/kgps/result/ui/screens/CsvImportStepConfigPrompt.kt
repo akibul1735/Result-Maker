@@ -1004,7 +1004,7 @@ fun CsvStepOptions(
                 ) {
                     // Format segmented control
                     Surface(
-                        color = Color.White,
+                        color = MaterialTheme.colorScheme.surface,
                         border = BorderStroke(1.dp, SlateOutline),
                         shape = RoundedCornerShape(8.dp),
                         modifier = Modifier.weight(1.1f)
@@ -1041,7 +1041,7 @@ fun CsvStepOptions(
 
                     // Digit segmented control
                     Surface(
-                        color = Color.White,
+                        color = MaterialTheme.colorScheme.surface,
                         border = BorderStroke(1.dp, SlateOutline),
                         shape = RoundedCornerShape(8.dp),
                         modifier = Modifier.weight(1f)

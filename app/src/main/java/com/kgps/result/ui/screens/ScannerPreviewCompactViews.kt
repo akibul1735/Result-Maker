@@ -27,7 +27,9 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import com.kgps.result.ui.theme.AmberBg
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
@@ -277,7 +279,7 @@ internal fun ScannerCompactTableSection(
     val badgeSp = (8.5f * tableZoom).coerceIn(6f, 12.5f).sp
 
     Surface(
-        color = Color.White,
+        color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, SlateOutline),
         shape = RoundedCornerShape(9.dp),
         modifier = Modifier
@@ -633,7 +635,7 @@ internal fun ScannerCompactTableSection(
                                     CompactSmartSuggestionPill(
                                         label = "ফাঁকা রোল ${bn(nextFreeRoll.toString())} দিন",
                                         accentColor = AmberNotice,
-                                        bgColor = Color(0xFFFFFBEB),
+                                        bgColor = AmberBg,
                                         onClick = { onUpdateRowField(row.id, nextFreeRoll.toString(), null, null, "roll") }
                                     )
                                 }
@@ -645,7 +647,7 @@ internal fun ScannerCompactTableSection(
                                 }
                                 if (report.uncertainWarnings.isNotEmpty() || report.arithmeticWarning != null) {
                                     Surface(
-                                        color = Color.White,
+                                        color = MaterialTheme.colorScheme.surface,
                                         shape = RoundedCornerShape(6.dp),
                                         border = BorderStroke(1.dp, RoseDanger.copy(alpha = 0.45f)),
                                         modifier = Modifier.clickable {

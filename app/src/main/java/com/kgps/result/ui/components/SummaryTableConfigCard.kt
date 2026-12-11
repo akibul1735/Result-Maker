@@ -133,7 +133,7 @@ fun SummaryTableConfigCard(
                     Surface(
                         onClick = { editorExpanded = !editorExpanded },
                         shape = RoundedCornerShape(7.dp),
-                        color = Color.White,
+                        color = MaterialTheme.colorScheme.surface,
                         border = BorderStroke(1.dp, TealContainer),
                         modifier = Modifier
                             .padding(end = 4.dp)
@@ -166,7 +166,7 @@ fun SummaryTableConfigCard(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(Color.White.copy(alpha = 0.86f))
+                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.86f))
                         .padding(horizontal = 10.dp, vertical = 9.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
