@@ -127,8 +127,11 @@ fun SettingsRulesTab(
     onUpdateRules: (ResultEvaluationRules) -> Unit,
     onShowMessage: (String) -> Unit,
     contentRootY: () -> Float = { 0f },
-    trackedGroups: MutableMap<String, TrackedGroupInfo>? = null
+    trackedGroups: MutableMap<String, TrackedGroupInfo>? = null,
+    activeRuleGroupKey: String? = null,
+    onOpenRuleGroup: ((String) -> Unit)? = null
 ) {
+    val chromeDrillDown = onOpenRuleGroup != null
     var expandedGroups by remember { mutableStateOf(setOf(GROUP_PASS)) }
     var expandedGuidelineId by remember { mutableStateOf<String?>(null) }
     var showCustomCoreSubjectPicker by remember { mutableStateOf(false) }
@@ -233,10 +236,11 @@ fun SettingsRulesTab(
         }
 
         // ১. এক নজরে সক্রিয় শর্তসার ও দ্রুত প্রিসেট
+        if (!chromeDrillDown || activeRuleGroupKey == null) {
         Card(
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            border = BorderStroke(1.dp, TealContainer),
-            shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(0.75.dp, SlateOutline.copy(alpha = 0.55f)),
+            shape = RoundedCornerShape(18.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
@@ -265,34 +269,36 @@ fun SettingsRulesTab(
                             color = SlateText
                         )
                     }
-                    Surface(
-                        color = SlateBg,
-                        border = BorderStroke(1.dp, SlateOutline.copy(alpha = 0.45f)),
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier
-                            .defaultMinSize(minHeight = 32.dp)
-                            .clickable {
-                                expandedGroups = if (allExpanded) emptySet() else ALL_RULE_GROUPS
-                            }
-                            .testTag("rules_toggle_all_groups_btn")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    if (!chromeDrillDown) {
+                        Surface(
+                            color = SlateBg,
+                            border = BorderStroke(1.dp, SlateOutline.copy(alpha = 0.45f)),
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 32.dp)
+                                .clickable {
+                                    expandedGroups = if (allExpanded) emptySet() else ALL_RULE_GROUPS
+                                }
+                                .testTag("rules_toggle_all_groups_btn")
                         ) {
-                            Icon(
-                                if (allExpanded) Icons.Rounded.UnfoldLess else Icons.Rounded.UnfoldMore,
-                                contentDescription = null,
-                                tint = TealDark,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Text(
-                                if (allExpanded) "সব বন্ধ" else "সব খুলুন",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = TealDark
-                            )
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    if (allExpanded) Icons.Rounded.UnfoldLess else Icons.Rounded.UnfoldMore,
+                                    contentDescription = null,
+                                    tint = TealDark,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    if (allExpanded) "সব বন্ধ" else "সব খুলুন",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = TealDark
+                                )
+                            }
                         }
                     }
                 }
@@ -428,6 +434,7 @@ fun SettingsRulesTab(
                 }
             }
         }
+        }
 
         // গ্রুপ ১: পাশ নম্বর, নির্দেশক ও অনুপস্থিতি (শর্ত ২, ৩, ৭)
         TrackedGroupBox(
@@ -435,7 +442,7 @@ fun SettingsRulesTab(
             title = "পাশ নম্বর ও অনুপস্থিতি",
             badgeText = "${bn(passActiveCount.toString())}/৩ অন",
             icon = Icons.Rounded.VerifiedUser,
-            expanded = GROUP_PASS in expandedGroups,
+            expanded = !chromeDrillDown && GROUP_PASS in expandedGroups,
             contentRootY = contentRootY,
             trackedGroups = trackedGroups,
             onCollapse = { expandedGroups = expandedGroups - GROUP_PASS }
@@ -448,7 +455,15 @@ fun SettingsRulesTab(
             badgeActive = passActiveCount > 0,
             expanded = GROUP_PASS in expandedGroups,
             headerTestTag = "rules_group_pass",
-            onToggle = { toggleGroup(GROUP_PASS) }
+            chromeDisplayMode = when {
+                !chromeDrillDown -> RuleCardDisplayMode.ACCORDION
+                activeRuleGroupKey == null -> RuleCardDisplayMode.CHROME_MENU_ROW
+                activeRuleGroupKey == GROUP_PASS -> RuleCardDisplayMode.CHROME_SUBPAGE_BODY
+                else -> RuleCardDisplayMode.HIDDEN
+            },
+            onToggle = {
+                if (onOpenRuleGroup != null) onOpenRuleGroup(GROUP_PASS) else toggleGroup(GROUP_PASS)
+            }
         ) {
             CompactRuleHeader(numberBn = "২", title = "বিষয়ভিত্তিক ${fmt(rules.regularPassPct)}% পাশ ও ফেইল নির্দেশক", icon = Icons.Rounded.Warning)
             RuleSwitchRow(
@@ -576,7 +591,7 @@ fun SettingsRulesTab(
             title = "মূল বিষয়ভিত্তিক ফলাফল",
             badgeText = coreBadgeText,
             icon = Icons.Rounded.Tune,
-            expanded = GROUP_CORE_SUBJECTS in expandedGroups,
+            expanded = !chromeDrillDown && GROUP_CORE_SUBJECTS in expandedGroups,
             contentRootY = contentRootY,
             trackedGroups = trackedGroups,
             onCollapse = { expandedGroups = expandedGroups - GROUP_CORE_SUBJECTS }
@@ -589,7 +604,15 @@ fun SettingsRulesTab(
             badgeActive = rules.coreSubjectsOnlyEnabled,
             expanded = GROUP_CORE_SUBJECTS in expandedGroups,
             headerTestTag = "rules_group_core_subjects",
-            onToggle = { toggleGroup(GROUP_CORE_SUBJECTS) }
+            chromeDisplayMode = when {
+                !chromeDrillDown -> RuleCardDisplayMode.ACCORDION
+                activeRuleGroupKey == null -> RuleCardDisplayMode.CHROME_MENU_ROW
+                activeRuleGroupKey == GROUP_CORE_SUBJECTS -> RuleCardDisplayMode.CHROME_SUBPAGE_BODY
+                else -> RuleCardDisplayMode.HIDDEN
+            },
+            onToggle = {
+                if (onOpenRuleGroup != null) onOpenRuleGroup(GROUP_CORE_SUBJECTS) else toggleGroup(GROUP_CORE_SUBJECTS)
+            }
         ) {
             CompactRuleHeader(
                 numberBn = "৯",
@@ -866,7 +889,7 @@ fun SettingsRulesTab(
             title = "উত্তীর্ণ ও মেধাক্রম বিন্যাস",
             badgeText = "$meritTierLabel${if (rules.jointMeritEnabled) " · যৌথ" else ""}",
             icon = Icons.Rounded.Leaderboard,
-            expanded = GROUP_MERIT in expandedGroups,
+            expanded = !chromeDrillDown && GROUP_MERIT in expandedGroups,
             contentRootY = contentRootY,
             trackedGroups = trackedGroups,
             onCollapse = { expandedGroups = expandedGroups - GROUP_MERIT }
@@ -879,7 +902,15 @@ fun SettingsRulesTab(
             badgeActive = rules.promotionCheckAvgPass || rules.meritTierAllSubPassFirst || rules.meritTierAvgPassEnabled,
             expanded = GROUP_MERIT in expandedGroups,
             headerTestTag = "rules_group_merit",
-            onToggle = { toggleGroup(GROUP_MERIT) }
+            chromeDisplayMode = when {
+                !chromeDrillDown -> RuleCardDisplayMode.ACCORDION
+                activeRuleGroupKey == null -> RuleCardDisplayMode.CHROME_MENU_ROW
+                activeRuleGroupKey == GROUP_MERIT -> RuleCardDisplayMode.CHROME_SUBPAGE_BODY
+                else -> RuleCardDisplayMode.HIDDEN
+            },
+            onToggle = {
+                if (onOpenRuleGroup != null) onOpenRuleGroup(GROUP_MERIT) else toggleGroup(GROUP_MERIT)
+            }
         ) {
             CompactRuleHeader(numberBn = "৪", title = "পরবর্তী শ্রেণিতে উত্তীর্ণ হওয়ার শর্ত", icon = Icons.Rounded.School)
             RuleCheckboxRow(
@@ -1133,7 +1164,7 @@ fun SettingsRulesTab(
             title = "উপস্থিতি, প্রান্তিক গড় ও দশমিক",
             badgeText = "${rules.markDecimalPrecision.shortLabelBn} · ${bn(listOf(rules.attendanceRuleEnabled, rules.dynamicTermAveraging).count { it }.toString())}/২ অন",
             icon = Icons.Rounded.DateRange,
-            expanded = GROUP_ATTENDANCE_TERM in expandedGroups,
+            expanded = !chromeDrillDown && GROUP_ATTENDANCE_TERM in expandedGroups,
             contentRootY = contentRootY,
             trackedGroups = trackedGroups,
             onCollapse = { expandedGroups = expandedGroups - GROUP_ATTENDANCE_TERM }
@@ -1146,7 +1177,15 @@ fun SettingsRulesTab(
             badgeActive = rules.attendanceRuleEnabled || rules.dynamicTermAveraging || rules.markDecimalPrecision != MarkDecimalPrecision.TWO_DECIMALS,
             expanded = GROUP_ATTENDANCE_TERM in expandedGroups,
             headerTestTag = "rules_group_attendance_terms",
-            onToggle = { toggleGroup(GROUP_ATTENDANCE_TERM) }
+            chromeDisplayMode = when {
+                !chromeDrillDown -> RuleCardDisplayMode.ACCORDION
+                activeRuleGroupKey == null -> RuleCardDisplayMode.CHROME_MENU_ROW
+                activeRuleGroupKey == GROUP_ATTENDANCE_TERM -> RuleCardDisplayMode.CHROME_SUBPAGE_BODY
+                else -> RuleCardDisplayMode.HIDDEN
+            },
+            onToggle = {
+                if (onOpenRuleGroup != null) onOpenRuleGroup(GROUP_ATTENDANCE_TERM) else toggleGroup(GROUP_ATTENDANCE_TERM)
+            }
         ) {
             CompactRuleHeader(numberBn = "১", title = "ন্যূনতম উপস্থিতির শর্ত (${fmt(rules.minAttendancePct)}%)", icon = Icons.Rounded.FactCheck)
             RuleSwitchRow(
@@ -1278,7 +1317,7 @@ fun SettingsRulesTab(
             title = "সরকারি মূল্যায়ন নির্দেশিকা",
             badgeText = "${bn(activeGuidelineCount.toString())}/${bn(OFFICIAL_EVAL_GUIDELINES.size.toString())} সচল",
             icon = Icons.Rounded.Gavel,
-            expanded = GROUP_GUIDELINES in expandedGroups,
+            expanded = !chromeDrillDown && GROUP_GUIDELINES in expandedGroups,
             contentRootY = contentRootY,
             trackedGroups = trackedGroups,
             onCollapse = { expandedGroups = expandedGroups - GROUP_GUIDELINES }
@@ -1292,7 +1331,15 @@ fun SettingsRulesTab(
             badgeWarning = ignoredCount > 0,
             expanded = GROUP_GUIDELINES in expandedGroups,
             headerTestTag = "rules_group_guidelines",
-            onToggle = { toggleGroup(GROUP_GUIDELINES) }
+            chromeDisplayMode = when {
+                !chromeDrillDown -> RuleCardDisplayMode.ACCORDION
+                activeRuleGroupKey == null -> RuleCardDisplayMode.CHROME_MENU_ROW
+                activeRuleGroupKey == GROUP_GUIDELINES -> RuleCardDisplayMode.CHROME_SUBPAGE_BODY
+                else -> RuleCardDisplayMode.HIDDEN
+            },
+            onToggle = {
+                if (onOpenRuleGroup != null) onOpenRuleGroup(GROUP_GUIDELINES) else toggleGroup(GROUP_GUIDELINES)
+            }
         ) {
             OFFICIAL_EVAL_GUIDELINES.forEach { item ->
                 val isExpanded = expandedGuidelineId == item.id
@@ -1451,7 +1498,7 @@ fun SettingsRulesTab(
         }
         }
 
-        if (isAdmin) {
+        if (isAdmin && (!chromeDrillDown || activeRuleGroupKey == null)) {
             OutlinedButton(
                 onClick = { confirmResetDefaults = true },
                 shape = RoundedCornerShape(10.dp),
@@ -1543,6 +1590,13 @@ private fun SummaryChip(text: String, active: Boolean) {
     }
 }
 
+private enum class RuleCardDisplayMode {
+    ACCORDION,
+    CHROME_MENU_ROW,
+    CHROME_SUBPAGE_BODY,
+    HIDDEN
+}
+
 @Composable
 private fun RuleGroupCard(
     title: String,
@@ -1553,9 +1607,57 @@ private fun RuleGroupCard(
     badgeWarning: Boolean = false,
     expanded: Boolean,
     headerTestTag: String,
+    chromeDisplayMode: RuleCardDisplayMode = RuleCardDisplayMode.ACCORDION,
     onToggle: () -> Unit,
     content: @Composable () -> Unit
 ) {
+    when (chromeDisplayMode) {
+        RuleCardDisplayMode.HIDDEN -> return
+        RuleCardDisplayMode.CHROME_MENU_ROW -> {
+            ChromePreferenceGroup {
+                ChromePreferenceRow(
+                    title = title,
+                    subtitle = subtitle,
+                    icon = icon,
+                    iconTint = if (badgeWarning) AmberNotice else SlateMuted,
+                    badgeText = badgeText,
+                    badgeColor = when {
+                        badgeWarning -> AmberNotice
+                        badgeActive -> TealDark
+                        else -> SlateMuted
+                    },
+                    badgeContainerColor = when {
+                        badgeWarning -> AmberBg
+                        badgeActive -> TealSoft
+                        else -> SlateBg
+                    },
+                    testTag = headerTestTag,
+                    onClick = onToggle
+                )
+            }
+            return
+        }
+        RuleCardDisplayMode.CHROME_SUBPAGE_BODY -> {
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(0.75.dp, SlateOutline.copy(alpha = 0.55f)),
+                shape = RoundedCornerShape(18.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    content()
+                }
+            }
+            return
+        }
+        RuleCardDisplayMode.ACCORDION -> Unit
+    }
+
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(
@@ -1829,85 +1931,47 @@ internal fun MarkDecimalPrecisionSelectorBody(
     val cleanZeroDemo1 = fmt(84.80, selectedPrecision)
     val cleanZeroDemo2 = fmt(84.00, selectedPrecision)
 
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(
-            "ধারাবাহিক, সামষ্টিক, মোট, গড় ও শতাংশ কত ঘর পর্যন্ত দেখাবে ও যোগ-বিয়োগে সমন্বয় হবে তা নির্বাচন করুন। মিশ্র ভগ্নাংশ (যেমন: ৪৫ ১/২ বা ৪৭½) স্বয়ংক্রিয়ভাবে দশমিকে (.৫) রূপান্তরিত হবে এবং অপ্রয়োজনীয় শূন্য (.৮০ → .৮, .০০ → পূর্ণসংখ্যা) বাদ যাবে।",
-            fontSize = 10.5.sp,
-            color = SlateMuted,
-            lineHeight = 14.5.sp
-        )
-        MarkDecimalPrecision.entries.forEach { prec ->
-            val selected = selectedPrecision == prec
-            Surface(
-                color = if (selected) TealContainer.copy(alpha = 0.55f) else SlateBg,
-                border = BorderStroke(
-                    if (selected) 1.5.dp else 1.dp,
-                    if (selected) TealPrimary else SlateOutline.copy(alpha = 0.45f)
-                ),
-                shape = RoundedCornerShape(9.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(enabled = enabled) { onSelect(prec) }
-                    .testTag("mark_precision_${prec.id}")
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    RadioButton(
-                        selected = selected,
-                        onClick = { if (enabled) onSelect(prec) },
-                        enabled = enabled
-                    )
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = prec.labelBn,
-                            fontSize = 12.sp,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
-                            color = if (selected) TealDark else SlateText
-                        )
-                        Text(
-                            text = prec.descriptionBn,
-                            fontSize = 10.5.sp,
-                            color = SlateMuted,
-                            lineHeight = 14.sp
-                        )
-                    }
-                }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        ChromePreferenceGroup {
+            MarkDecimalPrecision.entries.forEachIndexed { idx, prec ->
+                if (idx > 0) ChromeRadioDivider()
+                ChromeRadioOptionRow(
+                    title = prec.labelBn,
+                    subtitle = prec.descriptionBn,
+                    selected = selectedPrecision == prec,
+                    enabled = enabled,
+                    testTag = "mark_precision_${prec.id}",
+                    onClick = { onSelect(prec) }
+                )
             }
         }
         Surface(
             color = TealSoft.copy(alpha = 0.65f),
-            border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.25f)),
-            shape = RoundedCornerShape(9.dp),
+            border = BorderStroke(0.75.dp, TealPrimary.copy(alpha = 0.25f)),
+            shape = RoundedCornerShape(14.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(3.dp)
             ) {
                 Text(
-                    "উদাহরণ (চোখে দেখা মিল): ৪৫ ১/২ + ৩৯.১৬",
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
+                    "উদাহরণ: ৪৫ ১/২ + ৩৯.১৬",
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.SemiBold,
                     color = TealDark
                 )
                 Text(
                     "ধারাবাহিক ${fmt(sampleContAdj, selectedPrecision)} + সামষ্টিক ${fmt(sampleWrAdj, selectedPrecision)} = মোট ${fmt(sampleTotAdj, selectedPrecision)} · শূন্য ছাঁটাই: ৮৪.৮০ → $cleanZeroDemo1, ৮৪.০০ → $cleanZeroDemo2",
-                    fontSize = 10.5.sp,
+                    fontSize = 11.sp,
                     color = SlateText,
-                    lineHeight = 14.5.sp
-                )
-                Text(
-                    "মূল নম্বর সংরক্ষিত থাকে — সেটিং বদলালে ফলাফল সাথে সাথে সমন্বয় হয়।",
-                    fontSize = 9.5.sp,
-                    color = SlateMuted
+                    lineHeight = 15.5.sp
                 )
             }
         }
+        ChromeSubpageFooterNote(
+            text = "মিশ্র ভগ্নাংশ স্বয়ংক্রিয়ভাবে দশমিকে (.৫) রূপান্তরিত হবে এবং মূল নম্বর সংরক্ষিত থাকে — সেটিং বদলালে ফলাফল সাথে সাথে সমন্বয় হয়।"
+        )
     }
 }
 

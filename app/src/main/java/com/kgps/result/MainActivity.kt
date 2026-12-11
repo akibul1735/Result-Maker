@@ -1204,7 +1204,7 @@ fun ResultMakerWorkspace(
             containerColor = SlateBg,
             snackbarHost = { ResultMakerSnackbarHost(snackbarHostState) },
             topBar = {
-                if (!isEditing) {
+                if (!isEditing && !isSettings) {
                     ResultMakerTopBar(
                         settings = settings,
                         activeSchool = activeSchool,

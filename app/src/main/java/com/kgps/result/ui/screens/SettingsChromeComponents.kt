@@ -68,7 +68,8 @@ import com.kgps.result.ui.theme.TealSoft
  */
 internal enum class SettingsChromePage(
     val titleBn: String,
-    val groupKey: String? = null
+    val groupKey: String? = null,
+    val ruleGroupKey: String? = null
 ) {
     ROOT("সেটিংস"),
     SCHOOL("বিদ্যালয় ও শিক্ষাবর্ষ", "school"),
@@ -76,10 +77,17 @@ internal enum class SettingsChromePage(
     MEMBERS("সদস্য তালিকা ও অনুমতি", "members"),
     SIGNATURES("শ্রেণি, শিক্ষক ও স্বাক্ষর হাব", "signatures"),
     RULES("ফলাফল ও পাস-ফেল শর্তাবলী"),
+    RULES_PASS("পাশ নম্বর ও অনুপস্থিতি", ruleGroupKey = "pass"),
+    RULES_CORE_SUBJECTS("মূল বিষয়ভিত্তিক ফলাফল", ruleGroupKey = "core_subjects"),
+    RULES_MERIT("উত্তীর্ণ ও মেধাক্রম বিন্যাস", ruleGroupKey = "merit"),
+    RULES_ATTENDANCE_TERM("উপস্থিতি, প্রান্তিক গড় ও দশমিক", ruleGroupKey = "attendance_term"),
+    RULES_GUIDELINES("সরকারি মূল্যায়ন নির্দেশিকা", ruleGroupKey = "guidelines"),
     THEME("অ্যাপের থিম"),
     FONTS_MENU("ফন্ট ব্যবস্থাপনা"),
-    APP_FONT("অ্যাপসের নিজস্ব ফন্ট", "app_font"),
-    PDF_FONT("রিপোর্ট ও PDF ফন্ট", "font"),
+    APP_FONT_BN("অ্যাপের বাংলা ফন্ট"),
+    APP_FONT_EN("অ্যাপের ইংরেজি ফন্ট"),
+    PDF_FONT_BN("PDF বাংলা ফন্ট"),
+    PDF_FONT_EN("PDF ইংরেজি ফন্ট"),
     REPORTS_MENU("রিপোর্ট, প্রিন্ট ও ফর্ম"),
     MARK_PRECISION("নম্বর ও ফলাফলের দশমিক ঘর", "mark_precision"),
     LOGO("প্রাথমিক শিক্ষা অধিদপ্তর লোগো", "logo"),
@@ -91,12 +99,27 @@ internal enum class SettingsChromePage(
     ACCOUNT("অ্যাকাউন্ট ও অ্যাপ তথ্য", "account")
 }
 
+internal fun chromePageForRuleGroup(ruleGroupKey: String): SettingsChromePage = when (ruleGroupKey) {
+    "pass" -> SettingsChromePage.RULES_PASS
+    "core_subjects" -> SettingsChromePage.RULES_CORE_SUBJECTS
+    "merit" -> SettingsChromePage.RULES_MERIT
+    "attendance_term" -> SettingsChromePage.RULES_ATTENDANCE_TERM
+    "guidelines" -> SettingsChromePage.RULES_GUIDELINES
+    else -> SettingsChromePage.RULES
+}
+
 internal fun chromePageStackForFocus(
     tabIndex: Int,
     groupKey: String
 ): List<SettingsChromePage> {
     if (tabIndex == 1) {
-        return listOf(SettingsChromePage.ROOT, SettingsChromePage.RULES)
+        val normalized = groupKey.trim().lowercase().removePrefix("rules_")
+        val sub = chromePageForRuleGroup(normalized)
+        return if (sub == SettingsChromePage.RULES) {
+            listOf(SettingsChromePage.ROOT, SettingsChromePage.RULES)
+        } else {
+            listOf(SettingsChromePage.ROOT, SettingsChromePage.RULES, sub)
+        }
     }
     return when (groupKey.trim().lowercase()) {
         "school" -> listOf(SettingsChromePage.ROOT, SettingsChromePage.SCHOOL)
@@ -106,8 +129,10 @@ internal fun chromePageStackForFocus(
         "rules" -> listOf(SettingsChromePage.ROOT, SettingsChromePage.RULES)
         "theme" -> listOf(SettingsChromePage.ROOT, SettingsChromePage.THEME)
         "fonts", "fonts_menu" -> listOf(SettingsChromePage.ROOT, SettingsChromePage.FONTS_MENU)
-        "app_font" -> listOf(SettingsChromePage.ROOT, SettingsChromePage.FONTS_MENU, SettingsChromePage.APP_FONT)
-        "font", "pdf_font" -> listOf(SettingsChromePage.ROOT, SettingsChromePage.FONTS_MENU, SettingsChromePage.PDF_FONT)
+        "app_font", "app_font_bn" -> listOf(SettingsChromePage.ROOT, SettingsChromePage.FONTS_MENU, SettingsChromePage.APP_FONT_BN)
+        "app_font_en" -> listOf(SettingsChromePage.ROOT, SettingsChromePage.FONTS_MENU, SettingsChromePage.APP_FONT_EN)
+        "font", "pdf_font", "pdf_font_bn" -> listOf(SettingsChromePage.ROOT, SettingsChromePage.FONTS_MENU, SettingsChromePage.PDF_FONT_BN)
+        "pdf_font_en" -> listOf(SettingsChromePage.ROOT, SettingsChromePage.FONTS_MENU, SettingsChromePage.PDF_FONT_EN)
         "reports", "reports_menu" -> listOf(SettingsChromePage.ROOT, SettingsChromePage.REPORTS_MENU)
         "mark_precision" -> listOf(SettingsChromePage.ROOT, SettingsChromePage.REPORTS_MENU, SettingsChromePage.MARK_PRECISION)
         "logo" -> listOf(SettingsChromePage.ROOT, SettingsChromePage.REPORTS_MENU, SettingsChromePage.LOGO)
@@ -260,21 +285,17 @@ internal fun ChromeSettingsTopBar(
                             }
                         }
                     } else {
-                        if (canNavigateBack) {
-                            IconButton(
-                                onClick = onNavigateUp,
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .testTag("settings_chrome_back_btn")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                    contentDescription = "আগের সেটিংসে ফিরুন",
-                                    tint = SlateText
-                                )
-                            }
-                        } else {
-                            Spacer(Modifier.width(12.dp))
+                        IconButton(
+                            onClick = onNavigateUp,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag(if (canNavigateBack) "settings_chrome_back_btn" else "settings_back_btn")
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = if (canNavigateBack) "আগের সেটিংসে ফিরুন" else "ফিরে যান",
+                                tint = SlateText
+                            )
                         }
 
                         Column(
@@ -535,8 +556,88 @@ internal fun ChromePreferenceRow(
     }
 }
 
+@Composable
+internal fun ChromeRadioDivider() {
+    HorizontalDivider(
+        modifier = Modifier.padding(start = 52.dp, end = 14.dp),
+        thickness = 0.6.dp,
+        color = SlateOutline.copy(alpha = 0.45f)
+    )
+}
+
 /**
- * Android Chrome–style single-choice radio row (used for Theme & similar option sub-screens).
+ * Compact pill search field shown automatically inside Chrome single-choice picker
+ * pages that contain many options (e.g., 6+ fonts).
+ */
+@Composable
+internal fun ChromeInlineFilterBar(
+    query: String,
+    placeholder: String,
+    testTag: String,
+    onQueryChange: (String) -> Unit
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(24.dp),
+        border = BorderStroke(0.9.dp, SlateOutline.copy(alpha = 0.65f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 46.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Search,
+                contentDescription = null,
+                tint = SlateMuted,
+                modifier = Modifier.size(19.dp)
+            )
+            Box(modifier = Modifier.weight(1f)) {
+                if (query.isEmpty()) {
+                    Text(
+                        text = placeholder,
+                        color = SlateMuted,
+                        fontSize = 13.5.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                BasicTextField(
+                    value = query,
+                    onValueChange = onQueryChange,
+                    singleLine = true,
+                    textStyle = TextStyle(
+                        color = SlateText,
+                        fontSize = 14.sp
+                    ),
+                    cursorBrush = SolidColor(TealPrimary),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag(testTag)
+                )
+            }
+            if (query.isNotEmpty()) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = "মুছুন",
+                    tint = SlateMuted,
+                    modifier = Modifier
+                        .size(19.dp)
+                        .clickable { onQueryChange("") }
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Android Chrome–style single-choice radio row used for Theme, Decimal Precision,
+ * Logo, and searchable Font picker sub-screens.
  */
 @Composable
 internal fun ChromeRadioOptionRow(
@@ -545,6 +646,8 @@ internal fun ChromeRadioOptionRow(
     selected: Boolean,
     enabled: Boolean = true,
     testTag: String,
+    leadingContent: (@Composable () -> Unit)? = null,
+    extraContent: (@Composable ColumnScope.() -> Unit)? = null,
     onClick: () -> Unit
 ) {
     Row(
@@ -552,7 +655,7 @@ internal fun ChromeRadioOptionRow(
             .fillMaxWidth()
             .heightIn(min = 58.dp)
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 10.dp)
+            .padding(horizontal = 12.dp, vertical = 11.dp)
             .testTag(testTag),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -565,6 +668,10 @@ internal fun ChromeRadioOptionRow(
                 unselectedColor = SlateMuted
             )
         )
+        if (leadingContent != null) {
+            Spacer(Modifier.width(10.dp))
+            leadingContent()
+        }
         Spacer(Modifier.width(12.dp))
         Column(
             modifier = Modifier.weight(1f),
@@ -572,17 +679,24 @@ internal fun ChromeRadioOptionRow(
         ) {
             Text(
                 text = title,
-                fontSize = 15.sp,
+                fontSize = 14.5.sp,
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                color = if (enabled) SlateText else SlateMuted
+                color = when {
+                    !enabled -> SlateMuted
+                    selected -> TealDark
+                    else -> SlateText
+                }
             )
             if (!subtitle.isNullOrBlank()) {
                 Text(
                     text = subtitle,
-                    fontSize = 12.5.sp,
+                    fontSize = 12.sp,
                     color = SlateMuted,
                     lineHeight = 16.5.sp
                 )
+            }
+            if (extraContent != null) {
+                extraContent()
             }
         }
     }

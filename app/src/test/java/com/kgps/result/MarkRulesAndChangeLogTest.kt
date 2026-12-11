@@ -448,10 +448,26 @@ class MarkRulesAndChangeLogTest {
         assertEquals(
             listOf(
                 com.kgps.result.ui.screens.SettingsChromePage.ROOT,
+                com.kgps.result.ui.screens.SettingsChromePage.RULES,
+                com.kgps.result.ui.screens.SettingsChromePage.RULES_PASS
+            ),
+            com.kgps.result.ui.screens.chromePageStackForFocus(tabIndex = 1, groupKey = "pass")
+        )
+        assertEquals(
+            listOf(
+                com.kgps.result.ui.screens.SettingsChromePage.ROOT,
                 com.kgps.result.ui.screens.SettingsChromePage.FONTS_MENU,
-                com.kgps.result.ui.screens.SettingsChromePage.PDF_FONT
+                com.kgps.result.ui.screens.SettingsChromePage.PDF_FONT_BN
             ),
             com.kgps.result.ui.screens.chromePageStackForFocus(tabIndex = 0, groupKey = "font")
+        )
+        assertEquals(
+            listOf(
+                com.kgps.result.ui.screens.SettingsChromePage.ROOT,
+                com.kgps.result.ui.screens.SettingsChromePage.FONTS_MENU,
+                com.kgps.result.ui.screens.SettingsChromePage.APP_FONT_EN
+            ),
+            com.kgps.result.ui.screens.chromePageStackForFocus(tabIndex = 0, groupKey = "app_font_en")
         )
         assertEquals(
             listOf(

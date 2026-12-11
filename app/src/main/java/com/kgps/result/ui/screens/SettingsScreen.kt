@@ -177,8 +177,6 @@ import com.kgps.result.ui.components.PhotoArchiveDialog
 import com.kgps.result.ui.components.TeacherPermissionsEditorDialog
 import com.kgps.result.ui.components.TrackedGroupBox
 import com.kgps.result.ui.components.TrackedGroupInfo
-import com.kgps.result.ui.components.TreeBranchItem
-import com.kgps.result.ui.components.TreeGroupCard
 import com.kgps.result.ui.components.TwoTierArchiveYearConfirmDialog
 import com.kgps.result.ui.theme.AmberBg
 import com.kgps.result.ui.theme.AmberBorder
@@ -206,6 +204,15 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+
+@Suppress("UNUSED_PARAMETER")
+@Composable
+private fun TreeBranchItem(
+    isLast: Boolean = false,
+    content: @Composable () -> Unit
+) {
+    content()
+}
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
@@ -699,6 +706,51 @@ fun SettingsScreen(
             testTag = "settings_search_rules"
         ),
         ChromeSettingsSearchItem(
+            pageStack = listOf(SettingsChromePage.ROOT, SettingsChromePage.RULES, SettingsChromePage.RULES_PASS),
+            titleBn = "পাশ নম্বর ও অনুপস্থিতি",
+            subtitleBn = "বিষয়ভিত্তিক ${com.kgps.result.fmt(s.resultRules.regularPassPct)}% পাশ ও অনুপস্থিত নির্দেশক",
+            sectionLabelBn = "ফলাফল ও পাস-ফেল শর্তাবলী",
+            keywords = "pass percentage fail indicator absent special needs পাশ নম্বর ফেল অনুপস্থিত",
+            icon = Icons.Rounded.Gavel,
+            testTag = "settings_search_rules_pass"
+        ),
+        ChromeSettingsSearchItem(
+            pageStack = listOf(SettingsChromePage.ROOT, SettingsChromePage.RULES, SettingsChromePage.RULES_CORE_SUBJECTS),
+            titleBn = "মূল বিষয়ভিত্তিক ফলাফল",
+            subtitleBn = if (s.resultRules.coreSubjectsOnlyEnabled) "শুধু মূল বিষয় চালু" else "সব বিষয় বিবেচ্য",
+            sectionLabelBn = "ফলাফল ও পাস-ফেল শর্তাবলী",
+            keywords = "core subjects custom evaluation marks মূল বিষয় কাস্টম নম্বর",
+            icon = Icons.Rounded.Tune,
+            testTag = "settings_search_rules_core"
+        ),
+        ChromeSettingsSearchItem(
+            pageStack = listOf(SettingsChromePage.ROOT, SettingsChromePage.RULES, SettingsChromePage.RULES_MERIT),
+            titleBn = "উত্তীর্ণ ও মেধাক্রম বিন্যাস",
+            subtitleBn = "উত্তীর্ণ শর্ত, অনুত্তীর্ণ ক্রম ও যৌথ মেধাক্রম",
+            sectionLabelBn = "ফলাফল ও পাস-ফেল শর্তাবলী",
+            keywords = "merit promotion rank joint tie breaker উত্তীর্ণ মেধাক্রম যৌথ রোল",
+            icon = Icons.Rounded.Gavel,
+            testTag = "settings_search_rules_merit"
+        ),
+        ChromeSettingsSearchItem(
+            pageStack = listOf(SettingsChromePage.ROOT, SettingsChromePage.RULES, SettingsChromePage.RULES_ATTENDANCE_TERM),
+            titleBn = "উপস্থিতি, প্রান্তিক গড় ও দশমিক",
+            subtitleBn = "দশমিক: ${s.resultRules.markDecimalPrecision.shortLabelBn} · উপস্থিতি ${if (s.resultRules.attendanceRuleEnabled) "অন" else "অফ"}",
+            sectionLabelBn = "ফলাফল ও পাস-ফেল শর্তাবলী",
+            keywords = "attendance term average decimal উপস্থিতি প্রান্তিক গড় দশমিক",
+            icon = Icons.Rounded.CalendarMonth,
+            testTag = "settings_search_rules_attendance"
+        ),
+        ChromeSettingsSearchItem(
+            pageStack = listOf(SettingsChromePage.ROOT, SettingsChromePage.RULES, SettingsChromePage.RULES_GUIDELINES),
+            titleBn = "সরকারি মূল্যায়ন নির্দেশিকা",
+            subtitleBn = "মূল্যায়ন ধারা ও শর্ত প্রয়োগ নিয়ন্ত্রণ",
+            sectionLabelBn = "ফলাফল ও পাস-ফেল শর্তাবলী",
+            keywords = "govt guideline policy instruction সরকারি নির্দেশিকা নীতিমালা",
+            icon = Icons.Rounded.Gavel,
+            testTag = "settings_search_rules_guidelines"
+        ),
+        ChromeSettingsSearchItem(
             pageStack = listOf(SettingsChromePage.ROOT, SettingsChromePage.THEME),
             titleBn = "অ্যাপের থিম",
             subtitleBn = "${appThemeMode.labelBn} · ${appThemeMode.descriptionBn}",
@@ -708,22 +760,40 @@ fun SettingsScreen(
             testTag = "settings_search_theme"
         ),
         ChromeSettingsSearchItem(
-            pageStack = listOf(SettingsChromePage.ROOT, SettingsChromePage.FONTS_MENU, SettingsChromePage.APP_FONT),
-            titleBn = "অ্যাপসের নিজস্ব ফন্ট",
-            subtitleBn = activeAppFontLabel,
+            pageStack = listOf(SettingsChromePage.ROOT, SettingsChromePage.FONTS_MENU, SettingsChromePage.APP_FONT_BN),
+            titleBn = "অ্যাপের বাংলা ফন্ট",
+            subtitleBn = activeAppBnFontLabel,
             sectionLabelBn = "ফন্ট ব্যবস্থাপনা",
-            keywords = "app font ui bangla english text ফন্ট বাংলা ইংরেজি লেখা মেনু",
+            keywords = "app font ui bangla text ফন্ট বাংলা লেখা মেনু",
             icon = Icons.Rounded.TextFields,
-            testTag = "settings_search_app_font"
+            testTag = "settings_search_app_font_bn"
         ),
         ChromeSettingsSearchItem(
-            pageStack = listOf(SettingsChromePage.ROOT, SettingsChromePage.FONTS_MENU, SettingsChromePage.PDF_FONT),
-            titleBn = "রিপোর্ট ও PDF ফন্ট",
-            subtitleBn = activeFontLabel,
+            pageStack = listOf(SettingsChromePage.ROOT, SettingsChromePage.FONTS_MENU, SettingsChromePage.APP_FONT_EN),
+            titleBn = "অ্যাপের ইংরেজি ফন্ট",
+            subtitleBn = activeAppEnFontLabel,
             sectionLabelBn = "ফন্ট ব্যবস্থাপনা",
-            keywords = "pdf report font print progress card blank sheet পিডিএফ ফন্ট রিপোর্ট প্রিন্ট",
+            keywords = "app font ui english text number ফন্ট ইংরেজি সংখ্যা",
+            icon = Icons.Rounded.TextFields,
+            testTag = "settings_search_app_font_en"
+        ),
+        ChromeSettingsSearchItem(
+            pageStack = listOf(SettingsChromePage.ROOT, SettingsChromePage.FONTS_MENU, SettingsChromePage.PDF_FONT_BN),
+            titleBn = "PDF বাংলা ফন্ট",
+            subtitleBn = activePdfBnFontLabel,
+            sectionLabelBn = "ফন্ট ব্যবস্থাপনা",
+            keywords = "pdf report font print bangla progress card blank sheet পিডিএফ বাংলা ফন্ট রিপোর্ট প্রিন্ট",
             icon = Icons.Rounded.FontDownload,
-            testTag = "settings_search_pdf_font"
+            testTag = "settings_search_pdf_font_bn"
+        ),
+        ChromeSettingsSearchItem(
+            pageStack = listOf(SettingsChromePage.ROOT, SettingsChromePage.FONTS_MENU, SettingsChromePage.PDF_FONT_EN),
+            titleBn = "PDF ইংরেজি ফন্ট",
+            subtitleBn = activePdfEnFontLabel,
+            sectionLabelBn = "ফন্ট ব্যবস্থাপনা",
+            keywords = "pdf report font print english progress card blank sheet পিডিএফ ইংরেজি ফন্ট রিপোর্ট প্রিন্ট",
+            icon = Icons.Rounded.FontDownload,
+            testTag = "settings_search_pdf_font_en"
         ),
         ChromeSettingsSearchItem(
             pageStack = listOf(SettingsChromePage.ROOT, SettingsChromePage.REPORTS_MENU, SettingsChromePage.MARK_PRECISION),
@@ -852,7 +922,7 @@ fun SettingsScreen(
             canNavigateBack = pageStack.size > 1,
             searchOpen = searchOpen && activePage == SettingsChromePage.ROOT,
             searchQuery = settingsSearchQuery,
-            onNavigateUp = popChromePage,
+            onNavigateUp = { if (pageStack.size > 1) popChromePage() else onBack() },
             onToggleSearch = { open -> searchOpen = open },
             onSearchQueryChange = { settingsSearchQuery = it }
         )
@@ -1111,31 +1181,219 @@ fun SettingsScreen(
                     }
                 }
             } else if (activePage == SettingsChromePage.FONTS_MENU) {
+                val previewAppBn = remember(appFontId) { appComposeFontFamily(appFontId) }
+                val previewAppEn = remember(appEnglishFontId) { appComposeFontFamily(appEnglishFontId) }
+                val previewPdfBn = remember(s.pdfFont) {
+                    FontFamily(androidx.compose.ui.text.font.Typeface(PdfGen.resolveTypeface(ctx, s.pdfFont, false)))
+                }
+                val previewPdfEn = remember(s.pdfEnglishFont) {
+                    FontFamily(androidx.compose.ui.text.font.Typeface(PdfGen.resolveTypeface(ctx, s.pdfEnglishFont, false)))
+                }
+
+                ChromeSectionTitle("অ্যাপসের নিজস্ব ফন্ট")
                 ChromePreferenceGroup {
                     ChromePreferenceRow(
-                        title = "অ্যাপসের নিজস্ব ফন্ট",
-                        subtitle = activeAppFontLabel,
+                        title = "বাংলা ফন্ট",
+                        subtitle = activeAppBnFontLabel,
                         icon = Icons.Rounded.TextFields,
-                        testTag = "settings_row_app_font",
-                        onClick = { pushChromePage(SettingsChromePage.APP_FONT) }
+                        testTag = "settings_row_app_font_bn",
+                        onClick = { pushChromePage(SettingsChromePage.APP_FONT_BN) }
                     )
                     ChromeRowDivider()
                     ChromePreferenceRow(
-                        title = "রিপোর্ট ও PDF ফন্ট",
-                        subtitle = activeFontLabel,
-                        icon = Icons.Rounded.FontDownload,
-                        testTag = "settings_row_pdf_font",
-                        onClick = { pushChromePage(SettingsChromePage.PDF_FONT) }
+                        title = "ইংরেজি ফন্ট",
+                        subtitle = activeAppEnFontLabel,
+                        icon = Icons.Rounded.TextFields,
+                        testTag = "settings_row_app_font_en",
+                        onClick = { pushChromePage(SettingsChromePage.APP_FONT_EN) }
                     )
                 }
+                Surface(
+                    color = TealSoft.copy(alpha = 0.6f),
+                    border = BorderStroke(0.75.dp, TealPrimary.copy(alpha = 0.22f)),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text("অ্যাপ প্রিভিউ", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = TealDark)
+                        Text(
+                            text = buildMixedScriptAnnotatedString(
+                                "শ্রেণি: Class 3 · রোল 01 — মিতু (GPA A+ 2026)",
+                                bnFamily = previewAppBn,
+                                enFamily = previewAppEn
+                            ),
+                            fontSize = 13.5.sp,
+                            color = SlateText
+                        )
+                    }
+                }
+
+                ChromeSectionTitle("রিপোর্ট ও PDF ফন্ট")
+                ChromePreferenceGroup {
+                    ChromePreferenceRow(
+                        title = "বাংলা ফন্ট (PDF)",
+                        subtitle = activePdfBnFontLabel,
+                        icon = Icons.Rounded.FontDownload,
+                        testTag = "settings_row_pdf_font_bn",
+                        onClick = { pushChromePage(SettingsChromePage.PDF_FONT_BN) }
+                    )
+                    ChromeRowDivider()
+                    ChromePreferenceRow(
+                        title = "ইংরেজি ফন্ট (PDF)",
+                        subtitle = activePdfEnFontLabel,
+                        icon = Icons.Rounded.FontDownload,
+                        testTag = "settings_row_pdf_font_en",
+                        onClick = { pushChromePage(SettingsChromePage.PDF_FONT_EN) }
+                    )
+                }
+                Surface(
+                    color = TealSoft.copy(alpha = 0.6f),
+                    border = BorderStroke(0.75.dp, TealPrimary.copy(alpha = 0.22f)),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text("PDF প্রিভিউ", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = TealDark)
+                        Text(
+                            text = buildMixedScriptAnnotatedString(
+                                "ফাঁকা শিট / Progress Report · Roll 05 · REF:C3-BAN · Grade A+",
+                                bnFamily = previewPdfBn,
+                                enFamily = previewPdfEn
+                            ),
+                            fontSize = 13.5.sp,
+                            color = SlateText
+                        )
+                    }
+                }
+            } else if (
+                activePage == SettingsChromePage.APP_FONT_BN ||
+                activePage == SettingsChromePage.APP_FONT_EN ||
+                activePage == SettingsChromePage.PDF_FONT_BN ||
+                activePage == SettingsChromePage.PDF_FONT_EN
+            ) {
+                var fontFilterQuery by remember(activePage) { mutableStateOf("") }
+                val isAppFontPage = activePage == SettingsChromePage.APP_FONT_BN || activePage == SettingsChromePage.APP_FONT_EN
+                val isEnglishFontPage = activePage == SettingsChromePage.APP_FONT_EN || activePage == SettingsChromePage.PDF_FONT_EN
+                val fontOptions = when (activePage) {
+                    SettingsChromePage.APP_FONT_BN -> BENGALI_APP_FONT_LIST
+                    SettingsChromePage.APP_FONT_EN -> ENGLISH_APP_FONT_LIST
+                    SettingsChromePage.PDF_FONT_BN -> BENGALI_PDF_FONT_LIST
+                    else -> ENGLISH_PDF_FONT_LIST
+                }
+                val selectedFontId = when (activePage) {
+                    SettingsChromePage.APP_FONT_BN -> appFontId
+                    SettingsChromePage.APP_FONT_EN -> appEnglishFontId
+                    SettingsChromePage.PDF_FONT_BN -> s.pdfFont
+                    else -> s.pdfEnglishFont
+                }
+                val activeFontShortLabel = when (activePage) {
+                    SettingsChromePage.APP_FONT_BN -> activeAppBnFontLabel
+                    SettingsChromePage.APP_FONT_EN -> activeAppEnFontLabel
+                    SettingsChromePage.PDF_FONT_BN -> activePdfBnFontLabel
+                    else -> activePdfEnFontLabel
+                }
+                val sampleLine = when {
+                    isAppFontPage && isEnglishFontPage -> "Result Maker Dashboard · Class 1–5 · Roll 01 (2026)"
+                    isAppFontPage -> "ড্যাশবোর্ড, শ্রেণি ও শিক্ষার্থী তালিকা — ২০২৬"
+                    isEnglishFontPage -> "Progress Report Card & Blank Sheet · Class V (2026)"
+                    else -> "শিখন অগ্রগতি প্রতিবেদন ও নম্বরপত্র — ২০২৬"
+                }
+
+                if (fontOptions.size >= 6) {
+                    ChromeInlineFilterBar(
+                        query = fontFilterQuery,
+                        placeholder = "ফন্টের নাম খুঁজুন (${bn(fontOptions.size.toString())}টি অপশন)...",
+                        testTag = "settings_font_filter_input",
+                        onQueryChange = { fontFilterQuery = it }
+                    )
+                }
+
+                ChromeSectionTitle("বর্তমান নির্বাচিত: $activeFontShortLabel")
+
+                val filteredFonts = remember(fontOptions, fontFilterQuery) {
+                    val q = fontFilterQuery.trim().lowercase()
+                    if (q.isEmpty()) fontOptions
+                    else fontOptions.filter {
+                        it.labelBn.lowercase().contains(q) ||
+                            it.descriptionBn.lowercase().contains(q) ||
+                            it.id.lowercase().contains(q)
+                    }
+                }
+
+                if (filteredFonts.isEmpty()) {
+                    ChromePreferenceGroup {
+                        Text(
+                            text = "“$fontFilterQuery” নামে কোনো ফন্ট পাওয়া যায়নি",
+                            fontSize = 13.5.sp,
+                            color = SlateMuted,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 22.dp)
+                        )
+                    }
+                } else {
+                    ChromePreferenceGroup {
+                        filteredFonts.forEachIndexed { idx, font ->
+                            if (idx > 0) ChromeRadioDivider()
+                            val sampleFamily = remember(font.id, isAppFontPage) {
+                                if (isAppFontPage) {
+                                    appComposeFontFamily(font.id)
+                                } else {
+                                    FontFamily(androidx.compose.ui.text.font.Typeface(PdfGen.resolveTypeface(ctx, font.id, false)))
+                                }
+                            }
+                            ChromeRadioOptionRow(
+                                title = font.labelBn,
+                                subtitle = font.descriptionBn,
+                                selected = selectedFontId == font.id,
+                                testTag = if (isAppFontPage) "settings_app_font_${font.id}" else "settings_font_${font.id}",
+                                extraContent = {
+                                    Text(
+                                        text = sampleLine,
+                                        fontSize = 13.sp,
+                                        fontFamily = sampleFamily,
+                                        color = SlateText,
+                                        modifier = Modifier.padding(top = 4.dp)
+                                    )
+                                },
+                                onClick = {
+                                    when (activePage) {
+                                        SettingsChromePage.APP_FONT_BN -> onSelectAppFont(font.id)
+                                        SettingsChromePage.APP_FONT_EN -> onSelectAppEnglishFont(font.id)
+                                        SettingsChromePage.PDF_FONT_BN -> {
+                                            val next = s.copy(pdfFont = font.id)
+                                            s = next
+                                            onUpdateSettings(next)
+                                        }
+                                        else -> {
+                                            val next = s.copy(pdfEnglishFont = font.id)
+                                            s = next
+                                            onUpdateSettings(next)
+                                        }
+                                    }
+                                }
+                            )
+                        }
+                    }
+                }
                 ChromeSubpageFooterNote(
-                    text = "অ্যাপের মেনু ও প্রগতি প্রতিবেদন/ফাঁকা শিটের জন্য বাংলা এবং ইংরেজি ফন্ট আলাদাভাবে নির্বাচন করা যায়।"
+                    text = if (isAppFontPage) {
+                        "যেকোনো ফন্টে ট্যাপ করলেই অ্যাপ জুড়ে সাথে সাথে প্রয়োগ হবে।"
+                    } else if (isAdmin) {
+                        "নির্বাচিত ফন্টটি প্রগতি প্রতিবেদন ও ফাঁকা শিটের PDF মুদ্রণে প্রয়োগ হবে।"
+                    } else {
+                        "এই PDF ফন্ট পরিবর্তনটি শুধুমাত্র আপনার নিজের ডিভাইসে প্রযোজ্য হবে।"
+                    }
                 )
             } else if (activePage == SettingsChromePage.REPORTS_MENU) {
                 ChromePreferenceGroup {
                     ChromePreferenceRow(
                         title = "নম্বর ও ফলাফলের দশমিক ঘর",
-                        subtitle = "সক্রিয়: ${s.resultRules.markDecimalPrecision.labelBn}",
+                        subtitle = s.resultRules.markDecimalPrecision.labelBn,
                         icon = Icons.Rounded.Tune,
                         testTag = "settings_row_mark_precision",
                         onClick = { pushChromePage(SettingsChromePage.MARK_PRECISION) }
@@ -1143,7 +1401,7 @@ fun SettingsScreen(
                     ChromeRowDivider()
                     ChromePreferenceRow(
                         title = "প্রাথমিক শিক্ষা অধিদপ্তর লোগো",
-                        subtitle = "সক্রিয়: $activeLogoLabel",
+                        subtitle = activeLogoLabel,
                         icon = Icons.Rounded.Image,
                         testTag = "settings_row_logo",
                         onClick = { pushChromePage(SettingsChromePage.LOGO) }
@@ -1160,6 +1418,49 @@ fun SettingsScreen(
                 ChromeSubpageFooterNote(
                     text = "নম্বর হিসাবের দশমিক ঘর, রিপোর্ট কভারের লোগো এবং শিক্ষার্থীর অতিরিক্ত তথ্য ফিল্ড এখান থেকে নিয়ন্ত্রণ করুন।"
                 )
+            } else if (activePage == SettingsChromePage.MARK_PRECISION) {
+                MarkDecimalPrecisionSelectorBody(
+                    selectedPrecision = s.resultRules.markDecimalPrecision,
+                    enabled = isAdmin,
+                    onSelect = { prec ->
+                        val nextRules = s.resultRules.copy(markDecimalPrecision = prec)
+                        s = s.copy(resultRules = nextRules)
+                        onUpdateResultRules(nextRules)
+                        onShowMessage("নম্বর হিসাবের দশমিক ঘর '${prec.labelBn}' নির্ধারিত হয়েছে")
+                    }
+                )
+            } else if (activePage == SettingsChromePage.LOGO) {
+                ChromePreferenceGroup {
+                    DPE_LOGO_LIST.forEachIndexed { idx, logo ->
+                        if (idx > 0) ChromeRadioDivider()
+                        val thumbBmp = remember(logo.id) { PdfGen.resolveLogoBitmap(ctx, logo.id) }
+                        ChromeRadioOptionRow(
+                            title = logo.labelBn,
+                            subtitle = logo.descriptionBn,
+                            selected = s.dpeLogo == logo.id,
+                            enabled = isAdmin,
+                            testTag = "settings_logo_${logo.id}",
+                            leadingContent = if (thumbBmp != null) {
+                                {
+                                    Image(
+                                        bitmap = thumbBmp.asImageBitmap(),
+                                        contentDescription = logo.labelBn,
+                                        contentScale = ContentScale.Fit,
+                                        modifier = Modifier.size(34.dp)
+                                    )
+                                }
+                            } else null,
+                            onClick = {
+                                val next = s.copy(dpeLogo = logo.id)
+                                s = next
+                                onUpdateSettings(next)
+                            }
+                        )
+                    }
+                }
+                ChromeSubpageFooterNote(
+                    text = "নির্বাচিত লোগোটি প্রগতি প্রতিবেদন ও অফিসিয়াল রিপোর্ট কভারে প্রদর্শিত হবে।"
+                )
             } else if (activePage == SettingsChromePage.THEME) {
                 val themeOptions = listOf(
                     com.kgps.result.ui.theme.AppThemeMode.SYSTEM to "settings_theme_mode_system",
@@ -1168,7 +1469,7 @@ fun SettingsScreen(
                 )
                 ChromePreferenceGroup {
                     themeOptions.forEachIndexed { idx, (modeOption, modeTag) ->
-                        if (idx > 0) ChromeRowDivider()
+                        if (idx > 0) ChromeRadioDivider()
                         ChromeRadioOptionRow(
                             title = modeOption.labelBn,
                             subtitle = modeOption.descriptionBn,
@@ -1181,7 +1482,7 @@ fun SettingsScreen(
                 ChromeSubpageFooterNote(
                     text = "সিলেক্ট করার সাথে সাথেই পুরো অ্যাপের থিম পরিবর্তিত হবে।"
                 )
-            } else if (activePage == SettingsChromePage.RULES) {
+            } else if (activePage == SettingsChromePage.RULES || activePage.ruleGroupKey != null) {
                 SettingsRulesTab(
                     rules = settings.resultRules,
                     isAdmin = isAdmin,
@@ -1191,7 +1492,11 @@ fun SettingsScreen(
                     },
                     onShowMessage = onShowMessage,
                     contentRootY = { contentRootY },
-                    trackedGroups = trackedGroups
+                    trackedGroups = trackedGroups,
+                    activeRuleGroupKey = activePage.ruleGroupKey,
+                    onOpenRuleGroup = { groupKey ->
+                        pushChromePage(chromePageForRuleGroup(groupKey))
+                    }
                 )
             } else {
 
