@@ -78,7 +78,8 @@ data class CsvPromptConfig(
     val useTwoRowGroupedHeader: Boolean = true,
     val multiTermSelection: Set<Int> = emptySet(),
     val conciseMarks: Boolean = false,
-    val includeRosterInPrompt: Boolean = false
+    val includeRosterInPrompt: Boolean = false,
+    val importScope: ClassSheetImportScope = ClassSheetImportScope.AUTO
 )
 
 fun effectiveTermsForConfig(config: CsvPromptConfig): List<Int> = when (config.module) {
@@ -698,6 +699,7 @@ object CsvImportAssistant {
                     allTermsSelection = detectedTerms,
                     useTwoRowGroupedHeader = true,
                     includeRosterInPrompt = true,
+                    importScope = meta.importScope,
                     extraInstruction = notes.joinToString(" | ")
                 )
             }
@@ -841,6 +843,7 @@ object CsvImportAssistant {
                     conciseMarks = concise,
                     digitMode = digitMode,
                     includeRosterInPrompt = true,
+                    importScope = meta.importScope,
                     extraInstruction = notes.joinToString(" | ")
                 )
             }
@@ -1119,7 +1122,7 @@ object CsvImportAssistant {
                                 val num = parseMarkNumberOrNull(raw)
                                 if (num == null) {
                                     hasWarning = true
-                                    messages.add("$markLabel [${col.targetKey}] এর মান \"$raw\" সংখ্যা নয় (বাদ যাবে)")
+                                    messages.add("$markLabel [${col.targetKey}] এর অপরিচিত মান \"$raw\" — রিভিউ করুন")
                                 } else {
                                     parsedMarksCount++
                                     if (num < 0) {

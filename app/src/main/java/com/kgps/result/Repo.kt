@@ -1040,7 +1040,7 @@ object Repo {
         return rows.filter { r -> r.any { it.isNotBlank() } }
     }
 
-    private val BLANK_PLACEHOLDER_SYMBOL_REGEX = Regex("^[-–—_.~•\\s]+$")
+    private val BLANK_PLACEHOLDER_SYMBOL_REGEX = Regex("^[-–—_.,،;:/×•~\\s]+$")
 
     fun isBlankOrDashPlaceholder(raw: String): Boolean {
         val v = raw.trim().lowercase()

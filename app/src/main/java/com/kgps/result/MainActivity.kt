@@ -833,6 +833,8 @@ fun ResultMakerWorkspace(
     val editingStudent by vm.editingStudent.collectAsStateWithLifecycle()
     val studioStudentId by vm.studioStudentId.collectAsStateWithLifecycle()
     val csvImportState by vm.csvImportState.collectAsStateWithLifecycle()
+    val csvBridgeSession by vm.csvBridgeSession.collectAsStateWithLifecycle()
+    val changeLogs by vm.changeLogs.collectAsStateWithLifecycle()
     val basicStudentImportState by vm.basicStudentImportState.collectAsStateWithLifecycle()
     val birthCertScanState by vm.birthCertScanState.collectAsStateWithLifecycle()
     val batchEditOpen by vm.batchEditOpen.collectAsStateWithLifecycle()
@@ -1489,7 +1491,10 @@ fun ResultMakerWorkspace(
                                     onOpenStudent = { vm.openEditor(it, NavSection.DASHBOARD) },
                                     onPreviewStudent = { vm.openStudio(it.id) },
                                     onOpenSheetInClass = vm::openSheetForClass,
-                                    onOpenOfficeHub = { vm.navigate(NavSection.OFFICE_HUB) }
+                                    onOpenOfficeHub = { vm.navigate(NavSection.OFFICE_HUB) },
+                                    changeLogs = changeLogs,
+                                    onRestoreChangeLog = vm::restoreChangeLogEntry,
+                                    onEditChangeLogValue = vm::editChangeLogEntryValue
                                 )
 
                                 NavSection.ROSTER -> RosterScreen(
@@ -1763,9 +1768,25 @@ fun ResultMakerWorkspace(
                 settings = settings,
                 defaultCls = cls,
                 initialText = csvImportState.initialText,
+                sessionState = csvBridgeSession,
+                onSessionStateChange = vm::updateCsvBridgeSession,
                 onResolveRemoteTemplate = vm::resolveSheetTemplateRemote,
                 onDismiss = vm::closeCsvImport,
                 onImported = vm::applyCsvImport,
+                onImportedGroup = vm::applyCsvImportGroup,
+                onLogPreviewEdit = { rowCls, rowRoll, rowName, fType, fKey, fLabel, oldVal, newVal ->
+                    vm.logPreviewFieldChange(
+                        source = ChangeLogSource.CSV_PREVIEW,
+                        cls = rowCls,
+                        roll = rowRoll,
+                        studentName = rowName,
+                        fieldType = fType,
+                        fieldKey = fKey,
+                        fieldLabelBn = fLabel,
+                        oldValue = oldVal,
+                        newValue = newVal
+                    )
+                },
                 onError = vm::showMessage
             )
         }

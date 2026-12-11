@@ -1,0 +1,198 @@
+package com.kgps.result
+
+import com.kgps.result.ai.ClassSheetKind
+import com.kgps.result.ai.ScanConstraintSolver
+import com.kgps.result.ai.ScannedStudentRow
+import com.kgps.result.ai.validateScannedStudentRow
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class MarkRulesAndChangeLogTest {
+
+    @Test
+    fun singleSideMarksAndZeroLikePlaceholdersCalculateTotalWithoutErrors() {
+        val placeholders = listOf("", " ", "A", "Ab", "ab", "_", "-", ",", "،", ";", ":", "/", "×", "অনুঃ")
+        placeholders.forEach { token ->
+            val isZeroLike = Repo.isBlankOrDashPlaceholder(token) || isAbsentToken(token)
+            assertTrue("Expected zero-like token: '$token'", isZeroLike)
+        }
+        assertFalse(Repo.isBlankOrDashPlaceholder("15,5"))
+        assertFalse(Repo.isBlankOrDashPlaceholder("xyz"))
+        assertFalse(isAbsentToken("xyz"))
+
+        // CONT blank, WR = 15 => deduced GRAND = 15, calcTotal = 15, no hard errors
+        val rowWrOnly = ScanConstraintSolver.reconcileInterdependencies(
+            row = ScannedStudentRow(
+                rollText = "1",
+                name = "তানহা",
+                sheetContinuousTotal = "",
+                marksText = mapOf("WR" to "15")
+            ),
+            cls = 3,
+            subKey = "BAN",
+            sheetKind = ClassSheetKind.SINGLE_TERM_MARKS
+        )
+        assertEquals("15", rowWrOnly.sheetGrandTotal)
+        val reportWrOnly = validateScannedStudentRow(
+            row = rowWrOnly,
+            cls = 3,
+            subKey = "BAN",
+            duplicateRolls = emptySet(),
+            sheetKind = ClassSheetKind.SINGLE_TERM_MARKS
+        )
+        assertFalse(reportWrOnly.hasHardError)
+        assertEquals(15.0, reportWrOnly.calculatedGrandTotal!!, 0.001)
+
+        // CONT = ",", WR = 15, GRAND = 15 => matches cleanly (0 + 15 = 15)
+        val rowComma = ScanConstraintSolver.reconcileInterdependencies(
+            row = ScannedStudentRow(
+                rollText = "2",
+                name = "রাফি",
+                sheetContinuousTotal = ",",
+                marksText = mapOf("WR" to "15"),
+                sheetGrandTotal = "15"
+            ),
+            cls = 3,
+            subKey = "BAN",
+            sheetKind = ClassSheetKind.SINGLE_TERM_MARKS
+        )
+        val reportComma = validateScannedStudentRow(
+            row = rowComma,
+            cls = 3,
+            subKey = "BAN",
+            duplicateRolls = emptySet(),
+            sheetKind = ClassSheetKind.SINGLE_TERM_MARKS
+        )
+        assertFalse(reportComma.hasHardError)
+        assertEquals(15.0, reportComma.calculatedGrandTotal!!, 0.001)
+        assertTrue(reportComma.arithmeticWarning.isNullOrEmpty())
+
+        // CONT = 22, WR = "Ab" => deduced GRAND = 22, WR remains "A"
+        val rowContOnly = ScanConstraintSolver.reconcileInterdependencies(
+            row = ScannedStudentRow(
+                rollText = "3",
+                name = "নাবিলা",
+                sheetContinuousTotal = "22",
+                marksText = mapOf("WR" to "Ab")
+            ),
+            cls = 3,
+            subKey = "BAN",
+            sheetKind = ClassSheetKind.SINGLE_TERM_MARKS
+        )
+        assertEquals("A", rowContOnly.marksText["WR"])
+        assertEquals("22", rowContOnly.sheetGrandTotal)
+
+        // Unknown token prompts review
+        val badRow = ScannedStudentRow(
+            rollText = "4",
+            name = "সিয়াম",
+            sheetContinuousTotal = "xyz",
+            marksText = mapOf("WR" to "15")
+        )
+        val badReport = validateScannedStudentRow(
+            row = badRow,
+            cls = 3,
+            subKey = "BAN",
+            duplicateRolls = emptySet(),
+            sheetKind = ClassSheetKind.SINGLE_TERM_MARKS
+        )
+        assertTrue(badReport.hardErrors["CONT"]?.contains("রিভিউ") == true)
+
+        // Smart CSV validation: comma, underscore, dash, A, Ab produce 0 errors & 0 warnings; unknown prompts review
+        val csv = """
+            "REF:C3-BAN-T1-FULL"
+            "রোল","নাম","ধারাবাহিক","লিখিত"
+            1,"তানহা",",",15
+            2,"রাফি",Ab,18
+            3,"সিয়াম",xyz,15
+        """.trimIndent()
+        val parsed = Repo.parseSmartCsvSheet(csv)
+        val cols = Repo.detectCsvColumns(parsed.rows, emptyList(), "BAN", 1)
+        val validation = CsvImportAssistant.validateCsvData(parsed.rows, cols, emptyList(), 3)
+        assertEquals(0, validation.errorCount)
+        assertEquals(CsvRowStatus.VALID, validation.rows[0].status)
+        assertEquals(CsvRowStatus.VALID, validation.rows[1].status)
+        assertEquals(CsvRowStatus.WARNING, validation.rows[2].status)
+        assertTrue(validation.rows[2].messages.any { it.contains("রিভিউ") })
+    }
+
+    @Test
+    fun threeTermSingleSideCalculatesLatestTotal() {
+        val row = ScannedStudentRow(
+            rollText = "1",
+            name = "তানহা",
+            marksText = mapOf("T1_CONT" to "A", "T1_WR" to "15")
+        )
+        val report = validateScannedStudentRow(
+            row = row,
+            cls = 3,
+            subKey = "BAN",
+            duplicateRolls = emptySet(),
+            sheetKind = ClassSheetKind.THREE_TERM_MARKS
+        )
+        assertFalse(report.hasHardError)
+        assertEquals(15.0, report.calculatedGrandTotal!!, 0.001)
+    }
+
+    @Test
+    fun changeLogDiffRestoreEditAndJsonRoundTripWork() {
+        val before = Student(
+            id = "stu-1",
+            cls = 3,
+            roll = 1,
+            name = "রাফি",
+            m = mapOf("BAN_1_WR" to 15.0),
+            x = mapOf(X_KEY_EDITED_AT to "1000")
+        )
+        val after = before.copy(
+            m = mapOf("BAN_1_WR" to 25.0),
+            x = mapOf(X_KEY_EDITED_AT to "2000") // system audit key must be ignored
+        )
+        val diffs = ActivityChangeLogStore.diffStudents(
+            schoolId = "school-a",
+            prevList = listOf(before),
+            nextList = listOf(after),
+            source = ChangeLogSource.MANUAL_EDIT,
+            timestampMs = 1_700_000_000_000L
+        )
+        assertEquals(1, diffs.size)
+        val entry = diffs.single()
+        assertEquals("mark", entry.fieldType)
+        assertEquals("BAN_1_WR", entry.fieldKey)
+        assertEquals("১৫", entry.oldValue)
+        assertEquals("২৫", entry.newValue)
+
+        // Restore previous value
+        val restored = ActivityChangeLogStore.applyFieldChangeToStudent(after, entry, entry.oldValue).getOrThrow()
+        assertEquals(15.0, restored.m["BAN_1_WR"]!!, 0.001)
+
+        // Inline edit to "Ab" marks absent and removes numeric value
+        val markedAbsent = ActivityChangeLogStore.applyFieldChangeToStudent(restored, entry, "Ab").getOrThrow()
+        assertFalse(markedAbsent.m.containsKey("BAN_1_WR"))
+        assertTrue(markedAbsent.isCompAbsent("BAN", 1, "WR"))
+
+        // Inline edit rejects unknown value
+        val invalid = ActivityChangeLogStore.applyFieldChangeToStudent(restored, entry, "abc123")
+        assertTrue(invalid.isFailure)
+
+        // JSON round-trip preserves all fields including deletedStudentJson
+        val deletedDiffs = ActivityChangeLogStore.diffStudents(
+            schoolId = "school-a",
+            prevList = listOf(before),
+            nextList = emptyList(),
+            source = ChangeLogSource.MANUAL_EDIT,
+            timestampMs = 1_700_000_001_000L
+        )
+        val encoded = ActivityChangeLogStore.encodeEntriesJson(diffs + deletedDiffs)
+        val decoded = ActivityChangeLogStore.decodeEntriesJson(encoded)
+        assertEquals(2, decoded.size)
+        assertEquals(entry.oldValue, decoded[0].oldValue)
+        assertNotNull(decoded[1].deletedStudentJson)
+        val recovered = ActivityChangeLogStore.decodeStudentJson(decoded[1].deletedStudentJson!!)
+        assertEquals(before.id, recovered?.id)
+        assertEquals(15.0, recovered?.m?.get("BAN_1_WR")!!, 0.001)
+    }
+}

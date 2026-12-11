@@ -45,6 +45,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Crop
+import androidx.compose.material.icons.rounded.DocumentScanner
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
@@ -92,6 +93,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.kgps.result.BlankSheetQrMeta
 import com.kgps.result.CsvDigitMode
 import com.kgps.result.CsvImportAssistant
 import com.kgps.result.CsvImportModule
@@ -99,6 +101,8 @@ import com.kgps.result.CsvPromptConfig
 import com.kgps.result.Settings
 import com.kgps.result.Student
 import com.kgps.result.activeSchoolClasses
+import com.kgps.result.ai.ClassSheetImportScope
+import com.kgps.result.ai.SheetScanDetection
 import com.kgps.result.ai.VisionFilterMode
 import com.kgps.result.ai.VisionImageOptimizer
 import com.kgps.result.bn
@@ -140,7 +144,9 @@ data class AttachedSheetPhoto(
     val qrSourceLabel: String? = null,
     val imageHash: String? = null,
     val isConfirmedAdded: Boolean = false,
-    val confirmedNote: String? = null
+    val confirmedNote: String? = null,
+    val detection: SheetScanDetection? = null,
+    val resolvedMeta: BlankSheetQrMeta? = null
 )
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -154,6 +160,18 @@ fun CsvAiBridgeTab(
     scannedBanner: CsvScannedSheetBannerInfo?,
     attachedPhotos: List<AttachedSheetPhoto>,
     selectedPhotoId: String? = null,
+    totalQueuedPhotos: Int = attachedPhotos.size,
+    photoGroups: List<CsvPhotoGroup> = emptyList(),
+    activeGroupKey: String? = null,
+    savedGroupKeys: Set<String> = emptySet(),
+    activeGroupSavedNote: String? = null,
+    onSelectGroup: (String) -> Unit = {},
+    shareBatchIndex: Int = 0,
+    shareBatchCount: Int = 1,
+    shareBatchPhotoCount: Int = attachedPhotos.size.coerceAtMost(ExternalAiBridgeHelper.MAX_SHARE_BATCH_PHOTOS),
+    onSelectShareBatch: (Int) -> Unit = {},
+    hasExistingDraftRows: Boolean = false,
+    existingDraftRowCount: Int = 0,
     documentClean: Boolean = true,
     filterMode: VisionFilterMode = VisionFilterMode.fromBoolean(documentClean),
     attachImageWithShare: Boolean,
@@ -163,6 +181,7 @@ fun CsvAiBridgeTab(
     awaitingAiReturnFrom: ExternalAiTarget?,
     detectedClipboardCsv: String?,
     detectedClipboardRowCount: Int,
+    onScanDocument: (() -> Unit)? = null,
     onScanCamera: () -> Unit,
     onScanGallery: () -> Unit,
     galleryMenuContent: @Composable () -> Unit = {},
@@ -180,17 +199,30 @@ fun CsvAiBridgeTab(
     onLaunchExternalAi: (ExternalAiTarget, String) -> Unit,
     onCopyPromptOnly: (String) -> Unit,
     onPasteAndPreview: (String?) -> Unit,
+    onMergePasteAndPreview: ((String?) -> Unit)? = null,
     onDismissClipboardBanner: () -> Unit,
     onOpenDirectEditor: () -> Unit,
     onOpenCustomTab: () -> Unit
 ) {
     val ctx = LocalContext.current
-    val basePrompt = remember(config, settings, students) {
-        CsvImportAssistant.buildAiPrompt(config, settings, students)
+    val activeGroup = remember(photoGroups, activeGroupKey) {
+        photoGroups.find { it.key == activeGroupKey } ?: photoGroups.firstOrNull()
     }
-    val effectivePhotoCount = if (attachImageWithShare) attachedPhotos.size else 0
+    val basePrompt = remember(config, settings, students, activeGroup?.meta) {
+        val rawPrompt = CsvImportAssistant.buildAiPrompt(config, settings, students)
+        appendScannerBridgeGuidanceToPrompt(
+            basePrompt = rawPrompt,
+            module = config.module,
+            scope = config.importScope,
+            groupMeta = activeGroup?.meta
+        )
+    }
+    val effectivePhotoCount = if (attachImageWithShare) shareBatchPhotoCount else 0
     val previewPrompt = remember(basePrompt, effectivePhotoCount) {
         ExternalAiBridgeHelper.buildPromptWithPhotoCount(basePrompt, effectivePhotoCount)
+    }
+    var selectedQrChannel by remember(selectedPhotoId, activeGroupKey) {
+        mutableStateOf<SheetCodeChannel?>(null)
     }
     val classRosterCount = remember(config.targetCls, students) {
         if (config.targetCls in 1..20) {
@@ -256,6 +288,19 @@ fun CsvAiBridgeTab(
                             maxLines = 1
                         )
                     }
+                    if (hasExistingDraftRows && onMergePasteAndPreview != null) {
+                        OutlinedButton(
+                            onClick = { onMergePasteAndPreview(detectedClipboardCsv) },
+                            shape = RoundedCornerShape(9.dp),
+                            border = BorderStroke(1.dp, EmeraldGrade),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                            modifier = Modifier
+                                .heightIn(min = 38.dp)
+                                .testTag("csv_bridge_auto_merge_btn")
+                        ) {
+                            Text("+ মার্জ", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = EmeraldGrade)
+                        }
+                    }
                     Button(
                         onClick = { onPasteAndPreview(detectedClipboardCsv) },
                         colors = ButtonDefaults.buttonColors(
@@ -268,7 +313,11 @@ fun CsvAiBridgeTab(
                             .heightIn(min = 38.dp)
                             .testTag("csv_bridge_auto_paste_btn")
                     ) {
-                        Text("পেস্ট ও প্রিভিউ", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            if (hasExistingDraftRows) "নতুন" else "পেস্ট ও প্রিভিউ",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
                     }
                     IconButton(
                         onClick = onDismissClipboardBanner,
@@ -305,8 +354,8 @@ fun CsvAiBridgeTab(
                     ) {
                         StepMiniBadge("১", active = true)
                         Text(
-                            if (attachedPhotos.isEmpty()) "শীটের ছবি দিন (QR অটো স্ক্যান)"
-                            else "সংযুক্ত ছবি (${bn(attachedPhotos.size.toString())}/${bn(ExternalAiBridgeHelper.MAX_ATTACHED_PHOTOS.toString())}টি)",
+                            if (totalQueuedPhotos == 0) "শীটের ছবি দিন (QR অটো স্ক্যান)"
+                            else "সংযুক্ত ছবি (${bn(totalQueuedPhotos.toString())}/${bn(ExternalAiBridgeHelper.MAX_ATTACHED_PHOTOS.toString())}টি)",
                             fontSize = 13.5.sp,
                             fontWeight = FontWeight.Bold,
                             color = SlateText,
@@ -314,7 +363,7 @@ fun CsvAiBridgeTab(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                    if (attachedPhotos.isNotEmpty()) {
+                    if (totalQueuedPhotos > 0) {
                         Surface(
                             onClick = onClearAllPhotos,
                             color = SlateBg,
@@ -333,11 +382,99 @@ fun CsvAiBridgeTab(
                     } else {
                         Surface(color = TealSoft, shape = RoundedCornerShape(6.dp)) {
                             Text(
-                                "একাধিক পাতা",
+                                "সর্বোচ্চ ১৫ পাতা",
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = TealDark,
                                 modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
+                }
+
+                // Multi-sheet QR auto-group switcher bar (mirrors AI Assistant ScannedGroupSwitcherBar)
+                if (photoGroups.size > 1) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .testTag("csv_bridge_group_switcher"),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        photoGroups.forEachIndexed { gIdx, group ->
+                            val isSelected = group.key == activeGroup?.key
+                            val isSaved = group.key in savedGroupKeys
+                            Surface(
+                                onClick = { onSelectGroup(group.key) },
+                                color = when {
+                                    isSelected -> TealPrimary
+                                    isSaved -> EmeraldSoft
+                                    else -> SlateBg
+                                },
+                                shape = RoundedCornerShape(8.dp),
+                                border = BorderStroke(
+                                    1.dp,
+                                    when {
+                                        isSelected -> TealDark
+                                        isSaved -> EmeraldGrade
+                                        else -> SlateOutline
+                                    }
+                                ),
+                                modifier = Modifier
+                                    .heightIn(min = 34.dp)
+                                    .testTag("csv_bridge_group_chip_$gIdx")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    if (isSaved) {
+                                        Icon(
+                                            Icons.Rounded.CheckCircle,
+                                            contentDescription = "সেভ হয়েছে",
+                                            tint = if (isSelected) Color.White else EmeraldGrade,
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                    }
+                                    Text(
+                                        text = "${group.shortLabelBn} (${bn(group.photoIds.size.toString())})",
+                                        fontSize = 11.sp,
+                                        fontWeight = if (isSelected || isSaved) FontWeight.Bold else FontWeight.Medium,
+                                        color = when {
+                                            isSelected -> Color.White
+                                            isSaved -> EmeraldGrade
+                                            else -> SlateText
+                                        },
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (!activeGroupSavedNote.isNullOrBlank()) {
+                    Surface(
+                        color = EmeraldSoft,
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(1.dp, EmeraldGrade.copy(alpha = 0.5f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = EmeraldGrade, modifier = Modifier.size(14.dp))
+                            Text(
+                                "✓ সেভ সম্পন্ন: $activeGroupSavedNote",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = EmeraldGrade,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -414,24 +551,59 @@ fun CsvAiBridgeTab(
                 }
 
                 if (attachedPhotos.isEmpty()) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
+                    if (onScanDocument != null) {
                         Button(
-                            onClick = onScanCamera,
+                            onClick = onScanDocument,
                             enabled = !isScanningSheet,
                             colors = ButtonDefaults.buttonColors(containerColor = TealPrimary),
                             shape = RoundedCornerShape(10.dp),
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                             modifier = Modifier
-                                .weight(1f)
+                                .fillMaxWidth()
                                 .heightIn(min = 48.dp)
-                                .testTag("csv_bridge_camera_btn")
+                                .testTag("csv_bridge_doc_scanner_btn")
                         ) {
-                            Icon(Icons.Rounded.CameraAlt, contentDescription = "ক্যামেরা", modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("ক্যামেরা", fontSize = 12.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                            Icon(Icons.Rounded.DocumentScanner, contentDescription = "ডকুমেন্ট স্ক্যানার", modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(7.dp))
+                            Text("ডকুমেন্ট স্ক্যানার (অটো-ক্রপ)", fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (onScanDocument != null) {
+                            OutlinedButton(
+                                onClick = onScanCamera,
+                                enabled = !isScanningSheet,
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.65f)),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("csv_bridge_camera_btn")
+                            ) {
+                                Icon(Icons.Rounded.CameraAlt, contentDescription = "ক্যামেরা", tint = TealDark, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("ক্যামেরা", fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = TealDark, maxLines = 1)
+                            }
+                        } else {
+                            Button(
+                                onClick = onScanCamera,
+                                enabled = !isScanningSheet,
+                                colors = ButtonDefaults.buttonColors(containerColor = TealPrimary),
+                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("csv_bridge_camera_btn")
+                            ) {
+                                Icon(Icons.Rounded.CameraAlt, contentDescription = "ক্যামেরা", modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("ক্যামেরা", fontSize = 12.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                            }
                         }
                         OutlinedButton(
                             onClick = onScanGallery,
@@ -450,7 +622,7 @@ fun CsvAiBridgeTab(
                         }
                     }
                     Text(
-                        "ক্যামেরা বা গ্যালারি থেকে পাতা নিলেই ক্রপ, সোজা, পরিষ্কার ফিল্টার ও QR স্ক্যান করে একাধিক পাতা Gemini/ChatGPT-তে পাঠাতে পারবেন।",
+                        "ডকুমেন্ট স্ক্যানার, ক্যামেরা বা গ্যালারি থেকে সর্বোচ্চ ১৫ পাতা যোগ করুন — আলাদা QR শীট অটো গ্রুপ হয়ে Gemini/ChatGPT-তে যাবে।",
                         fontSize = 11.sp,
                         lineHeight = 15.sp,
                         color = SlateMuted
@@ -608,7 +780,31 @@ fun CsvAiBridgeTab(
                             }
                         }
 
-                        if (attachedPhotos.size < ExternalAiBridgeHelper.MAX_ATTACHED_PHOTOS) {
+                        if (totalQueuedPhotos < ExternalAiBridgeHelper.MAX_ATTACHED_PHOTOS) {
+                            if (onScanDocument != null) {
+                                item(key = "add_more_scanner") {
+                                    Surface(
+                                        onClick = onScanDocument,
+                                        enabled = !isScanningSheet,
+                                        color = TealPrimary,
+                                        shape = RoundedCornerShape(9.dp),
+                                        modifier = Modifier
+                                            .width(64.dp)
+                                            .height(90.dp)
+                                            .testTag("csv_bridge_add_doc_scanner_btn")
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.fillMaxSize().padding(4.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.Center
+                                        ) {
+                                            Icon(Icons.Rounded.DocumentScanner, contentDescription = "আরও পাতা স্ক্যান করুন", tint = Color.White, modifier = Modifier.size(20.dp))
+                                            Spacer(Modifier.height(3.dp))
+                                            Text("+ স্ক্যান", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1)
+                                        }
+                                    }
+                                }
+                            }
                             item(key = "add_more_camera") {
                                 Surface(
                                     onClick = onScanCamera,
@@ -925,6 +1121,53 @@ fun CsvAiBridgeTab(
                     }
                 }
 
+                // Reused 3-channel QR status pills & detail card from AI Assistant Scanner
+                val activeDetPhoto = attachedPhotos.find { it.id == selectedPhotoId } ?: attachedPhotos.firstOrNull()
+                val activeDetection = activeDetPhoto?.detection ?: scannedBanner?.detection
+                if (activeDetection != null && activeDetection.detectedCount > 0) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Text(
+                            "QR চ্যানেল:",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = SlateMuted
+                        )
+                        SheetCodeChannel.entries.forEach { ch ->
+                            val isDet = when (ch) {
+                                SheetCodeChannel.RIGHT_OFFLINE_QR -> activeDetection.detectedFromOfflineQr
+                                SheetCodeChannel.LEFT_THIN_QR -> activeDetection.detectedFromThinQr
+                                SheetCodeChannel.BOTTOM_THIN_QR -> activeDetection.detectedFromBottomQr
+                            }
+                            SheetCodeIconPill(
+                                channel = ch,
+                                detected = isDet,
+                                selected = selectedQrChannel == ch,
+                                loading = false,
+                                testTag = "csv_qr_channel_${ch.name.lowercase()}",
+                                onClick = {
+                                    selectedQrChannel = if (selectedQrChannel == ch) null else ch
+                                }
+                            )
+                        }
+                    }
+                    selectedQrChannel?.let { chosenChannel ->
+                        SheetDetectedChannelDetailCard(
+                            channel = chosenChannel,
+                            detection = activeDetection,
+                            fallbackQrMeta = activeDetection.bestLocalMeta,
+                            fallbackSource = activeDetPhoto?.qrSourceLabel ?: scannedBanner?.sourceLabelBn,
+                            resolvedTemplateMeta = activeDetPhoto?.resolvedMeta ?: activeGroup?.meta,
+                            resolvedTemplateSource = activeDetPhoto?.qrSourceLabel ?: scannedBanner?.sourceLabelBn,
+                            resolvingSheetTemplate = isScanningSheet,
+                            onDismiss = { selectedQrChannel = null }
+                        )
+                    }
+                }
+
                 // Inline compact option toggles (Roster + Digits + Custom tab link)
                 Row(
                     modifier = Modifier
@@ -950,6 +1193,25 @@ fun CsvAiBridgeTab(
                             onConfigChange(config.copy(digitMode = nextMode))
                         }
                     )
+                    if (config.module == CsvImportModule.TERM_MARKS || config.module == CsvImportModule.SUBJECT_ALL_TERMS) {
+                        val scopeChoices = listOf(
+                            ClassSheetImportScope.BOTH,
+                            ClassSheetImportScope.CONT_ONLY,
+                            ClassSheetImportScope.WR_ONLY
+                        )
+                        val activeScope = if (config.importScope == ClassSheetImportScope.AUTO) {
+                            ClassSheetImportScope.BOTH
+                        } else config.importScope
+                        CompactBadgeToggle(
+                            label = "অংশ: ${csvImportScopeLabelBn(activeScope)}",
+                            selected = activeScope != ClassSheetImportScope.BOTH,
+                            testTag = "csv_bridge_scope_toggle",
+                            onClick = {
+                                val nextIdx = (scopeChoices.indexOf(activeScope) + 1) % scopeChoices.size
+                                onConfigChange(applyImportScopeToConfig(config, scopeChoices[nextIdx], settings))
+                            }
+                        )
+                    }
                     Surface(
                         onClick = onOpenCustomTab,
                         color = SlateBg,
@@ -1170,6 +1432,35 @@ fun CsvAiBridgeTab(
                     }
                 }
 
+                if (attachImageWithShare && shareBatchCount > 1) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .testTag("csv_bridge_share_batch_row"),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            "ব্যাচ (প্রতিবার সর্বোচ্চ ১০):",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = SlateMuted
+                        )
+                        (0 until shareBatchCount).forEach { bIdx ->
+                            val startPage = bIdx * ExternalAiBridgeHelper.MAX_SHARE_BATCH_PHOTOS + 1
+                            val endPage = ((bIdx + 1) * ExternalAiBridgeHelper.MAX_SHARE_BATCH_PHOTOS)
+                                .coerceAtMost(attachedPhotos.size)
+                            CompactBadgeToggle(
+                                label = "ব্যাচ ${bn((bIdx + 1).toString())} (${bn(startPage.toString())}-${bn(endPage.toString())})",
+                                selected = shareBatchIndex == bIdx,
+                                testTag = "csv_bridge_share_batch_$bIdx",
+                                onClick = { onSelectShareBatch(bIdx) }
+                            )
+                        }
+                    }
+                }
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -1332,9 +1623,17 @@ fun CsvAiBridgeTab(
                     )
                 }
 
+                if (hasExistingDraftRows) {
+                    Text(
+                        "বর্তমান গ্রুপে ${bn(existingDraftRowCount.toString())} জন প্রস্তুত — ২য় ব্যাচ আনলে 'মার্জ' চাপুন।",
+                        fontSize = 10.5.sp,
+                        color = TealDark
+                    )
+                }
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Button(
                         onClick = { onPasteAndPreview(null) },
@@ -1342,27 +1641,47 @@ fun CsvAiBridgeTab(
                         shape = RoundedCornerShape(10.dp),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                         modifier = Modifier
-                            .weight(1.3f)
+                            .weight(1.25f)
                             .heightIn(min = 44.dp)
                             .testTag("csv_bridge_paste_preview_btn")
                     ) {
                         Icon(Icons.Rounded.ContentPaste, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("পেস্ট ও প্রিভিউ", fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                        Spacer(Modifier.width(5.dp))
+                        Text(
+                            if (hasExistingDraftRows) "নতুন পেস্ট" else "পেস্ট ও প্রিভিউ",
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                    }
+
+                    if (hasExistingDraftRows && onMergePasteAndPreview != null) {
+                        OutlinedButton(
+                            onClick = { onMergePasteAndPreview(null) },
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.2.dp, EmeraldGrade),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                            modifier = Modifier
+                                .weight(0.9f)
+                                .heightIn(min = 44.dp)
+                                .testTag("csv_bridge_merge_paste_btn")
+                        ) {
+                            Text("+ মার্জ", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = EmeraldGrade, maxLines = 1)
+                        }
                     }
 
                     OutlinedButton(
                         onClick = onOpenDirectEditor,
                         shape = RoundedCornerShape(10.dp),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                         modifier = Modifier
-                            .weight(0.9f)
+                            .weight(0.8f)
                             .heightIn(min = 44.dp)
                             .testTag("csv_bridge_open_editor_btn")
                     ) {
                         Icon(Icons.Rounded.EditNote, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("এডিটর", fontSize = 12.5.sp, maxLines = 1)
+                        Spacer(Modifier.width(3.dp))
+                        Text("এডিটর", fontSize = 12.sp, maxLines = 1)
                     }
                 }
             }

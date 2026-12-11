@@ -65,7 +65,8 @@ data class EditedShareSheetImage(
 object ExternalAiBridgeHelper {
     const val GEMINI_PACKAGE = "com.google.android.apps.bard"
     const val CHATGPT_PACKAGE = "com.openai.chatgpt"
-    const val MAX_ATTACHED_PHOTOS = 10
+    const val MAX_ATTACHED_PHOTOS = CSV_MAX_QUEUED_PHOTOS
+    const val MAX_SHARE_BATCH_PHOTOS = CSV_MAX_SHARE_BATCH_PHOTOS
     private const val SHARE_FILE_PREFIX = "csv_ai_share_"
     private const val MASTER_FILE_PREFIX = "csv_ai_master_"
     private const val SCAN_FILE_PREFIX = "csv_sheet_scan_"
@@ -476,7 +477,7 @@ object ExternalAiBridgeHelper {
         target: ExternalAiTarget,
         attachImages: Boolean = true
     ): ExternalAiLaunchResult {
-        val effectiveUris = if (attachImages) imageUris else emptyList()
+        val effectiveUris = if (attachImages) imageUris.take(MAX_SHARE_BATCH_PHOTOS) else emptyList()
         val effectivePrompt = buildPromptWithPhotoCount(promptText, effectiveUris.size)
         clipboard.setText(AnnotatedString(effectivePrompt))
         val pm = context.packageManager

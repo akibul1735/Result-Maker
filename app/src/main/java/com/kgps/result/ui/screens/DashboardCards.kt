@@ -58,6 +58,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.kgps.result.ActivityChangeLogEntry
+import com.kgps.result.Settings
 import com.kgps.result.Student
 import com.kgps.result.bn
 import com.kgps.result.classNameBn
@@ -81,7 +83,8 @@ import com.kgps.result.ui.theme.TealSoft
 enum class DashboardAnalyticsTab(val labelBn: String, val testTag: String) {
     MERIT("মেধাতালিকা", "dash_tab_merit"),
     PROGRESS("অগ্রগতি", "dash_tab_progress"),
-    GAPS("ঘাটতি", "dash_tab_gaps")
+    GAPS("ঘাটতি", "dash_tab_gaps"),
+    HISTORY("ইতিহাস", "dash_tab_history")
 }
 
 @Composable
@@ -100,6 +103,11 @@ fun DashboardAnalyticsCard(
     onOpenBatchSheet: (Int) -> Unit,
     onOpenTieDetails: () -> Unit,
     onOpenGradeDetails: (String) -> Unit = {},
+    changeLogs: List<ActivityChangeLogEntry> = emptyList(),
+    allStudents: List<Student> = emptyList(),
+    settings: Settings = Settings(),
+    onRestoreChangeLog: (ActivityChangeLogEntry) -> Unit = {},
+    onEditChangeLogValue: (ActivityChangeLogEntry, String, (String?) -> Unit) -> Unit = { _, _, done -> done(null) },
     modifier: Modifier = Modifier
 ) {
     Card(
@@ -117,6 +125,7 @@ fun DashboardAnalyticsCard(
                 activeTab = activeTab,
                 gapCount = summary.gapItems.size,
                 meritCount = summary.meritList.size,
+                historyCount = changeLogs.size,
                 onSelectTab = onSelectTab
             )
 
@@ -151,6 +160,15 @@ fun DashboardAnalyticsCard(
                         onOpenStudent = onOpenStudent,
                         onOpenBatchSheet = onOpenBatchSheet
                     )
+
+                    DashboardAnalyticsTab.HISTORY -> DashboardChangeHistoryTab(
+                        entries = changeLogs,
+                        students = allStudents,
+                        settings = settings,
+                        onRestoreEntry = onRestoreChangeLog,
+                        onEditEntryValue = onEditChangeLogValue,
+                        onOpenStudent = onOpenStudent
+                    )
                 }
             }
         }
@@ -162,6 +180,7 @@ private fun AnalyticsTabBar(
     activeTab: DashboardAnalyticsTab,
     gapCount: Int,
     meritCount: Int,
+    historyCount: Int,
     onSelectTab: (DashboardAnalyticsTab) -> Unit
 ) {
     Surface(
@@ -170,7 +189,10 @@ private fun AnalyticsTabBar(
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
-            modifier = Modifier.padding(4.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(4.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -180,6 +202,7 @@ private fun AnalyticsTabBar(
                     DashboardAnalyticsTab.MERIT -> if (meritCount > 0) bn(meritCount.toString()) else null
                     DashboardAnalyticsTab.PROGRESS -> null
                     DashboardAnalyticsTab.GAPS -> bn(gapCount.toString())
+                    DashboardAnalyticsTab.HISTORY -> if (historyCount > 0) bn(historyCount.toString()) else null
                 }
                 val isGapAlert = tab == DashboardAnalyticsTab.GAPS && gapCount > 0
 
@@ -189,12 +212,11 @@ private fun AnalyticsTabBar(
                     shadowElevation = if (selected) 1.dp else 0.dp,
                     shape = RoundedCornerShape(9.dp),
                     modifier = Modifier
-                        .weight(1f)
-                        .defaultMinSize(minHeight = 40.dp)
+                        .defaultMinSize(minHeight = 44.dp)
                         .testTag(tab.testTag)
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 7.dp),
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically
                     ) {

@@ -38,9 +38,9 @@ object ScanConstraintSolver {
     private fun invalidNumberMessage(raw: String): String {
         val clean = raw.trim()
         return if (hasFractionOrNonStandardDecimal(clean) || clean.contains('.')) {
-            "মিশ্র ভগ্নাংশ বা দশমিক \"$clean\" পার্স করা যায়নি — অনুগ্রহ করে চেক করুন"
+            "মিশ্র ভগ্নাংশ বা দশমিক \"$clean\" পার্স করা যায়নি — অনুগ্রহ করে রিভিউ ও চেক করুন"
         } else {
-            "\"$clean\" সঠিক সংখ্যা নয় — অনুগ্রহ করে চেক করুন"
+            "অপরিচিত মান \"$clean\" — অনুগ্রহ করে রিভিউ ও চেক করুন"
         }
     }
 
@@ -323,8 +323,15 @@ object ScanConstraintSolver {
 
         fun canDeduce(k: String): Boolean {
             if (k in resolved) return false
+            if (isAbsentToken(getRaw(k))) return false
             val valid = parseValidMark(getRaw(k), getMax(k))
             return valid == null || isUncertain(k)
+        }
+
+        fun isZeroLikeSide(k: String): Boolean {
+            if (isUncertain(k)) return false
+            val raw = getRaw(k)
+            return Repo.isBlankOrDashPlaceholder(raw) || isAbsentToken(raw)
         }
 
         // সর্বোচ্চ ৪ বার ইটারেশন (ধারাবাহিক <-> সর্বমোট ক্যাসকেড সমাধানের জন্য)
@@ -393,7 +400,7 @@ object ScanConstraintSolver {
                                 )
                                 changed = true
                             }
-                        } else if (grandNow != null && contNow != null && canDeduce("WR")) {
+                        } else if (grandNow != null && "GRAND" !in deduced && contNow != null && canDeduce("WR")) {
                             val w = grandNow - contNow
                             if (fitsRange(w, maxWr)) {
                                 val clamped = w.coerceIn(0.0, maxWr.toDouble())
@@ -404,7 +411,7 @@ object ScanConstraintSolver {
                                 )
                                 changed = true
                             }
-                        } else if (grandNow != null && wrNow != null && canDeduce("CONT")) {
+                        } else if (grandNow != null && "GRAND" !in deduced && wrNow != null && canDeduce("CONT")) {
                             val c = grandNow - wrNow
                             if (fitsRange(c, maxCont)) {
                                 val clamped = c.coerceIn(0.0, maxCont.toDouble())
@@ -415,6 +422,22 @@ object ScanConstraintSolver {
                                 )
                                 changed = true
                             }
+                        } else if (grandNow == null && contNow != null && wrNow == null && isZeroLikeSide("WR") && canDeduce("GRAND")) {
+                            val clamped = contNow.coerceIn(0.0, maxGrand.toDouble())
+                            setDeduced(
+                                "GRAND",
+                                clamped,
+                                "ধারাবাহিক (${bn(fmtExactEn(contNow))}) + সামষ্টিক (০) = ${bn(fmtExactEn(clamped))}"
+                            )
+                            changed = true
+                        } else if (grandNow == null && wrNow != null && contNow == null && isZeroLikeSide("CONT") && canDeduce("GRAND")) {
+                            val clamped = wrNow.coerceIn(0.0, maxGrand.toDouble())
+                            setDeduced(
+                                "GRAND",
+                                clamped,
+                                "ধারাবাহিক (০) + সামষ্টিক (${bn(fmtExactEn(wrNow))}) = ${bn(fmtExactEn(clamped))}"
+                            )
+                            changed = true
                         }
                     } else {
                         if (contNow != null && canDeduce("GRAND")) {
@@ -653,7 +676,7 @@ object ScanConstraintSolver {
             !expectGrand -> null
             isArt -> parsedMarks["TOTAL"] ?: sheetGrand
             isGrandTotalOnlyMode -> sheetGrand
-            hasWritten && effectiveCont != null && wrVal != null -> effectiveCont + wrVal
+            hasWritten && (effectiveCont != null || wrVal != null) -> (effectiveCont ?: 0.0) + (wrVal ?: 0.0)
             !hasWritten && effectiveCont != null -> effectiveCont
             else -> sheetGrand
         }
@@ -673,10 +696,17 @@ object ScanConstraintSolver {
                 }
             } else {
                 val contMismatch = hasAllComps && sheetCont != null && abs(contSum - sheetCont) > 0.01
-                val contRefForGrand = sheetCont ?: if (hasAllComps) contSum else null
+                val rawWr = row.marksText["WR"].orEmpty()
+                val wrIsZeroLike = hasWritten && !hard.containsKey("WR") &&
+                    (Repo.isBlankOrDashPlaceholder(rawWr) || isAbsentToken(rawWr))
+                val contIsZeroLike = !hard.containsKey("CONT") && !hasAnyComp &&
+                    (rawContEmptyOrPlaceholder || rawContIsAbsent)
+                val baseContRef = sheetCont ?: if (hasAllComps) contSum else if (hasAnyComp) contSum else null
+                val contRefForGrand = baseContRef ?: if (contIsZeroLike && wrVal != null) 0.0 else null
+                val wrRefForGrand = wrVal ?: if (wrIsZeroLike && baseContRef != null) 0.0 else null
                 val grandMismatch = if (!expectGrand) false else if (hasWritten) {
-                    contRefForGrand != null && wrVal != null && sheetGrand != null &&
-                        abs((contRefForGrand + wrVal) - sheetGrand) > 0.01
+                    contRefForGrand != null && wrRefForGrand != null && sheetGrand != null &&
+                        abs((contRefForGrand + wrRefForGrand) - sheetGrand) > 0.01
                 } else {
                     contRefForGrand != null && sheetGrand != null &&
                         abs(contRefForGrand - sheetGrand) > 0.01
@@ -706,7 +736,7 @@ object ScanConstraintSolver {
                         mismatchFields.addAll(if (hasWritten) listOf("CONT", "WR", "GRAND") else listOf("CONT", "GRAND"))
                     }
 
-                    if (hasWritten && wrVal != null) {
+                    if (hasWritten && wrRefForGrand != null) {
                         val impliedWr = sheetGrand - contRefForGrand
                         if (impliedWr >= 0.0 && impliedWr <= maxWr.toDouble()) {
                             fixes.add(
@@ -717,21 +747,21 @@ object ScanConstraintSolver {
                                 )
                             )
                         }
-                        val impliedCont = sheetGrand - wrVal
+                        val impliedCont = sheetGrand - wrRefForGrand
                         if (impliedCont >= 0.0 && impliedCont <= maxCont.toDouble() && !contMismatch) {
                             fixes.add(
                                 ArithFixSuggestion(
-                                    "ধারাবাহিক = ${bn(fmtExactEn(impliedCont))} (${bn(fmtExactEn(sheetGrand))}−${bn(fmtExactEn(wrVal))})",
+                                    "ধারাবাহিক = ${bn(fmtExactEn(impliedCont))} (${bn(fmtExactEn(sheetGrand))}−${bn(fmtExactEn(wrRefForGrand))})",
                                     "CONT",
                                     fmtExactEn(impliedCont)
                                 )
                             )
                         }
-                        val impliedGrand = contRefForGrand + wrVal
+                        val impliedGrand = contRefForGrand + wrRefForGrand
                         if (impliedGrand >= 0.0 && impliedGrand <= maxGrand.toDouble()) {
                             fixes.add(
                                 ArithFixSuggestion(
-                                    "মোট = ${bn(fmtExactEn(impliedGrand))} (${bn(fmtExactEn(contRefForGrand))}+${bn(fmtExactEn(wrVal))})",
+                                    "মোট = ${bn(fmtExactEn(impliedGrand))} (${bn(fmtExactEn(contRefForGrand))}+${bn(fmtExactEn(wrRefForGrand))})",
                                     "GRAND",
                                     fmtExactEn(impliedGrand)
                                 )
@@ -753,8 +783,8 @@ object ScanConstraintSolver {
                         "ধারাবাহিক (${bn(fmtExactEn(contSum))} ≠ ${bn(fmtExactEn(sheetCont!!))}) ও সর্বমোট (${bn(fmtExactEn(sheetGrand!!))}) হিসাবে অমিল আছে"
                     contMismatch ->
                         "অংশগুলোর যোগফল ${bn(fmtExactEn(contSum))}, কিন্তু ধারাবাহিক মোট ${bn(fmtExactEn(sheetCont!!))}"
-                    grandMismatch && hasWritten && wrVal != null ->
-                        "ধারাবাহিক (${bn(fmtExactEn(contRefForGrand!!))}) + সামষ্টিক (${bn(fmtExactEn(wrVal))}) = ${bn(fmtExactEn(contRefForGrand + wrVal))}, কিন্তু মোট ${bn(fmtExactEn(sheetGrand!!))}"
+                    grandMismatch && hasWritten && wrRefForGrand != null ->
+                        "ধারাবাহিক (${bn(fmtExactEn(contRefForGrand!!))}) + সামষ্টিক (${bn(fmtExactEn(wrRefForGrand))}) = ${bn(fmtExactEn(contRefForGrand + wrRefForGrand))}, কিন্তু মোট ${bn(fmtExactEn(sheetGrand!!))}"
                     grandMismatch ->
                         "ধারাবাহিক (${bn(fmtExactEn(contRefForGrand!!))}) ও মোট (${bn(fmtExactEn(sheetGrand!!))}) মিলছে না"
                     else -> null
@@ -884,26 +914,30 @@ object ScanConstraintSolver {
 
             if (totVal != null) {
                 latestTotal = totVal
-            } else if (!isArt && contVal != null && (!hasWritten || wrVal != null)) {
-                latestTotal = contVal + (wrVal ?: 0.0)
+            } else if (!isArt && (contVal != null || (hasWritten && wrVal != null))) {
+                latestTotal = (contVal ?: 0.0) + (wrVal ?: 0.0)
             }
 
             if ("arithmetic" !in row.resolvedFields && "arithmetic_t$t" !in row.resolvedFields && !isArt) {
-                if (hasWritten && contVal != null && wrVal != null && totVal != null &&
-                    abs((contVal + wrVal) - totVal) > 0.01
+                val rawContT = row.marksText[kCont].orEmpty()
+                val rawWrT = row.marksText[kWr].orEmpty()
+                val contRefT = contVal ?: if (!hard.containsKey(kCont) && (Repo.isBlankOrDashPlaceholder(rawContT) || isAbsentToken(rawContT)) && wrVal != null) 0.0 else null
+                val wrRefT = wrVal ?: if (hasWritten && !hard.containsKey(kWr) && (Repo.isBlankOrDashPlaceholder(rawWrT) || isAbsentToken(rawWrT)) && contVal != null) 0.0 else null
+                if (hasWritten && contRefT != null && wrRefT != null && totVal != null &&
+                    abs((contRefT + wrRefT) - totVal) > 0.01
                 ) {
                     mismatchFields.addAll(listOf(kCont, kWr, kTot))
                     val tLabel = "${termOrdinalBn(t)} প্রান্তিক"
-                    arithMsgs.add("$tLabel: ${bn(fmtExactEn(contVal))}+${bn(fmtExactEn(wrVal))} ≠ ${bn(fmtExactEn(totVal))}")
-                    val sumG = contVal + wrVal
+                    arithMsgs.add("$tLabel: ${bn(fmtExactEn(contRefT))}+${bn(fmtExactEn(wrRefT))} ≠ ${bn(fmtExactEn(totVal))}")
+                    val sumG = contRefT + wrRefT
                     if (sumG <= maxGrand.toDouble()) {
                         fixes.add(ArithFixSuggestion("$tLabel মোট = ${bn(fmtExactEn(sumG))}", kTot, fmtExactEn(sumG)))
                     }
-                    val impWr = totVal - contVal
+                    val impWr = totVal - contRefT
                     if (impWr >= 0.0 && impWr <= maxWr.toDouble()) {
                         fixes.add(ArithFixSuggestion("$tLabel সামষ্টিক = ${bn(fmtExactEn(impWr))}", kWr, fmtExactEn(impWr)))
                     }
-                    val impCont = totVal - wrVal
+                    val impCont = totVal - wrRefT
                     if (impCont >= 0.0 && impCont <= maxCont.toDouble()) {
                         fixes.add(ArithFixSuggestion("$tLabel ধারাবাহিক = ${bn(fmtExactEn(impCont))}", kCont, fmtExactEn(impCont)))
                     }

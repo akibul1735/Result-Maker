@@ -171,7 +171,10 @@ fun DashboardScreen(
     onOpenStudent: (Student) -> Unit,
     onPreviewStudent: (Student) -> Unit,
     onOpenSheetInClass: (Int) -> Unit,
-    onOpenOfficeHub: () -> Unit = {}
+    onOpenOfficeHub: () -> Unit = {},
+    changeLogs: List<com.kgps.result.ActivityChangeLogEntry> = emptyList(),
+    onRestoreChangeLog: (com.kgps.result.ActivityChangeLogEntry) -> Unit = {},
+    onEditChangeLogValue: (com.kgps.result.ActivityChangeLogEntry, String, (String?) -> Unit) -> Unit = { _, _, done -> done(null) }
 ) {
     val context = LocalContext.current
     val availableClassIds = remember(settings.customClasses) { activeClassIds(settings) }
@@ -541,7 +544,12 @@ fun DashboardScreen(
                         onPreviewStudent = onPreviewStudent,
                         onOpenBatchSheet = onOpenSheetInClass,
                         onOpenTieDetails = { showTieDialog = true },
-                        onOpenGradeDetails = { selectedGradeForDialog = it }
+                        onOpenGradeDetails = { selectedGradeForDialog = it },
+                        changeLogs = changeLogs,
+                        allStudents = students,
+                        settings = settings,
+                        onRestoreChangeLog = onRestoreChangeLog,
+                        onEditChangeLogValue = onEditChangeLogValue
                     )
                 }
             }
@@ -610,7 +618,12 @@ fun DashboardScreen(
                         onPreviewStudent = onPreviewStudent,
                         onOpenBatchSheet = onOpenSheetInClass,
                         onOpenTieDetails = { showTieDialog = true },
-                        onOpenGradeDetails = { selectedGradeForDialog = it }
+                        onOpenGradeDetails = { selectedGradeForDialog = it },
+                        changeLogs = changeLogs,
+                        allStudents = students,
+                        settings = settings,
+                        onRestoreChangeLog = onRestoreChangeLog,
+                        onEditChangeLogValue = onEditChangeLogValue
                     )
                 }
             }

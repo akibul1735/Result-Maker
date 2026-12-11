@@ -87,6 +87,7 @@ import com.kgps.result.CsvDetectedClassSummary
 import com.kgps.result.CsvRowStatus
 import com.kgps.result.CsvValidatedRow
 import com.kgps.result.CsvValidationReport
+import androidx.compose.ui.draw.clip
 import com.kgps.result.Repo
 import com.kgps.result.Settings
 import com.kgps.result.Student
@@ -167,7 +168,8 @@ fun CsvStepInputAndMapping(
     detectedClipboardCsv: String? = null,
     detectedClipboardRowCount: Int = 0,
     onUseDetectedClipboard: (String) -> Unit = {},
-    onDismissClipboardBanner: () -> Unit = {}
+    onDismissClipboardBanner: () -> Unit = {},
+    onMergeClipboard: ((String?) -> Unit)? = null
 ) {
     var mappingExpanded by remember(columns.size) {
         mutableStateOf(columns.any { it.isNew })
@@ -290,7 +292,21 @@ fun CsvStepInputAndMapping(
             ) {
                 Icon(Icons.Rounded.ContentPaste, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(7.dp))
-                Text("পেস্ট করুন", fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
+                Text(if (rawText.isNotBlank() && onMergeClipboard != null) "নতুন পেস্ট" else "পেস্ট করুন", fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            }
+
+            if (rawText.isNotBlank() && onMergeClipboard != null) {
+                OutlinedButton(
+                    onClick = { onMergeClipboard(null) },
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.2.dp, EmeraldGrade),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("csv_merge_clipboard_btn")
+                ) {
+                    Text("+ মার্জ", fontSize = 12.5.sp, color = EmeraldGrade, fontWeight = FontWeight.Bold, maxLines = 1)
+                }
             }
 
             OutlinedButton(
@@ -1079,7 +1095,9 @@ fun CsvStepPreviewAndSave(
     onOpenFullScreenPhoto: (String?) -> Unit = {},
     impactAddedCount: Int? = null,
     impactUpdatedCount: Int? = null,
-    impactSkippedCount: Int? = null
+    impactSkippedCount: Int? = null,
+    constraintChecks: Map<Int, CsvRowConstraintCheck> = emptyMap(),
+    onMergeClipboard: ((String?) -> Unit)? = null
 ) {
     if (report.totalRows == 0) {
         Column(
@@ -1135,17 +1153,19 @@ fun CsvStepPreviewAndSave(
         if (selectedClassFilter == null) report.rows
         else report.rows.filter { it.resolvedCls == selectedClassFilter }
     }
-    val issueScopedRows = remember(classScopedRows, skipDuplicates) {
+    val issueScopedRows = remember(classScopedRows, skipDuplicates, constraintChecks) {
         classScopedRows.filter {
             it.status != CsvRowStatus.VALID ||
+                constraintChecks[it.dataRowIndex]?.hasIssues == true ||
                 (skipDuplicates && (it.isDuplicateInExisting || it.isDuplicateWithinCsv))
         }
     }
-    val filteredRows = remember(classScopedRows, filter, skipDuplicates) {
+    val filteredRows = remember(classScopedRows, filter, skipDuplicates, constraintChecks) {
         when (filter) {
             CsvPreviewFilter.ALL -> classScopedRows
             CsvPreviewFilter.ISSUES -> classScopedRows.filter {
                 it.status != CsvRowStatus.VALID ||
+                    constraintChecks[it.dataRowIndex]?.hasIssues == true ||
                     (skipDuplicates && (it.isDuplicateInExisting || it.isDuplicateWithinCsv))
             }
             CsvPreviewFilter.ADD -> classScopedRows.filter {
@@ -1606,6 +1626,44 @@ fun CsvStepPreviewAndSave(
                 }
             }
 
+            val solverIssueRowCount = classScopedRows.count { constraintChecks[it.dataRowIndex]?.hasIssues == true }
+            if (solverIssueRowCount > 0 && !focusMode) {
+                item(key = "csv_solver_notice_strip") {
+                    Surface(
+                        color = AmberBg,
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(1.dp, AmberBorder),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("csv_solver_notice_strip")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = AmberNotice, modifier = Modifier.size(14.dp))
+                            Text(
+                                "${bn(solverIssueRowCount.toString())}টি সারিতে হিসাব অমিল বা অস্পষ্ট লেখা ([?]) আছে — ১-ট্যাপ প্রস্তাবে ঠিক করুন।",
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = AmberNotice,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (filter != CsvPreviewFilter.ISSUES) {
+                                TextButton(
+                                    onClick = { onFilterChange(CsvPreviewFilter.ISSUES) },
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                                    modifier = Modifier.heightIn(min = 28.dp)
+                                ) {
+                                    Text("দেখুন", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = TealDark)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             if (!focusMode) {
                 item(key = "preview_list_header") {
                     Row(
@@ -1621,12 +1679,30 @@ fun CsvStepPreviewAndSave(
                             fontWeight = FontWeight.Bold,
                             color = SlateMuted
                         )
-                        Text(
-                            "নির্বাচিত: ${bn(selectedRowIndices.size.toString())} জন",
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = TealDark
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            if (onMergeClipboard != null) {
+                                Text(
+                                    "+ আরও মার্জ",
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = EmeraldGrade,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .clickable { onMergeClipboard(null) }
+                                        .padding(horizontal = 4.dp, vertical = 2.dp)
+                                        .testTag("csv_preview_merge_more_btn")
+                                )
+                            }
+                            Text(
+                                "নির্বাচিত: ${bn(selectedRowIndices.size.toString())} জন",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = TealDark
+                            )
+                        }
                     }
                 }
             }
@@ -1649,7 +1725,8 @@ fun CsvStepPreviewAndSave(
                         editMode = editMode,
                         tableZoom = tableZoom,
                         onToggle = { onToggleRow(row.dataRowIndex) },
-                        onEditCell = onEditCell
+                        onEditCell = onEditCell,
+                        constraintCheck = constraintChecks[row.dataRowIndex]
                     )
                 }
             } else {
@@ -1666,7 +1743,8 @@ fun CsvStepPreviewAndSave(
                             editMode = editMode,
                             onToggle = { onToggleRow(row.dataRowIndex) },
                             onEditCell = onEditCell,
-                            onEnableUpdatesForDuplicates = { onSkipDuplicatesChange(false) }
+                            onEnableUpdatesForDuplicates = { onSkipDuplicatesChange(false) },
+                            constraintCheck = constraintChecks[row.dataRowIndex]
                         )
                     } else {
                         CsvPreviewRowCard(

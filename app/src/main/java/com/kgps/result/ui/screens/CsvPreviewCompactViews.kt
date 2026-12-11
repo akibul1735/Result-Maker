@@ -655,13 +655,15 @@ internal fun CompactCsvEditableRowCard(
     editMode: Boolean,
     onToggle: () -> Unit,
     onEditCell: ((dataRowIndex: Int, colIndex: Int, newValue: String) -> Unit)?,
-    onEnableUpdatesForDuplicates: () -> Unit
+    onEnableUpdatesForDuplicates: () -> Unit,
+    constraintCheck: CsvRowConstraintCheck? = null
 ) {
     val isError = row.status == CsvRowStatus.ERROR
     val isExcluded = row.isExcludedNonClass
     val isDupBlocked = !isError && !isExcluded && (row.isDuplicateWithinCsv || (skipDuplicates && row.isDuplicateInExisting))
     val isInteractive = !isError && !isDupBlocked
-    val hasIssues = row.status != CsvRowStatus.VALID || isDupBlocked
+    val hasSolverIssues = constraintCheck?.hasIssues == true
+    val hasIssues = row.status != CsvRowStatus.VALID || isDupBlocked || hasSolverIssues
 
     var expanded by remember(row.dataRowIndex, forceExpanded, editMode) {
         mutableStateOf(editMode && (forceExpanded || hasIssues))
@@ -670,14 +672,14 @@ internal fun CompactCsvEditableRowCard(
     val bg = when {
         isExcluded || isDupBlocked -> SlateBg
         row.status == CsvRowStatus.ERROR -> RoseBg
-        row.status == CsvRowStatus.WARNING -> AmberBg
+        row.status == CsvRowStatus.WARNING || hasSolverIssues -> AmberBg
         selected -> TealContainer.copy(alpha = 0.34f)
         else -> Color.White
     }
     val border = when {
         isExcluded || isDupBlocked -> SlateOutline
         row.status == CsvRowStatus.ERROR -> RoseDanger.copy(alpha = 0.48f)
-        row.status == CsvRowStatus.WARNING -> if (selected) AmberNotice else AmberBorder
+        row.status == CsvRowStatus.WARNING || hasSolverIssues -> if (selected) AmberNotice else AmberBorder
         selected -> TealPrimary
         else -> SlateOutline
     }
@@ -1011,12 +1013,15 @@ internal fun CompactCsvEditableRowCard(
                         ) {
                             extraSpecs.forEach { spec ->
                                 val raw = row.rawCells.getOrNull(spec.colIndex).orEmpty()
-                                val hasKeyWarn = row.messages.any {
-                                    it.contains(spec.targetKey, ignoreCase = true) ||
-                                        it.contains(spec.labelBn, ignoreCase = true) ||
-                                        (spec.targetKey == "mobile" && it.contains("মোবাইল")) ||
-                                        (spec.targetKey == "religion" && it.contains("ধর্ম"))
-                                }
+                                val hasKeyWarn = (constraintCheck != null &&
+                                    (spec.colIndex in constraintCheck.suspectColIndices ||
+                                        spec.colIndex in constraintCheck.mismatchColIndices)) ||
+                                    row.messages.any {
+                                        it.contains(spec.targetKey, ignoreCase = true) ||
+                                            it.contains(spec.labelBn, ignoreCase = true) ||
+                                            (spec.targetKey == "mobile" && it.contains("মোবাইল")) ||
+                                            (spec.targetKey == "religion" && it.contains("ধর্ম"))
+                                    }
                                 Column(modifier = Modifier.widthIn(min = 90.dp, max = 165.dp)) {
                                     Text(
                                         spec.labelBn,
@@ -1064,7 +1069,7 @@ internal fun CompactCsvEditableRowCard(
                         Text(msg, fontSize = 10.sp, color = msgColor, lineHeight = 13.sp)
                     }
                 }
-            } else if (!hasStructuredContent) {
+            } else if (!hasStructuredContent && !hasSolverIssues) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(3.dp),
@@ -1072,6 +1077,49 @@ internal fun CompactCsvEditableRowCard(
                 ) {
                     Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = EmeraldGrade, modifier = Modifier.size(11.dp))
                     Text("সারি ${bn(row.lineNumber.toString())} · বৈধ", fontSize = 9.5.sp, color = EmeraldGrade)
+                }
+            }
+
+            if (constraintCheck != null && (constraintCheck.warnings.isNotEmpty() || constraintCheck.deducedHints.isNotEmpty() || constraintCheck.fixSuggestions.isNotEmpty())) {
+                constraintCheck.warnings.forEach { warn ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        modifier = Modifier.padding(start = 26.dp)
+                    ) {
+                        Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = AmberNotice, modifier = Modifier.size(11.dp))
+                        Text(warn, fontSize = 10.sp, color = AmberNotice, lineHeight = 13.sp)
+                    }
+                }
+                constraintCheck.deducedHints.forEach { hint ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        modifier = Modifier.padding(start = 26.dp)
+                    ) {
+                        Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(11.dp))
+                        Text("অনুমিত: $hint", fontSize = 9.5.sp, color = TealDark, lineHeight = 12.5.sp)
+                    }
+                }
+                if (onEditCell != null && constraintCheck.fixSuggestions.isNotEmpty()) {
+                    FlowRow(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 26.dp),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        constraintCheck.fixSuggestions.forEach { fix ->
+                            CompactSmartSuggestionPill(
+                                label = fix.labelBn,
+                                onClick = {
+                                    onEditCell(row.dataRowIndex, fix.colIndex, fix.newValue)
+                                },
+                                accentColor = if (fix.isConfidenceConfirm) EmeraldGrade else TealDark,
+                                bgColor = if (fix.isConfidenceConfirm) Color.White else TealSoft
+                            )
+                        }
+                    }
                 }
             }
 
@@ -1265,24 +1313,26 @@ internal fun CsvCompactTableDataRow(
     editMode: Boolean,
     tableZoom: Float = 1f,
     onToggle: () -> Unit,
-    onEditCell: ((dataRowIndex: Int, colIndex: Int, newValue: String) -> Unit)?
+    onEditCell: ((dataRowIndex: Int, colIndex: Int, newValue: String) -> Unit)?,
+    constraintCheck: CsvRowConstraintCheck? = null
 ) {
     val isError = row.status == CsvRowStatus.ERROR
     val isExcluded = row.isExcludedNonClass
     val isDupBlocked = !isError && !isExcluded && (row.isDuplicateWithinCsv || (skipDuplicates && row.isDuplicateInExisting))
     val isInteractive = !isError && !isDupBlocked
+    val hasSolverIssues = constraintCheck?.hasIssues == true
 
     val rowBg = when {
         isExcluded || isDupBlocked -> SlateBg
         isError -> RoseBg.copy(alpha = 0.7f)
-        row.status == CsvRowStatus.WARNING -> AmberBg.copy(alpha = 0.7f)
+        row.status == CsvRowStatus.WARNING || hasSolverIssues -> AmberBg.copy(alpha = 0.7f)
         selected -> Color.White
         else -> SlateBg.copy(alpha = 0.5f)
     }
     val statusDotColor = when {
         isExcluded || isDupBlocked -> SlateMuted
         isError -> RoseDanger
-        row.status == CsvRowStatus.WARNING -> AmberNotice
+        row.status == CsvRowStatus.WARNING || hasSolverIssues -> AmberNotice
         row.isUpdate -> TealPrimary
         else -> EmeraldGrade
     }
@@ -1321,13 +1371,18 @@ internal fun CsvCompactTableDataRow(
                 (col.targetKey == "cls" && row.resolvedCls == null) ||
                 (col.targetKey == "name" && row.resolvedName.isBlank() && row.resolvedRoll == null)
             )
-        val cellWarn = !cellErr && row.messages.any {
-            it.contains(col.targetKey, ignoreCase = true) ||
-                it.contains(col.labelBn, ignoreCase = true) ||
-                (col.targetKey == "roll" && isDupBlocked) ||
-                (col.targetKey == "mobile" && it.contains("মোবাইল")) ||
-                (col.targetKey == "religion" && it.contains("ধর্ম"))
-        }
+        val cellWarn = !cellErr && (
+            (constraintCheck != null &&
+                (col.colIndex in constraintCheck.suspectColIndices ||
+                    col.colIndex in constraintCheck.mismatchColIndices)) ||
+                row.messages.any {
+                    it.contains(col.targetKey, ignoreCase = true) ||
+                        it.contains(col.labelBn, ignoreCase = true) ||
+                        (col.targetKey == "roll" && isDupBlocked) ||
+                        (col.targetKey == "mobile" && it.contains("মোবাইল")) ||
+                        (col.targetKey == "religion" && it.contains("ধর্ম"))
+                }
+            )
         CompactTableCellInput(
             value = valStr,
             onValueChange = { newTxt ->

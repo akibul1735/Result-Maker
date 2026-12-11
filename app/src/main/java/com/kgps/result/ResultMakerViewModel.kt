@@ -14,6 +14,7 @@ import android.provider.MediaStore
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.google.firebase.firestore.FirebaseFirestoreException
+import com.kgps.result.ui.screens.CsvBridgeSessionState
 import com.kgps.result.ai.AiChatMessage
 import com.kgps.result.ai.AiModelMode
 import com.kgps.result.ai.AiRepository
@@ -649,6 +650,290 @@ class ResultMakerViewModel(
     private val _csvImportState = MutableStateFlow(CsvImportModalState())
     val csvImportState: StateFlow<CsvImportModalState> = _csvImportState.asStateFlow()
 
+    private val _csvBridgeSession = MutableStateFlow(CsvBridgeSessionState())
+    val csvBridgeSession: StateFlow<CsvBridgeSessionState> = _csvBridgeSession.asStateFlow()
+
+    fun updateCsvBridgeSession(state: CsvBridgeSessionState) {
+        _csvBridgeSession.value = state
+    }
+
+    fun clearCsvBridgeSession() {
+        _csvBridgeSession.value = CsvBridgeSessionState()
+    }
+
+    private val _changeLogs = MutableStateFlow<List<ActivityChangeLogEntry>>(emptyList())
+    val changeLogs: StateFlow<List<ActivityChangeLogEntry>> = _changeLogs.asStateFlow()
+
+    private fun recordStudentListDiff(
+        schoolId: String,
+        prevList: List<Student>,
+        nextList: List<Student>,
+        source: ChangeLogSource
+    ) {
+        val currentSettings = settings.value
+        val entries = ActivityChangeLogStore.diffStudents(
+            schoolId = schoolId,
+            prevList = prevList,
+            nextList = nextList,
+            source = source,
+            settings = currentSettings
+        )
+        if (entries.isEmpty()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val updated = ActivityChangeLogStore.append(appContext, schoolId, entries)
+            if (activeSchool.value?.id == schoolId) {
+                _changeLogs.value = updated
+            }
+        }
+    }
+
+    private fun recordChangeEntries(
+        schoolId: String,
+        entries: List<ActivityChangeLogEntry>
+    ) {
+        if (entries.isEmpty()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val updated = ActivityChangeLogStore.append(appContext, schoolId, entries)
+            if (activeSchool.value?.id == schoolId) {
+                _changeLogs.value = updated
+            }
+        }
+    }
+
+    fun logPreviewFieldChange(
+        source: ChangeLogSource,
+        cls: Int,
+        roll: Int,
+        studentName: String,
+        studentId: String = "",
+        fieldType: String,
+        fieldKey: String,
+        fieldLabelBn: String,
+        oldValue: String,
+        newValue: String
+    ) {
+        val schoolId = activeSchool.value?.id?.trim().orEmpty()
+        if (schoolId.isEmpty()) return
+        val cleanOld = oldValue.trim()
+        val cleanNew = newValue.trim()
+        if (cleanOld == cleanNew) return
+        val matchedId = studentId.ifBlank {
+            if (roll > 0) students.value.firstOrNull { it.cls == cls && it.roll == roll }?.id.orEmpty() else ""
+        }
+        val entry = ActivityChangeLogEntry(
+            schoolId = schoolId,
+            timestampMs = System.currentTimeMillis(),
+            source = source,
+            studentId = matchedId,
+            cls = cls,
+            roll = roll,
+            studentName = studentName.trim(),
+            fieldType = fieldType,
+            fieldKey = fieldKey,
+            fieldLabelBn = fieldLabelBn.ifBlank {
+                ActivityChangeLogStore.friendlyFieldLabelBn(fieldType, fieldKey, settings.value)
+            },
+            oldValue = cleanOld,
+            newValue = cleanNew,
+            isPreviewOnly = true
+        )
+        viewModelScope.launch(Dispatchers.IO) {
+            val updated = ActivityChangeLogStore.appendPreviewCoalesced(appContext, schoolId, entry)
+            if (activeSchool.value?.id == schoolId) {
+                _changeLogs.value = updated
+            }
+        }
+    }
+
+    private fun resolveLogTargetStudent(entry: ActivityChangeLogEntry): Student? {
+        val list = students.value
+        if (entry.studentId.isNotBlank()) {
+            list.firstOrNull { it.id == entry.studentId }?.let { return it }
+        }
+        if (entry.cls > 0 && entry.roll > 0) {
+            return list.firstOrNull { it.cls == entry.cls && it.roll == entry.roll }
+        }
+        return null
+    }
+
+    fun restoreChangeLogEntry(entry: ActivityChangeLogEntry) {
+        if (!ensureYearUnlockedForEdit()) return
+        val school = activeSchool.value ?: return
+        val perm = school.permissionsFor(currentUserId)
+        val nowMs = System.currentTimeMillis()
+        when (entry.fieldType) {
+            "student_removed" -> {
+                val decoded = entry.deletedStudentJson?.let { ActivityChangeLogStore.decodeStudentJson(it) }
+                if (decoded == null) {
+                    showMessage("মুছে ফেলা শিক্ষার্থীর পূর্বের ব্যাকআপ পাওয়া যায়নি")
+                    return
+                }
+                if (!perm.canManageStudents || !perm.canAccessClass(decoded.cls)) {
+                    showMessage("এই শিক্ষার্থী রিস্টোর করার অনুমতি আপনার নেই")
+                    return
+                }
+                viewModelScope.launch {
+                    cloudRepo.upsertStudent(school.id, decoded, null)
+                        .onSuccess {
+                            val followUp = ActivityChangeLogEntry(
+                                schoolId = school.id,
+                                timestampMs = nowMs,
+                                source = ChangeLogSource.LOG_RESTORE,
+                                studentId = decoded.id,
+                                cls = decoded.cls,
+                                roll = decoded.roll,
+                                studentName = decoded.name,
+                                fieldType = "student_added",
+                                fieldKey = "student",
+                                fieldLabelBn = "শিক্ষার্থী পুনরুদ্ধার (রিস্টোর)",
+                                oldValue = "",
+                                newValue = decoded.name.ifBlank { "রোল ${bn(decoded.roll.toString())}" }
+                            )
+                            val updatedLogs = withContext(Dispatchers.IO) {
+                                ActivityChangeLogStore.markRestoredAndAppend(appContext, school.id, entry.id, listOf(followUp), nowMs)
+                            }
+                            _changeLogs.value = updatedLogs
+                            showMessage("${decoded.name.ifBlank { "শিক্ষার্থী" }} পুনরুদ্ধার করা হয়েছে")
+                        }
+                        .onFailure { e -> showMessage(friendlyFirestoreErrorMessage(e)) }
+                }
+            }
+
+            "student_added" -> {
+                val target = resolveLogTargetStudent(entry)
+                if (target == null) {
+                    showMessage("সংশ্লিষ্ট শিক্ষার্থী আর তালিকায় নেই")
+                    return
+                }
+                if (!perm.canManageStudents || !perm.canAccessClass(target.cls)) {
+                    showMessage("এই পরিবর্তন ফিরিয়ে নেওয়ার অনুমতি আপনার নেই")
+                    return
+                }
+                if (_studioStudentId.value == target.id) _studioStudentId.value = null
+                viewModelScope.launch {
+                    cloudRepo.deleteStudent(school.id, target.id)
+                        .onSuccess {
+                            val followUp = ActivityChangeLogEntry(
+                                schoolId = school.id,
+                                timestampMs = nowMs,
+                                source = ChangeLogSource.LOG_RESTORE,
+                                studentId = target.id,
+                                cls = target.cls,
+                                roll = target.roll,
+                                studentName = target.name,
+                                fieldType = "student_removed",
+                                fieldKey = "student",
+                                fieldLabelBn = "যোগ বাতিল (রিস্টোর)",
+                                oldValue = target.name.ifBlank { "রোল ${bn(target.roll.toString())}" },
+                                newValue = "",
+                                deletedStudentJson = ActivityChangeLogStore.encodeStudentJson(target)
+                            )
+                            val updatedLogs = withContext(Dispatchers.IO) {
+                                ActivityChangeLogStore.markRestoredAndAppend(appContext, school.id, entry.id, listOf(followUp), nowMs)
+                            }
+                            _changeLogs.value = updatedLogs
+                            showMessage("${entry.fieldLabelBn} আগের অবস্থায় ফেরানো হয়েছে")
+                        }
+                        .onFailure { e -> showMessage(friendlyFirestoreErrorMessage(e)) }
+                }
+            }
+
+            else -> {
+                val target = resolveLogTargetStudent(entry)
+                if (target == null) {
+                    showMessage("সংশ্লিষ্ট শিক্ষার্থী খুঁজে পাওয়া যায়নি (হয়তো এখনও ইমপোর্ট করা হয়নি)")
+                    return
+                }
+                val applied = ActivityChangeLogStore.applyFieldChangeToStudent(target, entry, entry.oldValue, settings.value)
+                    .getOrElse { err ->
+                        showMessage(err.message ?: "আগের মান পুনরুদ্ধার করা যায়নি")
+                        return
+                    }
+                val safeStudent = sanitizeStudentForPermissions(applied, target, perm)
+                if (safeStudent == null) {
+                    showMessage("এই ফিল্ডটি পুনরুদ্ধার করার অনুমতি আপনার নেই")
+                    return
+                }
+                val stamped = StudentAuditHelper.stampForSave(safeStudent, target, perm.canManageStudents, nowMs)
+                viewModelScope.launch {
+                    cloudRepo.upsertStudent(school.id, stamped, target)
+                        .onSuccess {
+                            val followUp = ActivityChangeLogStore.diffStudents(
+                                schoolId = school.id,
+                                prevList = listOf(target),
+                                nextList = listOf(stamped),
+                                source = ChangeLogSource.LOG_RESTORE,
+                                settings = settings.value,
+                                timestampMs = nowMs
+                            )
+                            val updatedLogs = withContext(Dispatchers.IO) {
+                                ActivityChangeLogStore.markRestoredAndAppend(appContext, school.id, entry.id, followUp, nowMs)
+                            }
+                            _changeLogs.value = updatedLogs
+                            showMessage("${entry.fieldLabelBn} আগের মানে (${entry.oldValue.ifBlank { "ফাঁকা" }}) ফেরানো হয়েছে")
+                        }
+                        .onFailure { e -> showMessage(friendlyFirestoreErrorMessage(e)) }
+                }
+            }
+        }
+    }
+
+    fun editChangeLogEntryValue(
+        entry: ActivityChangeLogEntry,
+        newRawValue: String,
+        onDone: (errorBn: String?) -> Unit
+    ) {
+        if (!ensureYearUnlockedForEdit()) {
+            onDone("এই শিক্ষাবর্ষ সম্পাদনার জন্য লক করা আছে")
+            return
+        }
+        val school = activeSchool.value ?: run {
+            onDone("কোনো বিদ্যালয় নির্বাচিত নেই")
+            return
+        }
+        val target = resolveLogTargetStudent(entry) ?: run {
+            onDone("সংশ্লিষ্ট শিক্ষার্থী খুঁজে পাওয়া যায়নি")
+            return
+        }
+        val applied = ActivityChangeLogStore.applyFieldChangeToStudent(target, entry, newRawValue, settings.value)
+            .getOrElse { err ->
+                onDone(err.message ?: "সঠিক মান লিখুন")
+                return
+            }
+        val perm = school.permissionsFor(currentUserId)
+        val safeStudent = sanitizeStudentForPermissions(applied, target, perm)
+        if (safeStudent == null) {
+            onDone("এই ফিল্ডটি সম্পাদনার অনুমতি আপনার নেই")
+            return
+        }
+        val nowMs = System.currentTimeMillis()
+        val stamped = StudentAuditHelper.stampForSave(safeStudent, target, perm.canManageStudents, nowMs)
+        viewModelScope.launch {
+            cloudRepo.upsertStudent(school.id, stamped, target)
+                .onSuccess {
+                    val followUp = ActivityChangeLogStore.diffStudents(
+                        schoolId = school.id,
+                        prevList = listOf(target),
+                        nextList = listOf(stamped),
+                        source = ChangeLogSource.LOG_EDIT,
+                        settings = settings.value,
+                        timestampMs = nowMs
+                    )
+                    if (followUp.isNotEmpty()) {
+                        val updatedLogs = withContext(Dispatchers.IO) {
+                            ActivityChangeLogStore.append(appContext, school.id, followUp)
+                        }
+                        _changeLogs.value = updatedLogs
+                    }
+                    showMessage("${entry.fieldLabelBn} হালনাগাদ হয়েছে")
+                    onDone(null)
+                }
+                .onFailure { e ->
+                    onDone(friendlyFirestoreErrorMessage(e))
+                }
+        }
+    }
+
     private val _basicStudentImportState = MutableStateFlow(CsvImportModalState())
     val basicStudentImportState: StateFlow<CsvImportModalState> = _basicStudentImportState.asStateFlow()
 
@@ -858,6 +1143,17 @@ class ResultMakerViewModel(
                         autoBackupManager.refreshCsvSnapshots(school.id)
                     }
                 }
+        }
+
+        // Load per-school Change History / Activity Log whenever active school switches
+        viewModelScope.launch {
+            activeSchool.map { it?.id?.trim().orEmpty() }.distinctUntilChanged().collectLatest { cleanId ->
+                _changeLogs.value = if (cleanId.isEmpty()) {
+                    emptyList()
+                } else {
+                    withContext(Dispatchers.IO) { ActivityChangeLogStore.load(appContext, cleanId) }
+                }
+            }
         }
 
         // Pre-sync all school blank sheet templates from Firestore into local offline cache
@@ -1946,6 +2242,7 @@ class ResultMakerViewModel(
             if (safeUpdates.isNotEmpty()) {
                 cloudRepo.syncBatchStudents(school.id, prevList, nextList, deleteRemoved = false)
                     .onSuccess {
+                        recordStudentListDiff(school.id, prevList, nextList, ChangeLogSource.BATCH_EDIT)
                         showMessage("${bn(safeUpdates.size.toString())} জন শিক্ষার্থীর প্রোফাইলে তথ্য সংরক্ষিত হয়েছে")
                     }
                     .onFailure { e ->
@@ -2192,6 +2489,7 @@ class ResultMakerViewModel(
         viewModelScope.launch {
             cloudRepo.syncBatchStudents(school.id, prevList, nextList, deleteRemoved = false)
                 .onSuccess {
+                    recordStudentListDiff(school.id, prevList, nextList, ChangeLogSource.BATCH_EDIT)
                     showMessage("${bn(touchedCount.toString())} জন শিক্ষার্থীর তথ্য ব্যাচ আপডেট সম্পন্ন হয়েছে")
                 }
                 .onFailure { e ->
@@ -2242,8 +2540,11 @@ class ResultMakerViewModel(
             }
             val prevStudents = snapshot.prevStudents
             if (failedMsg == null && prevStudents != null) {
-                val res = cloudRepo.syncBatchStudents(school.id, students.value, prevStudents, deleteRemoved = true)
-                if (res.isFailure) {
+                val beforeUndo = students.value
+                val res = cloudRepo.syncBatchStudents(school.id, beforeUndo, prevStudents, deleteRemoved = true)
+                if (res.isSuccess) {
+                    recordStudentListDiff(school.id, beforeUndo, prevStudents, ChangeLogSource.UNDO)
+                } else {
                     failedMsg = friendlyFirestoreErrorMessage(res.exceptionOrNull()!!)
                 }
             }
@@ -2350,9 +2651,18 @@ class ResultMakerViewModel(
             return
         }
         viewModelScope.launch {
-            cloudRepo.upsertStudent(school.id, safeStudent, existing).onFailure { e ->
-                showMessage(friendlyFirestoreErrorMessage(e))
-            }
+            cloudRepo.upsertStudent(school.id, safeStudent, existing)
+                .onSuccess {
+                    recordStudentListDiff(
+                        schoolId = school.id,
+                        prevList = listOfNotNull(existing),
+                        nextList = listOf(safeStudent),
+                        source = ChangeLogSource.MANUAL_EDIT
+                    )
+                }
+                .onFailure { e ->
+                    showMessage(friendlyFirestoreErrorMessage(e))
+                }
         }
     }
 
@@ -2385,10 +2695,63 @@ class ResultMakerViewModel(
             showMessage("এই ক্ষেত্রটি পরিবর্তনের অনুমতি আপনার নেই")
             return
         }
-        viewModelScope.launch {
-            cloudRepo.patchStudentField(school.id, studentId, fieldPath, value).onFailure { e ->
-                showMessage(friendlyFirestoreErrorMessage(e))
+        val (logFieldType, logFieldKey, oldLogVal, newLogVal) = when {
+            fieldPath.startsWith("m.") -> {
+                val k = fieldPath.removePrefix("m.")
+                val oldV = ActivityChangeLogStore.formatMarkForLog(target.m[k])
+                val newNum = (value as? Number)?.toDouble() ?: (value as? String)?.let { parseMarkNumberOrNull(it) }
+                val newV = ActivityChangeLogStore.formatMarkForLog(newNum)
+                listOf("mark", k, oldV, newV)
             }
+            fieldPath.startsWith("x.") -> {
+                val k = fieldPath.removePrefix("x.")
+                if (isAbsentXKey(k)) {
+                    listOf("absent", k, ActivityChangeLogStore.formatAbsentForLog(target.x[k]), ActivityChangeLogStore.formatAbsentForLog(value?.toString()))
+                } else {
+                    listOf("text", k, target.x[k]?.trim().orEmpty(), value?.toString()?.trim().orEmpty())
+                }
+            }
+            else -> {
+                val oldV = when (fieldPath) {
+                    "name" -> target.name
+                    "roll" -> if (target.roll > 0) bn(target.roll.toString()) else ""
+                    "guardian" -> target.guardian
+                    "mobile" -> target.mobile
+                    "village" -> target.village
+                    "religion" -> target.religion
+                    else -> ""
+                }
+                listOf("standard", fieldPath, oldV, value?.toString()?.trim().orEmpty())
+            }
+        }
+        viewModelScope.launch {
+            cloudRepo.patchStudentField(school.id, studentId, fieldPath, value)
+                .onSuccess {
+                    if (!isSystemAuditXKey(logFieldKey) && oldLogVal != newLogVal) {
+                        recordChangeEntries(
+                            school.id,
+                            listOf(
+                                ActivityChangeLogEntry(
+                                    schoolId = school.id,
+                                    timestampMs = System.currentTimeMillis(),
+                                    source = ChangeLogSource.MANUAL_EDIT,
+                                    studentId = target.id,
+                                    cls = target.cls,
+                                    roll = target.roll,
+                                    studentName = target.name,
+                                    fieldType = logFieldType,
+                                    fieldKey = logFieldKey,
+                                    fieldLabelBn = ActivityChangeLogStore.friendlyFieldLabelBn(logFieldType, logFieldKey, settings.value),
+                                    oldValue = oldLogVal,
+                                    newValue = newLogVal
+                                )
+                            )
+                        )
+                    }
+                }
+                .onFailure { e ->
+                    showMessage(friendlyFirestoreErrorMessage(e))
+                }
         }
     }
 
@@ -2420,9 +2783,33 @@ class ResultMakerViewModel(
             return
         }
         val xUpdates = validTraitKeys.associateWith { cleanVal }
+        val snapshotTargets = students.value.filter { it.id in allowedIds }
         viewModelScope.launch {
             cloudRepo.patchBatchXFields(school.id, allowedIds, xUpdates)
                 .onSuccess {
+                    val nowMs = System.currentTimeMillis()
+                    val st = settings.value
+                    val logItems = snapshotTargets.flatMap { stu ->
+                        xUpdates.mapNotNull { (xk, nv) ->
+                            val oldV = stu.x[xk]?.trim().orEmpty()
+                            val newV = nv?.trim().orEmpty()
+                            if (oldV == newV) null else ActivityChangeLogEntry(
+                                schoolId = school.id,
+                                timestampMs = nowMs,
+                                source = ChangeLogSource.BATCH_EDIT,
+                                studentId = stu.id,
+                                cls = stu.cls,
+                                roll = stu.roll,
+                                studentName = stu.name,
+                                fieldType = "text",
+                                fieldKey = xk,
+                                fieldLabelBn = ActivityChangeLogStore.friendlyFieldLabelBn("text", xk, st),
+                                oldValue = oldV,
+                                newValue = newV
+                            )
+                        }
+                    }
+                    recordChangeEntries(school.id, logItems)
                     val valLabel = if (cleanVal == null) "ফাঁকা (মুছে ফেলা)" else "'$cleanVal'"
                     showMessage("${bn(allowedIds.size.toString())} জন শিক্ষার্থীর গুণাবলি $valLabel হিসেবে আপডেট হয়েছে")
                 }
@@ -2473,9 +2860,33 @@ class ResultMakerViewModel(
             workingDays?.let { put("DAYS_$safeTerm", it.toString()) }
             presentDays?.let { put("PRES_$safeTerm", it.toString()) }
         }
+        val snapshotTargets = students.value.filter { it.id in allowedIds }
         viewModelScope.launch {
             cloudRepo.patchBatchXFields(school.id, allowedIds, xUpdates)
                 .onSuccess {
+                    val nowMs = System.currentTimeMillis()
+                    val st = settings.value
+                    val logItems = snapshotTargets.flatMap { stu ->
+                        xUpdates.mapNotNull { (xk, nv) ->
+                            val oldV = stu.x[xk]?.trim().orEmpty()
+                            val newV = nv?.trim().orEmpty()
+                            if (oldV == newV) null else ActivityChangeLogEntry(
+                                schoolId = school.id,
+                                timestampMs = nowMs,
+                                source = ChangeLogSource.BATCH_EDIT,
+                                studentId = stu.id,
+                                cls = stu.cls,
+                                roll = stu.roll,
+                                studentName = stu.name,
+                                fieldType = "text",
+                                fieldKey = xk,
+                                fieldLabelBn = ActivityChangeLogStore.friendlyFieldLabelBn("text", xk, st),
+                                oldValue = oldV,
+                                newValue = newV
+                            )
+                        }
+                    }
+                    recordChangeEntries(school.id, logItems)
                     val what = when {
                         workingDays != null && presentDays != null -> "কার্যদিবস ও উপস্থিতি"
                         workingDays != null -> "কার্যদিবস"
@@ -2510,9 +2921,32 @@ class ResultMakerViewModel(
             showMessage("আপডেট করার মতো কোনো শিক্ষার্থী পাওয়া যায়নি")
             return
         }
+        val snapshotTargets = students.value.filter { it.id in filteredUpdates.keys }
+        val remKey = "REM_$safeTerm"
         viewModelScope.launch {
-            cloudRepo.patchBatchPerStudentXField(school.id, "REM_$safeTerm", filteredUpdates)
+            cloudRepo.patchBatchPerStudentXField(school.id, remKey, filteredUpdates)
                 .onSuccess {
+                    val nowMs = System.currentTimeMillis()
+                    val labelBn = ActivityChangeLogStore.friendlyFieldLabelBn("text", remKey, settings.value)
+                    val logItems = snapshotTargets.mapNotNull { stu ->
+                        val oldV = stu.x[remKey]?.trim().orEmpty()
+                        val newV = filteredUpdates[stu.id]?.trim().orEmpty()
+                        if (oldV == newV) null else ActivityChangeLogEntry(
+                            schoolId = school.id,
+                            timestampMs = nowMs,
+                            source = ChangeLogSource.BATCH_EDIT,
+                            studentId = stu.id,
+                            cls = stu.cls,
+                            roll = stu.roll,
+                            studentName = stu.name,
+                            fieldType = "text",
+                            fieldKey = remKey,
+                            fieldLabelBn = labelBn,
+                            oldValue = oldV,
+                            newValue = newV
+                        )
+                    }
+                    recordChangeEntries(school.id, logItems)
                     showMessage("${bn(filteredUpdates.size.toString())} জন শিক্ষার্থীর অটো মন্তব্য সংরক্ষিত হয়েছে")
                 }
                 .onFailure { e ->
@@ -2534,6 +2968,12 @@ class ResultMakerViewModel(
         viewModelScope.launch {
             cloudRepo.deleteStudent(school.id, id)
                 .onSuccess {
+                    recordStudentListDiff(
+                        schoolId = school.id,
+                        prevList = listOf(target),
+                        nextList = emptyList(),
+                        source = ChangeLogSource.MANUAL_EDIT
+                    )
                     // Delete only local cache without marking active-card clear; Drive keeps photo archived!
                     StudentPhotoStore.deletePhoto(appContext, id, notifyCloudSync = false)
                     val label = target.name.ifBlank {
@@ -2807,6 +3247,14 @@ class ResultMakerViewModel(
     }
 
     fun applyCsvImport(summary: Repo.CsvImportSummary) {
+        applyCsvImportInternal(summary, closeDialogs = true)
+    }
+
+    fun applyCsvImportGroup(summary: Repo.CsvImportSummary) {
+        applyCsvImportInternal(summary, closeDialogs = false)
+    }
+
+    private fun applyCsvImportInternal(summary: Repo.CsvImportSummary, closeDialogs: Boolean) {
         if (!ensureYearUnlockedForEdit()) return
         val school = activeSchool.value ?: return
         val perm = school.permissionsFor(currentUserId)
@@ -2842,8 +3290,10 @@ class ResultMakerViewModel(
                 sanitizeStudentForPermissions(candidate, existingById[candidate.id], perm)
             }
         }
-        closeCsvImport()
-        closeBasicStudentImport()
+        if (closeDialogs) {
+            closeCsvImport()
+            closeBasicStudentImport()
+        }
         viewModelScope.launch {
             if (hasSchemaAdditions && isUserAdmin) {
                 if (summary.createdClasses.isNotEmpty()) {
@@ -2857,6 +3307,7 @@ class ResultMakerViewModel(
             }
             cloudRepo.syncBatchStudents(school.id, prevList, safeStudents, deleteRemoved = false)
                 .onSuccess {
+                    recordStudentListDiff(school.id, prevList, safeStudents, ChangeLogSource.CSV_IMPORT)
                     val msg = buildString {
                         append("ইমপোর্ট সম্পন্ন: নতুন ${bn(summary.addedCount.toString())} জন, হালনাগাদ ${bn(summary.updatedCount.toString())} জন")
                         if (summary.skippedDuplicateCount > 0) {
@@ -6123,6 +6574,7 @@ class ResultMakerViewModel(
         markEntry: Pair<String, String>? = null,
         verifyField: String? = null
     ) {
+        var previewLogDraft: (() -> Unit)? = null
         _aiState.update { st ->
             updateActiveClassSheet(st) { current ->
                 val nextRows = current.rows.map { r ->
@@ -6130,6 +6582,74 @@ class ResultMakerViewModel(
                     else {
                         val editedKey = markEntry?.first
                         val editedVal = markEntry?.second
+                        val parsedRoll = fromBn((rollText ?: r.rollText).trim()).toIntOrNull() ?: 0
+                        val resolvedName = (name ?: r.name).trim()
+                        when {
+                            rollText != null && rollText != r.rollText -> {
+                                previewLogDraft = {
+                                    logPreviewFieldChange(
+                                        source = ChangeLogSource.SCAN_PREVIEW,
+                                        cls = current.cls,
+                                        roll = parsedRoll,
+                                        studentName = resolvedName,
+                                        fieldType = "standard",
+                                        fieldKey = "roll",
+                                        fieldLabelBn = "রোল",
+                                        oldValue = r.rollText,
+                                        newValue = rollText
+                                    )
+                                }
+                            }
+                            name != null && name != r.name -> {
+                                previewLogDraft = {
+                                    logPreviewFieldChange(
+                                        source = ChangeLogSource.SCAN_PREVIEW,
+                                        cls = current.cls,
+                                        roll = parsedRoll,
+                                        studentName = resolvedName,
+                                        fieldType = "standard",
+                                        fieldKey = "name",
+                                        fieldLabelBn = "নাম",
+                                        oldValue = r.name,
+                                        newValue = name
+                                    )
+                                }
+                            }
+                            editedKey != null && editedVal != null -> {
+                                val oldPreviewVal = when {
+                                    editedKey == "REMARK" -> r.remark
+                                    editedKey.startsWith("TRAIT:") -> r.traitValues[editedKey.removePrefix("TRAIT:")].orEmpty()
+                                    editedKey == "CONT" -> r.sheetContinuousTotal.orEmpty()
+                                    editedKey == "GRAND" -> r.sheetGrandTotal.orEmpty()
+                                    else -> r.marksText[editedKey].orEmpty()
+                                }
+                                if (oldPreviewVal != editedVal) {
+                                    val (fType, fKey) = when {
+                                        editedKey == "REMARK" -> "text" to "REM_${current.term}"
+                                        editedKey.startsWith("TRAIT:") -> "text" to editedKey.removePrefix("TRAIT:")
+                                        editedKey.startsWith("T1_") || editedKey.startsWith("T2_") || editedKey.startsWith("T3_") -> {
+                                            val tNum = editedKey[1]
+                                            val comp = editedKey.substringAfter('_')
+                                            "mark" to "${current.subKey}_${tNum}_$comp"
+                                        }
+                                        else -> "mark" to "${current.subKey}_${current.term}_$editedKey"
+                                    }
+                                    previewLogDraft = {
+                                        logPreviewFieldChange(
+                                            source = ChangeLogSource.SCAN_PREVIEW,
+                                            cls = current.cls,
+                                            roll = parsedRoll,
+                                            studentName = resolvedName,
+                                            fieldType = fType,
+                                            fieldKey = fKey,
+                                            fieldLabelBn = ActivityChangeLogStore.friendlyFieldLabelBn(fType, fKey, settings.value),
+                                            oldValue = oldPreviewVal,
+                                            newValue = editedVal
+                                        )
+                                    }
+                                }
+                            }
+                        }
 
                         var nextMarks = r.marksText
                         var nextCont = r.sheetContinuousTotal
@@ -6250,6 +6770,7 @@ class ResultMakerViewModel(
                 current.copy(rows = nextRows)
             }
         }
+        previewLogDraft?.invoke()
     }
 
     fun addBlankScannedRow() {
@@ -6389,6 +6910,7 @@ class ResultMakerViewModel(
         viewModelScope.launch {
             cloudRepo.syncBatchStudents(school.id, prevList, out, deleteRemoved = false)
                 .onSuccess {
+                    recordStudentListDiff(school.id, prevList, out, ChangeLogSource.AI_IMPORT)
                     _savedCustomForms.value = CustomFormLocalStore.markSyncedToResultCard(appContext, record.id)
                     _selectedClass.value = cls
                     showMessage("রিজাল্ট কার্ডে (${termNameBn(term)}) ${bn(updatedCount.toString())} জন শিক্ষার্থীর উপস্থিতি আপডেট হয়েছে")
@@ -6642,6 +7164,7 @@ class ResultMakerViewModel(
                 viewModelScope.launch {
                     cloudRepo.syncBatchStudents(school.id, prevList, out, deleteRemoved = false)
                         .onSuccess {
+                            recordStudentListDiff(school.id, prevList, out, ChangeLogSource.AI_IMPORT)
                             _selectedClass.value = cls
                             val label = "$recordTitle (${bn(savedRows.size.toString())} জন)"
                             markConfirmedPagesForCurrentScan(
@@ -6766,6 +7289,7 @@ class ResultMakerViewModel(
         viewModelScope.launch {
             cloudRepo.syncBatchStudents(school.id, prevList, out, deleteRemoved = false)
                 .onSuccess {
+                    recordStudentListDiff(school.id, prevList, out, ChangeLogSource.AI_IMPORT)
                     _selectedClass.value = cls
                     val totalConfirmedRows = addedCount + updatedCount
                     val label = "${classNameBn(cls, settings.value)} (${bn(totalConfirmedRows.toString())} জন)"
@@ -7795,6 +8319,7 @@ class ResultMakerViewModel(
         viewModelScope.launch {
             cloudRepo.syncBatchStudents(school.id, prevList, updatedList, deleteRemoved = false)
                 .onSuccess {
+                    recordStudentListDiff(school.id, prevList, updatedList, ChangeLogSource.BATCH_EDIT)
                     showMessage("${classNameBn(cls, settings.value)} শ্রেণির ${bn(changedCount.toString())} জন শিক্ষার্থীর রোল সংরক্ষিত হয়েছে")
                     onComplete()
                 }

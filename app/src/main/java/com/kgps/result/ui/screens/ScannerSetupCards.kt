@@ -1599,7 +1599,7 @@ internal fun ClassSheetHintSelectors(
     }
 }
 
-private enum class SheetCodeChannel(
+internal enum class SheetCodeChannel(
     val shortTag: String,
     val titleBn: String
 ) {
@@ -1609,7 +1609,7 @@ private enum class SheetCodeChannel(
 }
 
 @Composable
-private fun SheetCodeIconPill(
+internal fun SheetCodeIconPill(
     channel: SheetCodeChannel,
     detected: Boolean,
     selected: Boolean,
@@ -1690,7 +1690,7 @@ private fun SheetCodeIconPill(
 }
 
 @Composable
-private fun SheetDetectedChannelDetailCard(
+internal fun SheetDetectedChannelDetailCard(
     channel: SheetCodeChannel,
     detection: SheetScanDetection?,
     fallbackQrMeta: BlankSheetQrMeta?,
