@@ -226,8 +226,8 @@ fun FloatingGroupStickyBar(
             color = MaterialTheme.colorScheme.surface,
             tonalElevation = 4.dp,
             shadowElevation = 6.dp,
-            shape = RoundedCornerShape(12.dp),
-            border = BorderStroke(1.2.dp, TealPrimary.copy(alpha = 0.6f)),
+            shape = RoundedCornerShape(18.dp),
+            border = BorderStroke(1.2.dp, TealPrimary.copy(alpha = 0.55f)),
             modifier = Modifier
                 .fillMaxWidth()
                 .minimumInteractiveComponentSize()
@@ -238,14 +238,14 @@ fun FloatingGroupStickyBar(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(TealSoft.copy(alpha = 0.55f))
-                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 if (icon != null) {
                     Surface(
                         color = TealContainer,
-                        shape = RoundedCornerShape(8.dp)
+                        shape = RoundedCornerShape(12.dp)
                     ) {
                         Icon(
                             imageVector = icon,
@@ -266,9 +266,9 @@ fun FloatingGroupStickyBar(
                 )
                 if (!badgeText.isNullOrBlank()) {
                     Surface(
-                        color = Color.White,
+                        color = MaterialTheme.colorScheme.surface,
                         border = BorderStroke(0.8.dp, TealPrimary.copy(alpha = 0.35f)),
-                        shape = RoundedCornerShape(7.dp)
+                        shape = RoundedCornerShape(50)
                     ) {
                         Text(
                             text = badgeText,
@@ -276,16 +276,16 @@ fun FloatingGroupStickyBar(
                             fontWeight = FontWeight.SemiBold,
                             color = TealDark,
                             maxLines = 1,
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                         )
                     }
                 }
                 Surface(
                     color = TealPrimary,
-                    shape = RoundedCornerShape(8.dp)
+                    shape = RoundedCornerShape(50)
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(2.dp)
                     ) {

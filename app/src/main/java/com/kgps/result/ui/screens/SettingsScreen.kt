@@ -12,6 +12,7 @@ import java.io.File
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -340,25 +341,87 @@ fun SettingsScreen(
     val isOwner = activeSchool?.ownerUid == currentUserId
 
     var s by remember(settings) { mutableStateOf(settings) }
-    var pageStack by remember { mutableStateOf(listOf(SettingsChromePage.ROOT)) }
-    val activePage = pageStack.last()
+    var selectedTab by remember { mutableIntStateOf(0) }
+    var expandedGroupKey by remember { mutableStateOf<String?>(null) }
+    var dangerOptionsRevealed by remember { mutableStateOf(false) }
+    var browseLockEnabled by remember { mutableStateOf(false) }
+    var pendingScrollGroupKey by remember { mutableStateOf<String?>(null) }
+    var focusedRuleGroupRequest by remember { mutableStateOf<Pair<String, Long>?>(null) }
+    var appFontScriptTab by remember { mutableStateOf("bn") }
+    var pdfFontScriptTab by remember { mutableStateOf("bn") }
     var searchOpen by remember { mutableStateOf(false) }
     var settingsSearchQuery by remember { mutableStateOf("") }
-    val pushChromePage: (SettingsChromePage) -> Unit = { target ->
+    val onBrowseLockedTap: () -> Unit = {
+        onShowMessage("ভুল চাপ লক চালু আছে — পরিবর্তন করতে উপরে আনলক করুন")
+    }
+    var highlightedSigClassId by remember { mutableStateOf<Int?>(null) }
+    val jumpToSettingsTarget: (Int, String, Int?) -> Unit = { tab, rawGroupKey, focusClassId ->
         searchOpen = false
         settingsSearchQuery = ""
-        if (pageStack.lastOrNull() != target) {
-            pageStack = pageStack + target
+        val key = rawGroupKey.trim().lowercase()
+        val isRulesTarget = tab == 1 || key == "rules" || key.startsWith("rules_") ||
+            key in setOf("pass", "core", "core_subjects", "merit", "attendance", "attendance_term", "attendance_terms", "guidelines")
+        if (isRulesTarget) {
+            selectedTab = 1
+            val normalizedRule = when (val stripped = key.removePrefix("rules_")) {
+                "core" -> "core_subjects"
+                "attendance", "attendance_terms" -> "attendance_term"
+                "", "rules" -> ""
+                else -> stripped
+            }
+            if (normalizedRule.isNotEmpty()) {
+                focusedRuleGroupRequest = normalizedRule to System.currentTimeMillis()
+                pendingScrollGroupKey = normalizedRule
+            } else {
+                pendingScrollGroupKey = null
+            }
+        } else {
+            selectedTab = 0
+            val resolvedKey = when (key) {
+                "classes", "teachers", "signatures" -> "signatures"
+                "app_font_en" -> {
+                    appFontScriptTab = "en"
+                    "app_font"
+                }
+                "app_font", "app_font_bn", "fonts", "fonts_menu" -> {
+                    appFontScriptTab = "bn"
+                    "app_font"
+                }
+                "pdf_font_en" -> {
+                    pdfFontScriptTab = "en"
+                    "font"
+                }
+                "font", "pdf_font", "pdf_font_bn" -> {
+                    pdfFontScriptTab = "bn"
+                    "font"
+                }
+                "reports", "reports_menu" -> "mark_precision"
+                "ai", "ai_models", "aiproxy" -> "aiproxy"
+                "" -> null
+                else -> key
+            }
+            expandedGroupKey = resolvedKey
+            pendingScrollGroupKey = resolvedKey
         }
+        highlightedSigClassId = focusClassId
     }
-    val navigateToChromeStack: (List<SettingsChromePage>) -> Unit = { stack ->
-        searchOpen = false
-        settingsSearchQuery = ""
-        pageStack = stack.ifEmpty { listOf(SettingsChromePage.ROOT) }
-    }
-    val popChromePage: () -> Unit = {
-        if (pageStack.size > 1) {
-            pageStack = pageStack.dropLast(1)
+    val jumpToChromePage: (SettingsChromePage) -> Unit = { page ->
+        when {
+            page == SettingsChromePage.RULES -> jumpToSettingsTarget(1, "rules", null)
+            page.ruleGroupKey != null -> jumpToSettingsTarget(1, page.ruleGroupKey, null)
+            page == SettingsChromePage.THEME -> jumpToSettingsTarget(0, "theme", null)
+            page == SettingsChromePage.FONTS_MENU || page == SettingsChromePage.APP_FONT_BN -> jumpToSettingsTarget(0, "app_font_bn", null)
+            page == SettingsChromePage.APP_FONT_EN -> jumpToSettingsTarget(0, "app_font_en", null)
+            page == SettingsChromePage.PDF_FONT_BN -> jumpToSettingsTarget(0, "pdf_font_bn", null)
+            page == SettingsChromePage.PDF_FONT_EN -> jumpToSettingsTarget(0, "pdf_font_en", null)
+            page == SettingsChromePage.REPORTS_MENU -> jumpToSettingsTarget(0, "mark_precision", null)
+            page.groupKey != null -> jumpToSettingsTarget(0, page.groupKey, null)
+            else -> {
+                searchOpen = false
+                settingsSearchQuery = ""
+                selectedTab = 0
+                expandedGroupKey = null
+            }
         }
     }
     BackHandler {
@@ -367,11 +430,10 @@ fun SettingsScreen(
                 searchOpen = false
                 settingsSearchQuery = ""
             }
-            pageStack.size > 1 -> popChromePage()
+            selectedTab == 1 -> selectedTab = 0
             else -> onBack()
         }
     }
-    var highlightedSigClassId by remember { mutableStateOf<Int?>(null) }
     var newFieldLabel by remember { mutableStateOf("") }
     var apiKeyInput by remember(geminiApiKey) { mutableStateOf(geminiApiKey) }
     var showApiKey by remember { mutableStateOf(false) }
@@ -590,20 +652,33 @@ fun SettingsScreen(
         }
     }
 
-    LaunchedEffect(activePage) {
+    LaunchedEffect(selectedTab) {
         trackedGroups.clear()
         scrollState.scrollTo(0)
     }
 
+    LaunchedEffect(expandedGroupKey) {
+        if (expandedGroupKey != "danger") {
+            dangerOptionsRevealed = false
+        }
+    }
+
+    LaunchedEffect(pendingScrollGroupKey, selectedTab) {
+        val targetKey = pendingScrollGroupKey ?: return@LaunchedEffect
+        delay(120L)
+        val info = trackedGroups[targetKey] ?: trackedGroups["rules_$targetKey"]
+        if (info != null) {
+            val scrollTarget = (info.topInContent - with(density) { 8.dp.toPx() })
+                .roundToInt()
+                .coerceAtLeast(0)
+            scrollState.animateScrollTo(scrollTarget)
+        }
+        pendingScrollGroupKey = null
+    }
+
     LaunchedEffect(focusRequest) {
         val req = focusRequest ?: return@LaunchedEffect
-        val targetStack = chromePageStackForFocus(req.tabIndex, req.groupKey)
-        searchOpen = false
-        settingsSearchQuery = ""
-        pageStack = targetStack
-        highlightedSigClassId = req.focusClassId
-        delay(60L)
-        scrollState.scrollTo(0)
+        jumpToSettingsTarget(req.tabIndex, req.groupKey, req.focusClassId)
         onConsumeFocusRequest()
     }
 
@@ -885,48 +960,83 @@ fun SettingsScreen(
         title: String,
         subtitle: String? = null,
         badgeText: String? = null,
-        badgeColor: Color = TealPrimary,
+        badgeColor: Color = TealDark,
         badgeContainerColor: Color = TealSoft,
         icon: ImageVector,
         headerTestTag: String,
+        isDanger: Boolean = false,
         content: @Composable ColumnScope.() -> Unit
     ) {
-        if (activePage.groupKey != groupKey) return
-        Surface(
-            color = MaterialTheme.colorScheme.surface,
-            shape = RoundedCornerShape(26.dp),
-            tonalElevation = 0.dp,
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag(headerTestTag)
+        val expanded = expandedGroupKey == groupKey
+        TrackedGroupBox(
+            key = groupKey,
+            title = title,
+            badgeText = badgeText,
+            icon = icon,
+            expanded = expanded,
+            contentRootY = { contentRootY },
+            trackedGroups = trackedGroups,
+            onCollapse = {
+                if (expandedGroupKey == groupKey) {
+                    expandedGroupKey = null
+                }
+            }
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                content = content
-            )
+            ModernAccordionCard(
+                title = title,
+                subtitle = subtitle,
+                badgeText = badgeText,
+                badgeColor = badgeColor,
+                badgeContainerColor = badgeContainerColor,
+                icon = icon,
+                isDanger = isDanger,
+                expanded = expanded,
+                isScrolling = { scrollState.isScrollInProgress },
+                headerTestTag = headerTestTag,
+                onToggle = {
+                    expandedGroupKey = if (expanded) null else groupKey
+                }
+            ) {
+                BrowseLockShield(
+                    locked = browseLockEnabled,
+                    onBlockedTap = onBrowseLockedTap
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        content = content
+                    )
+                }
+            }
         }
     }
-
-    val parentBreadcrumb = if (pageStack.size > 2) pageStack[pageStack.lastIndex - 1].titleBn else null
 
     ChromeSettingsThemedColumn(
         modifier = Modifier
             .fillMaxSize()
+            .background(chromeSettingsCanvasColor())
             .imePadding()
     ) {
         ChromeSettingsTopBar(
-            title = activePage.titleBn,
-            parentBreadcrumb = parentBreadcrumb,
-            canNavigateBack = pageStack.size > 1,
-            searchOpen = searchOpen && activePage == SettingsChromePage.ROOT,
+            title = "সেটিংস",
+            parentBreadcrumb = null,
+            canNavigateBack = false,
+            searchOpen = searchOpen,
             searchQuery = settingsSearchQuery,
-            onNavigateUp = { if (pageStack.size > 1) popChromePage() else onBack() },
-            onToggleSearch = { open -> searchOpen = open },
+            onNavigateUp = { if (selectedTab == 1) selectedTab = 0 else onBack() },
+            onToggleSearch = { open ->
+                searchOpen = open
+                if (!open) settingsSearchQuery = ""
+            },
             onSearchQueryChange = { settingsSearchQuery = it }
         )
+
+        if (!searchOpen) {
+            SettingsSegmentedTabBar(
+                selectedTab = selectedTab,
+                onSelectTab = { selectedTab = it }
+            )
+        }
 
         Box(
             modifier = Modifier
@@ -954,10 +1064,9 @@ fun SettingsScreen(
             Modifier
                 .widthIn(max = 820.dp)
                 .fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            if (activePage == SettingsChromePage.ROOT) {
-                if (searchOpen && settingsSearchQuery.isNotBlank()) {
+            if (searchOpen && settingsSearchQuery.isNotBlank()) {
                     val matches = filterChromeSettingsItems(searchableSettings, settingsSearchQuery)
                     if (matches.isEmpty()) {
                         Surface(
@@ -1001,489 +1110,22 @@ fun SettingsScreen(
                                     badgeColor = item.badgeColor,
                                     badgeContainerColor = item.badgeContainerColor,
                                     testTag = item.testTag,
-                                    onClick = { navigateToChromeStack(item.pageStack) }
+                                    onClick = { jumpToChromePage(item.pageStack.last()) }
                                 )
                             }
                         }
                     }
-                } else {
-                    val roleLabel = if (showCollaborationUi && activeSchool != null) {
-                        if (isOwner) "প্রতিষ্ঠাতা" else activeSchool.roleOf(currentUserId).labelBn
-                    } else {
-                        null
-                    }
-                    ChromeSchoolHeroCard(
-                        schoolName = s.school,
-                        subtitle = "শিক্ষাবর্ষ ${bn(s.year)} · ${bn(students.size.toString())} জন শিক্ষার্থী",
-                        roleBadge = roleLabel,
-                        onClick = { pushChromePage(SettingsChromePage.SCHOOL) }
-                    )
-
-                    if (!isAdmin) {
-                        Surface(
-                            color = AmberBg,
-                            border = BorderStroke(1.dp, AmberBorder),
-                            shape = RoundedCornerShape(16.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(
-                                    text = "আপনি এই বিদ্যালয়ে \"শিক্ষক\" ভূমিকায় যুক্ত আছেন। আপনার ডেটা অ্যাক্সেস ও সেটিংস বিদ্যালয়ের অ্যাডমিন নির্ধারণ করেন।",
-                                    fontSize = 12.sp,
-                                    color = AmberNotice,
-                                    lineHeight = 17.sp
-                                )
-                                Text(
-                                    text = "বর্তমান অনুমতি: ${permissions.summaryBn()}",
-                                    fontSize = 11.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = SlateText
-                                )
-                            }
+            } else if (selectedTab == 1) {
+                SettingsBrowseSafetyBar(
+                    browseLockEnabled = browseLockEnabled,
+                    hasExpandedCard = trackedGroups.values.any { it.expanded },
+                    onToggleBrowseLock = { browseLockEnabled = !browseLockEnabled },
+                    onCollapseAll = {
+                        trackedGroups.values.toList().forEach { info ->
+                            if (info.expanded) info.onCollapse()
                         }
                     }
-
-                    ChromeSectionTitle(if (showCollaborationUi) "সাধারণ ও শিক্ষক দল" else "সাধারণ")
-                    ChromePreferenceGroup {
-                        ChromePreferenceRow(
-                            title = "বিদ্যালয় ও শিক্ষাবর্ষ",
-                            subtitle = "${s.school.ifBlank { "নাম সেট করুন" }} · ${bn(s.year)}",
-                            icon = Icons.Rounded.School,
-                            testTag = "settings_row_school",
-                            onClick = { pushChromePage(SettingsChromePage.SCHOOL) }
-                        )
-                        if (showCollaborationUi && activeSchool != null) {
-                            ChromeRowDivider()
-                            ChromePreferenceRow(
-                                title = "আমন্ত্রণ কোড ও যোগদান অনুরোধ",
-                                subtitle = if (joinRequests.isNotEmpty() && isAdmin) {
-                                    "কোড: ${activeSchool.joinCode} · নতুন অনুরোধ অপেক্ষমাণ"
-                                } else {
-                                    "কোড: ${activeSchool.joinCode}"
-                                },
-                                icon = Icons.Rounded.QrCode2,
-                                badgeText = if (joinRequests.isNotEmpty() && isAdmin) "${bn(joinRequests.size.toString())} অনুরোধ" else null,
-                                badgeColor = AmberNotice,
-                                badgeContainerColor = AmberBg,
-                                testTag = "settings_row_collab",
-                                onClick = { pushChromePage(SettingsChromePage.COLLAB) }
-                            )
-                            ChromeRowDivider()
-                            ChromePreferenceRow(
-                                title = "সদস্য তালিকা ও অনুমতি",
-                                subtitle = "${bn(activeSchool.members.size.toString())} জন শিক্ষক যুক্ত আছেন",
-                                icon = Icons.Rounded.AdminPanelSettings,
-                                testTag = "settings_row_members",
-                                onClick = { pushChromePage(SettingsChromePage.MEMBERS) }
-                            )
-                        }
-                        ChromeRowDivider()
-                        ChromePreferenceRow(
-                            title = "শ্রেণি, শিক্ষক ও স্বাক্ষর হাব",
-                            subtitle = signaturesSubtitle,
-                            icon = Icons.Rounded.Badge,
-                            testTag = "settings_row_signatures",
-                            onClick = { pushChromePage(SettingsChromePage.SIGNATURES) }
-                        )
-                        ChromeRowDivider()
-                        ChromePreferenceRow(
-                            title = "ফলাফল ও পাস-ফেল শর্তাবলী",
-                            subtitle = "গ্রেডিং, পাস নম্বর, অনুপস্থিত ও র‍্যাংকিং নীতিমালা",
-                            icon = Icons.Rounded.Gavel,
-                            testTag = "settings_tab_rules",
-                            onClick = { pushChromePage(SettingsChromePage.RULES) }
-                        )
-                    }
-
-                    ChromeSectionTitle("প্রদর্শনী ও ফন্ট")
-                    ChromePreferenceGroup {
-                        ChromePreferenceRow(
-                            title = "অ্যাপের থিম",
-                            subtitle = appThemeMode.labelBn,
-                            icon = if (com.kgps.result.ui.theme.AppThemeState.isDark) Icons.Rounded.DarkMode else Icons.Rounded.LightMode,
-                            testTag = "settings_row_theme",
-                            onClick = { pushChromePage(SettingsChromePage.THEME) }
-                        )
-                        ChromeRowDivider()
-                        ChromePreferenceRow(
-                            title = "ফন্ট ব্যবস্থাপনা",
-                            subtitle = "অ্যাপ ও PDF ফন্ট (বাংলা ও ইংরেজি আলাদা)",
-                            icon = Icons.Rounded.FontDownload,
-                            testTag = "settings_row_fonts",
-                            onClick = { pushChromePage(SettingsChromePage.FONTS_MENU) }
-                        )
-                    }
-
-                    ChromeSectionTitle("রিপোর্ট, প্রিন্ট ও ফর্ম")
-                    ChromePreferenceGroup {
-                        ChromePreferenceRow(
-                            title = "রিপোর্ট, প্রিন্ট ও ফর্ম",
-                            subtitle = "${s.resultRules.markDecimalPrecision.shortLabelBn} · $activeLogoLabel · ${bn(s.customFields.size.toString())}টি ফিল্ড",
-                            icon = Icons.Rounded.Description,
-                            testTag = "settings_row_reports",
-                            onClick = { pushChromePage(SettingsChromePage.REPORTS_MENU) }
-                        )
-                    }
-
-                    ChromeSectionTitle("ডাটা ও ব্যাকআপ")
-                    ChromePreferenceGroup {
-                        ChromePreferenceRow(
-                            title = "অটো ব্যাকআপ ও সিঙ্ক",
-                            subtitle = backupSubtitle,
-                            icon = Icons.Rounded.Backup,
-                            badgeText = syncHeaderBadge.labelBn,
-                            badgeColor = syncBadgeTextColor,
-                            badgeContainerColor = syncBadgeBg,
-                            testTag = "settings_row_backup",
-                            onClick = { pushChromePage(SettingsChromePage.BACKUP) }
-                        )
-                        ChromeRowDivider()
-                        ChromePreferenceRow(
-                            title = "PDF, CSV ও JSON ডাটা",
-                            subtitle = "মোট ${bn(students.size.toString())} জন শিক্ষার্থীর ফাইল",
-                            icon = Icons.Rounded.UploadFile,
-                            testTag = "settings_row_csv_json",
-                            onClick = { pushChromePage(SettingsChromePage.CSV_JSON) }
-                        )
-                        if (isAdmin) {
-                            ChromeRowDivider()
-                            ChromePreferenceRow(
-                                title = "ডাটা রিসেট ও মুছে ফেলা",
-                                subtitle = "শ্রেণি, বিষয়, বেসিক তথ্য বা সম্পূর্ণ ডাটা রিসেট",
-                                icon = Icons.Rounded.WarningAmber,
-                                iconTint = RoseDanger,
-                                titleColor = RoseDanger,
-                                testTag = "settings_row_danger",
-                                onClick = { pushChromePage(SettingsChromePage.DANGER) }
-                            )
-                        }
-                    }
-
-                    ChromeSectionTitle("AI ও অ্যাকাউন্ট")
-                    ChromePreferenceGroup {
-                        ChromePreferenceRow(
-                            title = "Gemini AI ও মডেল",
-                            subtitle = aiSubtitle,
-                            icon = Icons.Rounded.AutoAwesome,
-                            badgeText = aiBadgeText,
-                            badgeColor = aiBadgeColor,
-                            badgeContainerColor = aiBadgeBg,
-                            testTag = "settings_row_aiproxy",
-                            onClick = { pushChromePage(SettingsChromePage.AI_MODELS) }
-                        )
-                        ChromeRowDivider()
-                        ChromePreferenceRow(
-                            title = "অ্যাকাউন্ট ও অ্যাপ তথ্য",
-                            subtitle = if (showCollaborationUi) "সাইন আউট, বিদ্যালয় ত্যাগ ও সংস্করণ ১.০.০" else "সাইন আউট ও সংস্করণ ১.০.০",
-                            icon = Icons.Rounded.AccountCircle,
-                            testTag = "settings_row_account",
-                            onClick = { pushChromePage(SettingsChromePage.ACCOUNT) }
-                        )
-                    }
-                }
-            } else if (activePage == SettingsChromePage.FONTS_MENU) {
-                val previewAppBn = remember(appFontId) { appComposeFontFamily(appFontId) }
-                val previewAppEn = remember(appEnglishFontId) { appComposeFontFamily(appEnglishFontId) }
-                val previewPdfBn = remember(s.pdfFont) {
-                    FontFamily(androidx.compose.ui.text.font.Typeface(PdfGen.resolveTypeface(ctx, s.pdfFont, false)))
-                }
-                val previewPdfEn = remember(s.pdfEnglishFont) {
-                    FontFamily(androidx.compose.ui.text.font.Typeface(PdfGen.resolveTypeface(ctx, s.pdfEnglishFont, false)))
-                }
-
-                ChromeSectionTitle("অ্যাপসের নিজস্ব ফন্ট")
-                ChromePreferenceGroup {
-                    ChromePreferenceRow(
-                        title = "বাংলা ফন্ট",
-                        subtitle = activeAppBnFontLabel,
-                        icon = Icons.Rounded.TextFields,
-                        testTag = "settings_row_app_font_bn",
-                        onClick = { pushChromePage(SettingsChromePage.APP_FONT_BN) }
-                    )
-                    ChromeRowDivider()
-                    ChromePreferenceRow(
-                        title = "ইংরেজি ফন্ট",
-                        subtitle = activeAppEnFontLabel,
-                        icon = Icons.Rounded.TextFields,
-                        testTag = "settings_row_app_font_en",
-                        onClick = { pushChromePage(SettingsChromePage.APP_FONT_EN) }
-                    )
-                }
-                Surface(
-                    color = TealSoft.copy(alpha = 0.6f),
-                    border = BorderStroke(0.75.dp, TealPrimary.copy(alpha = 0.22f)),
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        Text("অ্যাপ প্রিভিউ", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = TealDark)
-                        Text(
-                            text = buildMixedScriptAnnotatedString(
-                                "শ্রেণি: Class 3 · রোল 01 — মিতু (GPA A+ 2026)",
-                                bnFamily = previewAppBn,
-                                enFamily = previewAppEn
-                            ),
-                            fontSize = 13.5.sp,
-                            color = SlateText
-                        )
-                    }
-                }
-
-                ChromeSectionTitle("রিপোর্ট ও PDF ফন্ট")
-                ChromePreferenceGroup {
-                    ChromePreferenceRow(
-                        title = "বাংলা ফন্ট (PDF)",
-                        subtitle = activePdfBnFontLabel,
-                        icon = Icons.Rounded.FontDownload,
-                        testTag = "settings_row_pdf_font_bn",
-                        onClick = { pushChromePage(SettingsChromePage.PDF_FONT_BN) }
-                    )
-                    ChromeRowDivider()
-                    ChromePreferenceRow(
-                        title = "ইংরেজি ফন্ট (PDF)",
-                        subtitle = activePdfEnFontLabel,
-                        icon = Icons.Rounded.FontDownload,
-                        testTag = "settings_row_pdf_font_en",
-                        onClick = { pushChromePage(SettingsChromePage.PDF_FONT_EN) }
-                    )
-                }
-                Surface(
-                    color = TealSoft.copy(alpha = 0.6f),
-                    border = BorderStroke(0.75.dp, TealPrimary.copy(alpha = 0.22f)),
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        Text("PDF প্রিভিউ", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = TealDark)
-                        Text(
-                            text = buildMixedScriptAnnotatedString(
-                                "ফাঁকা শিট / Progress Report · Roll 05 · REF:C3-BAN · Grade A+",
-                                bnFamily = previewPdfBn,
-                                enFamily = previewPdfEn
-                            ),
-                            fontSize = 13.5.sp,
-                            color = SlateText
-                        )
-                    }
-                }
-            } else if (
-                activePage == SettingsChromePage.APP_FONT_BN ||
-                activePage == SettingsChromePage.APP_FONT_EN ||
-                activePage == SettingsChromePage.PDF_FONT_BN ||
-                activePage == SettingsChromePage.PDF_FONT_EN
-            ) {
-                var fontFilterQuery by remember(activePage) { mutableStateOf("") }
-                val isAppFontPage = activePage == SettingsChromePage.APP_FONT_BN || activePage == SettingsChromePage.APP_FONT_EN
-                val isEnglishFontPage = activePage == SettingsChromePage.APP_FONT_EN || activePage == SettingsChromePage.PDF_FONT_EN
-                val fontOptions = when (activePage) {
-                    SettingsChromePage.APP_FONT_BN -> BENGALI_APP_FONT_LIST
-                    SettingsChromePage.APP_FONT_EN -> ENGLISH_APP_FONT_LIST
-                    SettingsChromePage.PDF_FONT_BN -> BENGALI_PDF_FONT_LIST
-                    else -> ENGLISH_PDF_FONT_LIST
-                }
-                val selectedFontId = when (activePage) {
-                    SettingsChromePage.APP_FONT_BN -> appFontId
-                    SettingsChromePage.APP_FONT_EN -> appEnglishFontId
-                    SettingsChromePage.PDF_FONT_BN -> s.pdfFont
-                    else -> s.pdfEnglishFont
-                }
-                val activeFontShortLabel = when (activePage) {
-                    SettingsChromePage.APP_FONT_BN -> activeAppBnFontLabel
-                    SettingsChromePage.APP_FONT_EN -> activeAppEnFontLabel
-                    SettingsChromePage.PDF_FONT_BN -> activePdfBnFontLabel
-                    else -> activePdfEnFontLabel
-                }
-                val sampleLine = when {
-                    isAppFontPage && isEnglishFontPage -> "Result Maker Dashboard · Class 1–5 · Roll 01 (2026)"
-                    isAppFontPage -> "ড্যাশবোর্ড, শ্রেণি ও শিক্ষার্থী তালিকা — ২০২৬"
-                    isEnglishFontPage -> "Progress Report Card & Blank Sheet · Class V (2026)"
-                    else -> "শিখন অগ্রগতি প্রতিবেদন ও নম্বরপত্র — ২০২৬"
-                }
-
-                if (fontOptions.size >= 6) {
-                    ChromeInlineFilterBar(
-                        query = fontFilterQuery,
-                        placeholder = "ফন্টের নাম খুঁজুন (${bn(fontOptions.size.toString())}টি অপশন)...",
-                        testTag = "settings_font_filter_input",
-                        onQueryChange = { fontFilterQuery = it }
-                    )
-                }
-
-                ChromeSectionTitle("বর্তমান নির্বাচিত: $activeFontShortLabel")
-
-                val filteredFonts = remember(fontOptions, fontFilterQuery) {
-                    val q = fontFilterQuery.trim().lowercase()
-                    if (q.isEmpty()) fontOptions
-                    else fontOptions.filter {
-                        it.labelBn.lowercase().contains(q) ||
-                            it.descriptionBn.lowercase().contains(q) ||
-                            it.id.lowercase().contains(q)
-                    }
-                }
-
-                if (filteredFonts.isEmpty()) {
-                    ChromePreferenceGroup {
-                        Text(
-                            text = "“$fontFilterQuery” নামে কোনো ফন্ট পাওয়া যায়নি",
-                            fontSize = 13.5.sp,
-                            color = SlateMuted,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 22.dp)
-                        )
-                    }
-                } else {
-                    ChromePreferenceGroup {
-                        filteredFonts.forEachIndexed { idx, font ->
-                            if (idx > 0) ChromeRadioDivider()
-                            val sampleFamily = remember(font.id, isAppFontPage) {
-                                if (isAppFontPage) {
-                                    appComposeFontFamily(font.id)
-                                } else {
-                                    FontFamily(androidx.compose.ui.text.font.Typeface(PdfGen.resolveTypeface(ctx, font.id, false)))
-                                }
-                            }
-                            ChromeRadioOptionRow(
-                                title = font.labelBn,
-                                subtitle = font.descriptionBn,
-                                selected = selectedFontId == font.id,
-                                testTag = if (isAppFontPage) "settings_app_font_${font.id}" else "settings_font_${font.id}",
-                                extraContent = {
-                                    Text(
-                                        text = sampleLine,
-                                        fontSize = 13.sp,
-                                        fontFamily = sampleFamily,
-                                        color = SlateText,
-                                        modifier = Modifier.padding(top = 4.dp)
-                                    )
-                                },
-                                onClick = {
-                                    when (activePage) {
-                                        SettingsChromePage.APP_FONT_BN -> onSelectAppFont(font.id)
-                                        SettingsChromePage.APP_FONT_EN -> onSelectAppEnglishFont(font.id)
-                                        SettingsChromePage.PDF_FONT_BN -> {
-                                            val next = s.copy(pdfFont = font.id)
-                                            s = next
-                                            onUpdateSettings(next)
-                                        }
-                                        else -> {
-                                            val next = s.copy(pdfEnglishFont = font.id)
-                                            s = next
-                                            onUpdateSettings(next)
-                                        }
-                                    }
-                                }
-                            )
-                        }
-                    }
-                }
-                ChromeSubpageFooterNote(
-                    text = if (isAppFontPage) {
-                        "যেকোনো ফন্টে ট্যাপ করলেই অ্যাপ জুড়ে সাথে সাথে প্রয়োগ হবে।"
-                    } else if (isAdmin) {
-                        "নির্বাচিত ফন্টটি প্রগতি প্রতিবেদন ও ফাঁকা শিটের PDF মুদ্রণে প্রয়োগ হবে।"
-                    } else {
-                        "এই PDF ফন্ট পরিবর্তনটি শুধুমাত্র আপনার নিজের ডিভাইসে প্রযোজ্য হবে।"
-                    }
                 )
-            } else if (activePage == SettingsChromePage.REPORTS_MENU) {
-                ChromePreferenceGroup {
-                    ChromePreferenceRow(
-                        title = "নম্বর ও ফলাফলের দশমিক ঘর",
-                        subtitle = s.resultRules.markDecimalPrecision.labelBn,
-                        icon = Icons.Rounded.Tune,
-                        testTag = "settings_row_mark_precision",
-                        onClick = { pushChromePage(SettingsChromePage.MARK_PRECISION) }
-                    )
-                    ChromeRowDivider()
-                    ChromePreferenceRow(
-                        title = "প্রাথমিক শিক্ষা অধিদপ্তর লোগো",
-                        subtitle = activeLogoLabel,
-                        icon = Icons.Rounded.Image,
-                        testTag = "settings_row_logo",
-                        onClick = { pushChromePage(SettingsChromePage.LOGO) }
-                    )
-                    ChromeRowDivider()
-                    ChromePreferenceRow(
-                        title = "কাস্টম ডাটাবেস ফিল্ড",
-                        subtitle = customFieldsSubtitle,
-                        icon = Icons.Rounded.Description,
-                        testTag = "settings_row_custom_fields",
-                        onClick = { pushChromePage(SettingsChromePage.CUSTOM_FIELDS) }
-                    )
-                }
-                ChromeSubpageFooterNote(
-                    text = "নম্বর হিসাবের দশমিক ঘর, রিপোর্ট কভারের লোগো এবং শিক্ষার্থীর অতিরিক্ত তথ্য ফিল্ড এখান থেকে নিয়ন্ত্রণ করুন।"
-                )
-            } else if (activePage == SettingsChromePage.MARK_PRECISION) {
-                MarkDecimalPrecisionSelectorBody(
-                    selectedPrecision = s.resultRules.markDecimalPrecision,
-                    enabled = isAdmin,
-                    onSelect = { prec ->
-                        val nextRules = s.resultRules.copy(markDecimalPrecision = prec)
-                        s = s.copy(resultRules = nextRules)
-                        onUpdateResultRules(nextRules)
-                        onShowMessage("নম্বর হিসাবের দশমিক ঘর '${prec.labelBn}' নির্ধারিত হয়েছে")
-                    }
-                )
-            } else if (activePage == SettingsChromePage.LOGO) {
-                ChromePreferenceGroup {
-                    DPE_LOGO_LIST.forEachIndexed { idx, logo ->
-                        if (idx > 0) ChromeRadioDivider()
-                        val thumbBmp = remember(logo.id) { PdfGen.resolveLogoBitmap(ctx, logo.id) }
-                        ChromeRadioOptionRow(
-                            title = logo.labelBn,
-                            subtitle = logo.descriptionBn,
-                            selected = s.dpeLogo == logo.id,
-                            enabled = isAdmin,
-                            testTag = "settings_logo_${logo.id}",
-                            leadingContent = if (thumbBmp != null) {
-                                {
-                                    Image(
-                                        bitmap = thumbBmp.asImageBitmap(),
-                                        contentDescription = logo.labelBn,
-                                        contentScale = ContentScale.Fit,
-                                        modifier = Modifier.size(34.dp)
-                                    )
-                                }
-                            } else null,
-                            onClick = {
-                                val next = s.copy(dpeLogo = logo.id)
-                                s = next
-                                onUpdateSettings(next)
-                            }
-                        )
-                    }
-                }
-                ChromeSubpageFooterNote(
-                    text = "নির্বাচিত লোগোটি প্রগতি প্রতিবেদন ও অফিসিয়াল রিপোর্ট কভারে প্রদর্শিত হবে।"
-                )
-            } else if (activePage == SettingsChromePage.THEME) {
-                val themeOptions = listOf(
-                    com.kgps.result.ui.theme.AppThemeMode.SYSTEM to "settings_theme_mode_system",
-                    com.kgps.result.ui.theme.AppThemeMode.LIGHT to "settings_theme_mode_light",
-                    com.kgps.result.ui.theme.AppThemeMode.DARK to "settings_theme_mode_dark"
-                )
-                ChromePreferenceGroup {
-                    themeOptions.forEachIndexed { idx, (modeOption, modeTag) ->
-                        if (idx > 0) ChromeRadioDivider()
-                        ChromeRadioOptionRow(
-                            title = modeOption.labelBn,
-                            subtitle = modeOption.descriptionBn,
-                            selected = appThemeMode == modeOption,
-                            testTag = modeTag,
-                            onClick = { onSelectAppThemeMode(modeOption) }
-                        )
-                    }
-                }
-                ChromeSubpageFooterNote(
-                    text = "সিলেক্ট করার সাথে সাথেই পুরো অ্যাপের থিম পরিবর্তিত হবে।"
-                )
-            } else if (activePage == SettingsChromePage.RULES || activePage.ruleGroupKey != null) {
                 SettingsRulesTab(
                     rules = settings.resultRules,
                     isAdmin = isAdmin,
@@ -1494,12 +1136,57 @@ fun SettingsScreen(
                     onShowMessage = onShowMessage,
                     contentRootY = { contentRootY },
                     trackedGroups = trackedGroups,
-                    activeRuleGroupKey = activePage.ruleGroupKey,
-                    onOpenRuleGroup = { groupKey ->
-                        pushChromePage(chromePageForRuleGroup(groupKey))
-                    }
+                    isScrolling = { scrollState.isScrollInProgress },
+                    browseLocked = browseLockEnabled,
+                    onBlockedTap = onBrowseLockedTap,
+                    focusedGroupRequest = focusedRuleGroupRequest
                 )
             } else {
+                SettingsOverviewCard(
+                    schoolName = s.school,
+                    year = s.year,
+                    studentCount = students.size,
+                    activeSchool = activeSchool,
+                    currentUserId = currentUserId,
+                    isGeminiConfigured = geminiApiKey.isNotBlank() && geminiOrderedModels.isNotEmpty(),
+                    geminiModel = geminiOrderedModels.firstOrNull().orEmpty()
+                )
+
+                if (!isAdmin) {
+                    Surface(
+                        color = AmberBg,
+                        border = BorderStroke(1.dp, AmberBorder),
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = "আপনি এই বিদ্যালয়ে \"শিক্ষক\" ভূমিকায় যুক্ত আছেন। আপনার ডেটা অ্যাক্সেস ও সেটিংস বিদ্যালয়ের অ্যাডমিন নির্ধারণ করেন।",
+                                fontSize = 12.sp,
+                                color = AmberNotice,
+                                lineHeight = 17.sp
+                            )
+                            Text(
+                                text = "বর্তমান অনুমতি: ${permissions.summaryBn()}",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = SlateText
+                            )
+                        }
+                    }
+                }
+
+                SettingsBrowseSafetyBar(
+                    browseLockEnabled = browseLockEnabled,
+                    hasExpandedCard = expandedGroupKey != null,
+                    onToggleBrowseLock = { browseLockEnabled = !browseLockEnabled },
+                    onCollapseAll = { expandedGroupKey = null }
+                )
+
+                SettingsModernCategoryHeader(
+                    title = if (showCollaborationUi) "সাধারণ ও শিক্ষক দল" else "সাধারণ",
+                    icon = Icons.Rounded.School
+                )
 
             SettingsTrackedGroup(
                 groupKey = "school",
@@ -2009,9 +1696,44 @@ fun SettingsScreen(
                 }
             }
 
-            // Category 2: Font Management (rendered inside APP_FONT / PDF_FONT drill-down sub-pages)
+            SettingsModernCategoryHeader(
+                title = "থিম ও ফন্ট",
+                icon = Icons.Rounded.FontDownload
+            )
 
-            var appFontScriptTab by remember { mutableStateOf("bn") }
+            SettingsTrackedGroup(
+                groupKey = "theme",
+                title = "অ্যাপের থিম",
+                subtitle = appThemeMode.descriptionBn,
+                badgeText = appThemeMode.labelBn,
+                icon = if (com.kgps.result.ui.theme.AppThemeState.isDark) Icons.Rounded.DarkMode else Icons.Rounded.LightMode,
+                headerTestTag = "settings_group_theme"
+            ) {
+                val themeOptions = listOf(
+                    com.kgps.result.ui.theme.AppThemeMode.SYSTEM to "settings_theme_mode_system",
+                    com.kgps.result.ui.theme.AppThemeMode.LIGHT to "settings_theme_mode_light",
+                    com.kgps.result.ui.theme.AppThemeMode.DARK to "settings_theme_mode_dark"
+                )
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                    shape = RoundedCornerShape(18.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        themeOptions.forEachIndexed { idx, (modeOption, modeTag) ->
+                            if (idx > 0) ChromeRadioDivider()
+                            ChromeRadioOptionRow(
+                                title = modeOption.labelBn,
+                                subtitle = modeOption.descriptionBn,
+                                selected = appThemeMode == modeOption,
+                                testTag = modeTag,
+                                onClick = { onSelectAppThemeMode(modeOption) }
+                            )
+                        }
+                    }
+                }
+            }
+
             val activeAppBnFamily = remember(appFontId) { appComposeFontFamily(appFontId) }
             val activeAppEnFamily = remember(appEnglishFontId) { appComposeFontFamily(appEnglishFontId) }
 
@@ -2156,7 +1878,6 @@ fun SettingsScreen(
                 }
             }
 
-            var pdfFontScriptTab by remember { mutableStateOf("bn") }
             val activePdfBnFamily = remember(s.pdfFont) {
                 FontFamily(androidx.compose.ui.text.font.Typeface(PdfGen.resolveTypeface(ctx, s.pdfFont, false)))
             }
@@ -2313,7 +2034,10 @@ fun SettingsScreen(
                 }
             }
 
-            // Category 3: Reports, Print & Form Structure (rendered inside drill-down sub-pages)
+            SettingsModernCategoryHeader(
+                title = "রিপোর্ট, প্রিন্ট ও ফর্ম",
+                icon = Icons.Rounded.Description
+            )
 
             SettingsTrackedGroup(
                 groupKey = "mark_precision",
@@ -2451,22 +2175,21 @@ fun SettingsScreen(
                 }
             }
 
-            // Category 4: Data, Backup & Import/Export (rendered inside BACKUP drill-down sub-page)
-            if (activePage == SettingsChromePage.BACKUP) {
-                Surface(
-                    color = MaterialTheme.colorScheme.surface,
-                    shape = RoundedCornerShape(26.dp),
-                    tonalElevation = 0.dp,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("settings_group_backup")
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
+            SettingsModernCategoryHeader(
+                title = "ডাটা ও ব্যাকআপ",
+                icon = Icons.Rounded.Backup
+            )
+
+            SettingsTrackedGroup(
+                groupKey = "backup",
+                title = "অটো ব্যাকআপ ও সিঙ্ক",
+                subtitle = backupSubtitle,
+                badgeText = syncHeaderBadge.labelBn,
+                badgeColor = syncBadgeTextColor,
+                badgeContainerColor = syncBadgeBg,
+                icon = Icons.Rounded.Backup,
+                headerTestTag = "settings_group_backup"
+            ) {
                         SettingsAutoBackupContent(
                             backupStatus = backupStatus,
                             onBackupNowAll = onBackupNowAll,
@@ -2517,8 +2240,6 @@ fun SettingsScreen(
                             onUpdateBackupRetentionMode = onUpdateBackupRetentionMode,
                             formatTime = ::formatTimeBn
                         )
-                    }
-                }
             }
 
             SettingsTrackedGroup(
@@ -2573,8 +2294,14 @@ fun SettingsScreen(
                     badgeColor = RoseDanger,
                     badgeContainerColor = RoseBg,
                     icon = Icons.Rounded.WarningAmber,
-                    headerTestTag = "settings_group_danger"
+                    headerTestTag = "settings_group_danger",
+                    isDanger = true
                 ) {
+                    DangerZoneRevealGuard(
+                        unlocked = dangerOptionsRevealed,
+                        onUnlock = { dangerOptionsRevealed = true },
+                        onLock = { dangerOptionsRevealed = false }
+                    ) {
                     TreeBranchItem(isLast = true) {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(
@@ -2620,10 +2347,14 @@ fun SettingsScreen(
                             }
                         }
                     }
+                    }
                 }
             }
 
-            // Category 5: AI & Account (rendered inside AI_MODELS / ACCOUNT drill-down sub-pages)
+            SettingsModernCategoryHeader(
+                title = "AI ও অ্যাকাউন্ট",
+                icon = Icons.Rounded.AutoAwesome
+            )
 
             SettingsTrackedGroup(
                 groupKey = "aiproxy",
@@ -2738,15 +2469,15 @@ fun SettingsScreen(
             }
         }
 
-        // Floating collapse header applies only inside the Rules sub-page accordion groups
+        // Floating collapse bar shown whenever an expanded accordion header scrolls off-screen
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 8.dp, vertical = 6.dp),
+                .padding(horizontal = 14.dp, vertical = 6.dp),
             contentAlignment = Alignment.TopCenter
         ) {
             FloatingGroupStickyBar(
-                visible = activePage == SettingsChromePage.RULES && activeStickyGroup != null,
+                visible = !searchOpen && activeStickyGroup != null,
                 title = activeStickyGroup?.title.orEmpty(),
                 badgeText = activeStickyGroup?.badgeText,
                 icon = activeStickyGroup?.icon,

@@ -130,10 +130,14 @@ fun SettingsRulesTab(
     contentRootY: () -> Float = { 0f },
     trackedGroups: MutableMap<String, TrackedGroupInfo>? = null,
     activeRuleGroupKey: String? = null,
-    onOpenRuleGroup: ((String) -> Unit)? = null
+    onOpenRuleGroup: ((String) -> Unit)? = null,
+    isScrolling: () -> Boolean = { false },
+    browseLocked: Boolean = false,
+    onBlockedTap: () -> Unit = {},
+    focusedGroupRequest: Pair<String, Long>? = null
 ) {
     val chromeDrillDown = onOpenRuleGroup != null
-    var expandedGroups by remember { mutableStateOf(setOf(GROUP_PASS)) }
+    var expandedGroups by remember { mutableStateOf(emptySet<String>()) }
     var expandedGuidelineId by remember { mutableStateOf<String?>(null) }
     var showCustomCoreSubjectPicker by remember { mutableStateOf(false) }
     var attendanceInputText by remember(rules.minAttendancePct) {
@@ -159,6 +163,23 @@ fun SettingsRulesTab(
         attendanceInputText = fmtEn(rules.minAttendancePct)
     }
 
+    LaunchedEffect(focusedGroupRequest) {
+        val rawKey = focusedGroupRequest?.first?.trim()?.lowercase().orEmpty()
+        if (rawKey.isEmpty()) return@LaunchedEffect
+        val normalized = rawKey.removePrefix("rules_")
+        val target = when {
+            normalized == "pass" || normalized == GROUP_PASS -> GROUP_PASS
+            normalized == "core" || normalized == "core_subjects" || normalized == GROUP_CORE_SUBJECTS -> GROUP_CORE_SUBJECTS
+            normalized == "merit" || normalized == GROUP_MERIT -> GROUP_MERIT
+            normalized == "attendance" || normalized == "attendance_terms" || normalized == "attendance_term" || normalized == GROUP_ATTENDANCE_TERM -> GROUP_ATTENDANCE_TERM
+            normalized == "guidelines" || normalized == GROUP_GUIDELINES -> GROUP_GUIDELINES
+            else -> null
+        }
+        if (target != null) {
+            expandedGroups = setOf(target)
+        }
+    }
+
     fun applyRulesUpdate(next: ResultEvaluationRules, toast: String? = null) {
         if (!isAdmin) {
             onShowMessage("শর্তাবলী পরিবর্তনের অনুমতি শুধুমাত্র অ্যাডমিনের")
@@ -169,7 +190,7 @@ fun SettingsRulesTab(
     }
 
     fun toggleGroup(groupId: String) {
-        expandedGroups = if (groupId in expandedGroups) expandedGroups - groupId else expandedGroups + groupId
+        expandedGroups = if (groupId in expandedGroups) emptySet() else setOf(groupId)
     }
 
     val allExpanded = expandedGroups.containsAll(ALL_RULE_GROUPS)
@@ -455,6 +476,9 @@ fun SettingsRulesTab(
             badgeActive = passActiveCount > 0,
             expanded = GROUP_PASS in expandedGroups,
             headerTestTag = "rules_group_pass",
+            isScrolling = isScrolling,
+            browseLocked = browseLocked,
+            onBlockedTap = onBlockedTap,
             chromeDisplayMode = when {
                 !chromeDrillDown -> RuleCardDisplayMode.ACCORDION
                 activeRuleGroupKey == null -> RuleCardDisplayMode.CHROME_MENU_ROW
@@ -604,6 +628,9 @@ fun SettingsRulesTab(
             badgeActive = rules.coreSubjectsOnlyEnabled,
             expanded = GROUP_CORE_SUBJECTS in expandedGroups,
             headerTestTag = "rules_group_core_subjects",
+            isScrolling = isScrolling,
+            browseLocked = browseLocked,
+            onBlockedTap = onBlockedTap,
             chromeDisplayMode = when {
                 !chromeDrillDown -> RuleCardDisplayMode.ACCORDION
                 activeRuleGroupKey == null -> RuleCardDisplayMode.CHROME_MENU_ROW
@@ -902,6 +929,9 @@ fun SettingsRulesTab(
             badgeActive = rules.promotionCheckAvgPass || rules.meritTierAllSubPassFirst || rules.meritTierAvgPassEnabled,
             expanded = GROUP_MERIT in expandedGroups,
             headerTestTag = "rules_group_merit",
+            isScrolling = isScrolling,
+            browseLocked = browseLocked,
+            onBlockedTap = onBlockedTap,
             chromeDisplayMode = when {
                 !chromeDrillDown -> RuleCardDisplayMode.ACCORDION
                 activeRuleGroupKey == null -> RuleCardDisplayMode.CHROME_MENU_ROW
@@ -1177,6 +1207,9 @@ fun SettingsRulesTab(
             badgeActive = rules.attendanceRuleEnabled || rules.dynamicTermAveraging || rules.markDecimalPrecision != MarkDecimalPrecision.TWO_DECIMALS,
             expanded = GROUP_ATTENDANCE_TERM in expandedGroups,
             headerTestTag = "rules_group_attendance_terms",
+            isScrolling = isScrolling,
+            browseLocked = browseLocked,
+            onBlockedTap = onBlockedTap,
             chromeDisplayMode = when {
                 !chromeDrillDown -> RuleCardDisplayMode.ACCORDION
                 activeRuleGroupKey == null -> RuleCardDisplayMode.CHROME_MENU_ROW
@@ -1331,6 +1364,9 @@ fun SettingsRulesTab(
             badgeWarning = ignoredCount > 0,
             expanded = GROUP_GUIDELINES in expandedGroups,
             headerTestTag = "rules_group_guidelines",
+            isScrolling = isScrolling,
+            browseLocked = browseLocked,
+            onBlockedTap = onBlockedTap,
             chromeDisplayMode = when {
                 !chromeDrillDown -> RuleCardDisplayMode.ACCORDION
                 activeRuleGroupKey == null -> RuleCardDisplayMode.CHROME_MENU_ROW
@@ -1608,6 +1644,9 @@ private fun RuleGroupCard(
     expanded: Boolean,
     headerTestTag: String,
     chromeDisplayMode: RuleCardDisplayMode = RuleCardDisplayMode.ACCORDION,
+    isScrolling: () -> Boolean = { false },
+    browseLocked: Boolean = false,
+    onBlockedTap: () -> Unit = {},
     onToggle: () -> Unit,
     content: @Composable () -> Unit
 ) {
@@ -1658,109 +1697,45 @@ private fun RuleGroupCard(
         RuleCardDisplayMode.ACCORDION -> Unit
     }
 
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(
-            1.dp,
-            when {
-                badgeWarning -> AmberBorder
-                expanded || badgeActive -> TealContainer
-                else -> SlateOutline.copy(alpha = 0.45f)
-            }
-        ),
-        shape = RoundedCornerShape(16.dp),
-        modifier = Modifier.fillMaxWidth()
+    ModernAccordionCard(
+        title = title,
+        subtitle = subtitle,
+        badgeText = badgeText,
+        badgeColor = when {
+            badgeWarning -> AmberNotice
+            badgeActive -> TealDark
+            else -> SlateMuted
+        },
+        badgeContainerColor = when {
+            badgeWarning -> AmberBg
+            badgeActive -> TealContainer
+            else -> MaterialTheme.colorScheme.surfaceVariant
+        },
+        icon = icon,
+        iconTint = when {
+            badgeWarning -> AmberNotice
+            badgeActive -> TealDark
+            else -> SlateMuted
+        },
+        iconContainerColor = when {
+            badgeWarning -> AmberBg
+            badgeActive -> TealSoft
+            else -> MaterialTheme.colorScheme.surfaceVariant
+        },
+        expanded = expanded,
+        isScrolling = isScrolling,
+        headerTestTag = headerTestTag,
+        onToggle = onToggle
     ) {
-        Column(Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .defaultMinSize(minHeight = 52.dp)
-                    .clickable(onClick = onToggle)
-                    .padding(horizontal = 10.dp, vertical = 8.dp)
-                    .testTag(headerTestTag),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+        BrowseLockShield(
+            locked = browseLocked,
+            onBlockedTap = onBlockedTap
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Surface(
-                    color = when {
-                        badgeWarning -> AmberBg
-                        badgeActive -> TealSoft
-                        else -> SlateBg
-                    },
-                    shape = RoundedCornerShape(16.dp)
-                ) {
-                    Box(
-                        modifier = Modifier.padding(6.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            icon,
-                            contentDescription = null,
-                            tint = when {
-                                badgeWarning -> AmberNotice
-                                badgeActive -> TealPrimary
-                                else -> SlateMuted
-                            },
-                            modifier = Modifier.size(17.dp)
-                        )
-                    }
-                }
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        title,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 13.sp,
-                        color = SlateText,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        subtitle,
-                        fontSize = 10.5.sp,
-                        color = SlateMuted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                Surface(
-                    color = when {
-                        badgeWarning -> AmberBg
-                        badgeActive -> TealContainer
-                        else -> SlateBg
-                    },
-                    shape = RoundedCornerShape(999.dp)
-                ) {
-                    Text(
-                        badgeText,
-                        fontSize = 9.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = when {
-                            badgeWarning -> AmberNotice
-                            badgeActive -> TealDark
-                            else -> SlateMuted
-                        },
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                    )
-                }
-                Icon(
-                    imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                    contentDescription = if (expanded) "সংকুচিত করুন" else "বিস্তারিত খুলুন",
-                    tint = SlateMuted,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-
-            AnimatedVisibility(visible = expanded) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 10.dp, end = 10.dp, bottom = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(5.dp)
-                ) {
-                    HorizontalDivider(color = SlateOutline.copy(alpha = 0.35f))
-                    content()
-                }
+                content()
             }
         }
     }
@@ -1824,7 +1799,6 @@ private fun RuleSwitchRow(
         modifier = Modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = 48.dp)
-            .clickable(enabled = enabled) { onCheckedChange(!checked) }
             .padding(vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
