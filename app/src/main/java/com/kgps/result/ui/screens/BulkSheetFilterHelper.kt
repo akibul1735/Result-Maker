@@ -65,18 +65,18 @@ internal fun availableFiltersForSheetMode(
     mode: String,
     activeSub: Sub?
 ): List<SheetRowFilter> = when (mode) {
-    "subject" -> buildList {
+    "subject", "sub_cont_detail" -> buildList {
         add(SheetRowFilter.ALL)
         add(SheetRowFilter.FAIL)
         add(SheetRowFilter.PASS)
         add(SheetRowFilter.ZERO)
         add(SheetRowFilter.ABSENT)
         add(SheetRowFilter.EMPTY)
-        if (activeSub == null || activeSub.written > 0 || activeSub.comps.size > 1) {
+        if (activeSub == null || (mode == "subject" && activeSub.written > 0) || activeSub.comps.size > 1) {
             add(SheetRowFilter.PARTIAL)
         }
     }
-    "term_summary" -> buildList {
+    "term_summary", "sub_both" -> buildList {
         add(SheetRowFilter.ALL)
         add(SheetRowFilter.FAIL)
         add(SheetRowFilter.PASS)
@@ -87,7 +87,15 @@ internal fun availableFiltersForSheetMode(
             add(SheetRowFilter.PARTIAL)
         }
     }
-    "three_term", "all" -> listOf(
+    "sub_cont_only", "sub_wr_only" -> listOf(
+        SheetRowFilter.ALL,
+        SheetRowFilter.FAIL,
+        SheetRowFilter.PASS,
+        SheetRowFilter.ZERO,
+        SheetRowFilter.ABSENT,
+        SheetRowFilter.EMPTY
+    )
+    "three_term", "three_term_total", "all", "all_cont", "all_both", "all_total", "all_full_tab" -> listOf(
         SheetRowFilter.ALL,
         SheetRowFilter.FAIL,
         SheetRowFilter.PASS,
@@ -209,13 +217,13 @@ internal fun matchesSheetRowFilter(
     val activeStudentSub = studentSubs.find { it.key == subKey }
 
     return when (mode) {
-        "subject", "term_summary" -> {
+        "subject", "sub_cont_detail", "term_summary", "sub_cont_only", "sub_wr_only", "sub_both" -> {
             val sub = activeStudentSub ?: return filter == SheetRowFilter.EMPTY
             val st = inspectSubjectTerm(
                 student = student,
                 sub = sub,
                 term = term,
-                checkComponentBreakdown = mode == "subject",
+                checkComponentBreakdown = mode == "subject" || mode == "sub_cont_detail",
                 settings = settings
             )
             when (filter) {
@@ -228,7 +236,7 @@ internal fun matchesSheetRowFilter(
                 SheetRowFilter.PARTIAL -> st.isPartial
             }
         }
-        "three_term" -> {
+        "three_term", "three_term_total" -> {
             val sub = activeStudentSub ?: return filter == SheetRowFilter.EMPTY
             val statuses = (1..3).map { t ->
                 inspectSubjectTerm(student, sub, t, checkComponentBreakdown = false, settings = settings)
@@ -244,7 +252,7 @@ internal fun matchesSheetRowFilter(
                 SheetRowFilter.PARTIAL -> anyData && (statuses.any { !it.hasAny } || statuses.any { it.isPartial })
             }
         }
-        "all" -> {
+        "all", "all_cont", "all_both", "all_total", "all_full_tab" -> {
             val targetSubs = studentSubs.filter { visibleSubKeys.isEmpty() || it.key in visibleSubKeys }
             if (targetSubs.isEmpty()) return filter == SheetRowFilter.EMPTY
             val statuses = targetSubs.map { sub ->

@@ -187,19 +187,9 @@ private data class SheetColDef(
     val xKey: String? = null,
     val infoFieldKey: String? = null,
     val isNumeric: Boolean = true,
-    val isTraitCycle: Boolean = false
-)
-
-private val SHEET_MODES = listOf(
-    "subject" to "বিষয়ভিত্তিক নম্বর",
-    "term_summary" to "প্রান্তিক সংক্ষিপ্ত",
-    "three_term" to "৩ প্রান্তিক",
-    "all" to "সকল বিষয় মোট",
-    "final_view" to "চূড়ান্ত (শুধু ভিউ)",
-    "attendance" to "উপস্থিতি এন্ট্রি",
-    "traits" to "গুণাবলি এন্ট্রি",
-    "remarks" to "মন্তব্য অটো-ফিল",
-    "info" to "তথ্য ও কাস্টম"
+    val isTraitCycle: Boolean = false,
+    val isComputedSubTotal: Boolean = false,
+    val isComputedSubAvg: Boolean = false
 )
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -237,22 +227,25 @@ fun BulkSheetScreen(
     }
     val activeCls = if (cls in allowedClasses) cls else (allowedClasses.firstOrNull() ?: cls)
 
-    val availableModes = remember(permissions) {
-        SHEET_MODES.filter { (id, _) ->
-            when (id) {
-                "subject", "term_summary", "three_term", "all", "final_view" ->
+    val availablePresets = remember(permissions) {
+        ALL_SHEET_PRESETS.filter { preset ->
+            when {
+                preset.isMarkMode ->
                     permissions.allSubjects || permissions.effectiveSubjects().isNotEmpty() || permissions.canViewOtherSubjects
-                "attendance", "traits", "remarks" -> permissions.canEditAttendance
-                "info" -> permissions.canManageStudents
+                preset.id in listOf("attendance", "traits", "remarks") -> permissions.canEditAttendance
+                preset.id == "info" -> permissions.canManageStudents
                 else -> true
             }
         }
     }
+    val availableModes = remember(availablePresets) {
+        availablePresets.map { it.id to it.labelBn }
+    }
 
     val term = sheetState.term.coerceIn(1, 3)
-    val mode = remember(sheetState.mode, availableModes) {
-        if (availableModes.any { it.first == sheetState.mode }) sheetState.mode
-        else availableModes.firstOrNull()?.first ?: "subject"
+    val mode = remember(sheetState.mode, availablePresets) {
+        if (availablePresets.any { it.id == sheetState.mode }) sheetState.mode
+        else availablePresets.firstOrNull()?.id ?: "subject"
     }
     val navDir = if (sheetState.navDir == "right") "right" else "down"
     val useBnDigits = sheetState.useBnDigits
@@ -309,7 +302,7 @@ fun BulkSheetScreen(
         }
     }
     LaunchedEffect(mode) {
-        if (mode == "final_view" && isEditMode) {
+        if (isReadOnlySheetMode(mode) && isEditMode) {
             isEditMode = false
         }
     }
@@ -332,7 +325,7 @@ fun BulkSheetScreen(
     val activeSub = visibleSubs.find { it.key == subKey } ?: visibleSubs.firstOrNull()
 
     fun isColumnEditable(col: SheetColDef): Boolean {
-        if (mode == "final_view") return false
+        if (isReadOnlySheetMode(mode) || col.isComputedSubTotal || col.isComputedSubAvg) return false
         return when {
             col.isMark && col.markSubKey != null -> permissions.canEditSubject(col.markSubKey)
             col.xKey != null && (mode == "attendance" || mode == "traits") -> permissions.canEditAttendance
@@ -377,7 +370,7 @@ fun BulkSheetScreen(
 
     val cols: List<SheetColDef> = remember(mode, activeSub, term, visibleSubs, settings.customFields, useBnDigits) {
         when (mode) {
-            "subject" -> if (activeSub == null) emptyList() else buildList {
+            "subject", "sub_cont_detail" -> if (activeSub == null) emptyList() else buildList {
                 activeSub.comps.forEach { c ->
                     val short = when (c.key) {
                         "TB" -> "পাঠ্যবই"
@@ -399,7 +392,7 @@ fun BulkSheetScreen(
                         )
                     )
                 }
-                if (activeSub.written > 0) {
+                if (mode == "subject" && activeSub.written > 0) {
                     add(
                         SheetColDef(
                             key = "${activeSub.key}_WR",
@@ -414,7 +407,44 @@ fun BulkSheetScreen(
                     )
                 }
             }
-            "term_summary" -> if (activeSub == null) emptyList() else buildList {
+            "sub_cont_only" -> if (activeSub == null) emptyList() else listOf(
+                SheetColDef(
+                    key = "${activeSub.key}_CONT_ONLY",
+                    label = "ধারাবাহিক",
+                    subLabel = "সর্বোচ্চ ${fmtSheetDigits(activeSub.comps.sumOf { it.max }.toString())}",
+                    max = activeSub.comps.sumOf { it.max },
+                    width = 104.dp,
+                    isMark = true,
+                    markSubKey = activeSub.key,
+                    markCompKey = "CONT"
+                )
+            )
+            "sub_wr_only" -> if (activeSub == null) emptyList() else listOf(
+                if (activeSub.written > 0) {
+                    SheetColDef(
+                        key = "${activeSub.key}_WR_ONLY",
+                        label = "সামষ্টিক",
+                        subLabel = "সর্বোচ্চ ${fmtSheetDigits(activeSub.written.toString())}",
+                        max = activeSub.written,
+                        width = 104.dp,
+                        isMark = true,
+                        markSubKey = activeSub.key,
+                        markCompKey = "WR"
+                    )
+                } else {
+                    SheetColDef(
+                        key = "${activeSub.key}_WR_FALLBACK_CONT",
+                        label = "ধারাবাহিক",
+                        subLabel = "লিখিত নেই (${fmtSheetDigits(activeSub.max.toString())})",
+                        max = activeSub.max,
+                        width = 112.dp,
+                        isMark = true,
+                        markSubKey = activeSub.key,
+                        markCompKey = "CONT"
+                    )
+                }
+            )
+            "term_summary", "sub_both" -> if (activeSub == null) emptyList() else buildList {
                 val contMax = activeSub.comps.sumOf { it.max }
                 add(
                     SheetColDef(
@@ -476,26 +506,147 @@ fun BulkSheetScreen(
                     }
                 }
             }
-            "final_view" -> emptyList()
-            "all" -> visibleSubs.map { sub ->
-                val shortName = when (sub.key) {
-                    "SOC" -> "সামাজিক/বিজ্ঞান"
-                    "BGW" -> "বাওবি"
-                    "PE" -> "শারীরিক শিক্ষা"
-                    "REL" -> "ধর্ম"
-                    else -> sub.bn
+            "three_term_total" -> if (activeSub == null) emptyList() else buildList {
+                (1..3).forEach { t ->
+                    add(
+                        SheetColDef(
+                            key = "T${t}_${activeSub.key}_TOT",
+                            label = termNameBn(t),
+                            subLabel = "মোট (${fmtSheetDigits(activeSub.max.toString())})",
+                            max = activeSub.max,
+                            width = 80.dp,
+                            isMark = false,
+                            markSubKey = activeSub.key,
+                            markTerm = t,
+                            isComputedSubTotal = true
+                        )
+                    )
                 }
+                add(
+                    SheetColDef(
+                        key = "TAVG_${activeSub.key}",
+                        label = "গড়",
+                        subLabel = fmtSheetDigits(activeSub.max.toString()),
+                        max = activeSub.max,
+                        width = 74.dp,
+                        isMark = false,
+                        markSubKey = activeSub.key,
+                        isComputedSubAvg = true
+                    )
+                )
+            }
+            "final_view" -> emptyList()
+            "all_cont" -> visibleSubs.map { sub ->
+                val contMax = sub.comps.sumOf { it.max }
+                SheetColDef(
+                    key = "all_cont_${sub.key}",
+                    label = shortSubjectLabelBn(sub),
+                    subLabel = "ধা. (${fmtSheetDigits(contMax.toString())})",
+                    max = contMax,
+                    width = 82.dp,
+                    isMark = true,
+                    markSubKey = sub.key,
+                    markCompKey = "CONT"
+                )
+            }
+            "all" -> visibleSubs.map { sub ->
                 val hasWritten = sub.written > 0
                 SheetColDef(
                     key = "all_${sub.key}",
-                    label = shortName,
-                    subLabel = "${if (hasWritten) "সামষ্টিক" else "ধারাবাহিক"} (${fmtSheetDigits((if (hasWritten) sub.written else sub.max).toString())})",
+                    label = shortSubjectLabelBn(sub),
+                    subLabel = "${if (hasWritten) "সা." else "ধা."} (${fmtSheetDigits((if (hasWritten) sub.written else sub.max).toString())})",
                     max = if (hasWritten) sub.written else sub.max,
-                    width = 86.dp,
+                    width = 82.dp,
                     isMark = true,
                     markSubKey = sub.key,
                     markCompKey = if (hasWritten) "WR" else "CONT"
                 )
+            }
+            "all_both" -> buildList {
+                visibleSubs.forEach { sub ->
+                    val contMax = sub.comps.sumOf { it.max }
+                    add(
+                        SheetColDef(
+                            key = "allb_${sub.key}_CONT",
+                            label = "ধারাবাহিক",
+                            subLabel = fmtSheetDigits(contMax.toString()),
+                            max = contMax,
+                            width = 66.dp,
+                            isMark = true,
+                            markSubKey = sub.key,
+                            markCompKey = "CONT"
+                        )
+                    )
+                    if (sub.written > 0) {
+                        add(
+                            SheetColDef(
+                                key = "allb_${sub.key}_WR",
+                                label = "সামষ্টিক",
+                                subLabel = fmtSheetDigits(sub.written.toString()),
+                                max = sub.written,
+                                width = 66.dp,
+                                isMark = true,
+                                markSubKey = sub.key,
+                                markCompKey = "WR"
+                            )
+                        )
+                    }
+                }
+            }
+            "all_total" -> visibleSubs.map { sub ->
+                SheetColDef(
+                    key = "alltot_${sub.key}",
+                    label = shortSubjectLabelBn(sub),
+                    subLabel = "মোট (${fmtSheetDigits(sub.max.toString())})",
+                    max = sub.max,
+                    width = 76.dp,
+                    isMark = false,
+                    markSubKey = sub.key,
+                    isComputedSubTotal = true
+                )
+            }
+            "all_full_tab" -> buildList {
+                visibleSubs.forEach { sub ->
+                    val contMax = sub.comps.sumOf { it.max }
+                    add(
+                        SheetColDef(
+                            key = "allf_${sub.key}_CONT",
+                            label = "ধারাবাহিক",
+                            subLabel = fmtSheetDigits(contMax.toString()),
+                            max = contMax,
+                            width = 62.dp,
+                            isMark = true,
+                            markSubKey = sub.key,
+                            markCompKey = "CONT"
+                        )
+                    )
+                    if (sub.written > 0) {
+                        add(
+                            SheetColDef(
+                                key = "allf_${sub.key}_WR",
+                                label = "সামষ্টিক",
+                                subLabel = fmtSheetDigits(sub.written.toString()),
+                                max = sub.written,
+                                width = 62.dp,
+                                isMark = true,
+                                markSubKey = sub.key,
+                                markCompKey = "WR"
+                            )
+                        )
+                    }
+                    add(
+                        SheetColDef(
+                            key = "allf_${sub.key}_TOT",
+                            label = "মোট",
+                            subLabel = fmtSheetDigits(sub.max.toString()),
+                            max = sub.max,
+                            width = 62.dp,
+                            isMark = false,
+                            markSubKey = sub.key,
+                            isComputedSubTotal = true
+                        )
+                    )
+                }
             }
             "attendance" -> listOf(
                 SheetColDef("DAYS_$term", "কার্যদিবস", "সর্বোচ্চ ${fmtSheetDigits("365")}", max = 365, width = 96.dp, xKey = "DAYS_$term"),
@@ -528,22 +679,30 @@ fun BulkSheetScreen(
 
     fun moveFocusFrom(r: Int, c: Int) {
         if (displayedStudents.isEmpty() || cols.isEmpty()) return
-        val nextR: Int
-        val nextC: Int
-        if (navDir == "down") {
-            if (r + 1 < displayedStudents.size) {
-                nextR = r + 1; nextC = c
-            } else if (c + 1 < cols.size) {
-                nextR = 0; nextC = c + 1
-            } else return
-        } else {
-            if (c + 1 < cols.size) {
-                nextR = r; nextC = c + 1
-            } else if (r + 1 < displayedStudents.size) {
-                nextR = r + 1; nextC = 0
-            } else return
+        var curR = r
+        var curC = c
+        val totalCells = displayedStudents.size * cols.size
+        repeat(totalCells) {
+            if (navDir == "down") {
+                if (curR + 1 < displayedStudents.size) {
+                    curR++
+                } else if (curC + 1 < cols.size) {
+                    curR = 0
+                    curC++
+                } else return
+            } else {
+                if (curC + 1 < cols.size) {
+                    curC++
+                } else if (curR + 1 < displayedStudents.size) {
+                    curR++
+                    curC = 0
+                } else return
+            }
+            if (isColumnEditable(cols[curC])) {
+                runCatching { focusMatrix[curR][curC].requestFocus() }
+                return
+            }
         }
-        runCatching { focusMatrix[nextR][nextC].requestFocus() }
     }
 
     fun applyClipboardPaste() {
@@ -746,7 +905,7 @@ fun BulkSheetScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    if (mode == "final_view") {
+                    if (isReadOnlySheetMode(mode)) {
                         Surface(
                             shape = RoundedCornerShape(7.dp),
                             color = IndigoSoft,
@@ -897,7 +1056,7 @@ fun BulkSheetScreen(
                         }
                     }
 
-                    if (mode in listOf("subject", "term_summary", "three_term", "all") && canPasteCurrentSheet) {
+                    if (isEditableMarkSheetMode(mode) && canPasteCurrentSheet) {
                         Surface(
                             onClick = {
                                 if (!absentTapMode) {
@@ -930,7 +1089,7 @@ fun BulkSheetScreen(
                         }
                     }
 
-                    if (mode !in listOf("traits", "remarks", "final_view")) {
+                    if (mode !in listOf("traits", "remarks") && !isReadOnlySheetMode(mode)) {
                         Surface(
                             onClick = { onChangeNavDir(if (navDir == "down") "right" else "down") },
                             shape = RoundedCornerShape(7.dp),
@@ -1028,7 +1187,7 @@ fun BulkSheetScreen(
                         }
                     }
 
-                    if (mode in listOf("subject", "term_summary", "three_term", "all") && onAiScan != null) {
+                    if (isAnyMarkSheetMode(mode) && !isReadOnlySheetMode(mode) && onAiScan != null) {
                         Surface(
                             onClick = onAiScan,
                             color = EmeraldSoft,
@@ -1059,7 +1218,7 @@ fun BulkSheetScreen(
                         }
                     }
 
-                    if (mode in listOf("subject", "term_summary", "three_term", "all", "final_view") && onOpenTabulationPdf != null && permissions.canExportPdf) {
+                    if (isAnyMarkSheetMode(mode) && onOpenTabulationPdf != null && permissions.canExportPdf) {
                         Surface(
                             onClick = onOpenTabulationPdf,
                             color = IndigoSoft,
@@ -1164,7 +1323,7 @@ fun BulkSheetScreen(
 
         // Notice strip outside top toolbar so top bar remains strictly 1 row
         if (!traitBatchSelectMode && !attBatchFillMode) {
-            if (mode in listOf("subject", "term_summary", "three_term") && activeSub != null && !permissions.canEditSubject(activeSub.key)) {
+            if (isSingleSubjectSheetMode(mode) && activeSub != null && !permissions.canEditSubject(activeSub.key)) {
                 Surface(
                     color = AmberBg,
                     shape = RoundedCornerShape(6.dp),
@@ -1655,7 +1814,7 @@ fun BulkSheetScreen(
                 )
             } else {
                 Column(Modifier.fillMaxSize()) {
-                    val headerHeight = if (mode == "three_term" && activeSub != null) 66.dp else 50.dp
+                    val headerHeight = if ((mode == "three_term" && activeSub != null) || mode == "all_both" || mode == "all_full_tab") 66.dp else 50.dp
                     val evalSubsForFinal = remember(activeCls, settings.resultRules, settings) {
                         ResultRulesEngine.evaluatedSubjectsForClass(
                             cls = activeCls,
@@ -1792,6 +1951,83 @@ fun BulkSheetScreen(
                                     }
                                     Box(Modifier.width(1.dp).height(headerHeight).background(SlateOutline))
                                 }
+                            } else if (mode == "all_both" || mode == "all_full_tab") {
+                                val includeTot = mode == "all_full_tab"
+                                visibleSubs.forEach { sub ->
+                                    val subCols = cols.filter { it.markSubKey == sub.key }
+                                    if (subCols.isNotEmpty()) {
+                                        val groupW = subCols.fold(0.dp) { acc, c -> acc + c.width } +
+                                            (subCols.size - 1).coerceAtLeast(0).dp
+                                        Column(Modifier.width(groupW).height(headerHeight)) {
+                                            Box(
+                                                Modifier
+                                                    .fillMaxWidth()
+                                                    .height(22.dp)
+                                                    .background(TealSoft),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Text(
+                                                    text = shortSubjectLabelBn(sub),
+                                                    fontSize = 10.5.sp,
+                                                    lineHeight = 13.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = TealDark,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.padding(horizontal = 3.dp)
+                                                )
+                                            }
+                                            HorizontalDivider(color = SlateOutline)
+                                            Row(Modifier.fillMaxWidth().weight(1f)) {
+                                                subCols.forEachIndexed { idx, col ->
+                                                    val isComp = col.isComputedSubTotal
+                                                    val colEditable = isColumnEditable(col)
+                                                    Column(
+                                                        Modifier
+                                                            .width(col.width)
+                                                            .fillMaxHeight()
+                                                            .background(if (isComp) TealContainer.copy(alpha = 0.25f) else Color.Transparent)
+                                                            .padding(horizontal = 2.dp, vertical = 2.dp),
+                                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                                        verticalArrangement = Arrangement.spacedBy(1.dp, Alignment.CenterVertically)
+                                                    ) {
+                                                        Text(
+                                                            text = when {
+                                                                isComp -> "মোট"
+                                                                col.markCompKey == "CONT" -> "ধা."
+                                                                col.markCompKey == "WR" -> "সা."
+                                                                else -> col.label
+                                                            },
+                                                            fontWeight = FontWeight.Bold,
+                                                            fontSize = 10.sp,
+                                                            lineHeight = 12.sp,
+                                                            color = if (isComp) TealDark else if (colEditable) SlateText else SlateMuted,
+                                                            maxLines = 1
+                                                        )
+                                                        Text(
+                                                            text = if (!isComp && !colEditable) "দেখা" else col.subLabel,
+                                                            fontSize = 9.sp,
+                                                            lineHeight = 11.sp,
+                                                            color = if (isComp) TealPrimary else SlateMuted,
+                                                            maxLines = 1
+                                                        )
+                                                    }
+                                                    if (idx < subCols.lastIndex) {
+                                                        Box(Modifier.width(1.dp).fillMaxHeight().background(SlateOutline))
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        Box(Modifier.width(1.dp).height(headerHeight).background(SlateOutline))
+                                    }
+                                }
+                                if (permissions.allSubjects || permissions.canViewOtherSubjects) {
+                                    SheetComputedHeader("সর্বমোট", width = 68.dp, height = headerHeight)
+                                    SheetComputedHeader("হার %", width = 62.dp, height = headerHeight)
+                                    if (includeTot) {
+                                        SheetComputedHeader("ফেল", width = 50.dp, height = headerHeight)
+                                    }
+                                }
                             } else {
                                 var renderedContHeader = false
                                 val contMaxForSub = activeSub?.comps?.sumOf { it.max } ?: 0
@@ -1804,9 +2040,14 @@ fun BulkSheetScreen(
                                             height = headerHeight
                                         )
                                     }
+                                    val isComputed = col.isComputedSubTotal || col.isComputedSubAvg
                                     val colEditable = isColumnEditable(col)
                                     Column(
-                                        Modifier.width(col.width).height(headerHeight).padding(horizontal = 4.dp, vertical = 3.dp),
+                                        Modifier
+                                            .width(col.width)
+                                            .height(headerHeight)
+                                            .background(if (isComputed) TealContainer.copy(alpha = 0.25f) else Color.Transparent)
+                                            .padding(horizontal = 4.dp, vertical = 3.dp),
                                         horizontalAlignment = Alignment.CenterHorizontally,
                                         verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)
                                     ) {
@@ -1815,13 +2056,19 @@ fun BulkSheetScreen(
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 11.sp,
                                             lineHeight = 14.sp,
-                                            color = if (colEditable) SlateText else SlateMuted,
+                                            color = if (isComputed) TealDark else if (colEditable) SlateText else SlateMuted,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
-                                        val subLbl = if (!colEditable && col.subLabel.isNotBlank()) "দেখা" else col.subLabel
+                                        val subLbl = if (!isComputed && !colEditable && col.subLabel.isNotBlank()) "দেখা" else col.subLabel
                                         if (subLbl.isNotBlank()) {
-                                            Text(subLbl, fontSize = 10.sp, lineHeight = 13.sp, color = SlateMuted, maxLines = 1)
+                                            Text(
+                                                subLbl,
+                                                fontSize = 10.sp,
+                                                lineHeight = 13.sp,
+                                                color = if (isComputed) TealPrimary else SlateMuted,
+                                                maxLines = 1
+                                            )
                                         }
                                     }
                                     Box(Modifier.width(1.dp).height(headerHeight).background(SlateOutline))
@@ -1843,17 +2090,32 @@ fun BulkSheetScreen(
                                         )
                                         SheetComputedHeader("গ্রেড", height = headerHeight)
                                     }
+                                    "sub_cont_detail" -> {
+                                        SheetComputedHeader(
+                                            label = "ধারাবাহিক",
+                                            subLabel = if (contMaxForSub > 0) "সর্বোচ্চ ${fmtSheetDigits(contMaxForSub.toString())}" else "",
+                                            width = 82.dp,
+                                            height = headerHeight
+                                        )
+                                    }
                                     "term_summary" -> {
                                         val totalMax = activeSub?.max ?: 0
                                         SheetComputedHeader(
                                             label = "মোট",
                                             subLabel = if (totalMax > 0) "সর্বোচ্চ ${fmtSheetDigits(totalMax.toString())}" else "",
-                                            width = 84.dp,
+                                            width = 80.dp,
                                             height = headerHeight
                                         )
+                                        SheetComputedHeader("গ্রেড", width = 62.dp, height = headerHeight)
                                     }
-                                    "all" -> if (permissions.allSubjects || permissions.canViewOtherSubjects) {
-                                        SheetComputedHeader("গড় %", height = headerHeight)
+                                    "all_total" -> if (permissions.allSubjects || permissions.canViewOtherSubjects) {
+                                        SheetComputedHeader("সর্বমোট", width = 68.dp, height = headerHeight)
+                                        SheetComputedHeader("হার %", width = 62.dp, height = headerHeight)
+                                        SheetComputedHeader("ফেল", width = 50.dp, height = headerHeight)
+                                    }
+                                    "all", "all_cont" -> if (permissions.allSubjects || permissions.canViewOtherSubjects) {
+                                        SheetComputedHeader("মোট", width = 68.dp, height = headerHeight)
+                                        SheetComputedHeader("হার %", width = 62.dp, height = headerHeight)
                                     }
                                     "attendance" -> SheetComputedHeader("হার %", height = headerHeight)
                                 }
@@ -1954,8 +2216,8 @@ fun BulkSheetScreen(
                                                 useBnDigits = useBnDigits
                                             )
                                         } else {
-                                        val subForStudent = if (mode in listOf("subject", "term_summary", "three_term") && activeSub != null) {
-                                            s.subs().find { it.key == activeSub.key } ?: activeSub
+                                        val subForStudent = if (isSingleSubjectSheetMode(mode) && activeSub != null) {
+                                            subjectsFor(s.cls, s.religion, settings).find { it.key == activeSub.key } ?: activeSub
                                         } else null
                                         var renderedContCell = false
                                         cols.forEachIndexed { cIdx, col ->
@@ -1973,7 +2235,77 @@ fun BulkSheetScreen(
                                             val hasPerm = isColumnEditable(col)
                                             val colEditable = isEditMode && hasPerm
 
-                                            if (col.isTraitCycle && col.xKey != null) {
+                                            if (col.isComputedSubTotal && col.markSubKey != null) {
+                                                val targetTerm = col.markTerm ?: term
+                                                val targetSub = subjectsFor(s.cls, s.religion, settings).find { it.key == col.markSubKey }
+                                                    ?: visibleSubs.find { it.key == col.markSubKey }
+                                                if (targetSub == null) {
+                                                    SheetComputedCell("—", SlateBg, SlateMuted, width = col.width)
+                                                } else {
+                                                    val hasTermSub = s.hasSub(targetSub, targetTerm)
+                                                    val showAbsAsFail = ResultRulesEngine.shouldShowAbsentAsFail(
+                                                        cls = s.cls,
+                                                        subKey = targetSub.key,
+                                                        rules = settings.resultRules,
+                                                        settings = settings
+                                                    )
+                                                    val tScore = s.total(targetSub, targetTerm, precision)
+                                                    val subAbs = s.isSubFullyAbsent(targetSub, targetTerm)
+                                                    val subFailed = hasTermSub && ResultRulesEngine.isSubjectTermDisplayFailed(
+                                                        student = s,
+                                                        sub = targetSub,
+                                                        term = targetTerm,
+                                                        rules = settings.resultRules,
+                                                        settings = settings
+                                                    )
+                                                    val rawTotText = when {
+                                                        !hasTermSub -> "—"
+                                                        subAbs -> "A"
+                                                        else -> fmtSheetNum(tScore)
+                                                    }
+                                                    val displayTotText = if (!hasTermSub) {
+                                                        "—"
+                                                    } else {
+                                                        ResultRulesEngine.formatTermTotalCell(
+                                                            rawValueText = rawTotText,
+                                                            failed = subFailed,
+                                                            rules = settings.resultRules
+                                                        )
+                                                    }
+                                                    val showFailHighlight = hasTermSub && subFailed && settings.resultRules.showFailIndicator
+                                                    SheetComputedCell(
+                                                        text = displayTotText,
+                                                        bg = when {
+                                                            !hasTermSub -> SlateBg
+                                                            showFailHighlight || (subAbs && showAbsAsFail) -> RoseBg
+                                                            else -> TealContainer.copy(alpha = 0.25f)
+                                                        },
+                                                        fg = when {
+                                                            !hasTermSub -> SlateMuted
+                                                            showFailHighlight || (subAbs && showAbsAsFail) -> RoseDanger
+                                                            else -> TealPrimary
+                                                        },
+                                                        bold = hasTermSub,
+                                                        width = col.width
+                                                    )
+                                                }
+                                            } else if (col.isComputedSubAvg && col.markSubKey != null) {
+                                                val targetSub = subjectsFor(s.cls, s.religion, settings).find { it.key == col.markSubKey }
+                                                    ?: visibleSubs.find { it.key == col.markSubKey }
+                                                val termScores = if (targetSub != null) {
+                                                    (1..3).filter { t -> s.hasSub(targetSub, t) }.map { t ->
+                                                        s.total(targetSub, t, precision)
+                                                    }
+                                                } else emptyList()
+                                                val avgVal = if (termScores.isNotEmpty()) termScores.average() else null
+                                                SheetComputedCell(
+                                                    text = avgVal?.let { fmtSheetNum(it) } ?: "—",
+                                                    bg = if (avgVal != null) TealSoft else SlateBg,
+                                                    fg = if (avgVal != null) TealDark else SlateMuted,
+                                                    bold = avgVal != null,
+                                                    width = col.width
+                                                )
+                                            } else if (col.isTraitCycle && col.xKey != null) {
                                                 val currentVal = s.x[col.xKey] ?: ""
                                                 val badgeBg = when {
                                                     isTraitRowSelected -> TealContainer
@@ -2534,6 +2866,22 @@ fun BulkSheetScreen(
                                                 bold = true
                                             )
                                             SheetComputedCell(grade, SlateBg, if (showFailHighlight) RoseDanger else TealPrimary, bold = true)
+                                        } else if (mode == "sub_cont_detail" && subForStudent != null) {
+                                            val cScore = s.cont(subForStudent, term, precision)
+                                            val contAbs = s.isCompAbsent(subForStudent.key, term, "CONT")
+                                            val hasCont = contAbs || s.m.containsKey(mk(subForStudent.key, term, "CONT")) ||
+                                                subForStudent.comps.any { s.m.containsKey(mk(subForStudent.key, term, it.key)) }
+                                            SheetComputedCell(
+                                                text = when {
+                                                    !hasCont -> "—"
+                                                    contAbs -> "A"
+                                                    else -> fmtSheetNum(cScore)
+                                                },
+                                                bg = if (contAbs) RoseBg else if (hasCont) TealContainer.copy(alpha = 0.25f) else SlateBg,
+                                                fg = if (contAbs) RoseDanger else if (hasCont) TealPrimary else SlateMuted,
+                                                bold = hasCont,
+                                                width = 82.dp
+                                            )
                                         } else if (mode == "term_summary" && subForStudent != null) {
                                             val hasTermSub = s.hasSub(subForStudent, term)
                                             val showAbsAsFail = ResultRulesEngine.shouldShowAbsentAsFail(
@@ -2566,6 +2914,7 @@ fun BulkSheetScreen(
                                                 )
                                             }
                                             val showFailHighlight = hasTermSub && subFailed && settings.resultRules.showFailIndicator
+                                            val grade = if (!hasTermSub) "—" else gradeOf((tScore / subForStudent.max.toDouble()) * 100.0)
                                             SheetComputedCell(
                                                 text = displayTotText,
                                                 bg = when {
@@ -2579,23 +2928,64 @@ fun BulkSheetScreen(
                                                     else -> TealPrimary
                                                 },
                                                 bold = hasTermSub,
-                                                width = 84.dp
+                                                width = 80.dp
                                             )
-                                        } else if (mode == "all" && (permissions.allSubjects || permissions.canViewOtherSubjects)) {
-                                            val eval = ResultRulesEngine.evaluateStudent(
-                                                student = s,
-                                                rules = settings.resultRules,
-                                                classActiveTerms = classActiveTerms,
-                                                settings = settings
+                                            SheetComputedCell(
+                                                text = grade,
+                                                bg = SlateBg,
+                                                fg = if (!hasTermSub) SlateMuted else if (showFailHighlight) RoseDanger else TealPrimary,
+                                                bold = hasTermSub,
+                                                width = 62.dp
                                             )
-                                            val pctText = if (eval.hasAnyData) "${fmtSheetNum(eval.pct)}%" else "—"
-                                            val failedPromo = eval.hasAnyData && !eval.isPromoted
+                                        } else if (isAllSubjectsSheetMode(mode) && (permissions.allSubjects || permissions.canViewOtherSubjects)) {
+                                            val studentSubs = subjectsFor(s.cls, s.religion, settings).filter { it.key in visibleSubKeys }
+                                            var termObtained = 0.0
+                                            var termMax = 0
+                                            var termHasAny = false
+                                            var termFailCount = 0
+                                            studentSubs.forEach { stSub ->
+                                                if (s.hasSub(stSub, term)) {
+                                                    termHasAny = true
+                                                    termObtained += s.total(stSub, term, precision)
+                                                    termMax += stSub.max
+                                                    if (ResultRulesEngine.isSubjectTermDisplayFailed(s, stSub, term, settings.resultRules, settings)) {
+                                                        termFailCount++
+                                                    }
+                                                }
+                                            }
+                                            val pctText = if (termHasAny && termMax > 0) "${fmtSheetNum((termObtained / termMax.toDouble()) * 100.0)}%" else "—"
+                                            val hasFail = termFailCount > 0
+                                            SheetComputedCell(
+                                                text = if (termHasAny) fmtSheetNum(termObtained) else "—",
+                                                bg = if (!termHasAny) SlateBg else if (hasFail) RoseBg else TealSoft,
+                                                fg = if (!termHasAny) SlateMuted else if (hasFail) RoseDanger else TealDark,
+                                                bold = termHasAny,
+                                                width = 68.dp
+                                            )
                                             SheetComputedCell(
                                                 text = pctText,
-                                                bg = if (failedPromo) RoseBg else TealContainer.copy(alpha = 0.25f),
-                                                fg = if (failedPromo) RoseDanger else TealPrimary,
-                                                bold = true
+                                                bg = if (!termHasAny) SlateBg else if (hasFail) RoseBg else TealContainer.copy(alpha = 0.25f),
+                                                fg = if (!termHasAny) SlateMuted else if (hasFail) RoseDanger else TealPrimary,
+                                                bold = termHasAny,
+                                                width = 62.dp
                                             )
+                                            if (mode == "all_total" || mode == "all_full_tab") {
+                                                SheetComputedCell(
+                                                    text = if (!termHasAny) "—" else fmtSheetDigits(termFailCount.toString()),
+                                                    bg = when {
+                                                        !termHasAny -> SlateBg
+                                                        hasFail -> RoseBg
+                                                        else -> EmeraldSoft
+                                                    },
+                                                    fg = when {
+                                                        !termHasAny -> SlateMuted
+                                                        hasFail -> RoseDanger
+                                                        else -> EmeraldGrade
+                                                    },
+                                                    bold = termHasAny,
+                                                    width = 50.dp
+                                                )
+                                            }
                                         } else if (mode == "attendance") {
                                             val dVal = s.x["DAYS_$term"]?.let { fromBn(it).toDoubleOrNull() }
                                             val pVal = s.x["PRES_$term"]?.let { fromBn(it).toDoubleOrNull() }
@@ -2619,27 +3009,8 @@ fun BulkSheetScreen(
         }
     }
 
-        // Floating auto-hide/show bottom selector bar: প্রান্তিক (বামে), শ্রেণি (মাঝে), বিষয়/ধরন (ডানে)
-        val showSubjectSelector = mode in listOf("subject", "term_summary", "three_term") && activeSub != null
-        val compactModeLabel = when (mode) {
-            "subject" -> "বিষয়ভিত্তিক"
-            "term_summary" -> "প্রান্তিক সংক্ষিপ্ত"
-            "three_term" -> "৩ প্রান্তিক"
-            "all" -> "সকল বিষয়"
-            "final_view" -> "চূড়ান্ত (ভিউ)"
-            "attendance" -> "উপস্থিতি"
-            "traits" -> "গুণাবলি"
-            "remarks" -> "মন্তব্য"
-            "info" -> "তথ্য ও কাস্টম"
-            else -> availableModes.find { it.first == mode }?.second ?: mode
-        }
-        val leftSelectorLabel = when (mode) {
-            "three_term" -> "৩ প্রান্তিক"
-            "term_summary" -> "${termNameBn(term)} · সং."
-            "final_view", "info" -> "প্রান্তিক"
-            else -> termNameBn(term)
-        }
-        val canSelectThreeTerm = availableModes.any { it.first == "three_term" }
+        // Single-row floating bottom bar: প্রান্তিক · শ্রেণি · বিষয় (সব বিষয়সহ) · প্রিসেট
+        val studentCountByClass = remember(students) { students.groupingBy { it.cls }.eachCount() }
 
         AnimatedVisibility(
             visible = floatingBarVisible,
@@ -2651,304 +3022,34 @@ fun BulkSheetScreen(
             ) { it } + fadeOut(tween(140)),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(horizontal = 10.dp, vertical = 8.dp)
+                .padding(horizontal = 8.dp, vertical = 8.dp)
         ) {
-            Surface(
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.97f),
-                border = BorderStroke(1.dp, TealContainer),
-                shape = RoundedCornerShape(16.dp),
-                shadowElevation = 8.dp,
-                tonalElevation = 4.dp,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("sheet_bottom_selector_bar")
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 6.dp, vertical = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    // Left: প্রান্তিক ও এন্ট্রির ধরন
-                    Box(modifier = Modifier.weight(1.05f)) {
-                        Surface(
-                            onClick = { termMenuOpen = true },
-                            shape = RoundedCornerShape(11.dp),
-                            color = MaterialTheme.colorScheme.surface,
-                            border = BorderStroke(1.dp, SlateOutline),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 38.dp)
-                                .testTag("sheet_term_dropdown")
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(start = 8.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(
-                                    text = leftSelectorLabel,
-                                    fontSize = 11.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = SlateText,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                Icon(
-                                    Icons.Rounded.ArrowDropDown,
-                                    contentDescription = "প্রান্তিক বাছাই",
-                                    modifier = Modifier.size(16.dp),
-                                    tint = SlateMuted
-                                )
-                            }
-                        }
-                        DropdownMenu(expanded = termMenuOpen, onDismissRequest = { termMenuOpen = false }) {
-                            (1..3).forEach { t ->
-                                val isSelected = mode !in listOf("three_term", "final_view", "info") && t == term
-                                DropdownMenuItem(
-                                    modifier = Modifier.background(if (isSelected) TealContainer else Color.Transparent),
-                                    text = {
-                                        Text(
-                                            termNameBn(t),
-                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                            color = if (isSelected) TealDark else SlateText
-                                        )
-                                    },
-                                    trailingIcon = if (isSelected) {
-                                        { Icon(Icons.Rounded.Check, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(16.dp)) }
-                                    } else null,
-                                    onClick = {
-                                        onChangeTerm(t)
-                                        if (mode in listOf("three_term", "final_view", "info")) {
-                                            val fallbackMode = availableModes.firstOrNull {
-                                                it.first in listOf("subject", "term_summary", "all", "attendance", "traits", "remarks")
-                                            }?.first ?: "subject"
-                                            onChangeMode(fallbackMode)
-                                        }
-                                        termMenuOpen = false
-                                    }
-                                )
-                            }
-                            if (canSelectThreeTerm) {
-                                val isThreeSelected = mode == "three_term"
-                                DropdownMenuItem(
-                                    modifier = Modifier.background(if (isThreeSelected) TealContainer else Color.Transparent),
-                                    text = {
-                                        Text(
-                                            "৩ প্রান্তিক (একসাথে)",
-                                            fontWeight = if (isThreeSelected) FontWeight.Bold else FontWeight.Normal,
-                                            color = if (isThreeSelected) TealDark else SlateText
-                                        )
-                                    },
-                                    trailingIcon = if (isThreeSelected) {
-                                        { Icon(Icons.Rounded.Check, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(16.dp)) }
-                                    } else null,
-                                    onClick = {
-                                        onChangeMode("three_term")
-                                        termMenuOpen = false
-                                    }
-                                )
-                            }
-                            val secondaryModes = availableModes.filter { it.first != "three_term" }
-                            if (secondaryModes.isNotEmpty()) {
-                                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp), color = SlateOutline)
-                                secondaryModes.forEach { (id, label) ->
-                                    val isModeSelected = mode == id
-                                    DropdownMenuItem(
-                                        modifier = Modifier.background(if (isModeSelected) TealContainer else Color.Transparent),
-                                        text = {
-                                            Text(
-                                                label,
-                                                fontSize = 13.sp,
-                                                fontWeight = if (isModeSelected) FontWeight.Bold else FontWeight.Normal,
-                                                color = if (isModeSelected) TealDark else SlateText
-                                            )
-                                        },
-                                        trailingIcon = if (isModeSelected) {
-                                            { Icon(Icons.Rounded.Check, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(16.dp)) }
-                                        } else null,
-                                        onClick = {
-                                            onChangeMode(id)
-                                            termMenuOpen = false
-                                        }
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    // Center: শ্রেণি (সবসময় মাঝে)
-                    Box(modifier = Modifier.weight(0.9f)) {
-                        Surface(
-                            onClick = { classMenuOpen = true },
-                            shape = RoundedCornerShape(11.dp),
-                            color = TealSoft,
-                            border = BorderStroke(1.dp, TealContainer),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 38.dp)
-                                .testTag("sheet_class_dropdown")
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(start = 8.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center
-                            ) {
-                                Text(
-                                    text = if (activeCls > 0) "${classShortBn(activeCls, settings)} শ্রেণি" else classShortBn(activeCls, settings),
-                                    fontSize = 11.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = TealDark,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    textAlign = TextAlign.Center,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                Icon(
-                                    Icons.Rounded.ArrowDropDown,
-                                    contentDescription = "শ্রেণি বাছাই",
-                                    modifier = Modifier.size(16.dp),
-                                    tint = TealDark
-                                )
-                            }
-                        }
-                        DropdownMenu(expanded = classMenuOpen, onDismissRequest = { classMenuOpen = false }) {
-                            allowedClasses.forEach { c ->
-                                val count = students.count { it.cls == c }
-                                val isSelected = c == activeCls
-                                DropdownMenuItem(
-                                    modifier = Modifier.background(if (isSelected) TealContainer else Color.Transparent),
-                                    text = {
-                                        Text(
-                                            "${classNameBn(c, settings)} শ্রেণি (${bn(count.toString())} জন)",
-                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                            color = if (isSelected) TealDark else SlateText
-                                        )
-                                    },
-                                    trailingIcon = if (isSelected) {
-                                        { Icon(Icons.Rounded.Check, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(16.dp)) }
-                                    } else null,
-                                    onClick = { onSelectClass(c); classMenuOpen = false }
-                                )
-                            }
-                        }
-                    }
-
-                    // Right: বিষয় (অথবা বিষয়হীন মোডে শীটের ধরন)
-                    if (showSubjectSelector && activeSub != null) {
-                        Box(modifier = Modifier.weight(1.05f)) {
-                            Surface(
-                                onClick = { subjectMenuOpen = true },
-                                shape = RoundedCornerShape(11.dp),
-                                color = MaterialTheme.colorScheme.surface,
-                                border = BorderStroke(1.dp, SlateOutline),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 38.dp)
-                                    .testTag("sheet_subject_dropdown")
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(start = 8.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text(
-                                        activeSub.bn + if (!permissions.canEditSubject(activeSub.key)) " (দেখা)" else "",
-                                        fontSize = 11.5.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = SlateText,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    Icon(
-                                        Icons.Rounded.ArrowDropDown,
-                                        contentDescription = "বিষয় বাছাই",
-                                        modifier = Modifier.size(16.dp),
-                                        tint = SlateMuted
-                                    )
-                                }
-                            }
-                            DropdownMenu(expanded = subjectMenuOpen, onDismissRequest = { subjectMenuOpen = false }) {
-                                visibleSubs.forEach { s ->
-                                    val editableSub = permissions.canEditSubject(s.key)
-                                    val isSelected = subKey == s.key
-                                    DropdownMenuItem(
-                                        modifier = Modifier.background(if (isSelected) TealContainer else Color.Transparent),
-                                        text = {
-                                            Text(
-                                                "${s.bn} (${fmtSheetDigits(s.max.toString())})" + if (!editableSub) " · শুধু দেখা" else "",
-                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                                color = if (isSelected) TealDark else if (editableSub) SlateText else SlateMuted
-                                            )
-                                        },
-                                        trailingIcon = if (isSelected) {
-                                            { Icon(Icons.Rounded.Check, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(16.dp)) }
-                                        } else null,
-                                        onClick = { onChangeSubKey(s.key); subjectMenuOpen = false }
-                                    )
-                                }
-                            }
-                        }
-                    } else {
-                        Box(modifier = Modifier.weight(1.05f)) {
-                            Surface(
-                                onClick = { modeMenuOpen = true },
-                                shape = RoundedCornerShape(11.dp),
-                                color = MaterialTheme.colorScheme.surface,
-                                border = BorderStroke(1.dp, SlateOutline),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 38.dp)
-                                    .testTag("sheet_mode_dropdown")
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(start = 8.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text(
-                                        compactModeLabel,
-                                        fontSize = 11.5.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = SlateText,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    Icon(
-                                        Icons.Rounded.ArrowDropDown,
-                                        contentDescription = "এন্ট্রির ধরন",
-                                        modifier = Modifier.size(16.dp),
-                                        tint = SlateMuted
-                                    )
-                                }
-                            }
-                            DropdownMenu(expanded = modeMenuOpen, onDismissRequest = { modeMenuOpen = false }) {
-                                availableModes.forEach { (id, label) ->
-                                    val isSelected = mode == id
-                                    DropdownMenuItem(
-                                        modifier = Modifier.background(if (isSelected) TealContainer else Color.Transparent),
-                                        text = {
-                                            Text(
-                                                label,
-                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                                color = if (isSelected) TealDark else SlateText
-                                            )
-                                        },
-                                        trailingIcon = if (isSelected) {
-                                            { Icon(Icons.Rounded.Check, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(16.dp)) }
-                                        } else null,
-                                        onClick = { onChangeMode(id); modeMenuOpen = false }
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+            BulkSheetSingleRowBottomBar(
+                mode = mode,
+                term = term,
+                activeCls = activeCls,
+                allowedClasses = allowedClasses,
+                studentCountByClass = studentCountByClass,
+                activeSub = activeSub,
+                visibleSubs = visibleSubs,
+                subKey = subKey,
+                availablePresets = availablePresets,
+                permissions = permissions,
+                settings = settings,
+                formatDigits = { fmtSheetDigits(it) },
+                termMenuOpen = termMenuOpen,
+                classMenuOpen = classMenuOpen,
+                subjectMenuOpen = subjectMenuOpen,
+                presetMenuOpen = modeMenuOpen,
+                onTermMenuChange = { termMenuOpen = it },
+                onClassMenuChange = { classMenuOpen = it },
+                onSubjectMenuChange = { subjectMenuOpen = it },
+                onPresetMenuChange = { modeMenuOpen = it },
+                onSelectTerm = onChangeTerm,
+                onSelectClass = onSelectClass,
+                onSelectSubKey = onChangeSubKey,
+                onSelectMode = onChangeMode
+            )
         }
     }
 

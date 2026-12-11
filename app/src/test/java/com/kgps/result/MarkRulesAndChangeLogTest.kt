@@ -399,6 +399,29 @@ class MarkRulesAndChangeLogTest {
         assertTrue(matches(partial, com.kgps.result.ui.screens.SheetRowFilter.PARTIAL))
         assertFalse(matches(passed, com.kgps.result.ui.screens.SheetRowFilter.PARTIAL))
     }
+
+    @Test
+    fun allSheetPresetsAndSwitchingMappingsAreConsistent() {
+        val presets = com.kgps.result.ui.screens.ALL_SHEET_PRESETS
+        assertEquals(18, presets.size)
+        assertEquals(presets.size, presets.map { it.id }.toSet().size)
+
+        assertEquals("all_cont", com.kgps.result.ui.screens.switchModeToAllSubjects("sub_cont_only"))
+        assertEquals("all", com.kgps.result.ui.screens.switchModeToAllSubjects("sub_wr_only"))
+        assertEquals("all_both", com.kgps.result.ui.screens.switchModeToAllSubjects("sub_both"))
+        assertEquals("all_full_tab", com.kgps.result.ui.screens.switchModeToAllSubjects("term_summary"))
+
+        assertEquals("sub_cont_only", com.kgps.result.ui.screens.switchModeToSingleSubject("all_cont"))
+        assertEquals("sub_wr_only", com.kgps.result.ui.screens.switchModeToSingleSubject("all"))
+        assertEquals("sub_both", com.kgps.result.ui.screens.switchModeToSingleSubject("all_both"))
+        assertEquals("term_summary", com.kgps.result.ui.screens.switchModeToSingleSubject("all_full_tab"))
+
+        assertEquals(TabulationTermScope.FINAL_AVG, resolveSheetTabulationTermScope("three_term_total", 1))
+        assertTrue(com.kgps.result.ui.screens.isReadOnlySheetMode("all_total"))
+        assertTrue(com.kgps.result.ui.screens.isReadOnlySheetMode("three_term_total"))
+        assertFalse(com.kgps.result.ui.screens.isReadOnlySheetMode("all_full_tab"))
+    }
 }
+
 
 
