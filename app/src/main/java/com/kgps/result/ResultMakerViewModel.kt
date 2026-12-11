@@ -64,6 +64,10 @@ import com.kgps.result.backup.GoogleDriveBackupClient
 import com.kgps.result.backup.ModularDriveSyncManager
 import com.kgps.result.backup.PhotoArchiveItem
 import com.kgps.result.backup.PhotoDriveIndex
+import com.kgps.result.backup.RawImportBackupStore
+import com.kgps.result.backup.RawImportDriveStatus
+import com.kgps.result.backup.RawImportRecord
+import com.kgps.result.backup.RawImportSource
 import com.kgps.result.backup.RemoteDriveBackupDiscovery
 import com.kgps.result.backup.RestoredSchoolSnapshot
 import com.kgps.result.backup.StudentPhotoDriveSyncManager
@@ -293,6 +297,7 @@ class ResultMakerViewModel(
         data object RestoreAllFromDrive : PendingDriveAction
         data object ListFiles : PendingDriveAction
         data class RestoreFile(val fileId: String) : PendingDriveAction
+        data object SyncRawImportBackup : PendingDriveAction
     }
 
     private data class BatchCommitUndoSnapshot(
@@ -663,6 +668,175 @@ class ResultMakerViewModel(
 
     private val _changeLogs = MutableStateFlow<List<ActivityChangeLogEntry>>(emptyList())
     val changeLogs: StateFlow<List<ActivityChangeLogEntry>> = _changeLogs.asStateFlow()
+
+    private val _rawImportRecords = MutableStateFlow<List<RawImportRecord>>(emptyList())
+    val rawImportRecords: StateFlow<List<RawImportRecord>> = _rawImportRecords.asStateFlow()
+
+    private val _rawImportDriveStatus = MutableStateFlow(
+        RawImportDriveStatus(retentionDays = RawImportBackupStore.loadRetentionDays(appContext))
+    )
+    val rawImportDriveStatus: StateFlow<RawImportDriveStatus> = _rawImportDriveStatus.asStateFlow()
+
+    fun saveRawImportCopy(
+        source: RawImportSource,
+        labelBn: String,
+        rawText: String
+    ) {
+        val school = activeSchool.value ?: return
+        val cleanText = rawText.trim()
+        if (cleanText.isEmpty()) return
+        val retention = RawImportBackupStore.loadRetentionDays(appContext)
+        viewModelScope.launch {
+            val updated = withContext(Dispatchers.IO) {
+                RawImportBackupStore.append(
+                    context = appContext,
+                    schoolId = school.id,
+                    source = source,
+                    labelBn = labelBn,
+                    rawText = rawText,
+                    retentionDays = retention
+                )
+            }
+            if (activeSchool.value?.id == school.id) {
+                _rawImportRecords.value = updated
+                _rawImportDriveStatus.update { it.copy(retentionDays = retention, recordCount = updated.size) }
+            }
+            syncRawImportBackupWithDrive(interactive = false)
+        }
+    }
+
+    fun setRawImportRetentionDays(days: Int) {
+        val safeDays = RawImportBackupStore.saveRetentionDays(appContext, days)
+        val school = activeSchool.value
+        _rawImportDriveStatus.update { it.copy(retentionDays = safeDays, lastError = null) }
+        if (school == null) {
+            showMessage("কাঁচা স্ক্যান ব্যাকআপের মেয়াদ ${bn(safeDays.toString())} দিন করা হয়েছে")
+            return
+        }
+        viewModelScope.launch {
+            val pruned = withContext(Dispatchers.IO) {
+                RawImportBackupStore.loadPruned(appContext, school.id, safeDays)
+            }
+            if (activeSchool.value?.id == school.id) {
+                _rawImportRecords.value = pruned
+                _rawImportDriveStatus.update { it.copy(retentionDays = safeDays, recordCount = pruned.size) }
+            }
+            showMessage("কাঁচা স্ক্যান ব্যাকআপের মেয়াদ ${bn(safeDays.toString())} দিন নির্ধারিত হয়েছে")
+            syncRawImportBackupWithDrive(interactive = false)
+        }
+    }
+
+    fun deleteRawImportRecord(recordId: String) {
+        val school = activeSchool.value ?: return
+        val retention = RawImportBackupStore.loadRetentionDays(appContext)
+        viewModelScope.launch {
+            val updated = withContext(Dispatchers.IO) {
+                RawImportBackupStore.deleteById(appContext, school.id, recordId, retention)
+            }
+            if (activeSchool.value?.id == school.id) {
+                _rawImportRecords.value = updated
+                _rawImportDriveStatus.update { it.copy(recordCount = updated.size) }
+            }
+            // Push updated file (without re-importing the deleted record) if already authorized
+            when (val auth = GoogleDriveBackupClient.authorizeDrive(appContext)) {
+                is DriveAuthOutcome.Authorized -> {
+                    val fileName = RawImportBackupStore.driveFileNameForSchool(school.joinCode, school.id)
+                    val nowMs = System.currentTimeMillis()
+                    val json = RawImportBackupStore.encodeBackupJson(updated, retention, nowMs)
+                    GoogleDriveBackupClient.uploadBackupJson(auth.accessToken, fileName, json)
+                        .onSuccess {
+                            RawImportBackupStore.saveLastSyncMeta(appContext, school.id, nowMs, fileName)
+                            if (activeSchool.value?.id == school.id) {
+                                _rawImportDriveStatus.update {
+                                    it.copy(lastSyncedMs = nowMs, lastFileName = fileName, lastError = null, recordCount = updated.size)
+                                }
+                            }
+                        }
+                }
+                else -> Unit
+            }
+            showMessage("কাঁচা ইমপোর্ট কপি মুছে ফেলা হয়েছে")
+        }
+    }
+
+    fun syncRawImportBackupWithDrive(interactive: Boolean = true) {
+        val school = activeSchool.value ?: run {
+            if (interactive) showMessage("কোনো বিদ্যালয় নির্বাচিত নেই")
+            return
+        }
+        if (_rawImportDriveStatus.value.syncing) return
+        viewModelScope.launch {
+            when (val auth = GoogleDriveBackupClient.authorizeDrive(appContext)) {
+                is DriveAuthOutcome.Authorized -> {
+                    performRawImportDriveSyncWithToken(school, auth.accessToken, interactive)
+                }
+                is DriveAuthOutcome.NeedsConsent -> {
+                    if (interactive) {
+                        _pendingDriveAction.value = PendingDriveAction.SyncRawImportBackup
+                        _pendingDriveConsent.value = auth.intentSender
+                    } else {
+                        _rawImportDriveStatus.update {
+                            it.copy(lastError = "Drive অনুমতি দিন — সেটিংস বা ইতিহাস ট্যাব থেকে \"এখনই সিঙ্ক\" চাপুন")
+                        }
+                    }
+                }
+                is DriveAuthOutcome.Failed -> {
+                    _rawImportDriveStatus.update { it.copy(lastError = auth.message) }
+                    if (interactive) showMessage(auth.message)
+                }
+            }
+        }
+    }
+
+    private suspend fun performRawImportDriveSyncWithToken(
+        school: SchoolWorkspace,
+        accessToken: String,
+        interactive: Boolean
+    ) {
+        val retention = RawImportBackupStore.loadRetentionDays(appContext)
+        val fileName = RawImportBackupStore.driveFileNameForSchool(school.joinCode, school.id)
+        _rawImportDriveStatus.update { it.copy(syncing = true, lastError = null, lastFileName = fileName) }
+        try {
+            val nowMs = System.currentTimeMillis()
+            val local = withContext(Dispatchers.IO) {
+                RawImportBackupStore.loadPruned(appContext, school.id, retention, nowMs)
+            }
+            val remoteRaw = GoogleDriveBackupClient.downloadBackupFileByName(accessToken, fileName).getOrNull()
+            val remote = if (remoteRaw.isNullOrBlank()) emptyList() else RawImportBackupStore.decodeBackupJson(remoteRaw)
+            val merged = RawImportBackupStore.mergeAndPrune(local, remote, retention, nowMs)
+            withContext(Dispatchers.IO) {
+                RawImportBackupStore.replaceAll(appContext, school.id, merged, retention, nowMs)
+            }
+            val json = RawImportBackupStore.encodeBackupJson(merged, retention, nowMs)
+            GoogleDriveBackupClient.uploadBackupJson(accessToken, fileName, json)
+                .onSuccess {
+                    RawImportBackupStore.saveLastSyncMeta(appContext, school.id, nowMs, fileName)
+                    if (activeSchool.value?.id == school.id) {
+                        _rawImportRecords.value = merged
+                        _rawImportDriveStatus.value = RawImportDriveStatus(
+                            retentionDays = retention,
+                            syncing = false,
+                            lastSyncedMs = nowMs,
+                            lastFileName = fileName,
+                            lastError = null,
+                            recordCount = merged.size
+                        )
+                    }
+                    if (interactive) {
+                        showMessage("কাঁচা ইমপোর্ট ফাইল Drive-এ সিঙ্ক হয়েছে (${bn(merged.size.toString())}টি কপি)")
+                    }
+                }
+                .onFailure { err ->
+                    val msg = err.localizedMessage ?: "কাঁচা ইমপোর্ট Drive সিঙ্ক ব্যর্থ হয়েছে"
+                    _rawImportDriveStatus.update { it.copy(syncing = false, lastError = msg) }
+                    if (interactive) showMessage(msg)
+                }
+        } catch (e: Exception) {
+            val msg = e.localizedMessage ?: "কাঁচা ইমপোর্ট Drive সিঙ্ক ব্যর্থ হয়েছে"
+            _rawImportDriveStatus.update { it.copy(syncing = false, lastError = msg) }
+            if (interactive) showMessage(msg)
+        }
+    }
 
     private fun recordStudentListDiff(
         schoolId: String,
@@ -1145,13 +1319,29 @@ class ResultMakerViewModel(
                 }
         }
 
-        // Load per-school Change History / Activity Log whenever active school switches
+        // Load per-school Change History & Raw Import Text Backup whenever active school switches
         viewModelScope.launch {
-            activeSchool.map { it?.id?.trim().orEmpty() }.distinctUntilChanged().collectLatest { cleanId ->
-                _changeLogs.value = if (cleanId.isEmpty()) {
-                    emptyList()
+            activeSchool.distinctUntilChanged { a, b -> a?.id == b?.id }.collectLatest { school ->
+                val cleanId = school?.id?.trim().orEmpty()
+                val retention = RawImportBackupStore.loadRetentionDays(appContext)
+                if (cleanId.isEmpty() || school == null) {
+                    _changeLogs.value = emptyList()
+                    _rawImportRecords.value = emptyList()
+                    _rawImportDriveStatus.value = RawImportDriveStatus(retentionDays = retention)
                 } else {
-                    withContext(Dispatchers.IO) { ActivityChangeLogStore.load(appContext, cleanId) }
+                    val logs = withContext(Dispatchers.IO) { ActivityChangeLogStore.load(appContext, cleanId) }
+                    val rawRecs = withContext(Dispatchers.IO) { RawImportBackupStore.loadPruned(appContext, cleanId, retention) }
+                    val (lastMs, lastFile) = RawImportBackupStore.loadLastSyncMeta(appContext, cleanId, school.joinCode)
+                    _changeLogs.value = logs
+                    _rawImportRecords.value = rawRecs
+                    _rawImportDriveStatus.value = RawImportDriveStatus(
+                        retentionDays = retention,
+                        syncing = false,
+                        lastSyncedMs = lastMs,
+                        lastFileName = lastFile,
+                        lastError = null,
+                        recordCount = rawRecs.size
+                    )
                 }
             }
         }
@@ -4572,6 +4762,10 @@ class ResultMakerViewModel(
                                     .onSuccess { json -> restoreBackupJson(json) }
                                     .onFailure { err -> showMessage(err.localizedMessage ?: "Drive ফাইল ডাউনলোড হয়নি") }
                             }
+                            is PendingDriveAction.SyncRawImportBackup -> {
+                                val school = activeSchool.value ?: return@launch
+                                performRawImportDriveSyncWithToken(school, outcome.accessToken, interactive = true)
+                            }
                             is PendingDriveAction.EnableAutoAndUpload,
                             is PendingDriveAction.UploadOnly -> {
                                 val school = activeSchool.value ?: return@launch
@@ -7167,6 +7361,11 @@ class ResultMakerViewModel(
                             recordStudentListDiff(school.id, prevList, out, ChangeLogSource.AI_IMPORT)
                             _selectedClass.value = cls
                             val label = "$recordTitle (${bn(savedRows.size.toString())} জন)"
+                            saveRawImportCopy(
+                                source = RawImportSource.AI_SCAN,
+                                labelBn = label,
+                                rawText = RawImportBackupStore.serializeClassSheetRawText(sheet)
+                            )
                             markConfirmedPagesForCurrentScan(
                                 labelBn = label,
                                 rowCount = savedRows.size,
@@ -7197,6 +7396,11 @@ class ResultMakerViewModel(
                 }
             } else {
                 val label = "$recordTitle (${bn(savedRows.size.toString())} জন)"
+                saveRawImportCopy(
+                    source = RawImportSource.AI_SCAN,
+                    labelBn = label,
+                    rawText = RawImportBackupStore.serializeClassSheetRawText(sheet)
+                )
                 markConfirmedPagesForCurrentScan(
                     labelBn = label,
                     rowCount = savedRows.size,
@@ -7293,6 +7497,11 @@ class ResultMakerViewModel(
                     _selectedClass.value = cls
                     val totalConfirmedRows = addedCount + updatedCount
                     val label = "${classNameBn(cls, settings.value)} (${bn(totalConfirmedRows.toString())} জন)"
+                    saveRawImportCopy(
+                        source = RawImportSource.AI_SCAN,
+                        labelBn = label,
+                        rawText = RawImportBackupStore.serializeClassSheetRawText(sheet)
+                    )
                     markConfirmedPagesForCurrentScan(
                         labelBn = label,
                         rowCount = totalConfirmedRows,

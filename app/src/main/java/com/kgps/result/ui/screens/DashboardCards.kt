@@ -108,6 +108,10 @@ fun DashboardAnalyticsCard(
     settings: Settings = Settings(),
     onRestoreChangeLog: (ActivityChangeLogEntry) -> Unit = {},
     onEditChangeLogValue: (ActivityChangeLogEntry, String, (String?) -> Unit) -> Unit = { _, _, done -> done(null) },
+    rawImportRecords: List<com.kgps.result.backup.RawImportRecord> = emptyList(),
+    rawImportDriveStatus: com.kgps.result.backup.RawImportDriveStatus = com.kgps.result.backup.RawImportDriveStatus(),
+    onSyncRawImportBackup: () -> Unit = {},
+    onDeleteRawImportRecord: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     Card(
@@ -167,7 +171,11 @@ fun DashboardAnalyticsCard(
                         settings = settings,
                         onRestoreEntry = onRestoreChangeLog,
                         onEditEntryValue = onEditChangeLogValue,
-                        onOpenStudent = onOpenStudent
+                        onOpenStudent = onOpenStudent,
+                        rawImportRecords = rawImportRecords,
+                        rawImportDriveStatus = rawImportDriveStatus,
+                        onSyncRawImportBackup = onSyncRawImportBackup,
+                        onDeleteRawImportRecord = onDeleteRawImportRecord
                     )
                 }
             }

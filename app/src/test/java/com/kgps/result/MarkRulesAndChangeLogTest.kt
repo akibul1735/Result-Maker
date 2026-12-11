@@ -195,4 +195,54 @@ class MarkRulesAndChangeLogTest {
         assertEquals(before.id, recovered?.id)
         assertEquals(15.0, recovered?.m?.get("BAN_1_WR")!!, 0.001)
     }
+
+    @Test
+    fun rawImportBackupStorePrunesMergesAndRoundTrips() {
+        val dayMs = 86_400_000L
+        val nowMs = 1_750_000_000_000L
+        assertEquals(30, com.kgps.result.backup.RawImportBackupStore.DEFAULT_RETENTION_DAYS)
+        assertEquals(
+            "raw_scan_text_backup_KGPS01.json",
+            com.kgps.result.backup.RawImportBackupStore.driveFileNameForSchool("KGPS01", "id1")
+        )
+
+        val freshLocal = com.kgps.result.backup.RawImportRecord(
+            id = "r1",
+            schoolId = "s1",
+            createdAtMs = nowMs - 5 * dayMs,
+            source = com.kgps.result.backup.RawImportSource.SMART_CSV,
+            labelBn = "৩য় শ্রেণি · বাংলা",
+            rawText = "রোল,নাম,লিখিত\n1,তানহা,15"
+        )
+        val expiredLocal = com.kgps.result.backup.RawImportRecord(
+            id = "r2",
+            schoolId = "s1",
+            createdAtMs = nowMs - 31 * dayMs,
+            source = com.kgps.result.backup.RawImportSource.AI_SCAN,
+            labelBn = "পুরোনো স্ক্যান",
+            rawText = "{\"rows\":[]}"
+        )
+        val freshRemote = com.kgps.result.backup.RawImportRecord(
+            id = "r3",
+            schoolId = "s1",
+            createdAtMs = nowMs - 2 * dayMs,
+            source = com.kgps.result.backup.RawImportSource.AI_SCAN,
+            labelBn = "৪র্থ শ্রেণি · গণিত",
+            rawText = "{\"cls\":4,\"rows\":[{\"roll\":\"1\"}]}"
+        )
+
+        val merged = com.kgps.result.backup.RawImportBackupStore.mergeAndPrune(
+            local = listOf(freshLocal, expiredLocal),
+            remote = listOf(freshLocal, freshRemote),
+            retentionDays = 30,
+            nowMs = nowMs
+        )
+        assertEquals(listOf("r3", "r1"), merged.map { it.id })
+
+        val encoded = com.kgps.result.backup.RawImportBackupStore.encodeBackupJson(merged, 30, nowMs)
+        val decoded = com.kgps.result.backup.RawImportBackupStore.decodeBackupJson(encoded)
+        assertEquals(2, decoded.size)
+        assertEquals(freshRemote.rawText, decoded[0].rawText)
+        assertEquals(freshLocal.rawText, decoded[1].rawText)
+    }
 }

@@ -835,6 +835,8 @@ fun ResultMakerWorkspace(
     val csvImportState by vm.csvImportState.collectAsStateWithLifecycle()
     val csvBridgeSession by vm.csvBridgeSession.collectAsStateWithLifecycle()
     val changeLogs by vm.changeLogs.collectAsStateWithLifecycle()
+    val rawImportRecords by vm.rawImportRecords.collectAsStateWithLifecycle()
+    val rawImportDriveStatus by vm.rawImportDriveStatus.collectAsStateWithLifecycle()
     val basicStudentImportState by vm.basicStudentImportState.collectAsStateWithLifecycle()
     val birthCertScanState by vm.birthCertScanState.collectAsStateWithLifecycle()
     val batchEditOpen by vm.batchEditOpen.collectAsStateWithLifecycle()
@@ -1494,7 +1496,11 @@ fun ResultMakerWorkspace(
                                     onOpenOfficeHub = { vm.navigate(NavSection.OFFICE_HUB) },
                                     changeLogs = changeLogs,
                                     onRestoreChangeLog = vm::restoreChangeLogEntry,
-                                    onEditChangeLogValue = vm::editChangeLogEntryValue
+                                    onEditChangeLogValue = vm::editChangeLogEntryValue,
+                                    rawImportRecords = rawImportRecords,
+                                    rawImportDriveStatus = rawImportDriveStatus,
+                                    onSyncRawImportBackup = { vm.syncRawImportBackupWithDrive(interactive = true) },
+                                    onDeleteRawImportRecord = vm::deleteRawImportRecord
                                 )
 
                                 NavSection.ROSTER -> RosterScreen(
@@ -1785,6 +1791,13 @@ fun ResultMakerWorkspace(
                         fieldLabelBn = fLabel,
                         oldValue = oldVal,
                         newValue = newVal
+                    )
+                },
+                onSaveRawImportText = { labelBn, rawCsv ->
+                    vm.saveRawImportCopy(
+                        source = com.kgps.result.backup.RawImportSource.SMART_CSV,
+                        labelBn = labelBn,
+                        rawText = rawCsv
                     )
                 },
                 onError = vm::showMessage
@@ -3117,6 +3130,7 @@ private fun WorkspaceSettingsSection(
     val photoArchiveLoading by vm.photoArchiveLoading.collectAsStateWithLifecycle()
     val photoArchiveError by vm.photoArchiveError.collectAsStateWithLifecycle()
     val photoArchiveIndex by vm.photoArchiveIndex.collectAsStateWithLifecycle()
+    val rawImportDriveStatus by vm.rawImportDriveStatus.collectAsStateWithLifecycle()
     val multiYearState by vm.multiYearState.collectAsStateWithLifecycle()
     val isViewingArchivedYear by vm.isViewingArchivedYear.collectAsStateWithLifecycle()
     val isYearEditLocked by vm.isYearEditLocked.collectAsStateWithLifecycle()
@@ -3192,6 +3206,9 @@ private fun WorkspaceSettingsSection(
         onSyncPhotosNow = { vm.syncPhotosNow(enableOnSuccess = true) },
         onImportPhotosFromDrive = vm::importPhotosFromDriveNow,
         onOpenPhotoArchive = vm::openPhotoArchive,
+        rawImportDriveStatus = rawImportDriveStatus,
+        onSelectRawImportRetentionDays = vm::setRawImportRetentionDays,
+        onSyncRawImportBackup = { vm.syncRawImportBackupWithDrive(interactive = true) },
         onRefreshPhotoArchive = vm::refreshPhotoArchive,
         onClosePhotoArchive = vm::closePhotoArchive,
         onLoadPhotoArchiveThumbnail = vm::loadPhotoArchiveThumbnail,

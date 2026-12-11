@@ -98,6 +98,17 @@ object GoogleDriveBackupClient {
         }
     }
 
+    suspend fun downloadBackupFileByName(
+        accessToken: String,
+        fileName: String
+    ): Result<String?> = withContext(Dispatchers.IO) {
+        runCatching {
+            val folderId = findFolderId(accessToken) ?: return@runCatching null
+            val fileId = findFileInFolder(accessToken, folderId, fileName) ?: return@runCatching null
+            downloadBackupJsonSync(accessToken, fileId)
+        }
+    }
+
     suspend fun ensureSyncChunksFolder(accessToken: String): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
             val rootId = ensureBackupFolder(accessToken)

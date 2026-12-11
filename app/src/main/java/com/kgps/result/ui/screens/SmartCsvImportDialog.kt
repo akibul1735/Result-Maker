@@ -144,6 +144,7 @@ fun SmartCsvImportDialog(
         oldValue: String,
         newValue: String
     ) -> Unit = { _, _, _, _, _, _, _, _ -> },
+    onSaveRawImportText: (labelBn: String, rawText: String) -> Unit = { _, _ -> },
     onError: (String) -> Unit
 ) {
     val ctx = LocalContext.current
@@ -1817,6 +1818,9 @@ fun SmartCsvImportDialog(
                                                     sourceType = "CSV_BRIDGE"
                                                 )
                                             }
+                                        }
+                                        if (rawText.isNotBlank()) {
+                                            onSaveRawImportText(labelBn, rawText)
                                         }
                                         val updatedDrafts = groupDrafts + (
                                             effectiveGroupKey to (groupDrafts[effectiveGroupKey] ?: CsvBridgeGroupDraft()).copy(

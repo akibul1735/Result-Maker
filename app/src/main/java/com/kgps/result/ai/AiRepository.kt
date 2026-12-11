@@ -445,7 +445,8 @@ data class ExtractedClassSheet(
     val customColumnTitles: List<String> = emptyList(),
     val hasRollColumn: Boolean = true,
     val hasNameColumn: Boolean = true,
-    val hideTermInHeader: Boolean = false
+    val hideTermInHeader: Boolean = false,
+    val rawAiText: String = ""
 )
 
 data class RowValidationReport(
@@ -1006,7 +1007,7 @@ internal fun parseAutoScanJson(
                 requestedScope = requestedScope,
                 sheetKindHint = sheetKindHint,
                 qrMeta = qrMeta
-            )
+            ).copy(rawAiText = raw)
         )
     }
 }

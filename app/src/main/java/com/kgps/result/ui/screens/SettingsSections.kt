@@ -808,6 +808,9 @@ internal fun SettingsAutoBackupContent(
     onSyncPhotosNow: () -> Unit = {},
     onImportPhotosFromDrive: () -> Unit = {},
     onOpenPhotoArchive: () -> Unit = {},
+    rawImportDriveStatus: com.kgps.result.backup.RawImportDriveStatus = com.kgps.result.backup.RawImportDriveStatus(),
+    onSelectRawImportRetentionDays: (Int) -> Unit = {},
+    onSyncRawImportBackup: () -> Unit = {},
     onBackupDriveNow: () -> Unit,
     onToggleSecondaryDriveBackup: (Boolean) -> Unit = {},
     onPickSecondaryDriveEmail: () -> Unit = {},
@@ -1219,6 +1222,14 @@ internal fun SettingsAutoBackupContent(
                 )
             }
         }
+
+        // Dedicated Google Drive Raw Scan / CSV Text Backup File (default 30 days)
+        SettingsRawImportBackupCard(
+            status = rawImportDriveStatus,
+            onSelectRetentionDays = onSelectRawImportRetentionDays,
+            onSyncNow = onSyncRawImportBackup,
+            formatTime = formatTime
+        )
 
         // Card 2: Primary Google Drive Periodic Full-File Backup (pure backup, NOT sync)
         AutoBackupTierCard(

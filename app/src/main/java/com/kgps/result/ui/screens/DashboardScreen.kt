@@ -174,7 +174,11 @@ fun DashboardScreen(
     onOpenOfficeHub: () -> Unit = {},
     changeLogs: List<com.kgps.result.ActivityChangeLogEntry> = emptyList(),
     onRestoreChangeLog: (com.kgps.result.ActivityChangeLogEntry) -> Unit = {},
-    onEditChangeLogValue: (com.kgps.result.ActivityChangeLogEntry, String, (String?) -> Unit) -> Unit = { _, _, done -> done(null) }
+    onEditChangeLogValue: (com.kgps.result.ActivityChangeLogEntry, String, (String?) -> Unit) -> Unit = { _, _, done -> done(null) },
+    rawImportRecords: List<com.kgps.result.backup.RawImportRecord> = emptyList(),
+    rawImportDriveStatus: com.kgps.result.backup.RawImportDriveStatus = com.kgps.result.backup.RawImportDriveStatus(),
+    onSyncRawImportBackup: () -> Unit = {},
+    onDeleteRawImportRecord: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
     val availableClassIds = remember(settings.customClasses) { activeClassIds(settings) }
@@ -549,7 +553,11 @@ fun DashboardScreen(
                         allStudents = students,
                         settings = settings,
                         onRestoreChangeLog = onRestoreChangeLog,
-                        onEditChangeLogValue = onEditChangeLogValue
+                        onEditChangeLogValue = onEditChangeLogValue,
+                        rawImportRecords = rawImportRecords,
+                        rawImportDriveStatus = rawImportDriveStatus,
+                        onSyncRawImportBackup = onSyncRawImportBackup,
+                        onDeleteRawImportRecord = onDeleteRawImportRecord
                     )
                 }
             }
@@ -623,7 +631,11 @@ fun DashboardScreen(
                         allStudents = students,
                         settings = settings,
                         onRestoreChangeLog = onRestoreChangeLog,
-                        onEditChangeLogValue = onEditChangeLogValue
+                        onEditChangeLogValue = onEditChangeLogValue,
+                        rawImportRecords = rawImportRecords,
+                        rawImportDriveStatus = rawImportDriveStatus,
+                        onSyncRawImportBackup = onSyncRawImportBackup,
+                        onDeleteRawImportRecord = onDeleteRawImportRecord
                     )
                 }
             }

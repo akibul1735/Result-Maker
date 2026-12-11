@@ -108,9 +108,14 @@ internal fun DashboardChangeHistoryTab(
     onRestoreEntry: (ActivityChangeLogEntry) -> Unit,
     onEditEntryValue: (ActivityChangeLogEntry, String, (String?) -> Unit) -> Unit,
     onOpenStudent: (Student) -> Unit,
+    rawImportRecords: List<com.kgps.result.backup.RawImportRecord> = emptyList(),
+    rawImportDriveStatus: com.kgps.result.backup.RawImportDriveStatus = com.kgps.result.backup.RawImportDriveStatus(),
+    onSyncRawImportBackup: () -> Unit = {},
+    onDeleteRawImportRecord: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    var showRawArchive by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var activeFilter by remember { mutableStateOf(HistorySourceFilter.ALL) }
     var visibleLimit by remember { mutableIntStateOf(20) }
@@ -233,6 +238,71 @@ internal fun DashboardChangeHistoryTab(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        // Sub-tab switcher: Change Log vs Read-only Raw Import Copy
+        Surface(
+            color = SlateSurfaceVariant,
+            shape = RoundedCornerShape(10.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(3.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Surface(
+                    onClick = { showRawArchive = false },
+                    color = if (!showRawArchive) MaterialTheme.colorScheme.surface else Color.Transparent,
+                    shadowElevation = if (!showRawArchive) 1.dp else 0.dp,
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .defaultMinSize(minHeight = 40.dp)
+                        .testTag("history_subtab_changes")
+                ) {
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
+                        Text(
+                            text = "পরিবর্তন (${bn(entries.size.toString())})",
+                            fontSize = 11.5.sp,
+                            fontWeight = if (!showRawArchive) FontWeight.Bold else FontWeight.Medium,
+                            color = if (!showRawArchive) TealDark else SlateMuted
+                        )
+                    }
+                }
+                Surface(
+                    onClick = { showRawArchive = true },
+                    color = if (showRawArchive) MaterialTheme.colorScheme.surface else Color.Transparent,
+                    shadowElevation = if (showRawArchive) 1.dp else 0.dp,
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .defaultMinSize(minHeight = 40.dp)
+                        .testTag("history_subtab_raw_archive")
+                ) {
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
+                        Text(
+                            text = "কাঁচা ইমপোর্ট (${bn(rawImportRecords.size.toString())})",
+                            fontSize = 11.5.sp,
+                            fontWeight = if (showRawArchive) FontWeight.Bold else FontWeight.Medium,
+                            color = if (showRawArchive) TealDark else SlateMuted
+                        )
+                    }
+                }
+            }
+        }
+
+        if (showRawArchive) {
+            RawImportArchiveBody(
+                records = rawImportRecords,
+                status = rawImportDriveStatus,
+                onSyncNow = onSyncRawImportBackup,
+                onDeleteRecord = onDeleteRawImportRecord,
+                onAuthError = { authErrorBanner = it },
+                onAuthUnavailable = { avail, msg -> unavailableAuthInfo = avail to msg }
+            )
+        }
+
+        if (!showRawArchive) {
         // Security header strip
         Surface(
             color = TealSoft.copy(alpha = 0.65f),
@@ -443,6 +513,7 @@ internal fun DashboardChangeHistoryTab(
                     )
                 }
             }
+        }
         }
     }
 
