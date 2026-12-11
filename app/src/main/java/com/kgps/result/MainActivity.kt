@@ -114,9 +114,6 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -2159,7 +2156,7 @@ private fun ResultMakerTopBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .statusBarsPadding()
-                .padding(horizontal = 10.dp, vertical = 6.dp)
+                .padding(horizontal = 10.dp, vertical = 4.dp)
         ) {
             Surface(
                 color = MaterialTheme.colorScheme.surface,
@@ -2188,15 +2185,15 @@ private fun ResultMakerTopBar(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 56.dp)
-                            .padding(start = 6.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
+                            .heightIn(min = 48.dp)
+                            .padding(start = 6.dp, end = 12.dp, top = 4.dp, bottom = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
-                                .size(48.dp)
+                                .size(40.dp)
                                 .clip(RoundedCornerShape(12.dp))
                                 .clickable(onClick = onBackFromSecondary)
                                 .testTag(secondaryBackTag)
@@ -2204,15 +2201,15 @@ private fun ResultMakerTopBar(
                             Surface(
                                 color = TealSoft,
                                 border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.28f)),
-                                shape = RoundedCornerShape(11.dp),
-                                modifier = Modifier.size(36.dp)
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.size(34.dp)
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
                                         imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                                         contentDescription = "ফিরে যান",
                                         tint = TealDark,
-                                        modifier = Modifier.size(19.dp)
+                                        modifier = Modifier.size(18.dp)
                                     )
                                 }
                             }
@@ -2225,7 +2222,8 @@ private fun ResultMakerTopBar(
                             Text(
                                 text = secondaryTitle ?: "",
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 15.5.sp,
+                                fontSize = 15.sp,
+                                lineHeight = 17.sp,
                                 letterSpacing = (-0.2).sp,
                                 color = SlateText,
                                 maxLines = 1,
@@ -2234,7 +2232,8 @@ private fun ResultMakerTopBar(
                             )
                             Text(
                                 text = "সেশন ${bn(viewedYear)}",
-                                fontSize = 10.5.sp,
+                                fontSize = 10.sp,
+                                lineHeight = 12.sp,
                                 fontWeight = FontWeight.Medium,
                                 color = SlateMuted,
                                 maxLines = 1,
@@ -2252,10 +2251,12 @@ private fun ResultMakerTopBar(
                             color = yrBg,
                             border = BorderStroke(1.dp, yrBorder),
                             shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.testTag("top_bar_year_badge")
+                            modifier = Modifier
+                                .height(24.dp)
+                                .testTag("top_bar_year_badge")
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                modifier = Modifier.padding(horizontal = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
@@ -2270,6 +2271,7 @@ private fun ResultMakerTopBar(
                                 Text(
                                     text = if (isArchivedYearUnlocked) "${bn(viewedYear)} · লক" else bn(viewedYear),
                                     fontSize = 10.sp,
+                                    lineHeight = 12.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = yrFg,
                                     maxLines = 1
@@ -2302,7 +2304,7 @@ private fun ResultMakerTopBar(
         modifier = Modifier
             .fillMaxWidth()
             .statusBarsPadding()
-            .padding(horizontal = 10.dp, vertical = 6.dp)
+            .padding(horizontal = 10.dp, vertical = 4.dp)
     ) {
         Surface(
             color = MaterialTheme.colorScheme.surface,
@@ -2331,39 +2333,39 @@ private fun ResultMakerTopBar(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 58.dp)
-                        .padding(start = 10.dp, end = 6.dp, top = 7.dp, bottom = 7.dp),
+                        .heightIn(min = 50.dp)
+                        .padding(start = 10.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(9.dp)
                 ) {
-                    Box(modifier = Modifier.size(40.dp)) {
+                    Box(modifier = Modifier.size(36.dp)) {
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
-                                .size(38.dp)
+                                .size(34.dp)
                                 .align(Alignment.Center)
-                                .clip(RoundedCornerShape(12.dp))
+                                .clip(RoundedCornerShape(11.dp))
                                 .background(Brush.linearGradient(colors = HeroTealGradientColors))
                                 .border(
                                     width = 1.dp,
                                     color = Color.White.copy(alpha = 0.28f),
-                                    shape = RoundedCornerShape(12.dp)
+                                    shape = RoundedCornerShape(11.dp)
                                 )
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.School,
                                 contentDescription = null,
                                 tint = Color.White,
-                                modifier = Modifier.size(19.dp)
+                                modifier = Modifier.size(18.dp)
                             )
                         }
                         Box(
                             modifier = Modifier
-                                .size(11.dp)
+                                .size(10.dp)
                                 .align(Alignment.BottomEnd)
                                 .clip(CircleShape)
                                 .background(MaterialTheme.colorScheme.surface)
-                                .padding(1.8.dp)
+                                .padding(1.6.dp)
                                 .clip(CircleShape)
                                 .background(statusDotColor)
                         )
@@ -2376,8 +2378,8 @@ private fun ResultMakerTopBar(
                         Text(
                             text = "Result Maker",
                             fontWeight = FontWeight.ExtraBold,
-                            fontSize = 16.sp,
-                            lineHeight = 18.sp,
+                            fontSize = 15.5.sp,
+                            lineHeight = 17.sp,
                             letterSpacing = (-0.3).sp,
                             color = SlateText,
                             maxLines = 1,
@@ -2399,10 +2401,12 @@ private fun ResultMakerTopBar(
                                 color = yrBg,
                                 border = BorderStroke(1.dp, yrBorder),
                                 shape = RoundedCornerShape(7.dp),
-                                modifier = Modifier.testTag("top_bar_year_badge")
+                                modifier = Modifier
+                                    .height(20.dp)
+                                    .testTag("top_bar_year_badge")
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.5.dp),
+                                    modifier = Modifier.padding(horizontal = 6.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(3.dp)
                                 ) {
@@ -2417,6 +2421,7 @@ private fun ResultMakerTopBar(
                                     Text(
                                         text = if (isArchivedYearUnlocked) "সেশন ${bn(viewedYear)} · লক" else "সেশন ${bn(viewedYear)}",
                                         fontSize = 9.5.sp,
+                                        lineHeight = 11.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = yrFg,
                                         maxLines = 1
@@ -2429,10 +2434,12 @@ private fun ResultMakerTopBar(
                                     color = TealSoft,
                                     border = BorderStroke(1.dp, EmeraldGrade.copy(alpha = 0.35f)),
                                     shape = RoundedCornerShape(7.dp),
-                                    modifier = Modifier.testTag("top_bar_last_sync_badge")
+                                    modifier = Modifier
+                                        .height(20.dp)
+                                        .testTag("top_bar_last_sync_badge")
                                 ) {
                                     Row(
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.5.dp),
+                                        modifier = Modifier.padding(horizontal = 6.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
@@ -2445,6 +2452,7 @@ private fun ResultMakerTopBar(
                                         Text(
                                             text = "প্রিভিউ",
                                             fontSize = 9.5.sp,
+                                            lineHeight = 11.sp,
                                             fontWeight = FontWeight.SemiBold,
                                             color = EmeraldGrade,
                                             maxLines = 1
@@ -2473,10 +2481,12 @@ private fun ResultMakerTopBar(
                                     color = badgeColors.first,
                                     border = BorderStroke(1.dp, badgeColors.second),
                                     shape = RoundedCornerShape(7.dp),
-                                    modifier = Modifier.testTag("top_bar_last_sync_badge")
+                                    modifier = Modifier
+                                        .height(20.dp)
+                                        .testTag("top_bar_last_sync_badge")
                                 ) {
                                     Row(
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.5.dp),
+                                        modifier = Modifier.padding(horizontal = 6.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(3.dp)
                                     ) {
@@ -2497,6 +2507,7 @@ private fun ResultMakerTopBar(
                                         Text(
                                             text = syncBadge.labelBn,
                                             fontSize = 9.5.sp,
+                                            lineHeight = 11.sp,
                                             fontWeight = FontWeight.SemiBold,
                                             color = badgeColors.third,
                                             maxLines = 1,
@@ -2511,7 +2522,7 @@ private fun ResultMakerTopBar(
                     Surface(
                         color = SlateSurfaceVariant.copy(alpha = 0.72f),
                         border = BorderStroke(1.dp, SlateOutline.copy(alpha = 0.85f)),
-                        shape = RoundedCornerShape(14.dp)
+                        shape = RoundedCornerShape(13.dp)
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 3.dp, vertical = 2.dp),
@@ -2525,11 +2536,13 @@ private fun ResultMakerTopBar(
                                     1.dp,
                                     if (latestBackupMs > 0L) TealPrimary.copy(alpha = 0.32f) else SlateOutline
                                 ),
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier.testTag("top_bar_backup_btn")
+                                shape = RoundedCornerShape(9.dp),
+                                modifier = Modifier
+                                    .height(32.dp)
+                                    .testTag("top_bar_backup_btn")
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                    modifier = Modifier.padding(horizontal = 8.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
@@ -2542,6 +2555,7 @@ private fun ResultMakerTopBar(
                                     Text(
                                         text = "ব্যাকআপ",
                                         fontSize = 10.sp,
+                                        lineHeight = 12.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         color = if (latestBackupMs > 0L) TealDark else SlateText,
                                         maxLines = 1
@@ -2552,7 +2566,7 @@ private fun ResultMakerTopBar(
                             Box(
                                 modifier = Modifier
                                     .width(1.dp)
-                                    .height(18.dp)
+                                    .height(16.dp)
                                     .background(SlateOutline.copy(alpha = 0.85f))
                             )
 
@@ -2560,8 +2574,7 @@ private fun ResultMakerTopBar(
                                 IconButton(
                                     onClick = { menuOpen = true },
                                     modifier = Modifier
-                                        .size(34.dp)
-                                        .minimumInteractiveComponentSize()
+                                        .size(32.dp)
                                         .testTag("top_bar_menu_btn")
                                 ) {
                                     Icon(
