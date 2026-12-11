@@ -245,4 +245,51 @@ class MarkRulesAndChangeLogTest {
         assertEquals(freshRemote.rawText, decoded[0].rawText)
         assertEquals(freshLocal.rawText, decoded[1].rawText)
     }
+
+    @Test
+    fun scannedRowConflictDiffDetectsMismatchesAndIgnoresEqualOrBlankCells() {
+        val existing = Student(
+            id = "s-conflict-1",
+            cls = 3,
+            roll = 1,
+            name = "তানহা",
+            m = mapOf("BAN_1_WR" to 15.0, "BAN_1_CONT" to 20.0)
+        )
+
+        // Matching Bengali/English decimal and blank/placeholder produce 0 conflicts
+        val matchingRow = ScannedStudentRow(
+            rollText = "১",
+            name = "তানহা",
+            sheetContinuousTotal = "-",
+            marksText = mapOf("WR" to "১৫")
+        )
+        val noConflicts = com.kgps.result.ui.components.computeScannedRowConflicts(
+            row = matchingRow,
+            existing = existing,
+            subKey = "BAN",
+            activeTerm = 1,
+            sheetKind = ClassSheetKind.SINGLE_TERM_MARKS
+        )
+        assertTrue(noConflicts.isEmpty())
+
+        // Numeric mismatch & absent mismatch both surface saved vs scanned values
+        val mismatchedRow = ScannedStudentRow(
+            rollText = "1",
+            name = "তানহা",
+            sheetContinuousTotal = "A",
+            marksText = mapOf("WR" to "18")
+        )
+        val conflicts = com.kgps.result.ui.components.computeScannedRowConflicts(
+            row = mismatchedRow,
+            existing = existing,
+            subKey = "BAN",
+            activeTerm = 1,
+            sheetKind = ClassSheetKind.SINGLE_TERM_MARKS
+        ).associateBy { it.fieldKey }
+        assertEquals("১৫", conflicts["WR"]?.savedDisplayBn)
+        assertEquals("১৮", conflicts["WR"]?.scannedDisplayBn)
+        assertEquals("15", conflicts["WR"]?.savedRawForApply)
+        assertNotNull(conflicts["CONT"])
+    }
 }
+

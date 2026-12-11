@@ -166,6 +166,9 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import com.kgps.result.ui.components.BatchDocumentCameraDialog
 import com.kgps.result.ui.components.BiometricDeleteConfirmDialog
 import com.kgps.result.ui.components.CameraCaptureMode
+import com.kgps.result.ui.components.InlineCellConflictsStrip
+import com.kgps.result.ui.components.InlineSavedValueMicroTag
+import com.kgps.result.ui.components.computeScannedRowConflicts
 import com.kgps.result.ui.components.CompactEditModeButton
 import com.kgps.result.ui.components.CompactFocusReviewBanner
 import com.kgps.result.ui.components.CompactGridCell
@@ -4098,15 +4101,34 @@ private fun ScannedStudentPreviewCard(
 ) {
     val fDigits: (String) -> String = { s -> BlankSheetCatalog.formatDigits(s, numeralStyle) }
     val fNum: (Double) -> String = { d -> BlankSheetCatalog.formatDigits(fmtExactEn(d), numeralStyle) }
+    val rowRollNum = fromBn(row.rollText.trim()).toIntOrNull()
+    val existingStudent = remember(existingStudents, cls, rowRollNum) {
+        if (rowRollNum != null && rowRollNum > 0) {
+            existingStudents.firstOrNull { it.cls == cls && it.roll == rowRollNum }
+        } else null
+    }
+    val rowConflicts = remember(row, existingStudent, activeSub.key, activeTerm, sheetKind) {
+        computeScannedRowConflicts(
+            row = row,
+            existing = existingStudent,
+            subKey = activeSub.key,
+            activeTerm = activeTerm,
+            sheetKind = sheetKind
+        )
+    }
+    val conflictByKey = remember(rowConflicts) { rowConflicts.associateBy { it.fieldKey } }
+    val hasConflicts = rowConflicts.isNotEmpty() && !onlyImportNewCells
     val hasSuspect = report.hasAnyIssue || report.fieldConfidences.values.any { it == FieldConfidence.SUSPECT }
     val borderColor = when {
         !row.selected -> SlateOutline
         hasSuspect -> RoseDanger
+        hasConflicts -> AmberNotice
         else -> EmeraldGrade.copy(alpha = 0.55f)
     }
     val cardBg = when {
         !row.selected -> SlateBg
         hasSuspect -> RoseBg.copy(alpha = 0.45f)
+        hasConflicts -> AmberBg.copy(alpha = 0.48f)
         else -> EmeraldSoft
     }
 
@@ -4135,7 +4157,12 @@ private fun ScannedStudentPreviewCard(
                     Icon(
                         imageVector = if (row.selected) Icons.Rounded.CheckCircle else Icons.Rounded.ErrorOutline,
                         contentDescription = if (row.selected) "নির্বাচিত" else "বাদ",
-                        tint = if (!row.selected) SlateMuted else if (hasSuspect) RoseDanger else EmeraldGrade,
+                        tint = when {
+                            !row.selected -> SlateMuted
+                            hasSuspect -> RoseDanger
+                            hasConflicts -> AmberNotice
+                            else -> EmeraldGrade
+                        },
                         modifier = Modifier.size(16.dp)
                     )
                     val rollStr = row.rollText.trim().takeIf { it.isNotEmpty() }?.let { "রোল ${fDigits(it)}" }
@@ -4572,6 +4599,15 @@ private fun ScannedStudentPreviewCard(
                         )
                     }
                 }
+
+                if (rowConflicts.isNotEmpty()) {
+                    InlineCellConflictsStrip(
+                        conflicts = rowConflicts,
+                        onlyImportNewCells = onlyImportNewCells,
+                        onKeepSaved = { item -> onUpdateMark(item.fieldKey, item.savedRawForApply) },
+                        modifier = Modifier.padding(start = 18.dp)
+                    )
+                }
             }
         } else {
         Column(
@@ -4892,6 +4928,7 @@ private fun ScannedStudentPreviewCard(
                                 )
                             }
                             if (!isArt) {
+                                val contConflict = conflictByKey[kCont]
                                 EditableCellField(
                                     value = row.marksText[kCont] ?: "",
                                     onValueChange = { onUpdateMark(kCont, it) },
@@ -4902,9 +4939,12 @@ private fun ScannedStudentPreviewCard(
                                     deducedHint = row.deducedFields[kCont],
                                     onVerify = { onVerifyField(kCont) },
                                     isNumeric = true,
+                                    savedConflictValue = contConflict?.savedDisplayBn,
+                                    onKeepSavedConflict = contConflict?.let { c -> { onUpdateMark(kCont, c.savedRawForApply) } },
                                     modifier = Modifier.weight(1f)
                                 )
                                 if (activeSub.written > 0) {
+                                    val wrConflict = conflictByKey[kWr]
                                     EditableCellField(
                                         value = row.marksText[kWr] ?: "",
                                         onValueChange = { onUpdateMark(kWr, it) },
@@ -4915,10 +4955,13 @@ private fun ScannedStudentPreviewCard(
                                         deducedHint = row.deducedFields[kWr],
                                         onVerify = { onVerifyField(kWr) },
                                         isNumeric = true,
+                                        savedConflictValue = wrConflict?.savedDisplayBn,
+                                        onKeepSavedConflict = wrConflict?.let { c -> { onUpdateMark(kWr, c.savedRawForApply) } },
                                         modifier = Modifier.weight(1f)
                                     )
                                 }
                             }
+                            val totConflict = conflictByKey[kTot]
                             EditableCellField(
                                 value = row.marksText[kTot] ?: "",
                                 onValueChange = { onUpdateMark(kTot, it) },
@@ -4929,6 +4972,8 @@ private fun ScannedStudentPreviewCard(
                                 deducedHint = row.deducedFields[kTot],
                                 onVerify = { onVerifyField(kTot) },
                                 isNumeric = true,
+                                savedConflictValue = totConflict?.savedDisplayBn,
+                                onKeepSavedConflict = totConflict?.let { c -> { onUpdateMark(kTot, c.savedRawForApply) } },
                                 modifier = Modifier.weight(1f)
                             )
                         }
@@ -5111,6 +5156,7 @@ private fun ScannedStudentPreviewCard(
 
                     if (isArt) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            val artConflict = conflictByKey["TOTAL"]
                             EditableCellField(
                                 value = row.marksText["TOTAL"] ?: "",
                                 onValueChange = { onUpdateMark("TOTAL", it) },
@@ -5121,6 +5167,8 @@ private fun ScannedStudentPreviewCard(
                                 deducedHint = row.deducedFields["TOTAL"],
                                 onVerify = { onVerifyField("TOTAL") },
                                 isNumeric = true,
+                                savedConflictValue = artConflict?.savedDisplayBn,
+                                onKeepSavedConflict = artConflict?.let { c -> { onUpdateMark("TOTAL", c.savedRawForApply) } },
                                 modifier = Modifier.weight(1f)
                             )
                             if (showGrand) {
@@ -5165,6 +5213,7 @@ private fun ScannedStudentPreviewCard(
                                         "CT" -> "ক্লাস টেস্ট"
                                         else -> "মোট"
                                     }
+                                    val compConflict = conflictByKey[c.key]
                                     EditableCellField(
                                         value = row.marksText[c.key] ?: "",
                                         onValueChange = { onUpdateMark(c.key, it) },
@@ -5175,6 +5224,8 @@ private fun ScannedStudentPreviewCard(
                                         deducedHint = row.deducedFields[c.key],
                                         onVerify = { onVerifyField(c.key) },
                                         isNumeric = true,
+                                        savedConflictValue = compConflict?.savedDisplayBn,
+                                        onKeepSavedConflict = compConflict?.let { cf -> { onUpdateMark(c.key, cf.savedRawForApply) } },
                                         modifier = Modifier.weight(1f)
                                     )
                                 }
@@ -5183,6 +5234,7 @@ private fun ScannedStudentPreviewCard(
 
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                             if (showContinuous) {
+                                val contConflict = conflictByKey["CONT"]
                                 EditableCellField(
                                     value = row.sheetContinuousTotal ?: "",
                                     onValueChange = { onUpdateMark("CONT", it) },
@@ -5193,10 +5245,13 @@ private fun ScannedStudentPreviewCard(
                                     deducedHint = row.deducedFields["CONT"],
                                     onVerify = { onVerifyField("CONT") },
                                     isNumeric = true,
+                                    savedConflictValue = contConflict?.savedDisplayBn,
+                                    onKeepSavedConflict = contConflict?.let { cf -> { onUpdateMark("CONT", cf.savedRawForApply) } },
                                     modifier = Modifier.weight(1f)
                                 )
                             }
                             if (showWritten) {
+                                val wrConflict = conflictByKey["WR"]
                                 EditableCellField(
                                     value = row.marksText["WR"] ?: "",
                                     onValueChange = { onUpdateMark("WR", it) },
@@ -5207,6 +5262,8 @@ private fun ScannedStudentPreviewCard(
                                     deducedHint = row.deducedFields["WR"],
                                     onVerify = { onVerifyField("WR") },
                                     isNumeric = true,
+                                    savedConflictValue = wrConflict?.savedDisplayBn,
+                                    onKeepSavedConflict = wrConflict?.let { cf -> { onUpdateMark("WR", cf.savedRawForApply) } },
                                     modifier = Modifier.weight(1f)
                                 )
                             }
@@ -5363,6 +5420,14 @@ private fun ScannedStudentPreviewCard(
                     }
                 }
             }
+
+            if (rowConflicts.isNotEmpty()) {
+                InlineCellConflictsStrip(
+                    conflicts = rowConflicts,
+                    onlyImportNewCells = onlyImportNewCells,
+                    onKeepSaved = { item -> onUpdateMark(item.fieldKey, item.savedRawForApply) }
+                )
+            }
         }
         }
     }
@@ -5384,24 +5449,30 @@ private fun EditableCellField(
     readOnly: Boolean = false,
     enabled: Boolean = true,
     onFocusGained: () -> Unit = {},
+    savedConflictValue: String? = null,
+    onKeepSavedConflict: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val isSuspect = hardError != null || uncertainWarning != null || confidence == FieldConfidence.SUSPECT
-    val isSure = !isSuspect && confidence == FieldConfidence.SURE && value.isNotBlank()
+    val hasConflict = !isSuspect && !savedConflictValue.isNullOrBlank()
+    val isSure = !isSuspect && !hasConflict && confidence == FieldConfidence.SURE && value.isNotBlank()
     val msg = hardError ?: uncertainWarning
     val sureGreenBg = EmeraldSoft
     val containerBg = when {
         isSuspect -> RoseBg
+        hasConflict -> AmberBg
         isSure -> sureGreenBg
         else -> MaterialTheme.colorScheme.surface
     }
     val borderColor = when {
         isSuspect -> RoseDanger
+        hasConflict -> AmberNotice
         isSure -> EmeraldGrade
         else -> SlateOutline
     }
     val labelColor = when {
         isSuspect -> RoseDanger
+        hasConflict -> AmberNotice
         isSure -> EmeraldGrade
         else -> SlateMuted
     }
@@ -5511,6 +5582,12 @@ private fun EditableCellField(
                 lineHeight = 11.5.sp,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
+            )
+        }
+        if (hasConflict && savedConflictValue != null) {
+            InlineSavedValueMicroTag(
+                savedDisplayBn = savedConflictValue,
+                onKeepSaved = if (enabled && !readOnly) onKeepSavedConflict else null
             )
         }
     }

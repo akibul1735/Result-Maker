@@ -68,6 +68,8 @@ import com.kgps.result.fmtExactEn
 import com.kgps.result.fromBn
 import com.kgps.result.isAbsentToken
 import com.kgps.result.parseMarkNumberOrNull
+import com.kgps.result.ui.components.InlineCellConflictsStrip
+import com.kgps.result.ui.components.computeCsvRowConflicts
 import com.kgps.result.termOrdinalBn
 import com.kgps.result.ui.components.CompactGridCell
 import com.kgps.result.ui.components.CompactSmartSuggestionPill
@@ -665,6 +667,22 @@ internal fun CompactCsvEditableRowCard(
     val hasSolverIssues = constraintCheck?.hasIssues == true
     val hasIssues = row.status != CsvRowStatus.VALID || isDupBlocked || hasSolverIssues
 
+    val existingStudent = remember(existingStudents, row.resolvedCls, row.resolvedRoll) {
+        val c = row.resolvedCls
+        val r = row.resolvedRoll
+        if (c != null && r != null && r > 0) {
+            existingStudents.firstOrNull { it.cls == c && it.roll == r }
+        } else null
+    }
+    val rowConflicts = remember(row.rawCells, editableColumns, existingStudent) {
+        computeCsvRowConflicts(
+            row = row,
+            editableColumns = editableColumns,
+            existing = existingStudent
+        )
+    }
+    val hasConflicts = !isExcluded && !isDupBlocked && rowConflicts.isNotEmpty()
+
     var expanded by remember(row.dataRowIndex, forceExpanded, editMode) {
         mutableStateOf(editMode && (forceExpanded || hasIssues))
     }
@@ -673,6 +691,7 @@ internal fun CompactCsvEditableRowCard(
         isExcluded || isDupBlocked -> SlateBg
         row.status == CsvRowStatus.ERROR -> RoseBg
         row.status == CsvRowStatus.WARNING || hasSolverIssues -> AmberBg
+        hasConflicts -> AmberBg.copy(alpha = 0.48f)
         selected -> TealContainer.copy(alpha = 0.34f)
         else -> Color.White
     }
@@ -680,6 +699,7 @@ internal fun CompactCsvEditableRowCard(
         isExcluded || isDupBlocked -> SlateOutline
         row.status == CsvRowStatus.ERROR -> RoseDanger.copy(alpha = 0.48f)
         row.status == CsvRowStatus.WARNING || hasSolverIssues -> if (selected) AmberNotice else AmberBorder
+        hasConflicts -> if (selected) AmberNotice else AmberBorder
         selected -> TealPrimary
         else -> SlateOutline
     }
@@ -1121,6 +1141,19 @@ internal fun CompactCsvEditableRowCard(
                         }
                     }
                 }
+            }
+
+            if (hasConflicts) {
+                InlineCellConflictsStrip(
+                    conflicts = rowConflicts,
+                    onlyImportNewCells = false,
+                    onKeepSaved = onEditCell?.let { cb ->
+                        { item ->
+                            if (item.colIndex >= 0) cb(row.dataRowIndex, item.colIndex, item.savedRawForApply)
+                        }
+                    },
+                    modifier = Modifier.padding(start = 26.dp)
+                )
             }
 
             if (editMode && onEditCell != null) {
