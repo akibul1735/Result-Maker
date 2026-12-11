@@ -421,6 +421,58 @@ class MarkRulesAndChangeLogTest {
         assertTrue(com.kgps.result.ui.screens.isReadOnlySheetMode("three_term_total"))
         assertFalse(com.kgps.result.ui.screens.isReadOnlySheetMode("all_full_tab"))
     }
+
+    @Test
+    fun chromeSettingsFocusAndDeepLinkStacks() {
+        assertEquals(
+            listOf(
+                com.kgps.result.ui.screens.SettingsChromePage.ROOT,
+                com.kgps.result.ui.screens.SettingsChromePage.RULES
+            ),
+            com.kgps.result.ui.screens.chromePageStackForFocus(tabIndex = 1, groupKey = "")
+        )
+        assertEquals(
+            listOf(
+                com.kgps.result.ui.screens.SettingsChromePage.ROOT,
+                com.kgps.result.ui.screens.SettingsChromePage.SIGNATURES
+            ),
+            com.kgps.result.ui.screens.chromePageStackForFocus(tabIndex = 0, groupKey = "classes")
+        )
+        assertEquals(
+            listOf(
+                com.kgps.result.ui.screens.SettingsChromePage.ROOT,
+                com.kgps.result.ui.screens.SettingsChromePage.SIGNATURES
+            ),
+            com.kgps.result.ui.screens.chromePageStackForFocus(tabIndex = 0, groupKey = "teachers")
+        )
+        assertEquals(
+            listOf(
+                com.kgps.result.ui.screens.SettingsChromePage.ROOT,
+                com.kgps.result.ui.screens.SettingsChromePage.FONTS_MENU,
+                com.kgps.result.ui.screens.SettingsChromePage.PDF_FONT
+            ),
+            com.kgps.result.ui.screens.chromePageStackForFocus(tabIndex = 0, groupKey = "font")
+        )
+        assertEquals(
+            listOf(
+                com.kgps.result.ui.screens.SettingsChromePage.ROOT,
+                com.kgps.result.ui.screens.SettingsChromePage.REPORTS_MENU,
+                com.kgps.result.ui.screens.SettingsChromePage.LOGO
+            ),
+            com.kgps.result.ui.screens.chromePageStackForFocus(tabIndex = 0, groupKey = "logo")
+        )
+        assertEquals(
+            listOf(
+                com.kgps.result.ui.screens.SettingsChromePage.ROOT,
+                com.kgps.result.ui.screens.SettingsChromePage.BACKUP
+            ),
+            com.kgps.result.ui.screens.chromePageStackForFocus(tabIndex = 0, groupKey = "backup")
+        )
+        assertEquals(
+            listOf(com.kgps.result.ui.screens.SettingsChromePage.ROOT),
+            com.kgps.result.ui.screens.chromePageStackForFocus(tabIndex = 0, groupKey = "unknown_key")
+        )
+    }
 }
 
 
