@@ -46,9 +46,11 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -114,6 +116,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -128,7 +131,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -200,6 +205,7 @@ import com.kgps.result.ui.theme.RoseDanger
 import com.kgps.result.ui.theme.SlateBg
 import com.kgps.result.ui.theme.SlateMuted
 import com.kgps.result.ui.theme.SlateOutline
+import com.kgps.result.ui.theme.SlateSurfaceVariant
 import com.kgps.result.ui.theme.SlateText
 import com.kgps.result.ui.theme.TealContainer
 import com.kgps.result.ui.theme.TealDark
@@ -2115,156 +2121,155 @@ private fun ResultMakerTopBar(
         resolveTopSyncBadgeInfo(backupStatus, tickerNowMs)
     }
 
-    val barSurfaceBrush = Brush.horizontalGradient(
+    val cardShape = RoundedCornerShape(18.dp)
+    val cardSurfaceBrush = Brush.horizontalGradient(
         colors = listOf(
-            TealSoft.copy(alpha = 0.78f),
             MaterialTheme.colorScheme.surface,
-            TealSoft.copy(alpha = 0.50f)
+            TealSoft.copy(alpha = 0.55f)
         )
     )
-    val barBottomAccentBrush = Brush.horizontalGradient(
+    val glowPrimary = TealPrimary.copy(alpha = 0.08f)
+    val glowAccent = EmeraldGrade.copy(alpha = 0.07f)
+    val bottomAccentBrush = Brush.horizontalGradient(
         colors = listOf(
-            TealPrimary.copy(alpha = 0.35f),
-            TealContainer.copy(alpha = 0.75f),
-            SlateOutline.copy(alpha = 0.35f)
+            TealPrimary,
+            EmeraldGrade,
+            TealContainer
         )
     )
 
-    if (isSecondary) {
-        Surface(
-            color = MaterialTheme.colorScheme.surface,
-            shadowElevation = 2.dp,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(modifier = Modifier.background(barSurfaceBrush)) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .statusBarsPadding()
-                        .height(48.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    IconButton(
-                        onClick = onBackFromSecondary,
-                        modifier = Modifier.size(48.dp).testTag(secondaryBackTag)
-                    ) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "ফিরে যান", tint = TealDark)
-                    }
-                    Text(
-                        secondaryTitle ?: "",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 15.5.sp,
-                        color = SlateText,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(end = 12.dp)
-                            .testTag("top_bar_title")
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(1.5.dp)
-                        .background(barBottomAccentBrush)
-                )
-            }
-        }
-        return
+    val yrBg = when {
+        isViewingArchivedYear && isYearEditLocked -> AmberBg
+        isArchivedYearUnlocked -> RoseBg
+        else -> TealSoft
+    }
+    val yrBorder = when {
+        isViewingArchivedYear && isYearEditLocked -> AmberBorder
+        isArchivedYearUnlocked -> RoseDanger.copy(alpha = 0.45f)
+        else -> TealPrimary.copy(alpha = 0.28f)
+    }
+    val yrFg = when {
+        isViewingArchivedYear && isYearEditLocked -> AmberNotice
+        isArchivedYearUnlocked -> RoseDanger
+        else -> TealDark
     }
 
-    Surface(
-        color = MaterialTheme.colorScheme.surface,
-        shadowElevation = 2.dp,
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(modifier = Modifier.background(barSurfaceBrush)) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .statusBarsPadding()
-                    .height(54.dp)
-                    .padding(start = 10.dp, end = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+    if (isSecondary) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .padding(horizontal = 10.dp, vertical = 6.dp)
+        ) {
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                shape = cardShape,
+                shadowElevation = 3.dp,
+                border = BorderStroke(1.dp, SlateOutline.copy(alpha = 0.90f)),
+                modifier = Modifier.fillMaxWidth()
             ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(Brush.linearGradient(colors = HeroTealGradientColors))
-                        .border(1.dp, TealContainer.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.School,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-
                 Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(1.dp)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(cardSurfaceBrush)
+                        .drawBehind {
+                            drawCircle(
+                                color = glowPrimary,
+                                radius = size.height * 0.95f,
+                                center = Offset(size.width * 0.94f, size.height * 0.15f)
+                            )
+                            drawCircle(
+                                color = glowAccent,
+                                radius = size.height * 0.55f,
+                                center = Offset(size.width * 0.12f, size.height * 0.92f)
+                            )
+                        }
                 ) {
                     Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 56.dp)
+                            .padding(start = 6.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Text(
-                            secondaryTitle ?: "Result Maker",
-                            fontWeight = FontWeight.ExtraBold,
-                            fontSize = 15.sp,
-                            letterSpacing = (-0.2).sp,
-                            color = SlateText,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.testTag("top_bar_title")
-                        )
-                        val yrBg = when {
-                            isViewingArchivedYear && isYearEditLocked -> AmberBg
-                            isArchivedYearUnlocked -> RoseBg
-                            else -> TealSoft
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable(onClick = onBackFromSecondary)
+                                .testTag(secondaryBackTag)
+                        ) {
+                            Surface(
+                                color = TealSoft,
+                                border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.28f)),
+                                shape = RoundedCornerShape(11.dp),
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                        contentDescription = "ফিরে যান",
+                                        tint = TealDark,
+                                        modifier = Modifier.size(19.dp)
+                                    )
+                                }
+                            }
                         }
-                        val yrBorder = when {
-                            isViewingArchivedYear && isYearEditLocked -> AmberBorder
-                            isArchivedYearUnlocked -> RoseDanger.copy(alpha = 0.45f)
-                            else -> TealPrimary.copy(alpha = 0.28f)
+
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(1.5.dp)
+                        ) {
+                            Text(
+                                text = secondaryTitle ?: "",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 15.5.sp,
+                                letterSpacing = (-0.2).sp,
+                                color = SlateText,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.testTag("top_bar_title")
+                            )
+                            Text(
+                                text = "${settings.school.ifBlank { "প্রাথমিক বিদ্যালয়" }} · শিক্ষাবর্ষ ${bn(viewedYear)}",
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = SlateMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
-                        val yrFg = when {
-                            isViewingArchivedYear && isYearEditLocked -> AmberNotice
-                            isArchivedYearUnlocked -> RoseDanger
-                            else -> TealDark
-                        }
+
                         Surface(
                             onClick = {
                                 if (isViewingArchivedYear) {
                                     if (isYearEditLocked) onRequestUnlockYear() else onRelockYear()
                                 }
                             },
+                            enabled = isViewingArchivedYear,
                             color = yrBg,
                             border = BorderStroke(1.dp, yrBorder),
-                            shape = RoundedCornerShape(50),
+                            shape = RoundedCornerShape(8.dp),
                             modifier = Modifier.testTag("top_bar_year_badge")
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.5.dp),
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 if (isViewingArchivedYear) {
                                     Icon(
                                         imageVector = if (isYearEditLocked) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
                                         contentDescription = if (isYearEditLocked) "লকড শিক্ষাবর্ষ" else "আনলক করা শিক্ষাবর্ষ",
                                         tint = yrFg,
-                                        modifier = Modifier.size(9.5.dp)
+                                        modifier = Modifier.size(11.dp)
                                     )
                                 }
                                 Text(
                                     text = if (isArchivedYearUnlocked) "${bn(viewedYear)} · লক" else bn(viewedYear),
-                                    fontSize = 9.sp,
+                                    fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = yrFg,
                                     maxLines = 1
@@ -2272,220 +2277,413 @@ private fun ResultMakerTopBar(
                             }
                         }
                     }
-                    val subtitleSuffix = when {
-                        showCollaborationUi -> if (isAdmin) "অ্যাডমিন" else "শিক্ষক"
-                        isLocalPreviewMode -> "অফলাইন প্রিভিউ"
-                        else -> "লোকাল + Drive"
-                    }
-                    Text(
-                        "${settings.school.ifBlank { "প্রাথমিক বিদ্যালয়" }} · $subtitleSuffix",
-                        fontSize = 10.sp,
-                        color = SlateMuted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(2.dp)
+                            .background(bottomAccentBrush)
                     )
                 }
+            }
+        }
+        return
+    }
 
+    val statusDotColor = when {
+        isLocalPreviewMode -> EmeraldGrade
+        syncBadge.state == TopSyncBadgeState.SYNCED -> EmeraldGrade
+        syncBadge.state == TopSyncBadgeState.SYNCING -> TealPrimary
+        syncBadge.state == TopSyncBadgeState.PENDING || syncBadge.state == TopSyncBadgeState.NOT_SYNCED -> AmberNotice
+        syncBadge.state == TopSyncBadgeState.ERROR -> RoseDanger
+        else -> SlateMuted
+    }
+
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxWidth()
+            .statusBarsPadding()
+            .padding(horizontal = 10.dp, vertical = 6.dp)
+    ) {
+        val showSyncLabel = maxWidth >= 400.dp
+
+        Surface(
+            color = MaterialTheme.colorScheme.surface,
+            shape = cardShape,
+            shadowElevation = 3.dp,
+            border = BorderStroke(1.dp, SlateOutline.copy(alpha = 0.90f)),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(cardSurfaceBrush)
+                    .drawBehind {
+                        drawCircle(
+                            color = glowPrimary,
+                            radius = size.height * 0.95f,
+                            center = Offset(size.width * 0.94f, size.height * 0.15f)
+                        )
+                        drawCircle(
+                            color = glowAccent,
+                            radius = size.height * 0.60f,
+                            center = Offset(size.width * 0.06f, size.height * 0.95f)
+                        )
+                    }
+            ) {
                 Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 58.dp)
+                        .padding(start = 10.dp, end = 6.dp, top = 7.dp, bottom = 7.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    horizontalArrangement = Arrangement.spacedBy(9.dp)
                 ) {
-                    if (isLocalPreviewMode) {
-                        Surface(
-                            color = TealSoft,
-                            border = BorderStroke(1.dp, EmeraldGrade.copy(alpha = 0.35f)),
-                            shape = RoundedCornerShape(50),
-                            modifier = Modifier.testTag("top_bar_last_sync_badge")
+                    Box(modifier = Modifier.size(40.dp)) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(38.dp)
+                                .align(Alignment.Center)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Brush.linearGradient(colors = HeroTealGradientColors))
+                                .border(
+                                    width = 1.dp,
+                                    color = Color.White.copy(alpha = 0.28f),
+                                    shape = RoundedCornerShape(12.dp)
+                                )
                         ) {
-                            Text(
-                                text = "● প্রিভিউ",
-                                fontSize = 9.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = EmeraldGrade,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+                            Icon(
+                                imageVector = Icons.Rounded.School,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(19.dp)
                             )
                         }
-                    } else {
-                        val badgeColors = when (syncBadge.state) {
-                            TopSyncBadgeState.SYNCING -> Triple(TealSoft, TealPrimary.copy(alpha = 0.45f), TealDark)
-                            TopSyncBadgeState.PENDING -> Triple(AmberBg, AmberBorder, AmberNotice)
-                            TopSyncBadgeState.SYNCED -> Triple(TealSoft, EmeraldGrade.copy(alpha = 0.38f), EmeraldGrade)
-                            TopSyncBadgeState.ERROR -> Triple(RoseBg, RoseDanger.copy(alpha = 0.4f), RoseDanger)
-                            TopSyncBadgeState.DISABLED -> Triple(SlateBg, SlateOutline, SlateMuted)
-                            TopSyncBadgeState.NOT_SYNCED -> Triple(AmberBg, AmberBorder, AmberNotice)
-                        }
-                        val badgeIcon = when (syncBadge.state) {
-                            TopSyncBadgeState.SYNCING -> Icons.Rounded.Sync
-                            TopSyncBadgeState.PENDING -> Icons.Rounded.Schedule
-                            TopSyncBadgeState.SYNCED -> Icons.Rounded.CloudDone
-                            TopSyncBadgeState.ERROR -> Icons.Rounded.ErrorOutline
-                            TopSyncBadgeState.DISABLED -> Icons.Rounded.CloudOff
-                            TopSyncBadgeState.NOT_SYNCED -> Icons.Rounded.Sync
-                        }
-                        Surface(
-                            color = badgeColors.first,
-                            border = BorderStroke(1.dp, badgeColors.second),
-                            shape = RoundedCornerShape(50),
-                            modifier = Modifier.testTag("top_bar_last_sync_badge")
+                        Box(
+                            modifier = Modifier
+                                .size(11.dp)
+                                .align(Alignment.BottomEnd)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.surface)
+                                .padding(1.8.dp)
+                                .clip(CircleShape)
+                                .background(statusDotColor)
+                        )
+                    }
+
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                            Text(
+                                text = "Result Maker",
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 15.5.sp,
+                                letterSpacing = (-0.3).sp,
+                                color = SlateText,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.testTag("top_bar_title")
+                            )
+                            Surface(
+                                onClick = {
+                                    if (isViewingArchivedYear) {
+                                        if (isYearEditLocked) onRequestUnlockYear() else onRelockYear()
+                                    }
+                                },
+                                enabled = isViewingArchivedYear,
+                                color = yrBg,
+                                border = BorderStroke(1.dp, yrBorder),
+                                shape = RoundedCornerShape(7.dp),
+                                modifier = Modifier.testTag("top_bar_year_badge")
                             ) {
-                                if (syncBadge.state == TopSyncBadgeState.SYNCING) {
-                                    CircularProgressIndicator(
-                                        strokeWidth = 1.5.dp,
-                                        color = badgeColors.third,
-                                        modifier = Modifier.size(9.dp)
-                                    )
-                                } else {
-                                    Icon(
-                                        imageVector = badgeIcon,
-                                        contentDescription = "সর্বশেষ ড্রাইভ সিঙ্ক",
-                                        tint = badgeColors.third,
-                                        modifier = Modifier.size(10.dp)
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    if (isViewingArchivedYear) {
+                                        Icon(
+                                            imageVector = if (isYearEditLocked) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
+                                            contentDescription = if (isYearEditLocked) "লকড শিক্ষাবর্ষ" else "আনলক করা শিক্ষাবর্ষ",
+                                            tint = yrFg,
+                                            modifier = Modifier.size(9.5.dp)
+                                        )
+                                    }
+                                    Text(
+                                        text = if (isArchivedYearUnlocked) "${bn(viewedYear)} · লক" else bn(viewedYear),
+                                        fontSize = 9.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = yrFg,
+                                        maxLines = 1
                                     )
                                 }
-                                Text(
-                                    text = syncBadge.labelBn,
-                                    fontSize = 9.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = badgeColors.third,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
                             }
                         }
+
+                        val subtitleSuffix = when {
+                            showCollaborationUi -> if (isAdmin) "অ্যাডমিন" else "শিক্ষক"
+                            isLocalPreviewMode -> "অফলাইন প্রিভিউ"
+                            else -> "লোকাল + Drive"
+                        }
+                        Text(
+                            text = "${settings.school.ifBlank { "প্রাথমিক বিদ্যালয়" }} · $subtitleSuffix",
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = SlateMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
 
                     Surface(
-                        onClick = onBackupNow,
-                        color = if (latestBackupMs > 0L) TealSoft else MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, if (latestBackupMs > 0L) TealPrimary.copy(alpha = 0.30f) else SlateOutline),
-                        shape = RoundedCornerShape(50),
-                        modifier = Modifier.testTag("top_bar_backup_btn")
+                        color = SlateSurfaceVariant.copy(alpha = 0.72f),
+                        border = BorderStroke(1.dp, SlateOutline.copy(alpha = 0.85f)),
+                        shape = RoundedCornerShape(14.dp)
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                            modifier = Modifier.padding(horizontal = 3.dp, vertical = 2.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(3.dp)
                         ) {
-                            Icon(
-                                imageVector = if (latestBackupMs > 0L) Icons.Rounded.CloudDone else Icons.Rounded.Backup,
-                                contentDescription = "দ্রুত ব্যাকআপ",
-                                tint = if (latestBackupMs > 0L) EmeraldGrade else TealPrimary,
-                                modifier = Modifier.size(13.5.dp)
-                            )
-                            Text(
-                                text = "ব্যাকআপ",
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (latestBackupMs > 0L) TealDark else SlateText,
-                                maxLines = 1
-                            )
-                        }
-                    }
-
-                    Box {
-                        IconButton(
-                            onClick = { menuOpen = true },
-                            modifier = Modifier.size(40.dp).testTag("top_bar_menu_btn")
-                        ) {
-                            Icon(
-                                Icons.Rounded.MoreVert,
-                                contentDescription = "মেনু",
-                                tint = SlateText,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                        val isCurrentlyDark = AppThemeState.isDark
-                        val quickNextMode = if (isCurrentlyDark) AppThemeMode.LIGHT else AppThemeMode.DARK
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    if (isCurrentlyDark) "ডে মোড চালু করুন" else "নাইট মোড চালু করুন"
-                                )
-                            },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = if (isCurrentlyDark) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
-                                    contentDescription = null,
-                                    tint = if (isCurrentlyDark) AmberNotice else TealPrimary
-                                )
-                            },
-                            trailingIcon = {
-                                Text(
-                                    text = appThemeMode.labelBn,
-                                    fontSize = 10.sp,
-                                    color = SlateMuted
-                                )
-                            },
-                            onClick = {
-                                menuOpen = false
-                                onSelectAppThemeMode(quickNextMode)
-                            },
-                            modifier = Modifier.testTag("top_bar_theme_toggle_btn")
-                        )
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    when {
-                                        showCollaborationUi && pendingRequestCount > 0 ->
-                                            "সেটিংস ও সদস্য (${bn(pendingRequestCount.toString())})"
-                                        showCollaborationUi -> "সেটিংস ও সদস্য"
-                                        else -> "সেটিংস ও ব্যাকআপ"
+                            if (isLocalPreviewMode) {
+                                Surface(
+                                    color = TealSoft,
+                                    border = BorderStroke(1.dp, EmeraldGrade.copy(alpha = 0.35f)),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.testTag("top_bar_last_sync_badge")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(
+                                            horizontal = if (showSyncLabel) 7.dp else 6.dp,
+                                            vertical = 5.dp
+                                        ),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(6.dp)
+                                                .clip(CircleShape)
+                                                .background(EmeraldGrade)
+                                        )
+                                        if (showSyncLabel) {
+                                            Text(
+                                                text = "প্রিভিউ",
+                                                fontSize = 9.5.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = EmeraldGrade,
+                                                maxLines = 1
+                                            )
+                                        }
                                     }
-                                )
-                            },
-                            leadingIcon = {
-                                Icon(
-                                    Icons.Rounded.Settings,
-                                    contentDescription = null,
-                                    tint = TealPrimary
-                                )
-                            },
-                            onClick = { menuOpen = false; onOpenSettings() },
-                            modifier = Modifier.testTag("top_bar_settings_btn")
-                        )
-                        if (showCollaborationUi) {
-                            DropdownMenuItem(
-                                text = { Text("বিদ্যালয় পরিচিতি") },
-                                leadingIcon = {
+                                }
+                            } else {
+                                val badgeColors = when (syncBadge.state) {
+                                    TopSyncBadgeState.SYNCING -> Triple(TealSoft, TealPrimary.copy(alpha = 0.45f), TealDark)
+                                    TopSyncBadgeState.PENDING -> Triple(AmberBg, AmberBorder, AmberNotice)
+                                    TopSyncBadgeState.SYNCED -> Triple(TealSoft, EmeraldGrade.copy(alpha = 0.38f), EmeraldGrade)
+                                    TopSyncBadgeState.ERROR -> Triple(RoseBg, RoseDanger.copy(alpha = 0.4f), RoseDanger)
+                                    TopSyncBadgeState.DISABLED -> Triple(SlateBg, SlateOutline, SlateMuted)
+                                    TopSyncBadgeState.NOT_SYNCED -> Triple(AmberBg, AmberBorder, AmberNotice)
+                                }
+                                val badgeIcon = when (syncBadge.state) {
+                                    TopSyncBadgeState.SYNCING -> Icons.Rounded.Sync
+                                    TopSyncBadgeState.PENDING -> Icons.Rounded.Schedule
+                                    TopSyncBadgeState.SYNCED -> Icons.Rounded.CloudDone
+                                    TopSyncBadgeState.ERROR -> Icons.Rounded.ErrorOutline
+                                    TopSyncBadgeState.DISABLED -> Icons.Rounded.CloudOff
+                                    TopSyncBadgeState.NOT_SYNCED -> Icons.Rounded.Sync
+                                }
+                                Surface(
+                                    onClick = onSyncNow,
+                                    color = badgeColors.first,
+                                    border = BorderStroke(1.dp, badgeColors.second),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.testTag("top_bar_last_sync_badge")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(
+                                            horizontal = if (showSyncLabel) 7.dp else 6.dp,
+                                            vertical = 5.dp
+                                        ),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                    ) {
+                                        if (syncBadge.state == TopSyncBadgeState.SYNCING) {
+                                            CircularProgressIndicator(
+                                                strokeWidth = 1.5.dp,
+                                                color = badgeColors.third,
+                                                modifier = Modifier.size(11.dp)
+                                            )
+                                        } else {
+                                            Icon(
+                                                imageVector = badgeIcon,
+                                                contentDescription = "সর্বশেষ ড্রাইভ সিঙ্ক",
+                                                tint = badgeColors.third,
+                                                modifier = Modifier.size(12.dp)
+                                            )
+                                        }
+                                        if (showSyncLabel) {
+                                            Text(
+                                                text = syncBadge.labelBn,
+                                                fontSize = 9.5.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = badgeColors.third,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            Surface(
+                                onClick = onBackupNow,
+                                color = if (latestBackupMs > 0L) TealSoft else MaterialTheme.colorScheme.surface,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (latestBackupMs > 0L) TealPrimary.copy(alpha = 0.32f) else SlateOutline
+                                ),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.testTag("top_bar_backup_btn")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
                                     Icon(
-                                        Icons.Rounded.School,
-                                        contentDescription = null,
-                                        tint = SlateMuted
+                                        imageVector = if (latestBackupMs > 0L) Icons.Rounded.CloudDone else Icons.Rounded.Backup,
+                                        contentDescription = "দ্রুত ব্যাকআপ",
+                                        tint = if (latestBackupMs > 0L) EmeraldGrade else TealPrimary,
+                                        modifier = Modifier.size(13.5.dp)
                                     )
-                                },
-                                onClick = { menuOpen = false; onOpenSchoolHub() },
-                                modifier = Modifier.testTag("menu_switch_school")
+                                    Text(
+                                        text = "ব্যাকআপ",
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (latestBackupMs > 0L) TealDark else SlateText,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+
+                            Box(
+                                modifier = Modifier
+                                    .width(1.dp)
+                                    .height(18.dp)
+                                    .background(SlateOutline.copy(alpha = 0.85f))
                             )
+
+                            Box {
+                                IconButton(
+                                    onClick = { menuOpen = true },
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("top_bar_menu_btn")
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.MoreVert,
+                                        contentDescription = "মেনু",
+                                        tint = SlateText,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                                    val isCurrentlyDark = AppThemeState.isDark
+                                    val quickNextMode = if (isCurrentlyDark) AppThemeMode.LIGHT else AppThemeMode.DARK
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                if (isCurrentlyDark) "ডে মোড চালু করুন" else "নাইট মোড চালু করুন"
+                                            )
+                                        },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = if (isCurrentlyDark) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                                                contentDescription = null,
+                                                tint = if (isCurrentlyDark) AmberNotice else TealPrimary
+                                            )
+                                        },
+                                        trailingIcon = {
+                                            Text(
+                                                text = appThemeMode.labelBn,
+                                                fontSize = 10.sp,
+                                                color = SlateMuted
+                                            )
+                                        },
+                                        onClick = {
+                                            menuOpen = false
+                                            onSelectAppThemeMode(quickNextMode)
+                                        },
+                                        modifier = Modifier.testTag("top_bar_theme_toggle_btn")
+                                    )
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                when {
+                                                    showCollaborationUi && pendingRequestCount > 0 ->
+                                                        "সেটিংস ও সদস্য (${bn(pendingRequestCount.toString())})"
+                                                    showCollaborationUi -> "সেটিংস ও সদস্য"
+                                                    else -> "সেটিংস ও ব্যাকআপ"
+                                                }
+                                            )
+                                        },
+                                        leadingIcon = {
+                                            Icon(
+                                                Icons.Rounded.Settings,
+                                                contentDescription = null,
+                                                tint = TealPrimary
+                                            )
+                                        },
+                                        onClick = { menuOpen = false; onOpenSettings() },
+                                        modifier = Modifier.testTag("top_bar_settings_btn")
+                                    )
+                                    if (showCollaborationUi) {
+                                        DropdownMenuItem(
+                                            text = { Text("বিদ্যালয় পরিচিতি") },
+                                            leadingIcon = {
+                                                Icon(
+                                                    Icons.Rounded.School,
+                                                    contentDescription = null,
+                                                    tint = SlateMuted
+                                                )
+                                            },
+                                            onClick = { menuOpen = false; onOpenSchoolHub() },
+                                            modifier = Modifier.testTag("menu_switch_school")
+                                        )
+                                    }
+                                    HorizontalDivider()
+                                    DropdownMenuItem(
+                                        text = { Text("সাইন আউট", color = RoseDanger) },
+                                        leadingIcon = {
+                                            Icon(
+                                                Icons.AutoMirrored.Rounded.Logout,
+                                                contentDescription = null,
+                                                tint = RoseDanger
+                                            )
+                                        },
+                                        onClick = { menuOpen = false; onRequestSignOut() },
+                                        modifier = Modifier.testTag("menu_sign_out")
+                                    )
+                                }
+                            }
                         }
-                        HorizontalDivider()
-                        DropdownMenuItem(
-                            text = { Text("সাইন আউট", color = RoseDanger) },
-                            leadingIcon = {
-                                Icon(
-                                    Icons.AutoMirrored.Rounded.Logout,
-                                    contentDescription = null,
-                                    tint = RoseDanger
-                                )
-                            },
-                            onClick = { menuOpen = false; onRequestSignOut() },
-                            modifier = Modifier.testTag("menu_sign_out")
-                        )
                     }
                 }
-                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(2.dp)
+                        .background(bottomAccentBrush)
+                )
             }
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(1.5.dp)
-                    .background(barBottomAccentBrush)
-            )
         }
     }
 }
