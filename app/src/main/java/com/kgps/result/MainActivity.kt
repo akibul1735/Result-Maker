@@ -2233,7 +2233,7 @@ private fun ResultMakerTopBar(
                                 modifier = Modifier.testTag("top_bar_title")
                             )
                             Text(
-                                text = "${settings.school.ifBlank { "প্রাথমিক বিদ্যালয়" }} · শিক্ষাবর্ষ ${bn(viewedYear)}",
+                                text = "সেশন ${bn(viewedYear)}",
                                 fontSize = 10.5.sp,
                                 fontWeight = FontWeight.Medium,
                                 color = SlateMuted,
@@ -2298,14 +2298,12 @@ private fun ResultMakerTopBar(
         else -> SlateMuted
     }
 
-    BoxWithConstraints(
+    Box(
         modifier = Modifier
             .fillMaxWidth()
             .statusBarsPadding()
             .padding(horizontal = 10.dp, vertical = 6.dp)
     ) {
-        val showSyncLabel = maxWidth >= 400.dp
-
         Surface(
             color = MaterialTheme.colorScheme.surface,
             shape = cardShape,
@@ -2375,20 +2373,22 @@ private fun ResultMakerTopBar(
                         modifier = Modifier.weight(1f),
                         verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
+                        Text(
+                            text = "Result Maker",
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 16.sp,
+                            lineHeight = 18.sp,
+                            letterSpacing = (-0.3).sp,
+                            color = SlateText,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.testTag("top_bar_title")
+                        )
+
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
-                            Text(
-                                text = "Result Maker",
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = 15.5.sp,
-                                letterSpacing = (-0.3).sp,
-                                color = SlateText,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.testTag("top_bar_title")
-                            )
                             Surface(
                                 onClick = {
                                     if (isViewingArchivedYear) {
@@ -2402,7 +2402,7 @@ private fun ResultMakerTopBar(
                                 modifier = Modifier.testTag("top_bar_year_badge")
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.5.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(3.dp)
                                 ) {
@@ -2415,7 +2415,7 @@ private fun ResultMakerTopBar(
                                         )
                                     }
                                     Text(
-                                        text = if (isArchivedYearUnlocked) "${bn(viewedYear)} · লক" else bn(viewedYear),
+                                        text = if (isArchivedYearUnlocked) "সেশন ${bn(viewedYear)} · লক" else "সেশন ${bn(viewedYear)}",
                                         fontSize = 9.5.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = yrFg,
@@ -2423,45 +2423,16 @@ private fun ResultMakerTopBar(
                                     )
                                 }
                             }
-                        }
 
-                        val subtitleSuffix = when {
-                            showCollaborationUi -> if (isAdmin) "অ্যাডমিন" else "শিক্ষক"
-                            isLocalPreviewMode -> "অফলাইন প্রিভিউ"
-                            else -> "লোকাল + Drive"
-                        }
-                        Text(
-                            text = "${settings.school.ifBlank { "প্রাথমিক বিদ্যালয়" }} · $subtitleSuffix",
-                            fontSize = 10.5.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = SlateMuted,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-
-                    Surface(
-                        color = SlateSurfaceVariant.copy(alpha = 0.72f),
-                        border = BorderStroke(1.dp, SlateOutline.copy(alpha = 0.85f)),
-                        shape = RoundedCornerShape(14.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 3.dp, vertical = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(3.dp)
-                        ) {
                             if (isLocalPreviewMode) {
                                 Surface(
                                     color = TealSoft,
                                     border = BorderStroke(1.dp, EmeraldGrade.copy(alpha = 0.35f)),
-                                    shape = RoundedCornerShape(10.dp),
+                                    shape = RoundedCornerShape(7.dp),
                                     modifier = Modifier.testTag("top_bar_last_sync_badge")
                                 ) {
                                     Row(
-                                        modifier = Modifier.padding(
-                                            horizontal = if (showSyncLabel) 7.dp else 6.dp,
-                                            vertical = 5.dp
-                                        ),
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.5.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
@@ -2471,15 +2442,13 @@ private fun ResultMakerTopBar(
                                                 .clip(CircleShape)
                                                 .background(EmeraldGrade)
                                         )
-                                        if (showSyncLabel) {
-                                            Text(
-                                                text = "প্রিভিউ",
-                                                fontSize = 9.5.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = EmeraldGrade,
-                                                maxLines = 1
-                                            )
-                                        }
+                                        Text(
+                                            text = "প্রিভিউ",
+                                            fontSize = 9.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = EmeraldGrade,
+                                            maxLines = 1
+                                        )
                                     }
                                 }
                             } else {
@@ -2503,14 +2472,11 @@ private fun ResultMakerTopBar(
                                     onClick = onSyncNow,
                                     color = badgeColors.first,
                                     border = BorderStroke(1.dp, badgeColors.second),
-                                    shape = RoundedCornerShape(10.dp),
+                                    shape = RoundedCornerShape(7.dp),
                                     modifier = Modifier.testTag("top_bar_last_sync_badge")
                                 ) {
                                     Row(
-                                        modifier = Modifier.padding(
-                                            horizontal = if (showSyncLabel) 7.dp else 6.dp,
-                                            vertical = 5.dp
-                                        ),
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.5.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(3.dp)
                                     ) {
@@ -2518,30 +2484,40 @@ private fun ResultMakerTopBar(
                                             CircularProgressIndicator(
                                                 strokeWidth = 1.5.dp,
                                                 color = badgeColors.third,
-                                                modifier = Modifier.size(11.dp)
+                                                modifier = Modifier.size(10.dp)
                                             )
                                         } else {
                                             Icon(
                                                 imageVector = badgeIcon,
                                                 contentDescription = "সর্বশেষ ড্রাইভ সিঙ্ক",
                                                 tint = badgeColors.third,
-                                                modifier = Modifier.size(12.dp)
+                                                modifier = Modifier.size(10.5.dp)
                                             )
                                         }
-                                        if (showSyncLabel) {
-                                            Text(
-                                                text = syncBadge.labelBn,
-                                                fontSize = 9.5.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = badgeColors.third,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
+                                        Text(
+                                            text = syncBadge.labelBn,
+                                            fontSize = 9.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = badgeColors.third,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
                                     }
                                 }
                             }
+                        }
+                    }
 
+                    Surface(
+                        color = SlateSurfaceVariant.copy(alpha = 0.72f),
+                        border = BorderStroke(1.dp, SlateOutline.copy(alpha = 0.85f)),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 3.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
                             Surface(
                                 onClick = onBackupNow,
                                 color = if (latestBackupMs > 0L) TealSoft else MaterialTheme.colorScheme.surface,
