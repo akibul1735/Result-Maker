@@ -230,6 +230,11 @@ class MainActivity : FragmentActivity() {
         )
         setContent {
             val rootContext = LocalContext.current
+            LaunchedEffect(Unit) {
+                withContext(Dispatchers.IO) {
+                    MonthlyReturnLocalStore.restoreShahnazParvinIfNeeded(rootContext)
+                }
+            }
             var appFontId by remember { mutableStateOf(Repo.loadAppFont(rootContext)) }
             var appEnglishFontId by remember { mutableStateOf(Repo.loadAppEnglishFont(rootContext)) }
             var appThemeMode by remember { mutableStateOf(Repo.loadAppThemeMode(rootContext)) }

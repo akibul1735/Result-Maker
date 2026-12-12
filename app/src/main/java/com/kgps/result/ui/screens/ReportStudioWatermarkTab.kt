@@ -60,6 +60,7 @@ import com.kgps.result.ai.VisionFilterMode
 import com.kgps.result.ai.VisionImageOptimizer
 import com.kgps.result.bn
 import com.kgps.result.ui.components.BatchDocumentCameraDialog
+import com.kgps.result.ui.components.BiometricDeleteConfirmDialog
 import com.kgps.result.ui.components.CameraCaptureMode
 import com.kgps.result.ui.components.ImageCropDialog
 import com.kgps.result.ui.theme.RoseDanger
@@ -90,6 +91,7 @@ internal fun StudioSingleTermWatermarkTab(
     }
     var showWatermarkCamera by remember { mutableStateOf(false) }
     var pendingCropBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var pendingClearWatermark by remember { mutableStateOf(false) }
 
     fun handleWatermarkUri(uri: Uri?) {
         if (uri == null) return
@@ -251,12 +253,7 @@ internal fun StudioSingleTermWatermarkTab(
                             }
                             if (customBmp != null) {
                                 OutlinedButton(
-                                    onClick = {
-                                        SignatureHubStore.clearSingleTermWatermark(ctx)
-                                        customBmp = null
-                                        onWatermarkImageChanged()
-                                        Toast.makeText(ctx, "কাস্টম জলছাপ মুছে ফেলা হয়েছে", Toast.LENGTH_SHORT).show()
-                                    },
+                                    onClick = { pendingClearWatermark = true },
                                     shape = RoundedCornerShape(7.dp),
                                     border = BorderStroke(1.dp, RoseDanger.copy(alpha = 0.45f)),
                                     contentPadding = PaddingValues(horizontal = 7.dp, vertical = 0.dp),
@@ -264,6 +261,21 @@ internal fun StudioSingleTermWatermarkTab(
                                 ) {
                                     Icon(Icons.Rounded.DeleteOutline, contentDescription = "কাস্টম জলছাপ মুছুন", tint = RoseDanger, modifier = Modifier.size(14.dp))
                                 }
+                            }
+                            if (pendingClearWatermark) {
+                                BiometricDeleteConfirmDialog(
+                                    title = "কাস্টম জলছাপ মুছবেন?",
+                                    description = "সংরক্ষিত কাস্টম জলছাপের ছবিটি মুছে ফেলা হবে।",
+                                    warningDescription = "জলছাপের ছবি মুছে ফেলতে ডাবল ফিঙ্গারপ্রিন্ট যাচাই সম্পন্ন করুন।",
+                                    confirmButtonTestTag = "studio_wm_confirm_clear_btn",
+                                    onDismiss = { pendingClearWatermark = false },
+                                    onConfirmedDelete = {
+                                        SignatureHubStore.clearSingleTermWatermark(ctx)
+                                        customBmp = null
+                                        onWatermarkImageChanged()
+                                        Toast.makeText(ctx, "কাস্টম জলছাপ মুছে ফেলা হয়েছে", Toast.LENGTH_SHORT).show()
+                                    }
+                                )
                             }
                         }
                     }

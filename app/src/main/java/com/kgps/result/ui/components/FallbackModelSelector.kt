@@ -482,32 +482,16 @@ fun ScanDelaySelectorCard(
                 }
             }
 
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                GeminiQuotaTracker.SCAN_DELAY_OPTIONS_SEC.forEach { sec ->
-                    val selected = normalizedSec == sec
-                    Surface(
-                        color = if (selected) TealPrimary else MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, if (selected) TealPrimary else SlateOutline),
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .clickable { onSelectScanDelaySec(sec) }
-                            .testTag("scan_delay_option_$sec")
-                    ) {
-                        Text(
-                            text = "${bn(sec.toString())} সে.",
-                            fontSize = 11.5.sp,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                            color = if (selected) Color.White else SlateText,
-                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 9.dp)
-                        )
-                    }
-                }
-            }
+            CompactOptionDropdown(
+                label = "প্রতি পেজ বিরতির সময়",
+                valueText = "${bn(normalizedSec.toString())} সে.",
+                options = GeminiQuotaTracker.SCAN_DELAY_OPTIONS_SEC,
+                isSelected = { normalizedSec == it },
+                optionLabel = { "${bn(it.toString())} সে." },
+                onSelect = onSelectScanDelaySec,
+                testTag = "scan_delay_dropdown",
+                optionTestTag = { "scan_delay_option_$it" }
+            )
         }
     }
 }

@@ -27,12 +27,16 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AddCircleOutline
+import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BookmarkAdd
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FormatListNumbered
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -49,6 +53,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
@@ -59,6 +65,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.PopupProperties
 import com.kgps.result.MarkPrecisionRegistry
 import com.kgps.result.RankedStudentResult
 import com.kgps.result.bn
@@ -810,6 +817,8 @@ internal fun SaveBatchArrangementDialog(
 ) {
     var nameText by remember(initialName) { mutableStateOf(initialName) }
     val suggestions = listOf("৭ রঙের বার্ষিক সেট", "মেধা ও পাস সেট", "প্রান্তিক প্রিন্ট", "অভিভাবক সভা সেট")
+    var suggestionsExpanded by remember { mutableStateOf(false) }
+    var wasFocused by remember { mutableStateOf(false) }
 
     Dialog(onDismissRequest = onDismiss) {
         Surface(
@@ -845,33 +854,82 @@ internal fun SaveBatchArrangementDialog(
                     }
                 }
 
-                OutlinedTextField(
-                    value = nameText,
-                    onValueChange = { nameText = it.take(36) },
-                    label = { Text("সাজানো সেটের নাম", fontSize = 12.sp) },
-                    placeholder = { Text("যেমন: ৭ রঙের বার্ষিক প্রিন্ট", fontSize = 12.sp) },
-                    singleLine = true,
-                    textStyle = TextStyle(fontSize = 13.sp),
-                    modifier = Modifier.fillMaxWidth().testTag("save_arrangement_name_input")
-                )
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    OutlinedTextField(
+                        value = nameText,
+                        onValueChange = {
+                            suggestionsExpanded = false
+                            nameText = it.take(36)
+                        },
+                        label = { Text("সাজানো সেটের নাম", fontSize = 12.sp) },
+                        placeholder = { Text("যেমন: ৭ রঙের বার্ষিক প্রিন্ট", fontSize = 12.sp) },
+                        singleLine = true,
+                        textStyle = TextStyle(fontSize = 13.sp),
+                        trailingIcon = {
+                            IconButton(
+                                onClick = { suggestionsExpanded = !suggestionsExpanded },
+                                modifier = Modifier.testTag("save_arrangement_suggestions_toggle")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.ArrowDropDown,
+                                    contentDescription = "প্রস্তাবনা দেখুন",
+                                    tint = if (suggestionsExpanded) TealPrimary else SlateMuted,
+                                    modifier = Modifier.rotate(if (suggestionsExpanded) 180f else 0f)
+                                )
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .onFocusChanged { focusState ->
+                                if (focusState.isFocused && !wasFocused) {
+                                    suggestionsExpanded = true
+                                } else if (!focusState.isFocused) {
+                                    suggestionsExpanded = false
+                                }
+                                wasFocused = focusState.isFocused
+                            }
+                            .testTag("save_arrangement_name_input")
+                    )
 
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    suggestions.forEach { sug ->
-                        Surface(
-                            onClick = { nameText = sug },
-                            color = TealSoft,
-                            border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.25f)),
-                            shape = RoundedCornerShape(8.dp)
-                        ) {
-                            Text(
-                                text = sug,
-                                fontSize = 10.5.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = TealDark,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    DropdownMenu(
+                        expanded = suggestionsExpanded,
+                        onDismissRequest = { suggestionsExpanded = false },
+                        properties = PopupProperties(focusable = false),
+                        modifier = Modifier.widthIn(min = 200.dp, max = 320.dp)
+                    ) {
+                        suggestions.forEach { sug ->
+                            val isSel = nameText.trim() == sug
+                            DropdownMenuItem(
+                                text = {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text(
+                                            text = sug,
+                                            fontSize = 12.5.sp,
+                                            fontWeight = if (isSel) FontWeight.Bold else FontWeight.Normal,
+                                            color = if (isSel) TealDark else SlateText,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        if (isSel) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Check,
+                                                contentDescription = "নির্বাচিত",
+                                                tint = TealPrimary,
+                                                modifier = Modifier
+                                                    .padding(start = 8.dp)
+                                                    .size(16.dp)
+                                            )
+                                        }
+                                    }
+                                },
+                                onClick = {
+                                    nameText = sug
+                                    suggestionsExpanded = false
+                                },
+                                modifier = Modifier.background(if (isSel) TealSoft.copy(alpha = 0.7f) else MaterialTheme.colorScheme.surface)
                             )
                         }
                     }

@@ -1944,29 +1944,15 @@ fun AiAssistantScreen(
     }
 
     if (askClearImage) {
-        AlertDialog(
-            onDismissRequest = { askClearImage = false },
-            title = { Text("নির্বাচিত ছবি সরাবেন?", fontWeight = FontWeight.Bold) },
-            text = {
-                Text(
-                    "নম্বরপত্রের সংযুক্ত ছবি ও স্ক্যান প্রিভিউ এখান থেকে সরিয়ে ফেলা হবে।",
-                    fontSize = 13.sp,
-                    color = SlateText
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        askClearImage = false
-                        resetToAuto()
-                        onClearImage()
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = TealPrimary),
-                    modifier = Modifier.testTag("ai_confirm_clear_photo_btn")
-                ) { Text("সরান") }
-            },
-            dismissButton = {
-                TextButton(onClick = { askClearImage = false }) { Text("বাতিল") }
+        BiometricDeleteConfirmDialog(
+            title = "নির্বাচিত ছবি সরাবেন?",
+            description = "নম্বরপত্রের সংযুক্ত ছবি ও স্ক্যান প্রিভিউ এখান থেকে সরিয়ে ফেলা হবে।",
+            warningDescription = "সংযুক্ত ছবিটি মুছে ফেলতে ডাবল ফিঙ্গারপ্রিন্ট যাচাই সম্পন্ন করুন।",
+            confirmButtonTestTag = "ai_confirm_clear_photo_btn",
+            onDismiss = { askClearImage = false },
+            onConfirmedDelete = {
+                resetToAuto()
+                onClearImage()
             }
         )
     }

@@ -154,6 +154,8 @@ fun BatchReportDialog(
     var savedArrangements by remember {
         mutableStateOf(BatchPrintConfigStore.loadArrangements(context))
     }
+    var pendingDeleteCustomStepId by remember { mutableStateOf<String?>(null) }
+    var pendingDeleteArrangementId by remember { mutableStateOf<String?>(null) }
     var stepTargetClass by rememberSaveable(initialClass, availableClasses) {
         mutableStateOf<Int?>(
             if (initialClass in availableClasses) initialClass
@@ -549,8 +551,7 @@ fun BatchReportDialog(
                                             showCustomStepDialog = true
                                         },
                                         onDeleteCustomStep = { id ->
-                                            steps = steps.filterNot { it.id == id }
-                                            activeSavedArrangementId = null
+                                            pendingDeleteCustomStepId = id
                                         },
                                         onPrintSingleStep = { group ->
                                             val list = group.students.map { it.student }
@@ -725,10 +726,7 @@ fun BatchReportDialog(
                                                     multiClassGrouping = arr.multiClassGrouping
                                                 },
                                                 onDeleteSavedArrangement = { arrId ->
-                                                    savedArrangements = savedArrangements.filterNot { it.id == arrId }
-                                                    if (activeSavedArrangementId == arrId) {
-                                                        activeSavedArrangementId = null
-                                                    }
+                                                    pendingDeleteArrangementId = arrId
                                                 }
                                             )
                                         }
@@ -1230,6 +1228,38 @@ fun BatchReportDialog(
                 showSaveArrangementDialog = false
             },
             onDismiss = { showSaveArrangementDialog = false }
+        )
+    }
+
+    pendingDeleteCustomStepId?.let { stepId ->
+        val stepTitle = steps.firstOrNull { it.id == stepId }?.titleBn ?: "কাস্টম ধাপ"
+        BiometricDeleteConfirmDialog(
+            title = "কাস্টম ধাপ মুছবেন?",
+            description = "“$stepTitle” কাস্টম ধাপটি তালিকা থেকে মুছে ফেলা হবে।",
+            warningDescription = "কাস্টম ধাপটি মুছে ফেলতে ডাবল ফিঙ্গারপ্রিন্ট যাচাই সম্পন্ন করুন।",
+            confirmButtonTestTag = "batch_confirm_delete_custom_step_btn",
+            onDismiss = { pendingDeleteCustomStepId = null },
+            onConfirmedDelete = {
+                steps = steps.filterNot { it.id == stepId }
+                activeSavedArrangementId = null
+            }
+        )
+    }
+
+    pendingDeleteArrangementId?.let { arrId ->
+        val arrTitle = savedArrangements.firstOrNull { it.id == arrId }?.nameBn ?: "সংরক্ষিত সেট"
+        BiometricDeleteConfirmDialog(
+            title = "সংরক্ষিত সেট মুছবেন?",
+            description = "“$arrTitle” সংরক্ষিত সাজানো সেটটি স্থায়ীভাবে মুছে ফেলা হবে।",
+            warningDescription = "সংরক্ষিত সেটটি মুছে ফেলতে ডাবল ফিঙ্গারপ্রিন্ট যাচাই সম্পন্ন করুন।",
+            confirmButtonTestTag = "batch_confirm_delete_arrangement_btn",
+            onDismiss = { pendingDeleteArrangementId = null },
+            onConfirmedDelete = {
+                savedArrangements = savedArrangements.filterNot { it.id == arrId }
+                if (activeSavedArrangementId == arrId) {
+                    activeSavedArrangementId = null
+                }
+            }
         )
     }
 }

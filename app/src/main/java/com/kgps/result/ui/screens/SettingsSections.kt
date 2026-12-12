@@ -85,6 +85,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kgps.result.CsvHeaderStyle
+import com.kgps.result.ui.components.CompactOptionDropdown
 import com.kgps.result.ui.theme.EmeraldSoft
 import com.kgps.result.ui.theme.SkyInfo
 import com.kgps.result.StudentPhotoStore
@@ -840,6 +841,7 @@ internal fun SettingsAutoBackupContent(
     val anyDriveBusy = backupStatus.driveBusy || backupStatus.driveSyncBusy ||
         backupStatus.secondaryDriveBusy || backupStatus.photoSyncBusy || backupStatus.photoImportBusy
     val syncBadge = remember(backupStatus) { resolveTopSyncBadgeInfo(backupStatus) }
+    var pendingClearSecondaryEmail by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -998,52 +1000,17 @@ internal fun SettingsAutoBackupContent(
                             color = SlateText
                         )
                     }
-                    Surface(
-                        color = MaterialTheme.colorScheme.surface,
-                        border = null,
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(3.dp),
-                            horizontalArrangement = Arrangement.spacedBy(3.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            DRIVE_SYNC_IDLE_OPTIONS_SEC.forEach { sec ->
-                                val selected = backupStatus.driveSyncIdleDelaySec == sec
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .heightIn(min = 48.dp)
-                                        .clip(RoundedCornerShape(16.dp))
-                                        .background(
-                                            when {
-                                                selected && backupStatus.driveSyncEnabled -> TealPrimary
-                                                selected -> TealPrimary.copy(alpha = 0.55f)
-                                                else -> Color.Transparent
-                                            }
-                                        )
-                                        .clickable(enabled = backupStatus.driveSyncEnabled) {
-                                            onSelectDriveSyncIdleDelaySec(sec)
-                                        }
-                                        .testTag("settings_sync_idle_${sec}s")
-                                        .padding(horizontal = 4.dp, vertical = 4.dp)
-                                ) {
-                                    Text(
-                                        text = formatDriveSyncIdleOptionLabelBn(sec),
-                                        fontSize = 11.sp,
-                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (selected) Color.White else SlateText,
-                                        maxLines = 1,
-                                        textAlign = TextAlign.Center
-                                    )
-                                }
-                            }
-                        }
-                    }
+                    CompactOptionDropdown(
+                        label = "বিরতির সময়কাল",
+                        valueText = formatDriveSyncIdleOptionLabelBn(backupStatus.driveSyncIdleDelaySec),
+                        options = DRIVE_SYNC_IDLE_OPTIONS_SEC,
+                        isSelected = { backupStatus.driveSyncIdleDelaySec == it },
+                        optionLabel = { formatDriveSyncIdleOptionLabelBn(it) },
+                        onSelect = onSelectDriveSyncIdleDelaySec,
+                        enabled = backupStatus.driveSyncEnabled,
+                        testTag = "settings_sync_idle_dropdown",
+                        optionTestTag = { sec -> "settings_sync_idle_${sec}s" }
+                    )
                     Text(
                         text = "এডিট করার পর ${formatDriveSyncIdleOptionLabelBn(backupStatus.driveSyncIdleDelaySec)} আর কোনো পরিবর্তন না হলে একবারে Drive-এ সিঙ্ক হবে।",
                         fontSize = 10.sp,
@@ -1363,13 +1330,23 @@ internal fun SettingsAutoBackupContent(
                     }
                     if (backupStatus.secondaryDriveEmail.isNotBlank()) {
                         IconButton(
-                            onClick = onClearSecondaryDriveEmail,
+                            onClick = { pendingClearSecondaryEmail = true },
                             modifier = Modifier.minimumInteractiveComponentSize()
                         ) {
                             Icon(Icons.Rounded.Close, contentDescription = "সেকেন্ডারি ইমেইল সরান", tint = SlateMuted)
                         }
                     }
                 }
+            }
+            if (pendingClearSecondaryEmail) {
+                BiometricDeleteConfirmDialog(
+                    title = "সেকেন্ডারি Gmail সরাবেন?",
+                    description = "“${backupStatus.secondaryDriveEmail}” অ্যাকাউন্টটি সেকেন্ডারি Google Drive ব্যাকআপ তালিকা থেকে সরানো হবে।",
+                    warningDescription = "সেকেন্ডারি ব্যাকআপ Gmail সরাতে ডাবল ফিঙ্গারপ্রিন্ট যাচাই সম্পন্ন করুন।",
+                    confirmButtonTestTag = "settings_confirm_clear_secondary_email",
+                    onDismiss = { pendingClearSecondaryEmail = false },
+                    onConfirmedDelete = onClearSecondaryDriveEmail
+                )
             }
 
             if (backupStatus.secondaryDriveNeedsConsent) {
@@ -1858,48 +1835,16 @@ internal fun SettingsCsvJsonContent(
                         }
                     }
 
-                    // Single-row horizontally scrollable class selector pills
-                    Surface(
-                        color = MaterialTheme.colorScheme.surface,
-                        border = null,
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState())
-                                .padding(3.dp),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            allowedClasses.forEach { c ->
-                                val selected = selectedExportCls == c
-                                val count = studentCountByClass[c] ?: 0
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier
-                                        .heightIn(min = 38.dp)
-                                        .clip(RoundedCornerShape(7.dp))
-                                        .background(if (selected) TealPrimary else Color.Transparent)
-                                        .clickable { selectedExportCls = c }
-                                        .testTag("settings_csv_class_chip_$c")
-                                        .padding(horizontal = 10.dp, vertical = 4.dp)
-                                ) {
-                                    Text(
-                                        text = "${classShortBn(c)} (${bn(count.toString())})",
-                                        fontSize = 10.5.sp,
-                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (selected) Color.White else SlateText,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        overflow = TextOverflow.Ellipsis,
-                                        textAlign = TextAlign.Center
-                                    )
-                                }
-                            }
-                        }
-                    }
+                    CompactOptionDropdown(
+                        label = "একক শ্রেণি নির্বাচন",
+                        valueText = "${classShortBn(selectedExportCls)} (${bn((studentCountByClass[selectedExportCls] ?: 0).toString())})",
+                        options = allowedClasses,
+                        isSelected = { selectedExportCls == it },
+                        optionLabel = { c -> "${classShortBn(c)} (${bn((studentCountByClass[c] ?: 0).toString())})" },
+                        onSelect = { selectedExportCls = it },
+                        testTag = "settings_csv_class_dropdown",
+                        optionTestTag = { c -> "settings_csv_class_chip_$c" }
+                    )
 
                     val clsLabel = classShortBn(selectedExportCls)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {

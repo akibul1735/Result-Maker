@@ -68,8 +68,7 @@ import com.kgps.result.backup.RawImportRecord
 import com.kgps.result.backup.RawImportSource
 import com.kgps.result.bn
 import com.kgps.result.security.BiometricAvailability
-import com.kgps.result.security.BiometricResetAuthenticator
-import com.kgps.result.security.BiometricVerificationResult
+import com.kgps.result.ui.components.BiometricDeleteConfirmDialog
 import com.kgps.result.ui.theme.AmberNotice
 import com.kgps.result.ui.theme.IndigoOffice
 import com.kgps.result.ui.theme.SkyInfo
@@ -93,6 +92,7 @@ internal fun RawImportArchiveBody(
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     var viewingRecord by remember { mutableStateOf<RawImportRecord?>(null) }
+    var pendingDeleteRecord by remember { mutableStateOf<RawImportRecord?>(null) }
 
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -333,23 +333,7 @@ internal fun RawImportArchiveBody(
                                 Text("কপি", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                             }
                             IconButton(
-                                onClick = {
-                                    BiometricResetAuthenticator.authenticateWithFingerprint(
-                                        context = context,
-                                        titleBn = "কাঁচা কপি মুছতে যাচাই করুন",
-                                        subtitleBn = rec.labelBn.ifBlank { rec.source.labelBn },
-                                        warningDescriptionBn = "এই কাঁচা ইমপোর্ট কপিটি ফোন ও Drive ফাইল থেকে মুছে ফেলতে ফিঙ্গারপ্রিন্ট বা ডিভাইস লক নিশ্চিত করুন।",
-                                        useDeviceCredentialFallback = true
-                                    ) { result ->
-                                        when (result) {
-                                            BiometricVerificationResult.Verified -> onDeleteRecord(rec.id)
-                                            BiometricVerificationResult.Cancelled -> Unit
-                                            is BiometricVerificationResult.FailedAttempt -> onAuthError(result.messageBn)
-                                            is BiometricVerificationResult.Error -> onAuthError(result.messageBn)
-                                            is BiometricVerificationResult.Unavailable -> onAuthUnavailable(result.availability, result.messageBn)
-                                        }
-                                    }
-                                },
+                                onClick = { pendingDeleteRecord = rec },
                                 modifier = Modifier.testTag("raw_import_delete_${rec.id}")
                             ) {
                                 Icon(
@@ -363,6 +347,17 @@ internal fun RawImportArchiveBody(
                 }
             }
         }
+    }
+
+    pendingDeleteRecord?.let { target ->
+        BiometricDeleteConfirmDialog(
+            title = "কাঁচা ইমপোর্ট কপি মুছবেন?",
+            description = "“${target.labelBn.ifBlank { target.source.labelBn }}” এর কাঁচা কপি ফোন ও Drive ফাইল থেকে মুছে ফেলা হবে।",
+            warningDescription = "এই কাঁচা ইমপোর্ট কপিটি স্থায়ীভাবে মুছে ফেলতে ডাবল ফিঙ্গারপ্রিন্ট যাচাই সম্পন্ন করুন।",
+            confirmButtonTestTag = "raw_import_confirm_delete_btn",
+            onDismiss = { pendingDeleteRecord = null },
+            onConfirmedDelete = { onDeleteRecord(target.id) }
+        )
     }
 
     val active = viewingRecord

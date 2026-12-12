@@ -26,6 +26,7 @@ object MonthlyReturnLocalStore {
     private const val KEY_SAMPLE_PREFILL_CLEARED = "sample_prefill_cleared_v1"
     private const val KEY_META_UPDATED_AT_MS = "meta_updated_at_ms"
     private const val KEY_FISCAL_YEAR_START_MONTH = "fiscal_year_start_month"
+    private const val KEY_RESTORE_SHAHNAZ_V1 = "restore_shahnaz_parvin_v1"
 
     private fun dir(ctx: Context): File =
         File(ctx.applicationContext.filesDir, DIR_NAME).apply {
@@ -55,7 +56,59 @@ object MonthlyReturnLocalStore {
         LocalDataChangeBus.emitAreaChanged(LocalDataArea.MONTHLY_RETURN)
     }
 
+    internal fun restoreShahnazIntoReportIfMissing(
+        existing: MonthlyReturnReport,
+        nowMs: Long = System.currentTimeMillis()
+    ): MonthlyReturnReport? {
+        val shahnazTemplate = samplePrefilledMonthlyReturn(2026, 5).teachers.first()
+        val hasShahnaz = existing.teachers.any { t ->
+            t.id == shahnazTemplate.id || normalizeTeacherKeyName(t) == "শাহনাজ পারভীন"
+        }
+        val shouldRestoreIntoReport = !hasShahnaz && (
+            !isSubstantivelyEmptyDraft(existing) ||
+                existing.meta.schoolName.contains("কটুরাকান্দি")
+            )
+        if (!shouldRestoreIntoReport) return null
+        return existing.copy(
+            teachers = listOf(shahnazTemplate) + existing.teachers,
+            updatedAtMs = nowMs
+        )
+    }
+
+    fun restoreShahnazParvinIfNeeded(ctx: Context): Int {
+        val appCtx = ctx.applicationContext
+        val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        if (prefs.getBoolean(KEY_RESTORE_SHAHNAZ_V1, false)) return 0
+        if (prefs.getBoolean(KEY_SAMPLE_PREFILL_CLEARED, false)) {
+            prefs.edit().putBoolean(KEY_RESTORE_SHAHNAZ_V1, true).apply()
+            return 0
+        }
+        val files = dir(appCtx).listFiles { _, name ->
+            name.startsWith("return_") && name.endsWith(".json")
+        } ?: run {
+            prefs.edit().putBoolean(KEY_RESTORE_SHAHNAZ_V1, true).apply()
+            return 0
+        }
+        val nowMs = System.currentTimeMillis()
+        var restoredCount = 0
+        files.forEach { file ->
+            val existing = runCatching { decodeReportJson(file.readText(Charsets.UTF_8)) }.getOrNull()
+                ?: return@forEach
+            val restoredReport = restoreShahnazIntoReportIfMissing(existing, nowMs)
+            if (restoredReport != null) {
+                saveMonthInternal(appCtx, restoredReport, emitSignal = false)
+                restoredCount++
+            }
+        }
+        prefs.edit().putBoolean(KEY_RESTORE_SHAHNAZ_V1, true).apply()
+        if (restoredCount > 0) {
+            LocalDataChangeBus.emitAreaChanged(LocalDataArea.MONTHLY_RETURN)
+        }
+        return restoredCount
+    }
+
     fun loadAllSavedReports(ctx: Context): List<MonthlyReturnReport> {
+        restoreShahnazParvinIfNeeded(ctx)
         val files = dir(ctx).listFiles { _, name ->
             name.startsWith("return_") && name.endsWith(".json")
         } ?: return emptyList()
@@ -215,6 +268,7 @@ object MonthlyReturnLocalStore {
     }
 
     fun listSavedMonths(ctx: Context): List<SavedMonthlyReturnSummary> {
+        restoreShahnazParvinIfNeeded(ctx)
         val files = dir(ctx).listFiles { _, name ->
             name.startsWith("return_") && name.endsWith(".json")
         } ?: return emptyList()
@@ -280,6 +334,7 @@ object MonthlyReturnLocalStore {
         month: Int,
         fallbackSettings: Settings
     ): MonthlyReturnReport {
+        restoreShahnazParvinIfNeeded(ctx)
         val prefs = ctx.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val prefillAppliedV2 = prefs.getBoolean(KEY_SAMPLE_PREFILL_APPLIED_V2, false)
         val prefillCleared = prefs.getBoolean(KEY_SAMPLE_PREFILL_CLEARED, false)

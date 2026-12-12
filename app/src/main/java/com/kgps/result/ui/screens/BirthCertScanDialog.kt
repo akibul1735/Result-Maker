@@ -118,6 +118,7 @@ import com.kgps.result.classNameBn
 import com.kgps.result.cloud.TeacherPermissions
 import com.kgps.result.fromBn
 import com.kgps.result.ui.components.BatchDocumentCameraDialog
+import com.kgps.result.ui.components.BiometricDeleteConfirmDialog
 import com.kgps.result.ui.components.CameraCaptureMode
 import com.kgps.result.ui.components.ImageCropDialog
 import com.kgps.result.ui.components.PreAddImageReviewDialog
@@ -723,12 +724,23 @@ fun BirthCertScanDialog(
                                             Text("আসল", fontSize = 11.sp, maxLines = 1)
                                         }
                                     }
+                                    var askClearImage by remember { mutableStateOf(false) }
                                     IconButton(
-                                        onClick = onClearImage,
+                                        onClick = { askClearImage = true },
                                         enabled = !state.scanning && !state.saving,
                                         modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                                     ) {
                                         Icon(Icons.Rounded.DeleteOutline, contentDescription = "ছবি মুছুন", tint = RoseDanger, modifier = Modifier.size(19.dp))
+                                    }
+                                    if (askClearImage) {
+                                        BiometricDeleteConfirmDialog(
+                                            title = "জন্ম নিবন্ধন ছবি মুছবেন?",
+                                            description = "সংযুক্ত জন্ম নিবন্ধনের ছবি ও স্ক্যান প্রিভিউ সরিয়ে ফেলা হবে।",
+                                            warningDescription = "জন্ম নিবন্ধনের ছবি মুছে ফেলতে ডাবল ফিঙ্গারপ্রিন্ট যাচাই সম্পন্ন করুন।",
+                                            confirmButtonTestTag = "birth_cert_confirm_clear_image_btn",
+                                            onDismiss = { askClearImage = false },
+                                            onConfirmedDelete = onClearImage
+                                        )
                                     }
                                 }
 

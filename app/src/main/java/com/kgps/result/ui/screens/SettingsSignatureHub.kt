@@ -95,6 +95,7 @@ import com.kgps.result.bn
 import com.kgps.result.isCoreClassId
 import com.kgps.result.nextAvailableCustomClassId
 import com.kgps.result.ui.components.BatchDocumentCameraDialog
+import com.kgps.result.ui.components.BiometricDeleteConfirmDialog
 import com.kgps.result.ui.components.CameraCaptureMode
 import com.kgps.result.ui.components.ImageCropDialog
 import com.kgps.result.ui.theme.RoseBg
@@ -179,6 +180,7 @@ internal fun SettingsSignatureHubContent(
     var pickingTeacherForClass by remember { mutableStateOf<SchoolClassDef?>(null) }
     var pendingDeleteTeacher by remember { mutableStateOf<TeacherProfile?>(null) }
     var pendingDeleteHmSig by remember { mutableStateOf(false) }
+    var pendingClearEditorSig by remember { mutableStateOf(false) }
     var confirmClearAllAssignments by remember { mutableStateOf(false) }
 
     var pendingPickTarget by remember { mutableStateOf<SignaturePickTarget?>(null) }
@@ -986,7 +988,7 @@ internal fun SettingsSignatureHubContent(
             onPickGallerySignature = { pickFromGallery(SignaturePickTarget.EditorDraft) },
             onPickFileSignature = { pickFromFiles(SignaturePickTarget.EditorDraft) },
             onClearSignature = {
-                editorDraft = currentDraft.copy(signatureBitmap = null, signatureModified = true)
+                pendingClearEditorSig = true
             },
             onSave = { savedDraft ->
                 editorDraft = null
@@ -1076,116 +1078,67 @@ internal fun SettingsSignatureHubContent(
         )
     }
 
+    // Confirm clear teacher signature in profile editor
+    if (pendingClearEditorSig) {
+        val targetName = editorDraft?.name?.trim().orEmpty().ifBlank { "শিক্ষক" }
+        BiometricDeleteConfirmDialog(
+            title = "স্বাক্ষরের ছবি মুছবেন?",
+            description = "$targetName এর প্রোফাইল থেকে সংরক্ষিত স্বাক্ষরের ছবি সরানো হবে।",
+            warningDescription = "স্বাক্ষরের ছবি মুছে ফেলতে ডাবল ফিঙ্গারপ্রিন্ট যাচাই সম্পন্ন করুন।",
+            confirmButtonTestTag = "settings_teacher_confirm_clear_sig",
+            onDismiss = { pendingClearEditorSig = false },
+            onConfirmedDelete = {
+                editorDraft?.let { cur ->
+                    editorDraft = cur.copy(signatureBitmap = null, signatureModified = true)
+                }
+            }
+        )
+    }
+
     // Confirm delete teacher profile
     pendingDeleteTeacher?.let { teacher ->
-        AlertDialog(
-            onDismissRequest = { pendingDeleteTeacher = null },
-            title = { Text("শিক্ষক মুছবেন?", fontWeight = FontWeight.Bold, fontSize = 15.sp) },
-            text = {
-                Text(
-                    "“${teacher.name}” এর প্রোফাইল ও সংরক্ষিত স্বাক্ষরের ছবি মুছে ফেলা হবে এবং তাঁর অ্যাসাইন করা শ্রেণিগুলো খালি হয়ে যাবে।",
-                    fontSize = 12.5.sp,
-                    color = SlateText
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        pendingDeleteTeacher = null
-                        teacherSigBitmaps.remove(teacher.id)
-                        val nextProfiles = SignatureHubStore.deleteTeacherProfile(ctx, teacher.id)
-                        applyProfilesAndSync(nextProfiles, "${teacher.name} মুছে ফেলা হয়েছে")
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = RoseDanger),
-                    shape = RoundedCornerShape(50),
-                    modifier = Modifier.heightIn(min = 48.dp).testTag("settings_teacher_confirm_delete")
-                ) {
-                    Text("মুছে ফেলুন", color = Color.White)
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = { pendingDeleteTeacher = null },
-                    modifier = Modifier.heightIn(min = 48.dp)
-                ) {
-                    Text("বাতিল")
-                }
+        BiometricDeleteConfirmDialog(
+            title = "শিক্ষক মুছবেন?",
+            description = "“${teacher.name}” এর প্রোফাইল ও সংরক্ষিত স্বাক্ষরের ছবি মুছে ফেলা হবে এবং তাঁর অ্যাসাইন করা শ্রেণিগুলো খালি হয়ে যাবে।",
+            warningDescription = "শিক্ষক “${teacher.name}” এর প্রোফাইল স্থায়ীভাবে মুছে ফেলতে ডাবল ফিঙ্গারপ্রিন্ট যাচাই সম্পন্ন করুন।",
+            confirmButtonTestTag = "settings_teacher_confirm_delete",
+            onDismiss = { pendingDeleteTeacher = null },
+            onConfirmedDelete = {
+                teacherSigBitmaps.remove(teacher.id)
+                val nextProfiles = SignatureHubStore.deleteTeacherProfile(ctx, teacher.id)
+                applyProfilesAndSync(nextProfiles, "${teacher.name} মুছে ফেলা হয়েছে")
             }
         )
     }
 
     // Confirm reset all class assignments (preserves teacher profiles & signatures)
     if (confirmClearAllAssignments) {
-        AlertDialog(
-            onDismissRequest = { confirmClearAllAssignments = false },
-            title = { Text("সব শ্রেণি বণ্টন রিসেট করবেন?", fontWeight = FontWeight.Bold, fontSize = 15.sp) },
-            text = {
-                Text(
-                    "নতুন শিক্ষাবর্ষের জন্য সব শ্রেণির শিক্ষক অ্যাসাইনমেন্ট খালি করা হবে। শিক্ষকদের নাম, পদবি, মোবাইল ও স্বাক্ষরের ছবি নিরাপদে সংরক্ষিত থাকবে।",
-                    fontSize = 12.5.sp,
-                    color = SlateText
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        confirmClearAllAssignments = false
-                        val nextProfiles = SignatureHubStore.clearAllClassAssignments(ctx)
-                        applyProfilesAndSync(nextProfiles, "সব শ্রেণি বণ্টন রিসেট হয়েছে — এখন নতুনভাবে অ্যাসাইন করুন")
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = RoseDanger),
-                    shape = RoundedCornerShape(50),
-                    modifier = Modifier.heightIn(min = 48.dp).testTag("settings_hub_confirm_clear_assignments")
-                ) {
-                    Text("রিসেট করুন", color = Color.White)
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = { confirmClearAllAssignments = false },
-                    modifier = Modifier.heightIn(min = 48.dp)
-                ) {
-                    Text("বাতিল")
-                }
+        BiometricDeleteConfirmDialog(
+            title = "সব শ্রেণি বণ্টন রিসেট করবেন?",
+            description = "নতুন শিক্ষাবর্ষের জন্য সব শ্রেণির শিক্ষক অ্যাসাইনমেন্ট খালি করা হবে। শিক্ষকদের নাম, পদবি, মোবাইল ও স্বাক্ষরের ছবি নিরাপদে সংরক্ষিত থাকবে।",
+            warningDescription = "সব শ্রেণির শিক্ষক অ্যাসাইনমেন্ট রিসেট করতে ডাবল ফিঙ্গারপ্রিন্ট যাচাই সম্পন্ন করুন।",
+            confirmButtonTestTag = "settings_hub_confirm_clear_assignments",
+            onDismiss = { confirmClearAllAssignments = false },
+            onConfirmedDelete = {
+                val nextProfiles = SignatureHubStore.clearAllClassAssignments(ctx)
+                applyProfilesAndSync(nextProfiles, "সব শ্রেণি বণ্টন রিসেট হয়েছে — এখন নতুনভাবে অ্যাসাইন করুন")
             }
         )
     }
 
     // Confirm delete headmaster signature
     if (pendingDeleteHmSig) {
-        AlertDialog(
-            onDismissRequest = { pendingDeleteHmSig = false },
-            title = { Text("স্বাক্ষর মুছবেন?", fontWeight = FontWeight.Bold, fontSize = 15.sp) },
-            text = {
-                Text(
-                    "প্রধান শিক্ষকের সংরক্ষিত স্বাক্ষরের ছবিটি মুছে ফেলা হবে। সংযুক্ত সব ডকুমেন্টে তখন খালি স্বাক্ষর লাইন দেখাবে।",
-                    fontSize = 12.5.sp,
-                    color = SlateText
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        SignatureHubStore.clearHeadmasterSignature(ctx)
-                        hmSigBitmap = null
-                        pendingDeleteHmSig = false
-                        onSignatureChanged()
-                        onShowMessage("প্রধান শিক্ষকের স্বাক্ষর মুছে ফেলা হয়েছে")
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = RoseDanger),
-                    shape = RoundedCornerShape(50),
-                    modifier = Modifier.heightIn(min = 48.dp).testTag("settings_hub_confirm_delete_sig")
-                ) {
-                    Text("মুছে ফেলুন", color = Color.White)
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = { pendingDeleteHmSig = false },
-                    modifier = Modifier.heightIn(min = 48.dp)
-                ) {
-                    Text("বাতিল")
-                }
+        BiometricDeleteConfirmDialog(
+            title = "স্বাক্ষর মুছবেন?",
+            description = "প্রধান শিক্ষকের সংরক্ষিত স্বাক্ষরের ছবিটি মুছে ফেলা হবে। সংযুক্ত সব ডকুমেন্টে তখন খালি স্বাক্ষর লাইন দেখাবে।",
+            warningDescription = "প্রধান শিক্ষকের স্বাক্ষর মুছে ফেলতে ডাবল ফিঙ্গারপ্রিন্ট যাচাই সম্পন্ন করুন।",
+            confirmButtonTestTag = "settings_hub_confirm_delete_sig",
+            onDismiss = { pendingDeleteHmSig = false },
+            onConfirmedDelete = {
+                SignatureHubStore.clearHeadmasterSignature(ctx)
+                hmSigBitmap = null
+                onSignatureChanged()
+                onShowMessage("প্রধান শিক্ষকের স্বাক্ষর মুছে ফেলা হয়েছে")
             }
         )
     }

@@ -117,6 +117,7 @@ import com.kgps.result.bn
 import com.kgps.result.classShortBn
 import com.kgps.result.cloud.TeacherPermissions
 import com.kgps.result.ui.components.BatchDocumentCameraDialog
+import com.kgps.result.ui.components.BiometricDeleteConfirmDialog
 import com.kgps.result.ui.components.CameraCaptureMode
 import com.kgps.result.ui.components.ImageCropDialog
 import com.kgps.result.ui.theme.SlateMuted
@@ -309,10 +310,11 @@ fun TestimonialPdfScreen(
         docPickerLauncher.launch(arrayOf("image/*"))
     }
 
+    var pendingClearSig by remember { mutableStateOf(false) }
+    var pendingClearAssetSlot by remember { mutableStateOf<TestimonialAssetSlot?>(null) }
+
     val clearCustomAssetSlot: (TestimonialAssetSlot) -> Unit = { slot ->
-        TestimonialLocalStore.clearCustomAsset(ctx, slot)
-        customAssets = customAssets.withUpdated(slot, null)
-        Toast.makeText(ctx, "${slot.labelBn} মুছে ফেলা হয়েছে", Toast.LENGTH_SHORT).show()
+        pendingClearAssetSlot = slot
     }
 
     BackHandler(enabled = panelOpen || previewFullscreen) {
@@ -961,9 +963,7 @@ fun TestimonialPdfScreen(
                                             onPickSignatureFromGallery = { launchImageGalleryFor(null) },
                                             onPickSignatureFromFiles = { launchImageFilesFor(null) },
                                             onClearSignature = {
-                                                AdmitCardLocalStore.clearSignature(ctx)
-                                                signatureBitmap = null
-                                                Toast.makeText(ctx, "স্বাক্ষরের ছবি মুছে ফেলা হয়েছে", Toast.LENGTH_SHORT).show()
+                                                pendingClearSig = true
                                             },
                                             onCaptureCustomAssetFromCamera = { slot -> launchImageCameraFor(slot) },
                                             onPickCustomAssetFromGallery = { slot -> launchImageGalleryFor(slot) },
@@ -1303,6 +1303,36 @@ fun TestimonialPdfScreen(
                 }
             },
             onDismiss = { pendingImageCropPair = null }
+        )
+    }
+
+    if (pendingClearSig) {
+        BiometricDeleteConfirmDialog(
+            title = "স্বাক্ষরের ছবি মুছবেন?",
+            description = "প্রশংসাপত্রের জন্য সংরক্ষিত প্রধান শিক্ষকের স্বাক্ষরের ছবিটি মুছে ফেলা হবে।",
+            warningDescription = "স্বাক্ষরের ছবি মুছে ফেলতে ডাবল ফিঙ্গারপ্রিন্ট যাচাই সম্পন্ন করুন।",
+            confirmButtonTestTag = "testimonial_confirm_clear_sig_btn",
+            onDismiss = { pendingClearSig = false },
+            onConfirmedDelete = {
+                AdmitCardLocalStore.clearSignature(ctx)
+                signatureBitmap = null
+                Toast.makeText(ctx, "স্বাক্ষরের ছবি মুছে ফেলা হয়েছে", Toast.LENGTH_SHORT).show()
+            }
+        )
+    }
+
+    pendingClearAssetSlot?.let { slot ->
+        BiometricDeleteConfirmDialog(
+            title = "${slot.labelBn} মুছবেন?",
+            description = "সংরক্ষিত কাস্টম ${slot.labelBn} ছবিটি মুছে ফেলা হবে।",
+            warningDescription = "${slot.labelBn} মুছে ফেলতে ডাবল ফিঙ্গারপ্রিন্ট যাচাই সম্পন্ন করুন।",
+            confirmButtonTestTag = "testimonial_confirm_clear_asset_btn",
+            onDismiss = { pendingClearAssetSlot = null },
+            onConfirmedDelete = {
+                TestimonialLocalStore.clearCustomAsset(ctx, slot)
+                customAssets = customAssets.withUpdated(slot, null)
+                Toast.makeText(ctx, "${slot.labelBn} মুছে ফেলা হয়েছে", Toast.LENGTH_SHORT).show()
+            }
         )
     }
 }

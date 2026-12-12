@@ -87,6 +87,7 @@ import com.kgps.result.SeatPlanRollOrder
 import com.kgps.result.Settings
 import com.kgps.result.bn
 import com.kgps.result.classShortBn
+import com.kgps.result.ui.components.BiometricDeleteConfirmDialog
 import com.kgps.result.fromBn
 import com.kgps.result.termNameBn
 import com.kgps.result.ui.theme.RoseDanger
@@ -1070,36 +1071,13 @@ internal fun AdmitSignatureAndInfoTab(
     }
 
     if (showClearSigConfirm) {
-        AlertDialog(
-            onDismissRequest = { showClearSigConfirm = false },
-            title = { Text("স্বাক্ষর মুছে ফেলবেন?", fontWeight = FontWeight.Bold, fontSize = 15.5.sp) },
-            text = {
-                Text(
-                    "সংরক্ষিত প্রধান শিক্ষকের স্বাক্ষরের ছবি মুছে ফেলা হবে। পরে আবার গ্যালারি বা ফাইল থেকে যুক্ত করতে পারবেন।",
-                    fontSize = 13.sp,
-                    color = SlateText
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        showClearSigConfirm = false
-                        onClearSignatureImage()
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = RoseDanger),
-                    modifier = Modifier.heightIn(min = 48.dp).testTag("confirm_clear_sig_btn")
-                ) {
-                    Text("মুছে ফেলুন", color = Color.White)
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = { showClearSigConfirm = false },
-                    modifier = Modifier.heightIn(min = 48.dp)
-                ) {
-                    Text("বাতিল")
-                }
-            }
+        BiometricDeleteConfirmDialog(
+            title = "স্বাক্ষর মুছে ফেলবেন?",
+            description = "সংরক্ষিত প্রধান শিক্ষকের স্বাক্ষরের ছবি মুছে ফেলা হবে। পরে আবার গ্যালারি বা ফাইল থেকে যুক্ত করতে পারবেন।",
+            warningDescription = "স্বাক্ষরের ছবি মুছে ফেলতে ডাবল ফিঙ্গারপ্রিন্ট যাচাই সম্পন্ন করুন।",
+            confirmButtonTestTag = "confirm_clear_sig_btn",
+            onDismiss = { showClearSigConfirm = false },
+            onConfirmedDelete = onClearSignatureImage
         )
     }
 }

@@ -83,6 +83,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -111,6 +112,7 @@ import com.kgps.result.returnMonthNameBn
 import com.kgps.result.security.BiometricAvailability
 import com.kgps.result.security.BiometricResetAuthenticator
 import com.kgps.result.security.BiometricVerificationResult
+import com.kgps.result.ui.components.CompactOptionDropdown
 import com.kgps.result.ui.theme.AmberBg
 import com.kgps.result.ui.theme.AmberBorder
 import com.kgps.result.ui.theme.AmberNotice
@@ -185,6 +187,12 @@ internal fun MonthlyReturnRenderedPage(
 
     var detailPatch by remember(resolved, pageIndex, isDarkPreview) { mutableStateOf<ReturnDetailPatch?>(null) }
 
+    val transformOrigin = when (pageAlignment) {
+        Alignment.TopCenter -> TransformOrigin(0.5f, 0f)
+        Alignment.BottomCenter -> TransformOrigin(0.5f, 1f)
+        else -> TransformOrigin.Center
+    }
+
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
@@ -192,7 +200,8 @@ internal fun MonthlyReturnRenderedPage(
                 scaleX = zoomScale,
                 scaleY = zoomScale,
                 translationX = panOffset.x,
-                translationY = panOffset.y
+                translationY = panOffset.y,
+                transformOrigin = transformOrigin
             ),
         contentAlignment = pageAlignment
     ) {
@@ -237,7 +246,11 @@ internal fun MonthlyReturnRenderedPage(
             delay(85L)
 
             val pivotX = availW / 2f
-            val pivotY = availH / 2f
+            val pivotY = when (pageAlignment) {
+                Alignment.TopCenter -> 0f
+                Alignment.BottomCenter -> availH
+                else -> availH / 2f
+            }
             val rawU0 = (((0f - pivotX - panOffset.x) / zoomScale + pivotX - paperLeft) / paperW).coerceIn(0f, 1f)
             val rawU1 = (((availW - pivotX - panOffset.x) / zoomScale + pivotX - paperLeft) / paperW).coerceIn(0f, 1f)
             val rawV0 = (((0f - pivotY - panOffset.y) / zoomScale + pivotY - paperTop) / paperH).coerceIn(0f, 1f)
@@ -517,82 +530,51 @@ internal fun MonthlyReturnMonthManagerDialog(
     var pickYear by remember { mutableIntStateOf(currentYear) }
     var pickMonth by remember { mutableIntStateOf(currentMonth) }
     var copyFromCurrent by remember { mutableStateOf(true) }
-    var showFiscalEditor by remember { mutableStateOf(false) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("মাস নির্বাচন ও সংরক্ষিত রিটার্ন", fontWeight = FontWeight.Bold, fontSize = 15.5.sp) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Surface(
-                    onClick = { showFiscalEditor = !showFiscalEditor },
-                    color = TealSoft,
-                    border = BorderStroke(1.dp, TealContainer),
-                    shape = RoundedCornerShape(9.dp),
-                    modifier = Modifier.fillMaxWidth().testTag("monthly_return_fiscal_year_toggle")
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                text = "সরকারি/অর্থবছর: ${com.kgps.result.fiscalYearLabelBn(pickYear, pickMonth, fiscalStartMonth)}",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = TealDark
-                            )
-                            Text(
-                                text = "কোন মাস থেকে কোন মাস হিসাব হবে তা বদলাতে ট্যাপ করুন",
-                                fontSize = 9.5.sp,
-                                color = SlateMuted
-                            )
-                        }
-                        Text(
-                            text = if (showFiscalEditor) "বন্ধ" else "বদলান",
-                            fontSize = 10.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = TealPrimary
-                        )
-                    }
-                }
-                if (showFiscalEditor) {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        RETURN_MONTH_NAMES_BN.forEachIndexed { idx, name ->
-                            val m = idx + 1
-                            FilterChip(
-                                selected = fiscalStartMonth == m,
-                                onClick = { onUpdateFiscalStartMonth(m) },
-                                label = {
-                                    Text(
-                                        "$name→${returnMonthNameBn(com.kgps.result.fiscalYearEndMonth(m))}",
-                                        fontSize = 9.5.sp
-                                    )
-                                }
-                            )
-                        }
-                    }
-                }
+                CompactOptionDropdown(
+                    label = "সরকারি/অর্থবছর",
+                    valueText = com.kgps.result.fiscalYearLabelBn(pickYear, pickMonth, fiscalStartMonth),
+                    options = (1..12).toList(),
+                    isSelected = { fiscalStartMonth == it },
+                    optionLabel = { m ->
+                        "${returnMonthNameBn(m)}→${returnMonthNameBn(com.kgps.result.fiscalYearEndMonth(m))}"
+                    },
+                    onSelect = onUpdateFiscalStartMonth,
+                    testTag = "monthly_return_fiscal_year_toggle",
+                    optionTestTag = { m -> "monthly_return_fiscal_month_$m" }
+                )
                 Text("নতুন বা কাঙ্ক্ষিত মাস বেছে নিন:", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = SlateText)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    (2024..2028).forEach { y ->
-                        FilterChip(
-                            selected = pickYear == y,
-                            onClick = { pickYear = y },
-                            label = { Text(bn(y.toString()), fontSize = 11.sp) }
-                        )
-                    }
-                }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    RETURN_MONTH_NAMES_BN.forEachIndexed { idx, name ->
-                        val m = idx + 1
-                        FilterChip(
-                            selected = pickMonth == m,
-                            onClick = { pickMonth = m },
-                            label = { Text(name, fontSize = 10.5.sp) }
-                        )
-                    }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    CompactOptionDropdown(
+                        label = "বছর",
+                        valueText = bn(pickYear.toString()),
+                        options = (2024..2028).toList(),
+                        isSelected = { pickYear == it },
+                        optionLabel = { bn(it.toString()) },
+                        onSelect = { pickYear = it },
+                        modifier = Modifier.weight(0.95f),
+                        testTag = "monthly_return_pick_year_dropdown",
+                        optionTestTag = { "monthly_return_pick_year_$it" }
+                    )
+                    CompactOptionDropdown(
+                        label = "মাস",
+                        valueText = returnMonthNameBn(pickMonth),
+                        options = (1..12).toList(),
+                        isSelected = { pickMonth == it },
+                        optionLabel = { returnMonthNameBn(it) },
+                        onSelect = { pickMonth = it },
+                        modifier = Modifier.weight(1.15f),
+                        testTag = "monthly_return_pick_month_dropdown",
+                        optionTestTag = { "monthly_return_pick_month_$it" }
+                    )
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically) {

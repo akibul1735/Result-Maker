@@ -126,6 +126,7 @@ import com.kgps.result.classNameBn
 import com.kgps.result.classShortBn
 import com.kgps.result.cloud.TeacherPermissions
 import com.kgps.result.termNameBn
+import com.kgps.result.ui.components.BiometricDeleteConfirmDialog
 import com.kgps.result.ui.theme.EmeraldGrade
 import com.kgps.result.ui.theme.RoseDanger
 import com.kgps.result.ui.theme.SlateMuted
@@ -1179,6 +1180,7 @@ private fun SavedCustomFormsDialog(
     onDelete: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
+    var pendingDeleteRec by remember { mutableStateOf<SavedCustomFormRecord?>(null) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
@@ -1297,7 +1299,7 @@ private fun SavedCustomFormsDialog(
                                     }
                                     Spacer(Modifier.weight(1f))
                                     IconButton(
-                                        onClick = { onDelete(rec.id) },
+                                        onClick = { pendingDeleteRec = rec },
                                         modifier = Modifier.size(32.dp).testTag("saved_form_delete_${rec.id}")
                                     ) {
                                         Icon(Icons.Rounded.DeleteOutline, contentDescription = "ফর্ম মুছুন", tint = RoseDanger, modifier = Modifier.size(16.dp))
@@ -1318,4 +1320,16 @@ private fun SavedCustomFormsDialog(
             }
         }
     )
+
+    pendingDeleteRec?.let { target ->
+        val formTitle = target.titleBn.ifBlank { "সংরক্ষিত ফর্ম" }
+        BiometricDeleteConfirmDialog(
+            title = "সংরক্ষিত ফর্ম মুছবেন?",
+            description = "“$formTitle” ফর্মের স্ক্যানকৃত সকল তথ্য স্থায়ীভাবে মুছে ফেলা হবে।",
+            warningDescription = "“$formTitle” মুছে ফেলতে ডাবল ফিঙ্গারপ্রিন্ট যাচাই সম্পন্ন করুন।",
+            confirmButtonTestTag = "saved_form_confirm_delete_btn",
+            onDismiss = { pendingDeleteRec = null },
+            onConfirmedDelete = { onDelete(target.id) }
+        )
+    }
 }

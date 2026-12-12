@@ -74,6 +74,7 @@ import com.kgps.result.BlankHeaderSplitMode
 import com.kgps.result.BlankNumeralStyle
 import com.kgps.result.BlankRollNameMode
 import com.kgps.result.BlankSheetCatalog
+import com.kgps.result.ui.components.CompactOptionDropdown
 import com.kgps.result.BlankSheetColumn
 import com.kgps.result.BlankSheetConfig
 import com.kgps.result.BlankSheetOrientation
@@ -88,6 +89,7 @@ import com.kgps.result.Student
 import com.kgps.result.bn
 import com.kgps.result.classShortBn
 import com.kgps.result.fromBn
+import com.kgps.result.ui.components.BiometricDeleteConfirmDialog
 import com.kgps.result.termNameBn
 import com.kgps.result.ui.theme.RoseDanger
 import com.kgps.result.ui.theme.SlateBg
@@ -2529,34 +2531,16 @@ private fun BlankSheetPresetsAndColumnsCompact(
                         onSelect = { editPresetOrientation = it },
                         tagPrefix = "blank_edit_preset_ori"
                     )
-                    Text("রোল/নাম কলাম:", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = SlateMuted)
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        BlankRollNameMode.entries.forEach { mode ->
-                            val isSel = editPresetRollNameMode == mode
-                            Surface(
-                                onClick = { editPresetRollNameMode = mode },
-                                shape = RoundedCornerShape(6.dp),
-                                color = if (isSel) TealPrimary else MaterialTheme.colorScheme.surface,
-                                border = BorderStroke(1.dp, if (isSel) TealPrimary else SlateOutline),
-                                modifier = Modifier.heightIn(min = 32.dp).testTag("blank_edit_preset_rn_${mode.name.lowercase()}")
-                            ) {
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                ) {
-                                    Text(
-                                        mode.labelBn,
-                                        fontSize = 10.sp,
-                                        fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (isSel) Color.White else SlateText
-                                    )
-                                }
-                            }
-                        }
-                    }
+                    CompactOptionDropdown(
+                        label = "রোল/নাম কলাম",
+                        valueText = editPresetRollNameMode.labelBn,
+                        options = BlankRollNameMode.entries,
+                        isSelected = { editPresetRollNameMode == it },
+                        optionLabel = { it.labelBn },
+                        onSelect = { editPresetRollNameMode = it },
+                        testTag = "blank_edit_preset_rn_dropdown",
+                        optionTestTag = { mode -> "blank_edit_preset_rn_${mode.name.lowercase()}" }
+                    )
                     AdmitCompactSwitchRow(
                         label = "প্রান্তিক শিরোনাম লুকিয়ে রাখুন",
                         checked = editPresetHideTerm,
@@ -2574,11 +2558,9 @@ private fun BlankSheetPresetsAndColumnsCompact(
                         testTag = "blank_edit_preset_replace_current"
                     )
                     if (!editingPresetIsDefault) {
+                        var pendingDeletePreset by remember(target.id) { mutableStateOf(false) }
                         OutlinedButton(
-                            onClick = {
-                                onDeleteSavedPreset(target.id)
-                                editingPresetTarget = null
-                            },
+                            onClick = { pendingDeletePreset = true },
                             border = BorderStroke(1.dp, RoseDanger.copy(alpha = 0.65f)),
                             shape = RoundedCornerShape(8.dp),
                             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("blank_edit_preset_delete_btn")
@@ -2586,6 +2568,19 @@ private fun BlankSheetPresetsAndColumnsCompact(
                             Icon(Icons.Rounded.DeleteOutline, contentDescription = "প্রিসেট মুছুন", tint = RoseDanger, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(5.dp))
                             Text("এই প্রিসেট মুছুন", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = RoseDanger)
+                        }
+                        if (pendingDeletePreset) {
+                            BiometricDeleteConfirmDialog(
+                                title = "প্রিসেট মুছবেন?",
+                                description = "“${target.nameBn}” সংরক্ষিত প্রিসেটটি স্থায়ীভাবে মুছে ফেলা হবে।",
+                                warningDescription = "প্রিসেটটি মুছে ফেলতে ডাবল ফিঙ্গারপ্রিন্ট যাচাই সম্পন্ন করুন।",
+                                confirmButtonTestTag = "blank_edit_preset_confirm_delete_btn",
+                                onDismiss = { pendingDeletePreset = false },
+                                onConfirmedDelete = {
+                                    onDeleteSavedPreset(target.id)
+                                    editingPresetTarget = null
+                                }
+                            )
                         }
                     }
                 }

@@ -520,4 +520,25 @@ class MonthlyReturnPlannerTest {
             MonthlyReturnLocalStore.propagateAdjacentMonthPersonalLeaves(octAfter, octAfter, novSynced)
         )
     }
+
+    @Test
+    fun restoreShahnazIntoReportIfMissingAddsCompleteProfileWithFreshTimestamp() {
+        val sample = samplePrefilledMonthlyReturn(2026, 5)
+        val withoutShahnaz = sample.copy(
+            teachers = sample.teachers.drop(1),
+            updatedAtMs = 1000L
+        )
+        val restored = MonthlyReturnLocalStore.restoreShahnazIntoReportIfMissing(withoutShahnaz, nowMs = 999999L)!!
+        assertEquals(999999L, restored.updatedAtMs)
+        assertEquals(sample.teachers.size, restored.teachers.size)
+        assertTrue(restored.teachers.first().nameAndMobile.startsWith("শাহনাজ পারভীন"))
+        assertEquals("প্র. শি.", restored.teachers.first().designation)
+
+        // Already present returns null (no duplicate)
+        assertEquals(null, MonthlyReturnLocalStore.restoreShahnazIntoReportIfMissing(restored, nowMs = 1000000L))
+
+        // Completely blank unrelated draft returns null
+        val blankOther = blankMonthlyReturnReport(2026, 5)
+        assertEquals(null, MonthlyReturnLocalStore.restoreShahnazIntoReportIfMissing(blankOther, nowMs = 1000000L))
+    }
 }

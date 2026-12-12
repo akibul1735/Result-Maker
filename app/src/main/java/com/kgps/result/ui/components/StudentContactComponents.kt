@@ -468,6 +468,7 @@ fun StudentPhotoManagerDialog(
 
     var showCameraDialog by remember { mutableStateOf(false) }
     var pendingCropBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var pendingDeletePhoto by remember { mutableStateOf(false) }
 
     val loadUriForCrop: (Uri) -> Unit = { uri ->
         scope.launch {
@@ -600,10 +601,7 @@ fun StudentPhotoManagerDialog(
 
                     if (currentBitmap != null) {
                         TextButton(
-                            onClick = {
-                                StudentPhotoStore.deletePhoto(context, studentId)
-                                onMessage("শিক্ষার্থীর ছবি মুছে ফেলা হয়েছে")
-                            },
+                            onClick = { pendingDeletePhoto = true },
                             modifier = Modifier.testTag("student_photo_remove_btn")
                         ) {
                             Icon(Icons.Rounded.DeleteOutline, contentDescription = null, tint = RoseDanger, modifier = Modifier.size(16.dp))
@@ -620,6 +618,21 @@ fun StudentPhotoManagerDialog(
             }
         }
     )
+
+    if (pendingDeletePhoto) {
+        val labelName = studentName.ifBlank { "শিক্ষার্থী" }
+        BiometricDeleteConfirmDialog(
+            title = "শিক্ষার্থীর ছবি মুছবেন?",
+            description = "$labelName-এর সংরক্ষিত প্রোফাইল ছবিটি স্থায়ীভাবে মুছে ফেলা হবে।",
+            warningDescription = "$labelName-এর প্রোফাইল ছবি মুছে ফেলতে ডাবল ফিঙ্গারপ্রিন্ট যাচাই সম্পন্ন করুন।",
+            confirmButtonTestTag = "student_photo_confirm_delete_btn",
+            onDismiss = { pendingDeletePhoto = false },
+            onConfirmedDelete = {
+                StudentPhotoStore.deletePhoto(context, studentId)
+                onMessage("শিক্ষার্থীর ছবি মুছে ফেলা হয়েছে")
+            }
+        )
+    }
 
     if (showCameraDialog) {
         BatchDocumentCameraDialog(

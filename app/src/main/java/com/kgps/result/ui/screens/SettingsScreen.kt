@@ -145,6 +145,7 @@ import com.kgps.result.activeSchoolClasses
 import com.kgps.result.fiscalYearRangeLabelBn
 import com.kgps.result.sortClassIds
 import com.kgps.result.trueCustomClasses
+import com.kgps.result.ui.components.CompactOptionDropdown
 import com.kgps.result.ai.DiscoveredGeminiModel
 import com.kgps.result.ai.GeminiQuotaTracker
 import com.kgps.result.ai.ModelRateUsageSnapshot
@@ -1413,27 +1414,22 @@ fun SettingsScreen(
                                         }
                                     }
                                 }
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    RETURN_MONTH_NAMES_BN.forEachIndexed { idx, monthName ->
-                                        val monthNum = idx + 1
-                                        val selected = fiscalStartMonth == monthNum
-                                        FilterChip(
-                                            selected = selected,
-                                            onClick = {
-                                                fiscalStartMonth = monthNum
-                                                MonthlyReturnLocalStore.saveFiscalYearStartMonth(ctx, monthNum)
-                                                onShowMessage("অর্থবছরের শুরু মাস: ${fiscalYearRangeLabelBn(monthNum)}")
-                                            },
-                                            label = { Text(monthName, fontSize = 10.5.sp) },
-                                            colors = appFilterChipColors(),
-                                            border = appFilterChipBorder(selected),
-                                            modifier = Modifier.testTag("settings_fiscal_month_$monthNum")
-                                        )
-                                    }
-                                }
+                                CompactOptionDropdown(
+                                    label = "অর্থবছরের শুরু মাস",
+                                    valueText = "${RETURN_MONTH_NAMES_BN[(fiscalStartMonth - 1).coerceIn(0, 11)]} (${fiscalYearRangeLabelBn(fiscalStartMonth)})",
+                                    options = (1..12).toList(),
+                                    isSelected = { fiscalStartMonth == it },
+                                    optionLabel = { monthNum ->
+                                        "${RETURN_MONTH_NAMES_BN[monthNum - 1]} (${fiscalYearRangeLabelBn(monthNum)})"
+                                    },
+                                    onSelect = { monthNum ->
+                                        fiscalStartMonth = monthNum
+                                        MonthlyReturnLocalStore.saveFiscalYearStartMonth(ctx, monthNum)
+                                        onShowMessage("অর্থবছরের শুরু মাস: ${fiscalYearRangeLabelBn(monthNum)}")
+                                    },
+                                    testTag = "settings_fiscal_year_dropdown",
+                                    optionTestTag = { monthNum -> "settings_fiscal_month_$monthNum" }
+                                )
                             }
                         }
                     }

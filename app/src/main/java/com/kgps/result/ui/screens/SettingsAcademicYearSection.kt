@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.sp
 import com.kgps.result.AcademicYearEngine
 import com.kgps.result.MultiYearWorkspaceState
 import com.kgps.result.bn
+import com.kgps.result.ui.components.CompactOptionDropdown
 import com.kgps.result.ui.theme.AmberBg
 import com.kgps.result.ui.theme.AmberBorder
 import com.kgps.result.ui.theme.AmberNotice
@@ -183,29 +184,22 @@ fun SettingsAcademicYearCard(
                 color = SlateMuted
             )
 
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                availableYears.forEach { yr ->
-                    val selected = AcademicYearEngine.isSameYear(yr, viewedYear)
-                    val isCur = AcademicYearEngine.isSameYear(yr, activeYearLabel)
-                    FilterChip(
-                        selected = selected,
-                        onClick = { onSelectAcademicYear(yr) },
-                        label = {
-                            Text(
-                                text = if (isCur) "${bn(yr)} (চলমান)" else bn(yr),
-                                fontSize = 11.sp,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                            )
-                        },
-                        colors = appFilterChipColors(),
-                        border = appFilterChipBorder(selected),
-                        modifier = Modifier.testTag("settings_year_chip_${AcademicYearEngine.canonicalYearKey(yr)}")
-                    )
-                }
-            }
+            CompactOptionDropdown(
+                label = "দেখার শিক্ষাবর্ষ",
+                valueText = if (AcademicYearEngine.isSameYear(viewedYear, activeYearLabel)) {
+                    "${bn(viewedYear)} (চলমান)"
+                } else {
+                    bn(viewedYear)
+                },
+                options = availableYears,
+                isSelected = { AcademicYearEngine.isSameYear(it, viewedYear) },
+                optionLabel = { yr ->
+                    if (AcademicYearEngine.isSameYear(yr, activeYearLabel)) "${bn(yr)} (চলমান)" else bn(yr)
+                },
+                onSelect = onSelectAcademicYear,
+                testTag = "settings_year_dropdown",
+                optionTestTag = { yr -> "settings_year_chip_${AcademicYearEngine.canonicalYearKey(yr)}" }
+            )
 
             if (isViewingArchivedYear) {
                 Row(
@@ -331,21 +325,16 @@ fun SwitchActiveAcademicYearSetupDialog(
                     color = SlateText
                 )
                 if (otherExistingYears.isNotEmpty()) {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        otherExistingYears.forEach { yr ->
-                            val selected = AcademicYearEngine.isSameYear(targetYearInput, yr)
-                            FilterChip(
-                                selected = selected,
-                                onClick = { targetYearInput = yr },
-                                label = { Text(bn(yr), fontSize = 11.sp) },
-                                colors = appFilterChipColors(),
-                                border = appFilterChipBorder(selected)
-                            )
-                        }
-                    }
+                    CompactOptionDropdown(
+                        label = "আগে তৈরি শিক্ষাবর্ষ থেকে বেছে নিন",
+                        valueText = otherExistingYears.firstOrNull { AcademicYearEngine.isSameYear(targetYearInput, it) }
+                            ?.let { bn(it) } ?: "নিচে লিখুন বা তালিকা থেকে বেছে নিন",
+                        options = otherExistingYears,
+                        isSelected = { AcademicYearEngine.isSameYear(targetYearInput, it) },
+                        optionLabel = { bn(it) },
+                        onSelect = { targetYearInput = it },
+                        testTag = "settings_switch_existing_year_dropdown"
+                    )
                 }
                 ChromeTextField(
                     value = targetYearInput,

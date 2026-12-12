@@ -78,6 +78,7 @@ import com.kgps.result.ExamRoutineEntry
 import com.kgps.result.Settings
 import com.kgps.result.bn
 import com.kgps.result.classShortBn
+import com.kgps.result.ui.components.BiometricDeleteConfirmDialog
 import com.kgps.result.ui.theme.AmberBg
 import com.kgps.result.ui.theme.AmberBorder
 import com.kgps.result.ui.theme.AmberNotice
@@ -139,6 +140,7 @@ internal fun AdmitCardRoutineEditor(
     var showCreateBaseDialog by remember { mutableStateOf(false) }
     var renamingBase by remember { mutableStateOf<BaseRoutineTemplate?>(null) }
     var deletingBase by remember { mutableStateOf<BaseRoutineTemplate?>(null) }
+    var deletingDayIndex by remember { mutableIntStateOf(-1) }
     var showCopyDialog by remember { mutableStateOf(false) }
 
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -510,7 +512,7 @@ internal fun AdmitCardRoutineEditor(
                     onUpdateActiveRows(activeRows.mapIndexed { i, item -> if (i == idx) updated else item })
                 },
                 onDeleteDay = {
-                    onUpdateActiveRows(activeRows.filterIndexed { i, _ -> i != idx })
+                    deletingDayIndex = idx
                 }
             )
         }
@@ -665,37 +667,32 @@ internal fun AdmitCardRoutineEditor(
         )
     }
 
-    deletingBase?.let { base ->
-        AlertDialog(
-            onDismissRequest = { deletingBase = null },
-            title = { Text("বেস রুটিন মুছে ফেলবেন?", fontWeight = FontWeight.Bold, fontSize = 15.5.sp) },
-            text = {
-                Text(
-                    "“${base.name}” বেস রুটিনটি মুছে ফেলা হবে। নিশ্চিত কি?",
-                    fontSize = 13.sp,
-                    color = SlateText
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        onDeleteBaseRoutine(base.id)
-                        deletingBase = null
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = RoseDanger),
-                    modifier = Modifier.heightIn(min = 48.dp).testTag("confirm_delete_base_btn")
-                ) {
-                    Text("মুছে ফেলুন", color = Color.White)
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = { deletingBase = null },
-                    modifier = Modifier.heightIn(min = 48.dp)
-                ) {
-                    Text("বাতিল")
+    if (deletingDayIndex in activeRows.indices) {
+        val targetRow = activeRows[deletingDayIndex]
+        val dayLabel = targetRow.date.ifBlank { "দিন ${bn((deletingDayIndex + 1).toString())}" }
+        BiometricDeleteConfirmDialog(
+            title = "রুটিনের দিন মুছবেন?",
+            description = "$dayLabel এর পরীক্ষার রুটিন সারি ও বিষয়সমূহ মুছে ফেলা হবে।",
+            warningDescription = "রুটিনের দিনটি মুছে ফেলতে ডাবল ফিঙ্গারপ্রিন্ট যাচাই সম্পন্ন করুন।",
+            confirmButtonTestTag = "confirm_delete_routine_day_btn",
+            onDismiss = { deletingDayIndex = -1 },
+            onConfirmedDelete = {
+                val removeIdx = deletingDayIndex
+                if (removeIdx in activeRows.indices) {
+                    onUpdateActiveRows(activeRows.filterIndexed { i, _ -> i != removeIdx })
                 }
             }
+        )
+    }
+
+    deletingBase?.let { base ->
+        BiometricDeleteConfirmDialog(
+            title = "বেস রুটিন মুছে ফেলবেন?",
+            description = "“${base.name}” বেস রুটিনটি মুছে ফেলা হবে।",
+            warningDescription = "বেস রুটিনটি স্থায়ীভাবে মুছে ফেলতে ডাবল ফিঙ্গারপ্রিন্ট যাচাই সম্পন্ন করুন।",
+            confirmButtonTestTag = "confirm_delete_base_btn",
+            onDismiss = { deletingBase = null },
+            onConfirmedDelete = { onDeleteBaseRoutine(base.id) }
         )
     }
 }

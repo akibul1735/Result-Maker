@@ -3,7 +3,8 @@
 package com.kgps.result.ui.screens
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,15 +18,17 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalance
+import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.Assessment
 import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.EventBusy
 import androidx.compose.material.icons.rounded.FactCheck
 import androidx.compose.material.icons.rounded.Groups
@@ -39,6 +42,8 @@ import androidx.compose.material.icons.rounded.SupervisorAccount
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -52,6 +57,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -62,6 +68,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.PopupProperties
 import com.kgps.result.ResolvedMonthlyReturn
 import com.kgps.result.bn
 import com.kgps.result.fromBn
@@ -317,68 +324,105 @@ fun ReturnTextField(
     appendCommaOnSuggestion: Boolean = false
 ) {
     var focused by remember { mutableStateOf(false) }
+    var wasFocused by remember { mutableStateOf(false) }
+    var suggestionsExpanded by remember { mutableStateOf(false) }
     val cleanSuggestions = remember(suggestions) {
         suggestions.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
     }
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(3.dp)
-    ) {
+    Box(modifier = modifier.fillMaxWidth()) {
         Surface(
-            color = if (focused) MaterialTheme.colorScheme.surface else SlateBg.copy(alpha = 0.65f),
-            border = BorderStroke(if (focused) 1.3.dp else 1.dp, if (focused) TealPrimary else SlateOutline),
+            color = if (focused || suggestionsExpanded) MaterialTheme.colorScheme.surface else SlateBg.copy(alpha = 0.65f),
+            border = BorderStroke(
+                if (focused || suggestionsExpanded) 1.3.dp else 1.dp,
+                if (focused || suggestionsExpanded) TealPrimary else SlateOutline
+            ),
             shape = RoundedCornerShape(7.dp),
             modifier = Modifier
                 .fillMaxWidth()
                 .defaultMinSize(minHeight = if (singleLine) 40.dp else 62.dp)
         ) {
-            Column(
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                verticalArrangement = Arrangement.spacedBy(1.dp)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Text(
-                    text = label,
-                    fontSize = 9.5.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = if (focused) TealDark else SlateMuted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Box(modifier = Modifier.fillMaxWidth()) {
-                    if (value.isEmpty() && !placeholder.isNullOrBlank()) {
-                        Text(
-                            text = placeholder,
-                            fontSize = 12.sp,
-                            color = SlateMuted.copy(alpha = 0.6f),
-                            maxLines = if (singleLine) 1 else 2,
-                            overflow = TextOverflow.Ellipsis
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(1.dp)
+                ) {
+                    Text(
+                        text = label,
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = if (focused || suggestionsExpanded) TealDark else SlateMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        if (value.isEmpty() && !placeholder.isNullOrBlank()) {
+                            Text(
+                                text = placeholder,
+                                fontSize = 12.sp,
+                                color = SlateMuted.copy(alpha = 0.6f),
+                                maxLines = if (singleLine) 1 else 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        BasicTextField(
+                            value = value,
+                            onValueChange = { next ->
+                                suggestionsExpanded = false
+                                onValueChange(next)
+                            },
+                            singleLine = singleLine,
+                            keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+                            textStyle = TextStyle(
+                                fontSize = 12.5.sp,
+                                color = SlateText,
+                                fontWeight = FontWeight.Normal
+                            ),
+                            cursorBrush = SolidColor(TealPrimary),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .onFocusChanged { focusState ->
+                                    focused = focusState.isFocused
+                                    if (focusState.isFocused && !wasFocused && cleanSuggestions.isNotEmpty()) {
+                                        suggestionsExpanded = true
+                                    } else if (!focusState.isFocused) {
+                                        suggestionsExpanded = false
+                                    }
+                                    wasFocused = focusState.isFocused
+                                }
                         )
                     }
-                    BasicTextField(
-                        value = value,
-                        onValueChange = onValueChange,
-                        singleLine = singleLine,
-                        keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
-                        textStyle = TextStyle(
-                            fontSize = 12.5.sp,
-                            color = SlateText,
-                            fontWeight = FontWeight.Normal
-                        ),
-                        cursorBrush = SolidColor(TealPrimary),
+                }
+                if (cleanSuggestions.isNotEmpty()) {
+                    Box(
+                        contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .onFocusChanged { focused = it.isFocused }
-                    )
+                            .size(30.dp)
+                            .clickable { suggestionsExpanded = !suggestionsExpanded }
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.ArrowDropDown,
+                            contentDescription = "প্রস্তাবনা দেখুন",
+                            tint = if (suggestionsExpanded) TealPrimary else SlateMuted,
+                            modifier = Modifier
+                                .size(20.dp)
+                                .rotate(if (suggestionsExpanded) 180f else 0f)
+                        )
+                    }
                 }
             }
         }
         if (cleanSuggestions.isNotEmpty()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalAlignment = Alignment.CenterVertically
+            DropdownMenu(
+                expanded = suggestionsExpanded,
+                onDismissRequest = { suggestionsExpanded = false },
+                properties = PopupProperties(focusable = false),
+                modifier = Modifier.widthIn(min = 180.dp, max = 320.dp)
             ) {
                 cleanSuggestions.forEach { sug ->
                     val isSel = if (appendCommaOnSuggestion) {
@@ -386,32 +430,46 @@ fun ReturnTextField(
                     } else {
                         value.trim() == sug
                     }
-                    Surface(
+                    DropdownMenuItem(
+                        text = {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = sug.replace("\n", " · "),
+                                    fontSize = 12.5.sp,
+                                    fontWeight = if (isSel) FontWeight.Bold else FontWeight.Normal,
+                                    color = if (isSel) TealDark else SlateText,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (isSel) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Check,
+                                        contentDescription = "নির্বাচিত",
+                                        tint = TealPrimary,
+                                        modifier = Modifier
+                                            .padding(start = 8.dp)
+                                            .size(16.dp)
+                                    )
+                                }
+                            }
+                        },
                         onClick = {
                             if (appendCommaOnSuggestion) {
                                 onValueChange(mergeCommaSuggestion(value, sug))
                             } else {
                                 onValueChange(sug)
                             }
+                            if (!appendCommaOnSuggestion) {
+                                suggestionsExpanded = false
+                            }
                         },
-                        color = if (isSel) TealContainer else MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(
-                            width = 0.85.dp,
-                            color = if (isSel) TealPrimary else SlateOutline
-                        ),
-                        shape = RoundedCornerShape(999.dp),
-                        modifier = Modifier.defaultMinSize(minHeight = 26.dp)
-                    ) {
-                        Text(
-                            text = sug.replace("\n", " · "),
-                            fontSize = 9.5.sp,
-                            fontWeight = if (isSel) FontWeight.SemiBold else FontWeight.Normal,
-                            color = if (isSel) TealDark else SlateMuted,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                        )
-                    }
+                        modifier = Modifier.background(if (isSel) TealSoft.copy(alpha = 0.7f) else MaterialTheme.colorScheme.surface)
+                    )
                 }
             }
         }

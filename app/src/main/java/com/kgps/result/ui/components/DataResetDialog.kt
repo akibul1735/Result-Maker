@@ -86,6 +86,7 @@ import com.kgps.result.ui.theme.AmberBg
 import com.kgps.result.ui.theme.AmberBorder
 import com.kgps.result.ui.theme.AmberNotice
 import com.kgps.result.ui.theme.EmeraldGrade
+import com.kgps.result.ui.theme.EmeraldSoft
 import com.kgps.result.ui.theme.RoseBg
 import com.kgps.result.ui.theme.RoseDanger
 import com.kgps.result.ui.theme.SlateBg
@@ -136,6 +137,7 @@ fun DataResetDialog(
     var hasDeviceLockFallback by remember {
         mutableStateOf(BiometricResetAuthenticator.canUseDeviceCredentialFallback(ctx))
     }
+    var verifiedResetStepsCount by remember { mutableIntStateOf(0) }
     var authStatusMsg by remember { mutableStateOf<String?>(null) }
     var authStatusIsError by remember { mutableStateOf(false) }
     var fallbackTypedConfirm by remember { mutableStateOf("") }
@@ -787,10 +789,13 @@ fun DataResetDialog(
                                 }
                             }
 
-                            // Fingerprint / Biometric Permission & Verification Card
+                            // Double Fingerprint / Biometric Permission & Verification Card
                             Surface(
                                 color = SlateBg,
-                                border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.4f)),
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (verifiedResetStepsCount == 1) EmeraldGrade.copy(alpha = 0.55f) else TealPrimary.copy(alpha = 0.4f)
+                                ),
                                 shape = RoundedCornerShape(14.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
@@ -804,27 +809,27 @@ fun DataResetDialog(
                                     ) {
                                         Surface(
                                             shape = CircleShape,
-                                            color = TealContainer,
+                                            color = if (verifiedResetStepsCount == 1) EmeraldSoft else TealContainer,
                                             modifier = Modifier.size(40.dp)
                                         ) {
                                             Box(contentAlignment = Alignment.Center) {
                                                 Icon(
                                                     Icons.Rounded.Fingerprint,
-                                                    contentDescription = "ফিঙ্গারপ্রিন্ট সেন্সর",
-                                                    tint = TealDark,
+                                                    contentDescription = "ডাবল ফিঙ্গারপ্রিন্ট সেন্সর",
+                                                    tint = if (verifiedResetStepsCount == 1) EmeraldGrade else TealDark,
                                                     modifier = Modifier.size(24.dp)
                                                 )
                                             }
                                         }
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(
-                                                text = "ফিঙ্গারপ্রিন্ট সেন্সর অনুমতি ও যাচাই",
+                                                text = "ডাবল ফিঙ্গারপ্রিন্ট সেন্সর যাচাই",
                                                 fontWeight = FontWeight.Bold,
                                                 fontSize = 13.5.sp,
                                                 color = SlateText
                                             )
                                             Text(
-                                                text = "যেকোনো ডাটা রিসেটের আগে আপনার ফিঙ্গারপ্রিন্ট সেন্সর যাচাই করা বাধ্যতামূলক।",
+                                                text = "যেকোনো ডাটা রিসেটের আগে ২ বার ফিঙ্গারপ্রিন্ট সেন্সর যাচাই করা বাধ্যতামূলক।",
                                                 fontSize = 11.5.sp,
                                                 color = SlateMuted,
                                                 lineHeight = 16.sp
@@ -832,12 +837,94 @@ fun DataResetDialog(
                                         }
                                     }
 
-                                    Text(
-                                        text = BiometricResetAuthenticator.availabilityHintBn(biometricAvailability),
-                                        fontSize = 12.sp,
-                                        color = if (biometricAvailability == BiometricAvailability.READY) TealDark else AmberNotice,
-                                        lineHeight = 17.sp
-                                    )
+                                    // ২-ধাপ অগ্রগতি নির্দেশক
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        val step1Done = verifiedResetStepsCount >= 1
+                                        Surface(
+                                            color = if (step1Done) EmeraldSoft else MaterialTheme.colorScheme.surface,
+                                            border = BorderStroke(
+                                                1.dp,
+                                                if (step1Done) EmeraldGrade else TealPrimary.copy(alpha = 0.5f)
+                                            ),
+                                            shape = RoundedCornerShape(8.dp),
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = if (step1Done) Icons.Rounded.CheckCircle else Icons.Rounded.Fingerprint,
+                                                    contentDescription = null,
+                                                    tint = if (step1Done) EmeraldGrade else TealPrimary,
+                                                    modifier = Modifier.size(15.dp)
+                                                )
+                                                Text(
+                                                    text = if (step1Done) "১ম ধাপ সম্পন্ন" else "১ম ফিঙ্গারপ্রিন্ট",
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = if (step1Done) EmeraldGrade else TealDark
+                                                )
+                                            }
+                                        }
+                                        Surface(
+                                            color = if (step1Done) RoseBg else MaterialTheme.colorScheme.surface,
+                                            border = BorderStroke(
+                                                1.dp,
+                                                if (step1Done) RoseDanger.copy(alpha = 0.65f) else SlateOutline
+                                            ),
+                                            shape = RoundedCornerShape(8.dp),
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Fingerprint,
+                                                    contentDescription = null,
+                                                    tint = if (step1Done) RoseDanger else SlateMuted,
+                                                    modifier = Modifier.size(15.dp)
+                                                )
+                                                Text(
+                                                    text = "২য় ফিঙ্গারপ্রিন্ট",
+                                                    fontSize = 11.sp,
+                                                    fontWeight = if (step1Done) FontWeight.Bold else FontWeight.Medium,
+                                                    color = if (step1Done) RoseDanger else SlateMuted
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    if (verifiedResetStepsCount == 1) {
+                                        Surface(
+                                            color = EmeraldSoft,
+                                            border = BorderStroke(1.dp, EmeraldGrade.copy(alpha = 0.45f)),
+                                            shape = RoundedCornerShape(8.dp),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Text(
+                                                text = "১ম যাচাই সম্পন্ন হয়েছে — রিসেট চূড়ান্ত করতে এখন ২য় বার ফিঙ্গারপ্রিন্ট দিন।",
+                                                fontSize = 11.5.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = EmeraldGrade,
+                                                modifier = Modifier.padding(9.dp),
+                                                lineHeight = 15.sp
+                                            )
+                                        }
+                                    } else {
+                                        Text(
+                                            text = BiometricResetAuthenticator.availabilityHintBn(biometricAvailability),
+                                            fontSize = 12.sp,
+                                            color = if (biometricAvailability == BiometricAvailability.READY) TealDark else AmberNotice,
+                                            lineHeight = 17.sp
+                                        )
+                                    }
 
                                     authStatusMsg?.let { msg ->
                                         Surface(
@@ -860,24 +947,44 @@ fun DataResetDialog(
                                     }
 
                                     if (biometricAvailability == BiometricAvailability.READY) {
+                                        val stepTitle = if (verifiedResetStepsCount == 0) {
+                                            "১ম ফিঙ্গারপ্রিন্ট যাচাই (১/২)"
+                                        } else {
+                                            "২য় ফিঙ্গারপ্রিন্ট যাচাই (২/২)"
+                                        }
+                                        val btnLabel = if (verifiedResetStepsCount == 0) {
+                                            "১ম ফিঙ্গারপ্রিন্ট দিন (১/২)"
+                                        } else {
+                                            "২য় ফিঙ্গারপ্রিন্ট দিয়ে রিসেট করুন (২/২)"
+                                        }
                                         Button(
                                             onClick = {
                                                 authStatusMsg = null
                                                 BiometricResetAuthenticator.authenticateWithFingerprint(
                                                     context = ctx,
-                                                    titleBn = "ফিঙ্গারপ্রিন্ট সেন্সর যাচাই",
+                                                    titleBn = stepTitle,
                                                     subtitleBn = request.category.titleBn,
                                                     warningDescriptionBn = "সতর্কতা: ${impact.scopeSummaryBn} রিসেট করলে ${bn(impact.affectedStudentCount.toString())} জন শিক্ষার্থীর তথ্য পরিবর্তিত/মুছে যাবে। চালিয়ে যেতে ফিঙ্গারপ্রিন্ট দিন।",
                                                     useDeviceCredentialFallback = false
                                                 ) { res ->
                                                     when (res) {
                                                         BiometricVerificationResult.Verified -> {
-                                                            onConfirmReset(request)
-                                                            onDismiss()
+                                                            if (verifiedResetStepsCount == 0) {
+                                                                verifiedResetStepsCount = 1
+                                                                authStatusMsg = null
+                                                                authStatusIsError = false
+                                                            } else {
+                                                                onConfirmReset(request)
+                                                                onDismiss()
+                                                            }
                                                         }
                                                         BiometricVerificationResult.Cancelled -> {
                                                             authStatusIsError = false
-                                                            authStatusMsg = "ফিঙ্গারপ্রিন্ট যাচাই বাতিল করা হয়েছে। কোনো ডাটা রিসেট হয়নি।"
+                                                            authStatusMsg = if (verifiedResetStepsCount == 1) {
+                                                                "২য় ফিঙ্গারপ্রিন্ট বাতিল করা হয়েছে। কোনো ডাটা রিসেট হয়নি।"
+                                                            } else {
+                                                                "ফিঙ্গারপ্রিন্ট যাচাই বাতিল করা হয়েছে। কোনো ডাটা রিসেট হয়নি।"
+                                                            }
                                                         }
                                                         is BiometricVerificationResult.FailedAttempt -> {
                                                             authStatusIsError = true
@@ -895,7 +1002,9 @@ fun DataResetDialog(
                                                     }
                                                 }
                                             },
-                                            colors = ButtonDefaults.buttonColors(containerColor = RoseDanger),
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = if (verifiedResetStepsCount == 1) RoseDanger else TealPrimary
+                                            ),
                                             shape = RoundedCornerShape(10.dp),
                                             modifier = Modifier
                                                 .fillMaxWidth()
@@ -909,7 +1018,7 @@ fun DataResetDialog(
                                             )
                                             Spacer(Modifier.size(8.dp))
                                             Text(
-                                                "ফিঙ্গারপ্রিন্ট যাচাই করে রিসেট করুন",
+                                                btnLabel,
                                                 fontWeight = FontWeight.Bold,
                                                 fontSize = 13.sp
                                             )
@@ -941,20 +1050,36 @@ fun DataResetDialog(
                                         }
 
                                         if (hasDeviceLockFallback) {
+                                            val lockTitle = if (verifiedResetStepsCount == 0) {
+                                                "১ম ডিভাইস নিরাপত্তা যাচাই (১/২)"
+                                            } else {
+                                                "২য় ডিভাইস নিরাপত্তা যাচাই (২/২)"
+                                            }
+                                            val lockBtnLabel = if (verifiedResetStepsCount == 0) {
+                                                "১ম নিরাপত্তা যাচাই দিন (১/২)"
+                                            } else {
+                                                "২য় যাচাই দিয়ে রিসেট করুন (২/২)"
+                                            }
                                             Button(
                                                 onClick = {
                                                     authStatusMsg = null
                                                     BiometricResetAuthenticator.authenticateWithFingerprint(
                                                         context = ctx,
-                                                        titleBn = "ডিভাইস নিরাপত্তা যাচাই",
+                                                        titleBn = lockTitle,
                                                         subtitleBn = request.category.titleBn,
                                                         warningDescriptionBn = "সতর্কতা: ${impact.scopeSummaryBn} রিসেট নিশ্চিত করতে ডিভাইস PIN/Pattern/Password দিন।",
                                                         useDeviceCredentialFallback = true
                                                     ) { res ->
                                                         when (res) {
                                                             BiometricVerificationResult.Verified -> {
-                                                                onConfirmReset(request)
-                                                                onDismiss()
+                                                                if (verifiedResetStepsCount == 0) {
+                                                                    verifiedResetStepsCount = 1
+                                                                    authStatusMsg = null
+                                                                    authStatusIsError = false
+                                                                } else {
+                                                                    onConfirmReset(request)
+                                                                    onDismiss()
+                                                                }
                                                             }
                                                             BiometricVerificationResult.Cancelled -> {
                                                                 authStatusIsError = false
@@ -975,7 +1100,9 @@ fun DataResetDialog(
                                                         }
                                                     }
                                                 },
-                                                colors = ButtonDefaults.buttonColors(containerColor = RoseDanger),
+                                                colors = ButtonDefaults.buttonColors(
+                                                    containerColor = if (verifiedResetStepsCount == 1) RoseDanger else TealPrimary
+                                                ),
                                                 shape = RoundedCornerShape(10.dp),
                                                 modifier = Modifier
                                                     .fillMaxWidth()
@@ -984,10 +1111,10 @@ fun DataResetDialog(
                                             ) {
                                                 Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(18.dp))
                                                 Spacer(Modifier.size(8.dp))
-                                                Text("ডিভাইস লক দিয়ে যাচাই ও রিসেট করুন", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                                Text(lockBtnLabel, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                                             }
                                         } else {
-                                            // No fingerprint AND no device lock screen configured (e.g. clean test device)
+                                            // No fingerprint AND no device lock screen configured
                                             Surface(
                                                 color = AmberBg,
                                                 border = BorderStroke(1.dp, AmberBorder),
@@ -1009,43 +1136,70 @@ fun DataResetDialog(
                                                             modifier = Modifier.size(16.dp)
                                                         )
                                                         Text(
-                                                            text = "জরুরি নিরাপত্তা কোড যাচাই",
+                                                            text = if (verifiedResetStepsCount == 0) {
+                                                                "জরুরি ২-ধাপ নিরাপত্তা যাচাই (১/২)"
+                                                            } else {
+                                                                "জরুরি ২-ধাপ চূড়ান্ত নিশ্চিতকরণ (২/২)"
+                                                            },
                                                             fontWeight = FontWeight.Bold,
                                                             fontSize = 12.sp,
                                                             color = AmberNotice
                                                         )
                                                     }
-                                                    Text(
-                                                        text = "এই ডিভাইসে ফিঙ্গারপ্রিন্ট বা স্ক্রিন-লক সেট করা না থাকায় নিচের ঘরে ইংরেজিতে RESET লিখে নিশ্চিত করুন:",
-                                                        fontSize = 11.5.sp,
-                                                        color = SlateText,
-                                                        lineHeight = 16.sp
-                                                    )
-                                                    OutlinedTextField(
-                                                        value = fallbackTypedConfirm,
-                                                        onValueChange = { fallbackTypedConfirm = it.trim().uppercase() },
-                                                        label = { Text("RESET লিখুন") },
-                                                        singleLine = true,
-                                                        modifier = Modifier
-                                                            .fillMaxWidth()
-                                                            .testTag("data_reset_type_confirm_input")
-                                                    )
-                                                    Button(
-                                                        onClick = {
-                                                            onConfirmReset(request)
-                                                            onDismiss()
-                                                        },
-                                                        enabled = fallbackTypedConfirm == "RESET",
-                                                        colors = ButtonDefaults.buttonColors(containerColor = RoseDanger),
-                                                        shape = RoundedCornerShape(10.dp),
-                                                        modifier = Modifier
-                                                            .fillMaxWidth()
-                                                            .heightIn(min = 48.dp)
-                                                            .testTag("data_reset_fallback_confirm_btn")
-                                                    ) {
-                                                        Icon(Icons.Rounded.DeleteForever, contentDescription = null, modifier = Modifier.size(18.dp))
-                                                        Spacer(Modifier.size(6.dp))
-                                                        Text("নিশ্চিত করে রিসেট করুন", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                                    if (verifiedResetStepsCount == 0) {
+                                                        Text(
+                                                            text = "এই ডিভাইসে ফিঙ্গারপ্রিন্ট বা স্ক্রিন-লক না থাকায় প্রথমে নিচের ঘরে ইংরেজিতে RESET লিখুন:",
+                                                            fontSize = 11.5.sp,
+                                                            color = SlateText,
+                                                            lineHeight = 16.sp
+                                                        )
+                                                        OutlinedTextField(
+                                                            value = fallbackTypedConfirm,
+                                                            onValueChange = { fallbackTypedConfirm = it.trim().uppercase() },
+                                                            label = { Text("RESET লিখুন") },
+                                                            singleLine = true,
+                                                            modifier = Modifier
+                                                                .fillMaxWidth()
+                                                                .testTag("data_reset_type_confirm_input")
+                                                        )
+                                                        Button(
+                                                            onClick = { verifiedResetStepsCount = 1 },
+                                                            enabled = fallbackTypedConfirm == "RESET",
+                                                            colors = ButtonDefaults.buttonColors(containerColor = TealPrimary),
+                                                            shape = RoundedCornerShape(10.dp),
+                                                            modifier = Modifier
+                                                                .fillMaxWidth()
+                                                                .heightIn(min = 48.dp)
+                                                                .testTag("data_reset_fallback_step1_btn")
+                                                        ) {
+                                                            Icon(Icons.Rounded.Fingerprint, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                            Spacer(Modifier.size(6.dp))
+                                                            Text("১ম ধাপ নিশ্চিত করুন (১/২)", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                                        }
+                                                    } else {
+                                                        Text(
+                                                            text = "১ম ধাপ সম্পন্ন হয়েছে। রিসেট সম্পূর্ণ করতে চূড়ান্ত বাটনে চাপ দিন:",
+                                                            fontSize = 11.5.sp,
+                                                            color = RoseDanger,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            lineHeight = 16.sp
+                                                        )
+                                                        Button(
+                                                            onClick = {
+                                                                onConfirmReset(request)
+                                                                onDismiss()
+                                                            },
+                                                            colors = ButtonDefaults.buttonColors(containerColor = RoseDanger),
+                                                            shape = RoundedCornerShape(10.dp),
+                                                            modifier = Modifier
+                                                                .fillMaxWidth()
+                                                                .heightIn(min = 48.dp)
+                                                                .testTag("data_reset_fallback_confirm_btn")
+                                                        ) {
+                                                            Icon(Icons.Rounded.DeleteForever, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                            Spacer(Modifier.size(6.dp))
+                                                            Text("২য় ধাপে নিশ্চিত করে রিসেট করুন (২/২)", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                                        }
                                                     }
                                                 }
                                             }
@@ -1071,6 +1225,7 @@ fun DataResetDialog(
                         OutlinedButton(
                             onClick = {
                                 authStatusMsg = null
+                                verifiedResetStepsCount = 0
                                 currentStep = when (currentStep) {
                                     3 -> if (request.category == DataResetCategory.ALL_STUDENTS ||
                                         request.category == DataResetCategory.SAMPLE_DATA
@@ -1107,6 +1262,7 @@ fun DataResetDialog(
                         Button(
                             onClick = {
                                 authStatusMsg = null
+                                verifiedResetStepsCount = 0
                                 fallbackTypedConfirm = ""
                                 currentStep = when (currentStep) {
                                     1 -> if (request.category == DataResetCategory.ALL_STUDENTS ||

@@ -68,6 +68,8 @@ import com.kgps.result.bn
 import com.kgps.result.daysInGregorianMonth
 import com.kgps.result.fromBn
 import com.kgps.result.pad2Bn
+import com.kgps.result.ui.components.BiometricDeleteConfirmDialog
+import com.kgps.result.ui.components.CompactOptionDropdown
 import com.kgps.result.returnIsoDateKey
 import com.kgps.result.returnMonthNameBn
 import com.kgps.result.ui.theme.AmberBg
@@ -171,22 +173,14 @@ fun ThisMonthGroupEditor(
                     label = "বিদ্যালয় নং",
                     value = m.schoolNumber,
                     onValueChange = { onUpdateReport(r.copy(meta = m.copy(schoolNumber = it))) },
-                    modifier = Modifier.weight(1f),
-                    suggestions = mergeMinSuggestions(
-                        listOf(m.schoolNumber),
-                        listOf("৩৮", "০১", "০৫", "১০")
-                    )
+                    modifier = Modifier.weight(1f)
                 )
                 ReturnTextField(
                     label = "উপজেলা থেকে দূরত্ব",
                     value = m.distanceFromUpazila,
                     placeholder = "যেমন: ০৩ কি. মি.",
                     onValueChange = { onUpdateReport(r.copy(meta = m.copy(distanceFromUpazila = it))) },
-                    modifier = Modifier.weight(1.3f),
-                    suggestions = mergeMinSuggestions(
-                        listOf(m.distanceFromUpazila),
-                        listOf("০৩ কি. মি.", "০২ কি. মি.", "০৫ কি. মি.", "১০ কি. মি.")
-                    )
+                    modifier = Modifier.weight(1.3f)
                 )
             }
         }
@@ -547,11 +541,7 @@ fun TeacherAttendance11To10GroupEditor(
                     label = "কলাম কোড",
                     value = m.scheduleCode,
                     onValueChange = { onUpdateReport(r.copy(meta = m.copy(scheduleCode = it))) },
-                    modifier = Modifier.weight(0.8f),
-                    suggestions = mergeMinSuggestions(
-                        listOf(m.scheduleCode),
-                        listOf("০২", "০১", "০৩")
-                    )
+                    modifier = Modifier.weight(0.8f)
                 )
                 ReturnTextField(
                     label = "ডিফল্ট আগমন",
@@ -721,15 +711,15 @@ fun TeacherAttendance11To10GroupEditor(
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        AttendanceDayStatus.entries.forEach { st ->
-                            FilterChip(
-                                selected = statusDraft == st,
-                                onClick = { statusDraft = st },
-                                label = { Text(st.labelBn, fontSize = 11.sp) }
-                            )
-                        }
-                    }
+                    CompactOptionDropdown(
+                        label = "উপস্থিতির ধরন",
+                        valueText = statusDraft.labelBn,
+                        options = AttendanceDayStatus.entries,
+                        isSelected = { statusDraft == it },
+                        optionLabel = { it.labelBn },
+                        onSelect = { statusDraft = it },
+                        testTag = "attendance_status_dropdown"
+                    )
                     if (statusDraft == AttendanceDayStatus.PRESENT) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             ReturnTextField(
@@ -816,6 +806,7 @@ fun TeachersInfoGroupEditor(
     val r = resolved.report
     val m = r.meta
     var editingTeacher by remember { mutableStateOf<MonthlyReturnTeacher?>(null) }
+    var pendingDeleteTeacher by remember { mutableStateOf<MonthlyReturnTeacher?>(null) }
 
     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
         ReturnSectionCard(
@@ -933,7 +924,7 @@ fun TeachersInfoGroupEditor(
                                         modifier = Modifier.size(36.dp)
                                     ) { Icon(Icons.Rounded.Edit, "সম্পাদনা", tint = TealPrimary, modifier = Modifier.size(17.dp)) }
                                     IconButton(
-                                        onClick = { onUpdateReport(r.copy(teachers = r.teachers.filterNot { it.id == t.id })) },
+                                        onClick = { pendingDeleteTeacher = t },
                                         modifier = Modifier.size(36.dp)
                                     ) { Icon(Icons.Rounded.DeleteOutline, "মুছুন", tint = RoseDanger, modifier = Modifier.size(17.dp)) }
                                 }
@@ -943,6 +934,20 @@ fun TeachersInfoGroupEditor(
                 }
             }
         }
+    }
+
+    pendingDeleteTeacher?.let { delTeacher ->
+        val teacherLabel = delTeacher.splitLinesNameAndMobile().first.ifBlank { "শিক্ষক" }
+        BiometricDeleteConfirmDialog(
+            title = "শিক্ষকের তথ্য মুছবেন?",
+            description = "“$teacherLabel” এর মাসিক রিটার্নের তথ্য, বেতন ও ছুটির হিসাব তালিকা থেকে মুছে ফেলা হবে।",
+            warningDescription = "শিক্ষক “$teacherLabel” এর তথ্য স্থায়ীভাবে মুছে ফেলতে ডাবল ফিঙ্গারপ্রিন্ট যাচাই সম্পন্ন করুন।",
+            confirmButtonTestTag = "monthly_return_confirm_delete_teacher_btn",
+            onDismiss = { pendingDeleteTeacher = null },
+            onConfirmedDelete = {
+                onUpdateReport(r.copy(teachers = r.teachers.filterNot { it.id == delTeacher.id }))
+            }
+        )
     }
 
     val draft = editingTeacher
@@ -970,72 +975,8 @@ fun TeachersInfoGroupEditor(
                         mod
                     }
                 ) {
-                    val reusableTeacherNames = remember(r.teachers) {
-                        mergeMinSuggestions(
-                            r.teachers.map { it.nameAndMobile },
-                            listOf(
-                                "শাহনাজ পারভীন\n০১৭১৮২৯০৮৭৮",
-                                "রাশিদা খানম\n০১৬২২৯৫০১০০",
-                                "সহকারী শিক্ষক\n০১৭"
-                            )
-                        )
-                    }
-                    val reusableDesignations = remember(r.teachers, desig) {
-                        mergeMinSuggestions(
-                            listOf(desig) + r.teachers.map { it.designation },
-                            listOf("প্র. শি.", "সহ. শি.", "চ. দা. প্র. শি.")
-                        )
-                    }
-                    val reusableBanks = remember(r.teachers, bank) {
-                        mergeMinSuggestions(
-                            listOf(bank) + r.teachers.map { it.bankAccount },
-                            listOf("৩৪০১৪৫৩২", "৩৪০৭৯৯৩৯", "২০৩০৫০১০০৭৬৭৬")
-                        )
-                    }
-                    val reusableQuals = remember(r.teachers, qual) {
-                        mergeMinSuggestions(
-                            listOf(qual) + r.teachers.map { it.qualificationAndTraining },
-                            listOf(
-                                "এম. এস. এস.,\nসি. ইন. এড.",
-                                "এম. এ.,\nসি. ইন. এড.",
-                                "বি. এ.,\nডি. পি. এড.",
-                                "এম. এস. সি.,\nডি. পি. এড.",
-                                "এম. বি. এ.",
-                                "বি. টি. পি. টি."
-                            )
-                        )
-                    }
-                    val reusableDobs = remember(r.teachers, dob) {
-                        mergeMinSuggestions(
-                            listOf(dob) + r.teachers.map { it.birthDate },
-                            listOf("২৫/০৭/১৯৮১", "১৫/০৫/১৯৮২", "২১/১০/১৯৯১")
-                        )
-                    }
-                    val reusableJoinDates = remember(r.teachers, firstJoin, govtJoin, schoolJoin, postJoin) {
-                        mergeMinSuggestions(
-                            listOf(firstJoin, govtJoin, schoolJoin, postJoin) +
-                                r.teachers.flatMap {
-                                    listOf(
-                                        it.firstJoiningDate,
-                                        it.govtJoiningDate,
-                                        it.currentSchoolJoiningDate,
-                                        it.currentPostJoiningDate
-                                    )
-                                },
-                            listOf("১৬/০১/২০০৫", "৩০/০৪/২০০৯", "২২/০১/২০২৩")
-                        )
-                    }
-                    val reusablePays = remember(r.teachers, pay) {
-                        mergeMinSuggestions(
-                            listOf(pay) + r.teachers.map { it.basicPay },
-                            listOf("২৪,৮৭০/-", "২১,৩৮০/-", "২০,৮১০/-", "১৭,৯৬০/-", "১২,৭৪০/-")
-                        )
-                    }
-                    val reusableTrainings = remember(r.teachers) {
-                        mergeMinSuggestions(
-                            emptyList(),
-                            listOf("ICT", "গণিত", "বাংলা", "বিজ্ঞান", "ইংরেজি", "বাওবি", "TMTE", "সংগীত")
-                        )
+                    val reusableTrainings = remember {
+                        listOf("ICT", "গণিত", "বাংলা", "বিজ্ঞান", "ইংরেজি", "বাওবি", "TMTE", "সংগীত")
                     }
 
                     androidx.compose.foundation.lazy.LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1045,32 +986,23 @@ fun TeachersInfoGroupEditor(
                                 value = nameMob,
                                 onValueChange = { nameMob = it },
                                 singleLine = false,
-                                placeholder = "শাহনাজ পারভীন\n০১৭১৮২৯০৮৭৮",
-                                suggestions = reusableTeacherNames
-                            )
-                        }
-                        item {
-                            ReturnQuickChipSelector(
-                                label = "পদবী",
-                                value = desig,
-                                options = listOf("প্র. শি.", "সহ. শি.", "চ. দা. প্র. শি."),
-                                onSelect = { desig = it }
+                                placeholder = "শাহনাজ পারভীন\n০১৭১৮২৯০৮৭৮"
                             )
                         }
                         item {
                             ReturnTextField(
-                                label = "পদবী (কাস্টম)",
+                                label = "পদবী",
                                 value = desig,
                                 onValueChange = { desig = it },
-                                suggestions = reusableDesignations
+                                placeholder = "প্র. শি. / সহ. শি.",
+                                suggestions = listOf("প্র. শি.", "সহ. শি.", "চ. দা. প্র. শি.")
                             )
                         }
                         item {
                             ReturnTextField(
                                 label = "ব্যাংক হিসাব নম্বর",
                                 value = bank,
-                                onValueChange = { bank = it },
-                                suggestions = reusableBanks
+                                onValueChange = { bank = it }
                             )
                         }
                         item {
@@ -1078,8 +1010,7 @@ fun TeachersInfoGroupEditor(
                                 label = "সর্বোচ্চ শিক্ষাগত যোগ্যতা ও প্রশিক্ষণ",
                                 value = qual,
                                 onValueChange = { qual = it },
-                                singleLine = false,
-                                suggestions = reusableQuals
+                                singleLine = false
                             )
                         }
                         item {
@@ -1087,8 +1018,7 @@ fun TeachersInfoGroupEditor(
                                 label = "জন্মতারিখ",
                                 value = dob,
                                 onValueChange = { dob = it },
-                                placeholder = "২৫/০৭/১৯৮১",
-                                suggestions = reusableDobs
+                                placeholder = "২৫/০৭/১৯৮১"
                             )
                         }
                         item { ReturnIntField("পূর্বের নৈমিত্তিক ছুটির জের (যদি পূর্বের মাস না থাকে)", priorCl, { priorCl = it }, allowEmptyZero = false) }
@@ -1096,32 +1026,28 @@ fun TeachersInfoGroupEditor(
                             ReturnTextField(
                                 label = "চাকুরীতে প্রথম যোগদান",
                                 value = firstJoin,
-                                onValueChange = { firstJoin = it },
-                                suggestions = reusableJoinDates
+                                onValueChange = { firstJoin = it }
                             )
                         }
                         item {
                             ReturnTextField(
                                 label = "সরকারী চাকুরীতে প্রথম যোগদান",
                                 value = govtJoin,
-                                onValueChange = { govtJoin = it },
-                                suggestions = reusableJoinDates
+                                onValueChange = { govtJoin = it }
                             )
                         }
                         item {
                             ReturnTextField(
                                 label = "এ বিদ্যালয়ে যোগদান",
                                 value = schoolJoin,
-                                onValueChange = { schoolJoin = it },
-                                suggestions = reusableJoinDates
+                                onValueChange = { schoolJoin = it }
                             )
                         }
                         item {
                             ReturnTextField(
                                 label = "বর্তমান পদে যোগদান",
                                 value = postJoin,
-                                onValueChange = { postJoin = it },
-                                suggestions = reusableJoinDates
+                                onValueChange = { postJoin = it }
                             )
                         }
                         item {
@@ -1129,8 +1055,7 @@ fun TeachersInfoGroupEditor(
                                 label = "মূল বেতন",
                                 value = pay,
                                 onValueChange = { pay = it },
-                                placeholder = "২৪,৮৭০/-",
-                                suggestions = reusablePays
+                                placeholder = "২৪,৮৭০/-"
                             )
                         }
                         item {

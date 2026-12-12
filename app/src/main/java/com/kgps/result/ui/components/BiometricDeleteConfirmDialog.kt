@@ -15,6 +15,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.Lock
@@ -24,6 +25,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -32,11 +34,13 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -51,10 +55,13 @@ import com.kgps.result.security.BiometricVerificationResult
 import com.kgps.result.ui.theme.AmberBg
 import com.kgps.result.ui.theme.AmberBorder
 import com.kgps.result.ui.theme.AmberNotice
+import com.kgps.result.ui.theme.EmeraldGrade
+import com.kgps.result.ui.theme.EmeraldSoft
 import com.kgps.result.ui.theme.RoseBg
 import com.kgps.result.ui.theme.RoseDanger
 import com.kgps.result.ui.theme.SlateBg
 import com.kgps.result.ui.theme.SlateMuted
+import com.kgps.result.ui.theme.SlateOutline
 import com.kgps.result.ui.theme.SlateText
 import com.kgps.result.ui.theme.TealContainer
 import com.kgps.result.ui.theme.TealDark
@@ -65,7 +72,7 @@ fun BiometricDeleteConfirmDialog(
     title: String,
     description: String,
     warningDescription: String = description,
-    confirmActionLabel: String = "ফিঙ্গারপ্রিন্ট দিয়ে মুছুন",
+    confirmActionLabel: String = "ডাবল ফিঙ্গারপ্রিন্ট দিয়ে মুছুন",
     confirmButtonTestTag: String = "biometric_confirm_delete_btn",
     onDismiss: () -> Unit,
     onConfirmedDelete: () -> Unit
@@ -79,6 +86,8 @@ fun BiometricDeleteConfirmDialog(
     var hasDeviceLockFallback by remember {
         mutableStateOf(BiometricResetAuthenticator.canUseDeviceCredentialFallback(ctx))
     }
+    // ডাবল ফিঙ্গারপ্রিন্ট যাচাইয়ের ধাপ: ০ = ১ম ধাপ বাকি, ১ = ১ম ধাপ সম্পন্ন (২য় ধাপ বাকি)
+    var verifiedStepsCount by remember { mutableIntStateOf(0) }
     var authStatusMsg by remember { mutableStateOf<String?>(null) }
     var authStatusIsError by remember { mutableStateOf(false) }
     var fallbackTypedConfirm by remember { mutableStateOf("") }
@@ -99,14 +108,14 @@ fun BiometricDeleteConfirmDialog(
         icon = {
             Surface(
                 shape = CircleShape,
-                color = RoseBg,
+                color = if (verifiedStepsCount == 1) EmeraldSoft else RoseBg,
                 modifier = Modifier.size(48.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = Icons.Rounded.Fingerprint,
-                        contentDescription = "ফিঙ্গারপ্রিন্ট অনুমতি",
-                        tint = RoseDanger,
+                        contentDescription = "ডাবল ফিঙ্গারপ্রিন্ট অনুমতি",
+                        tint = if (verifiedStepsCount == 1) EmeraldGrade else RoseDanger,
                         modifier = Modifier.size(28.dp)
                     )
                 }
@@ -136,7 +145,10 @@ fun BiometricDeleteConfirmDialog(
 
                 Surface(
                     color = SlateBg,
-                    border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.35f)),
+                    border = BorderStroke(
+                        1.dp,
+                        if (verifiedStepsCount == 1) EmeraldGrade.copy(alpha = 0.55f) else TealPrimary.copy(alpha = 0.35f)
+                    ),
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -164,25 +176,108 @@ fun BiometricDeleteConfirmDialog(
                             }
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "ফিঙ্গারপ্রিন্ট এক্সেস ও অনুমতি",
+                                    text = "ডাবল ফিঙ্গারপ্রিন্ট নিরাপত্তা যাচাই",
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 12.5.sp,
                                     color = SlateText
                                 )
                                 Text(
-                                    text = "যেকোনো তথ্য মুছে ফেলার আগে ফিঙ্গারপ্রিন্ট যাচাই প্রয়োজন।",
+                                    text = "যেকোনো তথ্য বা প্রোফাইল মুছে ফেলার আগে ২ বার ফিঙ্গারপ্রিন্ট যাচাই বাধ্যতামূলক।",
                                     fontSize = 11.sp,
-                                    color = SlateMuted
+                                    color = SlateMuted,
+                                    lineHeight = 14.5.sp
                                 )
                             }
                         }
 
-                        Text(
-                            text = BiometricResetAuthenticator.deleteAvailabilityHintBn(biometricAvailability),
-                            fontSize = 11.5.sp,
-                            color = if (biometricAvailability == BiometricAvailability.READY) TealDark else AmberNotice,
-                            lineHeight = 16.sp
-                        )
+                        // ২-ধাপ অগ্রগতি নির্দেশক
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            val step1Done = verifiedStepsCount >= 1
+                            Surface(
+                                color = if (step1Done) EmeraldSoft else MaterialTheme.colorScheme.surface,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (step1Done) EmeraldGrade else TealPrimary.copy(alpha = 0.5f)
+                                ),
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = if (step1Done) Icons.Rounded.CheckCircle else Icons.Rounded.Fingerprint,
+                                        contentDescription = null,
+                                        tint = if (step1Done) EmeraldGrade else TealPrimary,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Text(
+                                        text = if (step1Done) "১ম ধাপ সম্পন্ন" else "১ম ফিঙ্গারপ্রিন্ট",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (step1Done) EmeraldGrade else TealDark
+                                    )
+                                }
+                            }
+                            Surface(
+                                color = if (step1Done) RoseBg else MaterialTheme.colorScheme.surface,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (step1Done) RoseDanger.copy(alpha = 0.65f) else SlateOutline
+                                ),
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Fingerprint,
+                                        contentDescription = null,
+                                        tint = if (step1Done) RoseDanger else SlateMuted,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Text(
+                                        text = "২য় ফিঙ্গারপ্রিন্ট",
+                                        fontSize = 11.sp,
+                                        fontWeight = if (step1Done) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (step1Done) RoseDanger else SlateMuted
+                                    )
+                                }
+                            }
+                        }
+
+                        if (verifiedStepsCount == 1) {
+                            Surface(
+                                color = EmeraldSoft,
+                                border = BorderStroke(1.dp, EmeraldGrade.copy(alpha = 0.45f)),
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = "১ম যাচাই সম্পন্ন হয়েছে — মুছে ফেলা নিশ্চিত করতে এখন ২য় বার ফিঙ্গারপ্রিন্ট দিন।",
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = EmeraldGrade,
+                                    modifier = Modifier.padding(9.dp),
+                                    lineHeight = 15.sp
+                                )
+                            }
+                        } else {
+                            Text(
+                                text = BiometricResetAuthenticator.deleteAvailabilityHintBn(biometricAvailability),
+                                fontSize = 11.5.sp,
+                                color = if (biometricAvailability == BiometricAvailability.READY) TealDark else AmberNotice,
+                                lineHeight = 16.sp
+                            )
+                        }
 
                         authStatusMsg?.let { msg ->
                             Surface(
@@ -205,24 +300,44 @@ fun BiometricDeleteConfirmDialog(
                         }
 
                         if (biometricAvailability == BiometricAvailability.READY) {
+                            val currentStepTitle = if (verifiedStepsCount == 0) {
+                                "১ম ফিঙ্গারপ্রিন্ট যাচাই (১/২)"
+                            } else {
+                                "২য় ফিঙ্গারপ্রিন্ট যাচাই (২/২)"
+                            }
+                            val btnText = if (verifiedStepsCount == 0) {
+                                "১ম ফিঙ্গারপ্রিন্ট দিন (১/২)"
+                            } else {
+                                "২য় ফিঙ্গারপ্রিন্ট দিয়ে মুছুন (২/২)"
+                            }
                             Button(
                                 onClick = {
                                     authStatusMsg = null
                                     BiometricResetAuthenticator.authenticateWithFingerprint(
                                         context = ctx,
-                                        titleBn = "ফিঙ্গারপ্রিন্ট অনুমতি প্রয়োজন",
+                                        titleBn = currentStepTitle,
                                         subtitleBn = title,
                                         warningDescriptionBn = warningDescription,
                                         useDeviceCredentialFallback = false
                                     ) { res ->
                                         when (res) {
                                             BiometricVerificationResult.Verified -> {
-                                                onConfirmedDelete()
-                                                onDismiss()
+                                                if (verifiedStepsCount == 0) {
+                                                    verifiedStepsCount = 1
+                                                    authStatusMsg = null
+                                                    authStatusIsError = false
+                                                } else {
+                                                    onConfirmedDelete()
+                                                    onDismiss()
+                                                }
                                             }
                                             BiometricVerificationResult.Cancelled -> {
                                                 authStatusIsError = false
-                                                authStatusMsg = "ফিঙ্গারপ্রিন্ট অনুমতি বাতিল করা হয়েছে। কোনো তথ্য মুছে ফেলা হয়নি।"
+                                                authStatusMsg = if (verifiedStepsCount == 1) {
+                                                    "২য় ফিঙ্গারপ্রিন্ট বাতিল করা হয়েছে। কোনো তথ্য মুছে ফেলা হয়নি।"
+                                                } else {
+                                                    "ফিঙ্গারপ্রিন্ট অনুমতি বাতিল করা হয়েছে। কোনো তথ্য মুছে ফেলা হয়নি।"
+                                                }
                                             }
                                             is BiometricVerificationResult.FailedAttempt -> {
                                                 authStatusIsError = true
@@ -240,7 +355,9 @@ fun BiometricDeleteConfirmDialog(
                                         }
                                     }
                                 },
-                                colors = ButtonDefaults.buttonColors(containerColor = RoseDanger),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = if (verifiedStepsCount == 1) RoseDanger else TealPrimary
+                                ),
                                 shape = RoundedCornerShape(10.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -250,13 +367,15 @@ fun BiometricDeleteConfirmDialog(
                                 Icon(
                                     imageVector = Icons.Rounded.Fingerprint,
                                     contentDescription = null,
+                                    tint = Color.White,
                                     modifier = Modifier.size(19.dp)
                                 )
                                 Spacer(Modifier.size(7.dp))
                                 Text(
-                                    text = confirmActionLabel,
+                                    text = btnText,
                                     fontWeight = FontWeight.Bold,
-                                    fontSize = 12.5.sp
+                                    fontSize = 12.5.sp,
+                                    color = Color.White
                                 )
                             }
                         } else {
@@ -281,20 +400,36 @@ fun BiometricDeleteConfirmDialog(
                             }
 
                             if (hasDeviceLockFallback) {
+                                val currentStepTitle = if (verifiedStepsCount == 0) {
+                                    "১ম নিরাপত্তা যাচাই (১/২)"
+                                } else {
+                                    "২য় নিরাপত্তা যাচাই (২/২)"
+                                }
+                                val btnText = if (verifiedStepsCount == 0) {
+                                    "১ম ডিভাইস লক যাচাই (১/২)"
+                                } else {
+                                    "২য় যাচাই দিয়ে মুছুন (২/২)"
+                                }
                                 Button(
                                     onClick = {
                                         authStatusMsg = null
                                         BiometricResetAuthenticator.authenticateWithFingerprint(
                                             context = ctx,
-                                            titleBn = "নিরাপত্তা অনুমতি প্রয়োজন",
+                                            titleBn = currentStepTitle,
                                             subtitleBn = title,
                                             warningDescriptionBn = warningDescription,
                                             useDeviceCredentialFallback = true
                                         ) { res ->
                                             when (res) {
                                                 BiometricVerificationResult.Verified -> {
-                                                    onConfirmedDelete()
-                                                    onDismiss()
+                                                    if (verifiedStepsCount == 0) {
+                                                        verifiedStepsCount = 1
+                                                        authStatusMsg = null
+                                                        authStatusIsError = false
+                                                    } else {
+                                                        onConfirmedDelete()
+                                                        onDismiss()
+                                                    }
                                                 }
                                                 BiometricVerificationResult.Cancelled -> {
                                                     authStatusIsError = false
@@ -315,7 +450,9 @@ fun BiometricDeleteConfirmDialog(
                                             }
                                         }
                                     },
-                                    colors = ButtonDefaults.buttonColors(containerColor = RoseDanger),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = if (verifiedStepsCount == 1) RoseDanger else TealPrimary
+                                    ),
                                     shape = RoundedCornerShape(10.dp),
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -324,7 +461,7 @@ fun BiometricDeleteConfirmDialog(
                                 ) {
                                     Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(17.dp))
                                     Spacer(Modifier.size(7.dp))
-                                    Text("ডিভাইস লক দিয়ে মুছুন", fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                                    Text(btnText, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
                                 }
                             } else {
                                 Surface(
@@ -348,32 +485,48 @@ fun BiometricDeleteConfirmDialog(
                                                 modifier = Modifier.size(16.dp)
                                             )
                                             Text(
-                                                text = "বিকল্প নিরাপত্তা যাচাই",
+                                                text = if (verifiedStepsCount == 0) {
+                                                    "বিকল্প ২-ধাপ নিরাপত্তা যাচাই (১/২)"
+                                                } else {
+                                                    "চূড়ান্ত নিশ্চিতকরণ (২/২)"
+                                                },
                                                 fontWeight = FontWeight.Bold,
                                                 fontSize = 12.sp,
                                                 color = AmberNotice
                                             )
                                         }
                                         Text(
-                                            text = "ডিভাইসে ফিঙ্গারপ্রিন্ট বা স্ক্রিন-লক না থাকায় নিশ্চিত করতে ইংরেজিতে DELETE লিখুন:",
+                                            text = if (verifiedStepsCount == 0) {
+                                                "ডিভাইসে ফিঙ্গারপ্রিন্ট বা স্ক্রিন-লক না থাকায় ১ম ধাপে ইংরেজিতে DELETE লিখুন:"
+                                            } else {
+                                                "১ম ধাপ সম্পন্ন হয়েছে। স্থায়ীভাবে মুছে ফেলতে নিচের বোতামে ট্যাপ করুন।"
+                                            },
                                             fontSize = 11.5.sp,
                                             color = SlateText,
                                             lineHeight = 15.sp
                                         )
-                                        OutlinedTextField(
-                                            value = fallbackTypedConfirm,
-                                            onValueChange = { fallbackTypedConfirm = it.trim().uppercase() },
-                                            label = { Text("DELETE লিখুন") },
-                                            singleLine = true,
-                                            modifier = Modifier.fillMaxWidth()
-                                        )
+                                        if (verifiedStepsCount == 0) {
+                                            OutlinedTextField(
+                                                value = fallbackTypedConfirm,
+                                                onValueChange = { fallbackTypedConfirm = it.trim().uppercase() },
+                                                label = { Text("DELETE লিখুন") },
+                                                singleLine = true,
+                                                modifier = Modifier.fillMaxWidth()
+                                            )
+                                        }
                                         Button(
                                             onClick = {
-                                                onConfirmedDelete()
-                                                onDismiss()
+                                                if (verifiedStepsCount == 0) {
+                                                    verifiedStepsCount = 1
+                                                } else {
+                                                    onConfirmedDelete()
+                                                    onDismiss()
+                                                }
                                             },
-                                            enabled = fallbackTypedConfirm == "DELETE",
-                                            colors = ButtonDefaults.buttonColors(containerColor = RoseDanger),
+                                            enabled = verifiedStepsCount == 1 || fallbackTypedConfirm == "DELETE",
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = if (verifiedStepsCount == 1) RoseDanger else TealPrimary
+                                            ),
                                             shape = RoundedCornerShape(10.dp),
                                             modifier = Modifier
                                                 .fillMaxWidth()
@@ -382,7 +535,15 @@ fun BiometricDeleteConfirmDialog(
                                         ) {
                                             Icon(Icons.Rounded.DeleteForever, contentDescription = null, modifier = Modifier.size(18.dp))
                                             Spacer(Modifier.size(6.dp))
-                                            Text("নিশ্চিত করে মুছুন", fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                                            Text(
+                                                text = if (verifiedStepsCount == 0) {
+                                                    "১ম ধাপ নিশ্চিত করুন (১/২)"
+                                                } else {
+                                                    "২য় ধাপে স্থায়ীভাবে মুছুন (২/২)"
+                                                },
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 12.5.sp
+                                            )
                                         }
                                     }
                                 }

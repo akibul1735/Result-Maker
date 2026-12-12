@@ -65,6 +65,7 @@ import com.kgps.result.PdfGen
 import com.kgps.result.ResolvedMonthlyReturn
 import com.kgps.result.ReturnTableFontConfig
 import com.kgps.result.bn
+import com.kgps.result.ui.components.CompactOptionDropdown
 import com.kgps.result.ui.theme.SlateBg
 import com.kgps.result.ui.theme.SlateMuted
 import com.kgps.result.ui.theme.SlateOutline
@@ -87,48 +88,25 @@ fun SchoolProfileGroupEditor(
         onUpdateReport(r.copy(meta = update(m)))
     }
 
-    val accountSuggestions = remember(m.slipAccountNo, m.schoolAccountNo, m.headTeacherAccountNo) {
-        mergeMinSuggestions(
-            listOf(m.slipAccountNo, m.schoolAccountNo, m.headTeacherAccountNo),
-            listOf("২০০১৬৩৪০২৬৩০৫", "২০০১৬০২০০১৩৬৯", "২০০১৬৩৪০১৪৩৫২")
-        )
-    }
-
     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
         ReturnSectionCard("বিদ্যালয় ও ঠিকানা (এই রিটার্নে স্বতন্ত্রভাবে সংরক্ষিত)") {
             ReturnTextField(
                 label = "বিদ্যালয়ের নাম",
                 value = m.schoolName,
-                onValueChange = { v -> setMeta { it.copy(schoolName = v) } },
-                suggestions = mergeMinSuggestions(
-                    listOf(m.schoolName),
-                    listOf(
-                        "৩৮ নং কটুরাকান্দি সরকারি প্রাথমিক বিদ্যালয়",
-                        "সরকারি প্রাথমিক বিদ্যালয়",
-                        "মডেল সরকারি প্রাথমিক বিদ্যালয়"
-                    )
-                )
+                onValueChange = { v -> setMeta { it.copy(schoolName = v) } }
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ReturnTextField(
                     label = "গ্রাম",
                     value = m.village,
                     onValueChange = { v -> setMeta { it.copy(village = v) } },
-                    modifier = Modifier.weight(1f),
-                    suggestions = mergeMinSuggestions(
-                        listOf(m.village, m.postOffice),
-                        listOf("হেলেন্চাহাটি", "কটুরাকান্দি", "কুচিয়াগ্রাম")
-                    )
+                    modifier = Modifier.weight(1f)
                 )
                 ReturnTextField(
                     label = "ডাকঘর",
                     value = m.postOffice,
                     onValueChange = { v -> setMeta { it.copy(postOffice = v) } },
-                    modifier = Modifier.weight(1f),
-                    suggestions = mergeMinSuggestions(
-                        listOf(m.postOffice, m.village),
-                        listOf("কুচিয়াগ্রাম", "আলফাডাঙ্গা", "বুড়াইচ")
-                    )
+                    modifier = Modifier.weight(1f)
                 )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -136,21 +114,13 @@ fun SchoolProfileGroupEditor(
                     label = "ইউনিয়ন/ পৌরসভা",
                     value = m.unionOrPourashava,
                     onValueChange = { v -> setMeta { it.copy(unionOrPourashava = v) } },
-                    modifier = Modifier.weight(1.4f),
-                    suggestions = mergeMinSuggestions(
-                        listOf(m.unionOrPourashava),
-                        listOf("বুড়াইচ", "আলফাডাঙ্গা", "গোপালপুর", "টগরবন্দ")
-                    )
+                    modifier = Modifier.weight(1.4f)
                 )
                 ReturnTextField(
                     label = "ওয়ার্ড নং",
                     value = m.wardNo,
                     onValueChange = { v -> setMeta { it.copy(wardNo = v) } },
-                    modifier = Modifier.weight(0.7f),
-                    suggestions = mergeMinSuggestions(
-                        listOf(m.wardNo),
-                        listOf("০৪", "০১", "০২", "০৩", "০৫")
-                    )
+                    modifier = Modifier.weight(0.7f)
                 )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -158,31 +128,19 @@ fun SchoolProfileGroupEditor(
                     label = "উপজেলা",
                     value = m.upazila,
                     onValueChange = { v -> setMeta { it.copy(upazila = v) } },
-                    modifier = Modifier.weight(1f),
-                    suggestions = mergeMinSuggestions(
-                        listOf(m.upazila),
-                        listOf("আলফাডাঙ্গা", "বোয়ালমারী", "মধুখালী", "ফরিদপুর সদর")
-                    )
+                    modifier = Modifier.weight(1f)
                 )
                 ReturnTextField(
                     label = "জেলা",
                     value = m.district,
                     onValueChange = { v -> setMeta { it.copy(district = v) } },
-                    modifier = Modifier.weight(1f),
-                    suggestions = mergeMinSuggestions(
-                        listOf(m.district),
-                        listOf("ফরিদপুর", "ঢাকা", "গোপালগঞ্জ", "মাগুরা")
-                    )
+                    modifier = Modifier.weight(1f)
                 )
             }
             ReturnTextField(
                 label = "বিদ্যালয়ের ই-মেইল",
                 value = m.email,
-                onValueChange = { v -> setMeta { it.copy(email = v) } },
-                suggestions = mergeMinSuggestions(
-                    listOf(m.email),
-                    listOf("koturakandigps1973@gmail.com", "gps.office@gmail.com", "school@dpe.gov.bd")
-                )
+                onValueChange = { v -> setMeta { it.copy(email = v) } }
             )
         }
 
@@ -193,22 +151,14 @@ fun SchoolProfileGroupEditor(
                     value = m.establishedYear,
                     onValueChange = { v -> setMeta { it.copy(establishedYear = v) } },
                     modifier = Modifier.weight(1f),
-                    placeholder = "১৯৭৩ খ্রি.",
-                    suggestions = mergeMinSuggestions(
-                        listOf(m.establishedYear),
-                        listOf("১৯৭৩ খ্রি.", "১৯৭২ খ্রি.", "২০১৩ খ্রি.")
-                    )
+                    placeholder = "১৯৭৩ খ্রি."
                 )
                 ReturnTextField(
                     label = "বিদ্যালয়ের গ্রেড",
                     value = m.schoolGrade,
                     onValueChange = { v -> setMeta { it.copy(schoolGrade = v) } },
                     modifier = Modifier.weight(1f),
-                    placeholder = "\"এ\"",
-                    suggestions = mergeMinSuggestions(
-                        listOf(m.schoolGrade),
-                        listOf("\"এ\"", "\"বি\"", "\"সি\"")
-                    )
+                    placeholder = "\"এ\""
                 )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -216,41 +166,25 @@ fun SchoolProfileGroupEditor(
                     label = "EMIS কোড",
                     value = m.emisCode,
                     onValueChange = { v -> setMeta { it.copy(emisCode = v) } },
-                    modifier = Modifier.weight(1f),
-                    suggestions = mergeMinSuggestions(
-                        listOf(m.emisCode),
-                        listOf("৩১৪০৭০১০৭", "৯১২৩৪৫৬৭৮", "নাই")
-                    )
+                    modifier = Modifier.weight(1f)
                 )
                 ReturnTextField(
                     label = "বিদ্যালয়ের কোড",
                     value = m.schoolCode,
                     onValueChange = { v -> setMeta { it.copy(schoolCode = v) } },
-                    modifier = Modifier.weight(1f),
-                    suggestions = mergeMinSuggestions(
-                        listOf(m.schoolCode),
-                        listOf("১৩২৬৭৬", "১০০১", "নাই")
-                    )
+                    modifier = Modifier.weight(1f)
                 )
             }
             ReturnTextField(
                 label = "নির্মাণ সন",
                 value = m.constructionYears,
                 onValueChange = { v -> setMeta { it.copy(constructionYears = v) } },
-                placeholder = "১৯৯১, ২০০১, ২০০৯ খ্রি.",
-                suggestions = mergeMinSuggestions(
-                    listOf(m.constructionYears),
-                    listOf("১৯৯১, ২০০১, ২০০৯ খ্রি.", "২০০৫, ২০১৮ খ্রি.", "নাই")
-                )
+                placeholder = "১৯৯১, ২০০১, ২০০৯ খ্রি."
             )
             ReturnTextField(
                 label = "পুনঃনির্মাণ সন",
                 value = m.reconstructionYears,
-                onValueChange = { v -> setMeta { it.copy(reconstructionYears = v) } },
-                suggestions = mergeMinSuggestions(
-                    listOf(m.reconstructionYears),
-                    listOf("নাই", "২০২২ খ্রি.", "২০২৪ খ্রি.")
-                )
+                onValueChange = { v -> setMeta { it.copy(reconstructionYears = v) } }
             )
         }
 
@@ -258,20 +192,17 @@ fun SchoolProfileGroupEditor(
             ReturnTextField(
                 label = "স্লিপ হিসাব নম্বর",
                 value = m.slipAccountNo,
-                onValueChange = { v -> setMeta { it.copy(slipAccountNo = v) } },
-                suggestions = accountSuggestions
+                onValueChange = { v -> setMeta { it.copy(slipAccountNo = v) } }
             )
             ReturnTextField(
                 label = "বিদ্যালয়ের হিসাব নম্বর",
                 value = m.schoolAccountNo,
-                onValueChange = { v -> setMeta { it.copy(schoolAccountNo = v) } },
-                suggestions = accountSuggestions
+                onValueChange = { v -> setMeta { it.copy(schoolAccountNo = v) } }
             )
             ReturnTextField(
                 label = "প্রধান শিক্ষকের হিসাব নম্বর",
                 value = m.headTeacherAccountNo,
-                onValueChange = { v -> setMeta { it.copy(headTeacherAccountNo = v) } },
-                suggestions = accountSuggestions
+                onValueChange = { v -> setMeta { it.copy(headTeacherAccountNo = v) } }
             )
         }
     }
@@ -290,51 +221,25 @@ fun OfficersInspectionGroupEditor(
         onUpdateReport(r.copy(meta = update(m)))
     }
 
-    val reusableOfficerNames = remember(m.uapeoName, m.inspectorName, r.teachers) {
-        mergeMinSuggestions(
-            listOf(m.uapeoName, m.inspectorName) + r.teachers.map { it.splitLinesNameAndMobile().first },
-            listOf("সুব্রত কুমার লস্কর", "উপজেলা শিক্ষা অফিসার", "সহকারী উপজেলা শিক্ষা অফিসার")
-        )
-    }
-    val reusableMobiles = remember(m.uapeoMobile, r.teachers) {
-        mergeMinSuggestions(
-            listOf(m.uapeoMobile) + r.teachers.map { it.splitLinesNameAndMobile().second },
-            listOf("০১৭২০১৬০৩৭২", "০১৭১৮২৯০৮৭৮", "০১৭")
-        )
-    }
-    val reusableDates = remember(m.smcApprovalDate, m.smcLastMeetingDate, m.staffLastMeetingDate, m.lastInspectionDate) {
-        mergeMinSuggestions(
-            listOf(m.smcApprovalDate, m.smcLastMeetingDate, m.staffLastMeetingDate, m.lastInspectionDate),
-            listOf("২৪/০৯/২০২৪ খ্রি.", "০৬/০৫/২০২৬ খ্রি.", "১৮/০৫/২০২৬ খ্রি.", "১৬/০৯/২০২৬")
-        )
-    }
-    val scholarshipSuggestions = remember { listOf("-", "০০", "০১", "০২", "০৫") }
-
     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
         ReturnSectionCard("ক্লাস্টার ও কর্মকর্তা") {
             ReturnTextField(
                 label = "ক্লাস্টার",
                 value = m.cluster,
-                onValueChange = { v -> setMeta { it.copy(cluster = v) } },
-                suggestions = mergeMinSuggestions(
-                    listOf(m.cluster, m.unionOrPourashava),
-                    listOf("শিরগ্রাম", "আলফাডাঙ্গা সদর", "বুড়াইচ", "গোপালপুর")
-                )
+                onValueChange = { v -> setMeta { it.copy(cluster = v) } }
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ReturnTextField(
                     label = "UAPEO নাম",
                     value = m.uapeoName,
                     onValueChange = { v -> setMeta { it.copy(uapeoName = v) } },
-                    modifier = Modifier.weight(1.2f),
-                    suggestions = reusableOfficerNames
+                    modifier = Modifier.weight(1.2f)
                 )
                 ReturnTextField(
                     label = "মোবাইল",
                     value = m.uapeoMobile,
                     onValueChange = { v -> setMeta { it.copy(uapeoMobile = v) } },
-                    modifier = Modifier.weight(1f),
-                    suggestions = reusableMobiles
+                    modifier = Modifier.weight(1f)
                 )
             }
         }
@@ -344,20 +249,17 @@ fun OfficersInspectionGroupEditor(
                 label = "SMC অনুমোদনের তারিখ",
                 value = m.smcApprovalDate,
                 onValueChange = { v -> setMeta { it.copy(smcApprovalDate = v) } },
-                placeholder = "২৪/০৯/২০২৪ খ্রি.",
-                suggestions = reusableDates
+                placeholder = "২৪/০৯/২০২৪ খ্রি."
             )
             ReturnTextField(
                 label = "SMC শেষ সভার তারিখ",
                 value = m.smcLastMeetingDate,
-                onValueChange = { v -> setMeta { it.copy(smcLastMeetingDate = v) } },
-                suggestions = reusableDates
+                onValueChange = { v -> setMeta { it.copy(smcLastMeetingDate = v) } }
             )
             ReturnTextField(
                 label = "স্টাফ শেষ সভার তারিখ",
                 value = m.staffLastMeetingDate,
-                onValueChange = { v -> setMeta { it.copy(staffLastMeetingDate = v) } },
-                suggestions = reusableDates
+                onValueChange = { v -> setMeta { it.copy(staffLastMeetingDate = v) } }
             )
             HorizontalDivider(color = SlateOutline.copy(alpha = 0.6f))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -365,8 +267,7 @@ fun OfficersInspectionGroupEditor(
                     label = "শেষ পরিদর্শন",
                     value = m.lastInspectionDate,
                     onValueChange = { v -> setMeta { it.copy(lastInspectionDate = v) } },
-                    modifier = Modifier.weight(1f),
-                    suggestions = reusableDates
+                    modifier = Modifier.weight(1f)
                 )
                 ReturnTextField(
                     label = "পদবী",
@@ -382,63 +283,23 @@ fun OfficersInspectionGroupEditor(
             ReturnTextField(
                 label = "পরিদর্শক",
                 value = m.inspectorName,
-                onValueChange = { v -> setMeta { it.copy(inspectorName = v) } },
-                suggestions = reusableOfficerNames
+                onValueChange = { v -> setMeta { it.copy(inspectorName = v) } }
             )
         }
 
         ReturnSectionCard("বৃত্তি পরীক্ষা ও ফলাফল") {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ReturnTextField("ডি আর ভুক্ত", sc.drCount, { v -> setMeta { it.copy(scholarship = sc.copy(drCount = v)) } }, Modifier.weight(1f), suggestions = scholarshipSuggestions)
-                ReturnTextField("অংশগ্রহণ", sc.appearedCount, { v -> setMeta { it.copy(scholarship = sc.copy(appearedCount = v)) } }, Modifier.weight(1f), suggestions = scholarshipSuggestions)
-                ReturnTextField("পাশ", sc.passedCount, { v -> setMeta { it.copy(scholarship = sc.copy(passedCount = v)) } }, Modifier.weight(1f), suggestions = scholarshipSuggestions)
+                ReturnTextField("ডি আর ভুক্ত", sc.drCount, { v -> setMeta { it.copy(scholarship = sc.copy(drCount = v)) } }, Modifier.weight(1f))
+                ReturnTextField("অংশগ্রহণ", sc.appearedCount, { v -> setMeta { it.copy(scholarship = sc.copy(appearedCount = v)) } }, Modifier.weight(1f))
+                ReturnTextField("পাশ", sc.passedCount, { v -> setMeta { it.copy(scholarship = sc.copy(passedCount = v)) } }, Modifier.weight(1f))
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ReturnTextField("ট্যালেন্ট", sc.talentCount, { v -> setMeta { it.copy(scholarship = sc.copy(talentCount = v)) } }, Modifier.weight(1f), suggestions = scholarshipSuggestions)
-                ReturnTextField("সাধারণ", sc.generalCount, { v -> setMeta { it.copy(scholarship = sc.copy(generalCount = v)) } }, Modifier.weight(1f), suggestions = scholarshipSuggestions)
-                ReturnTextField("সম্পূরক", sc.supplementaryCount, { v -> setMeta { it.copy(scholarship = sc.copy(supplementaryCount = v)) } }, Modifier.weight(1f), suggestions = scholarshipSuggestions)
+                ReturnTextField("ট্যালেন্ট", sc.talentCount, { v -> setMeta { it.copy(scholarship = sc.copy(talentCount = v)) } }, Modifier.weight(1f))
+                ReturnTextField("সাধারণ", sc.generalCount, { v -> setMeta { it.copy(scholarship = sc.copy(generalCount = v)) } }, Modifier.weight(1f))
+                ReturnTextField("সম্পূরক", sc.supplementaryCount, { v -> setMeta { it.copy(scholarship = sc.copy(supplementaryCount = v)) } }, Modifier.weight(1f))
             }
         }
     }
-}
-
-private fun suggestionsForSchoolInfoItem(
-    key: String,
-    currentValue: String,
-    report: MonthlyReturnReport
-): List<String> = when (key) {
-    "nationalization_year" -> mergeMinSuggestions(listOf(currentValue, report.meta.establishedYear.take(4)), listOf("১৯৭৩", "২০১৩", "১৯৭৪"))
-    "uniform_rate" -> mergeMinSuggestions(listOf(currentValue), listOf("৯৯% ।", "১০০% ।", "৯৫% ।", "৯০% ।"))
-    "laptop_count" -> mergeMinSuggestions(listOf(currentValue), listOf("০২, সচল", "০১, সচল", "নাই"))
-    "projector_count" -> mergeMinSuggestions(listOf(currentValue), listOf("১টি সচল, ১টি অচল", "০১, সচল", "নাই"))
-    "cub_scouts_leaders" -> {
-        val teacherLines = report.teachers.mapIndexedNotNull { idx, t ->
-            val (name, mob) = t.splitLinesNameAndMobile()
-            if (name.isBlank()) null
-            else if (mob.isNotBlank()) "${bn((idx + 1).toString())} । $name, ${bn(mob)} ।"
-            else "${bn((idx + 1).toString())} । $name ।"
-        }
-        val pairTemplate = if (report.teachers.size >= 2) {
-            val t5 = report.teachers.getOrNull(4)?.splitLinesNameAndMobile()
-            val t6 = report.teachers.getOrNull(5)?.splitLinesNameAndMobile()
-            if (t5 != null && t6 != null && t5.first.isNotBlank() && t6.first.isNotBlank()) {
-                "১ । ${t5.first}, ${bn(t5.second)} ।\n২ । ${t6.first}, ${bn(t6.second)} ।"
-            } else {
-                ""
-            }
-        } else {
-            ""
-        }
-        mergeMinSuggestions(
-            listOf(currentValue, pairTemplate) + teacherLines,
-            listOf(
-                "১ । নওরীন আলম শোভা, ০১৭৪৯৫৫৬৪১৫ ।\n২ । এম. এম. আশিকুজ্জামান, ০১৭৪৭৫২৮৩৬৭ ।",
-                "১ । শাহনাজ পারভীন, ০১৭১৮২৯০৮৭৮ ।",
-                "১ । রাশিদা খানম, ০১৬২২৯৫০১০০ ।"
-            )
-        )
-    }
-    else -> mergeMinSuggestions(listOf(currentValue), listOf("০১", "০২", "০৩", "০৫", "০৭", "নাই"))
 }
 
 // 8. বিদ্যালয়ের তথ্যাবলী (৩৯টি বিবরণ)
@@ -480,37 +341,19 @@ fun SchoolFacilitiesGroupEditor(
             filtered.forEach { item ->
                 val isLastLeader = item.key == "cub_scouts_leaders"
                 val isBinary = item.key in binaryKeys
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    ReturnTextField(
-                        label = item.label,
-                        value = item.value,
-                        onValueChange = { newVal ->
-                            val nextItems = m.schoolInfoItems.map { cur ->
-                                if (cur.key == item.key) cur.copy(value = newVal) else cur
-                            }
-                            onUpdateReport(r.copy(meta = m.copy(schoolInfoItems = nextItems)))
-                        },
-                        singleLine = !isLastLeader,
-                        suggestions = if (isBinary) emptyList() else suggestionsForSchoolInfoItem(item.key, item.value, r),
-                        appendCommaOnSuggestion = false
-                    )
-                    if (isBinary) {
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            listOf("আছে", "নাই", "হ্যাঁ", "না").forEach { opt ->
-                                FilterChip(
-                                    selected = item.value.trim() == opt,
-                                    onClick = {
-                                        val nextItems = m.schoolInfoItems.map { cur ->
-                                            if (cur.key == item.key) cur.copy(value = opt) else cur
-                                        }
-                                        onUpdateReport(r.copy(meta = m.copy(schoolInfoItems = nextItems)))
-                                    },
-                                    label = { Text(opt, fontSize = 10.5.sp) }
-                                )
-                            }
+                ReturnTextField(
+                    label = item.label,
+                    value = item.value,
+                    onValueChange = { newVal ->
+                        val nextItems = m.schoolInfoItems.map { cur ->
+                            if (cur.key == item.key) cur.copy(value = newVal) else cur
                         }
-                    }
-                }
+                        onUpdateReport(r.copy(meta = m.copy(schoolInfoItems = nextItems)))
+                    },
+                    singleLine = !isLastLeader,
+                    suggestions = if (isBinary) listOf("আছে", "নাই", "হ্যাঁ", "না") else emptyList(),
+                    appendCommaOnSuggestion = false
+                )
             }
         }
     }
@@ -534,48 +377,35 @@ fun LandTreeTubewellGroupEditor(
                 label = "জমির পরিমাণ",
                 value = m.landAmount,
                 onValueChange = { v -> setMeta { it.copy(landAmount = v) } },
-                placeholder = "৩৩ শতক",
-                suggestions = mergeMinSuggestions(
-                    listOf(m.landAmount),
-                    listOf("৩৩ শতক", "৫০ শতক", "১০০ শতক")
-                )
+                placeholder = "৩৩ শতক"
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ReturnTextField(
                     label = "দলিল নং",
                     value = m.deedNo,
                     onValueChange = { v -> setMeta { it.copy(deedNo = v) } },
-                    modifier = Modifier.weight(1f),
-                    suggestions = mergeMinSuggestions(
-                        listOf(m.deedNo),
-                        listOf("১৪৯৮", "নাই", "সংগ্রহীত")
-                    )
+                    modifier = Modifier.weight(1f)
                 )
                 ReturnTextField(
                     label = "খতিয়ান নং",
                     value = m.khatianNo,
                     onValueChange = { v -> setMeta { it.copy(khatianNo = v) } },
-                    modifier = Modifier.weight(1f),
-                    suggestions = mergeMinSuggestions(
-                        listOf(m.khatianNo),
-                        listOf("০২", "০১", "০৩")
-                    )
+                    modifier = Modifier.weight(1f)
                 )
             }
             ReturnTextField(
                 label = "দাগ নং",
                 value = m.dagNo,
-                onValueChange = { v -> setMeta { it.copy(dagNo = v) } },
-                suggestions = mergeMinSuggestions(
-                    listOf(m.dagNo),
-                    listOf("৮৭২, ৮৭৬, ৮৭৮", "১০১, ১০২", "০০১")
-                )
+                onValueChange = { v -> setMeta { it.copy(dagNo = v) } }
             )
-            ReturnQuickChipSelector(
+            CompactOptionDropdown(
                 label = "নামজারী হয়েছে কিনা",
-                value = m.mutationDone,
+                valueText = m.mutationDone.ifBlank { "নির্বাচন করুন" },
                 options = listOf("হ্যাঁ", "না", "প্রক্রিয়াধীন"),
-                onSelect = { v -> setMeta { it.copy(mutationDone = v) } }
+                isSelected = { m.mutationDone.trim() == it },
+                optionLabel = { it },
+                onSelect = { v -> setMeta { it.copy(mutationDone = v) } },
+                testTag = "return_mutation_done_dropdown"
             )
         }
 
@@ -693,11 +523,10 @@ fun DropoutInfoGroupEditor(
         }
 
         Text("ঝরে পড়ার হার", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = SlateText)
-        val dropoutRateSuggestions = remember { listOf("-", "০%", "২%", "৫%") }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ReturnTextField("ছাত্র হার", d.dropoutRateBoys, { v -> setD { it.copy(dropoutRateBoys = v) } }, Modifier.weight(1f), placeholder = "-", suggestions = dropoutRateSuggestions)
-            ReturnTextField("ছাত্রী হার", d.dropoutRateGirls, { v -> setD { it.copy(dropoutRateGirls = v) } }, Modifier.weight(1f), placeholder = "-", suggestions = dropoutRateSuggestions)
-            ReturnTextField("মোট হার", d.dropoutRateTotal, { v -> setD { it.copy(dropoutRateTotal = v) } }, Modifier.weight(1f), placeholder = "-", suggestions = dropoutRateSuggestions)
+            ReturnTextField("ছাত্র হার", d.dropoutRateBoys, { v -> setD { it.copy(dropoutRateBoys = v) } }, Modifier.weight(1f), placeholder = "-")
+            ReturnTextField("ছাত্রী হার", d.dropoutRateGirls, { v -> setD { it.copy(dropoutRateGirls = v) } }, Modifier.weight(1f), placeholder = "-")
+            ReturnTextField("মোট হার", d.dropoutRateTotal, { v -> setD { it.copy(dropoutRateTotal = v) } }, Modifier.weight(1f), placeholder = "-")
         }
     }
 }
@@ -806,20 +635,14 @@ fun BaselineSurveyGroupEditor(
                     ) {
                         Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text("বিষয়: ${sub.subjectLabel}", fontWeight = FontWeight.Bold, fontSize = 12.5.sp, color = TealDark)
-                            val baselineSuggestions = remember(br.admittedCount) {
-                                mergeMinSuggestions(
-                                    emptyList(),
-                                    listOf("-", "০", br.admittedCount.takeIf { it > 0 }?.let { bn(it.toString()) } ?: "১০", "২০")
-                                )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                ReturnTextField("সম্পূর্ণকারী", sub.completed, { v -> updateSub { it.copy(completed = v) } }, Modifier.weight(1f))
+                                ReturnTextField("উত্তম", sub.good, { v -> updateSub { it.copy(good = v) } }, Modifier.weight(1f))
+                                ReturnTextField("চলতিমান", sub.average, { v -> updateSub { it.copy(average = v) } }, Modifier.weight(1f))
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                ReturnTextField("সম্পূর্ণকারী", sub.completed, { v -> updateSub { it.copy(completed = v) } }, Modifier.weight(1f), suggestions = baselineSuggestions)
-                                ReturnTextField("উত্তম", sub.good, { v -> updateSub { it.copy(good = v) } }, Modifier.weight(1f), suggestions = baselineSuggestions)
-                                ReturnTextField("চলতিমান", sub.average, { v -> updateSub { it.copy(average = v) } }, Modifier.weight(1f), suggestions = baselineSuggestions)
-                            }
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                ReturnTextField("চলতিমানের নিচে", sub.belowAverage, { v -> updateSub { it.copy(belowAverage = v) } }, Modifier.weight(1f), suggestions = baselineSuggestions)
-                                ReturnTextField("বহির্ভূত", sub.excluded, { v -> updateSub { it.copy(excluded = v) } }, Modifier.weight(1f), suggestions = baselineSuggestions)
+                                ReturnTextField("চলতিমানের নিচে", sub.belowAverage, { v -> updateSub { it.copy(belowAverage = v) } }, Modifier.weight(1f))
+                                ReturnTextField("বহির্ভূত", sub.excluded, { v -> updateSub { it.copy(excluded = v) } }, Modifier.weight(1f))
                             }
                         }
                     }
@@ -863,25 +686,18 @@ fun MiscAndPdfSettingsGroupEditor(
             title = "বাৎসরিক রিটার্ন বছর (অর্থবছর)",
             subtitle = "সক্রিয় বছর: ${com.kgps.result.fiscalYearLabelBn(r.year, r.month, fiscalStartMonth)} · নৈমিত্তিক ছুটি ও বার্ষিক ব্যাকআপ এই হিসেবে গণনা হয়"
         ) {
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                com.kgps.result.RETURN_MONTH_NAMES_BN.forEachIndexed { idx, name ->
-                    val monthNum = idx + 1
-                    FilterChip(
-                        selected = fiscalStartMonth == monthNum,
-                        onClick = { onUpdateFiscalStartMonth(monthNum) },
-                        label = {
-                            Text(
-                                text = "$name–${com.kgps.result.returnMonthNameBn(com.kgps.result.fiscalYearEndMonth(monthNum))}",
-                                fontSize = 10.sp
-                            )
-                        },
-                        modifier = Modifier.testTag("return_fiscal_start_month_$monthNum")
-                    )
-                }
-            }
+            CompactOptionDropdown(
+                label = "অর্থবছরের শুরু–শেষ মাস",
+                valueText = com.kgps.result.fiscalYearRangeLabelBn(fiscalStartMonth),
+                options = (1..12).toList(),
+                isSelected = { fiscalStartMonth == it },
+                optionLabel = { monthNum ->
+                    "${com.kgps.result.returnMonthNameBn(monthNum)}–${com.kgps.result.returnMonthNameBn(com.kgps.result.fiscalYearEndMonth(monthNum))}"
+                },
+                onSelect = onUpdateFiscalStartMonth,
+                testTag = "return_fiscal_year_dropdown",
+                optionTestTag = { monthNum -> "return_fiscal_start_month_$monthNum" }
+            )
         }
 
         // 1. Compact Font Family & Teacher Column Card

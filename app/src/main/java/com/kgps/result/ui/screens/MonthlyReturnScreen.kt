@@ -107,6 +107,7 @@ import com.kgps.result.Student
 import com.kgps.result.bn
 import com.kgps.result.fiscalYearLabelBn
 import com.kgps.result.returnMonthNameBn
+import com.kgps.result.ui.components.BiometricDeleteConfirmDialog
 import com.kgps.result.ui.theme.SlateBg
 import com.kgps.result.ui.theme.SlateMuted
 import com.kgps.result.ui.theme.SlateOutline
@@ -143,6 +144,8 @@ private val RETURN_BOTTOM_TABS = listOf(
         inactiveIcon = Icons.Outlined.Tune
     )
 )
+
+private const val DEFAULT_RETURN_PREVIEW_ZOOM = 2f
 
 @Composable
 fun MonthlyReturnScreen(
@@ -184,17 +187,18 @@ fun MonthlyReturnScreen(
     var showImportDialog by remember { mutableStateOf(false) }
     var showFullscreenPreview by remember { mutableStateOf(false) }
     var showHiddenResetDialog by remember { mutableStateOf(false) }
+    var pendingDeleteMonthYm by remember { mutableStateOf<Pair<Int, Int>?>(null) }
 
     var panelHeightFraction by remember { mutableFloatStateOf(0.52f) }
     var isCustomPanelHeight by remember { mutableStateOf(false) }
     var previewViewportHeightPx by remember { mutableIntStateOf(0) }
-    var previewZoomScale by remember { mutableFloatStateOf(1f) }
+    var previewZoomScale by remember { mutableFloatStateOf(DEFAULT_RETURN_PREVIEW_ZOOM) }
     var previewPanOffset by remember { mutableStateOf(Offset.Zero) }
     var previewPageBoxSize by remember { mutableStateOf(IntSize.Zero) }
 
     val pagerState = rememberPagerState(pageCount = { 2 })
     LaunchedEffect(pagerState.currentPage) {
-        previewZoomScale = 1f
+        previewZoomScale = DEFAULT_RETURN_PREVIEW_ZOOM
         previewPanOffset = Offset.Zero
     }
 
@@ -236,18 +240,22 @@ fun MonthlyReturnScreen(
         savedMonths = MonthlyReturnLocalStore.listSavedMonths(ctx)
     }
 
-    // Back priority: fullscreen -> zoomed preview -> activeGroup -> openTab -> onBack
-    BackHandler(enabled = !showFullscreenPreview && previewZoomScale > 1.02f) {
-        previewZoomScale = 1f
-        previewPanOffset = Offset.Zero
-    }
-    BackHandler(enabled = !showFullscreenPreview && previewZoomScale <= 1.02f && openTab == 0 && activeGroup != null) {
+    val isCustomZoomOrPan = abs(previewZoomScale - DEFAULT_RETURN_PREVIEW_ZOOM) > 0.05f ||
+        abs(previewPanOffset.x) > 4f ||
+        abs(previewPanOffset.y) > 4f
+
+    // Back priority: fullscreen -> activeGroup -> openTab -> custom zoom/pan -> onBack
+    BackHandler(enabled = !showFullscreenPreview && openTab == 0 && activeGroup != null) {
         activeGroup = null
     }
-    BackHandler(enabled = !showFullscreenPreview && previewZoomScale <= 1.02f && openTab != null && !(openTab == 0 && activeGroup != null)) {
+    BackHandler(enabled = !showFullscreenPreview && openTab != null && !(openTab == 0 && activeGroup != null)) {
         openTab = null
     }
-    BackHandler(enabled = !showFullscreenPreview && previewZoomScale <= 1.02f && openTab == null) {
+    BackHandler(enabled = !showFullscreenPreview && openTab == null && isCustomZoomOrPan) {
+        previewZoomScale = DEFAULT_RETURN_PREVIEW_ZOOM
+        previewPanOffset = Offset.Zero
+    }
+    BackHandler(enabled = !showFullscreenPreview && openTab == null && !isCustomZoomOrPan) {
         onBack()
     }
 
@@ -432,11 +440,12 @@ fun MonthlyReturnScreen(
                                                     val w = previewPageBoxSize.width.toFloat().coerceAtLeast(1f)
                                                     val h = previewPageBoxSize.height.toFloat().coerceAtLeast(1f)
                                                     val maxX = (w * (nextScale - 1f)) / 2f + w * 0.15f
-                                                    val maxY = (h * (nextScale - 1f)) / 2f + h * 0.48f
+                                                    val minY = -(h * (nextScale - 1f) + h * 0.48f)
+                                                    val maxY = h * 0.18f
                                                     val nextOff = previewPanOffset + panChange
                                                     previewPanOffset = Offset(
                                                         x = nextOff.x.coerceIn(-maxX, maxX),
-                                                        y = nextOff.y.coerceIn(-maxY, maxY)
+                                                        y = nextOff.y.coerceIn(minY, maxY)
                                                     )
                                                 }
                                                 if (pointerCount >= 2 || abs(zoomChange - 1f) > 0.01f || movedBeyondSlop) {
@@ -451,40 +460,50 @@ fun MonthlyReturnScreen(
                                         }
                                     }
                                 },
-                            contentAlignment = Alignment.Center
+                            contentAlignment = Alignment.TopCenter
                         ) {
                             MonthlyReturnRenderedPage(
                                 ctx = ctx,
                                 resolved = resolved,
                                 pageIndex = pageIdx,
                                 renderScale = 2.8f,
-                                pageAlignment = Alignment.Center,
+                                pageAlignment = Alignment.TopCenter,
                                 zoomScale = previewZoomScale,
                                 panOffset = previewPanOffset,
                                 isActivePage = pagerState.currentPage == pageIdx
                             )
 
-                            if (previewZoomScale > 1.02f) {
-                                Surface(
-                                    onClick = {
+                            val atDefaultZoomAndPan = abs(previewZoomScale - DEFAULT_RETURN_PREVIEW_ZOOM) <= 0.05f &&
+                                abs(previewPanOffset.x) <= 4f &&
+                                abs(previewPanOffset.y) <= 4f
+                            Surface(
+                                onClick = {
+                                    if (atDefaultZoomAndPan) {
                                         previewZoomScale = 1f
                                         previewPanOffset = Offset.Zero
+                                    } else {
+                                        previewZoomScale = DEFAULT_RETURN_PREVIEW_ZOOM
+                                        previewPanOffset = Offset.Zero
+                                    }
+                                },
+                                color = Color(0xCC0F172A),
+                                shape = RoundedCornerShape(999.dp),
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(8.dp)
+                                    .testTag("monthly_return_zoom_reset_pill")
+                            ) {
+                                Text(
+                                    text = if (atDefaultZoomAndPan) {
+                                        "${bn(String.format(Locale.US, "%.1f", previewZoomScale))}× · ১×"
+                                    } else {
+                                        "${bn(String.format(Locale.US, "%.1f", previewZoomScale))}× · ২×"
                                     },
-                                    color = Color(0xCC0F172A),
-                                    shape = RoundedCornerShape(999.dp),
-                                    modifier = Modifier
-                                        .align(Alignment.TopEnd)
-                                        .padding(8.dp)
-                                        .testTag("monthly_return_zoom_reset_pill")
-                                ) {
-                                    Text(
-                                        text = "${bn(String.format(Locale.US, "%.1f", previewZoomScale))}× · রিসেট",
-                                        color = Color.White,
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
-                                    )
-                                }
+                                    color = Color.White,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                                )
                             }
                         }
                     }
@@ -849,17 +868,30 @@ fun MonthlyReturnScreen(
                 onShowMessage("${returnMonthNameBn(m)}/ ${bn(y.toString())} খোলা হয়েছে")
             },
             onDeleteMonth = { y, m ->
-                MonthlyReturnLocalStore.deleteMonth(ctx, y, m)
+                pendingDeleteMonthYm = y to m
+            },
+            onDismiss = { showMonthManagerDialog = false }
+        )
+    }
+
+    pendingDeleteMonthYm?.let { (delY, delM) ->
+        BiometricDeleteConfirmDialog(
+            title = "সংরক্ষিত মাস মুছবেন?",
+            description = "${returnMonthNameBn(delM)}/${bn(delY.toString())} মাসের সংরক্ষিত রিটার্ন ডাটা স্থায়ীভাবে মুছে ফেলা হবে।",
+            warningDescription = "${returnMonthNameBn(delM)}/${bn(delY.toString())} মাসের মাসিক রিটার্ন মুছে ফেলতে ডাবল ফিঙ্গারপ্রিন্ট যাচাই সম্পন্ন করুন।",
+            confirmButtonTestTag = "monthly_return_confirm_delete_month_btn",
+            onDismiss = { pendingDeleteMonthYm = null },
+            onConfirmedDelete = {
+                MonthlyReturnLocalStore.deleteMonth(ctx, delY, delM)
                 savedMonths = MonthlyReturnLocalStore.listSavedMonths(ctx)
-                if (y == report.year && m == report.month) {
-                    val fresh = MonthlyReturnLocalStore.loadOrInitializeMonth(ctx, y, m, settings)
+                if (delY == report.year && delM == report.month) {
+                    val fresh = MonthlyReturnLocalStore.loadOrInitializeMonth(ctx, delY, delM, settings)
                     report = fresh
                     savedMonths = MonthlyReturnLocalStore.listSavedMonths(ctx)
                 }
                 earlierMonths = MonthlyReturnLocalStore.loadSameYearEarlierMonths(ctx, report.year, report.month, fiscalStartMonth)
                 onShowMessage("সংরক্ষিত মাস মুছে ফেলা হয়েছে")
-            },
-            onDismiss = { showMonthManagerDialog = false }
+            }
         )
     }
 
