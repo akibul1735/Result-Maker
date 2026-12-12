@@ -64,7 +64,10 @@ import com.kgps.result.ENGLISH_PDF_FONT_LIST
 import com.kgps.result.MonthlyReturnFontSizeSettings
 import com.kgps.result.MonthlyReturnReport
 import com.kgps.result.PdfGen
+import com.kgps.result.RETURN_BOLD_SPECS
+import com.kgps.result.RETURN_COL_WIDTH_SPECS
 import com.kgps.result.ResolvedMonthlyReturn
+import com.kgps.result.ReturnColWidthSpec
 import com.kgps.result.ReturnTableFontConfig
 import com.kgps.result.bn
 import com.kgps.result.ui.components.CompactOptionDropdown
@@ -372,6 +375,7 @@ fun OfficersInspectionGroupEditor(
                     label = "SMC অনুমোদন",
                     value = m.smcApprovalDate,
                     onValueChange = { v -> setMeta { it.copy(smcApprovalDate = v) } },
+                    isDateField = true,
                     scriptKey = "OFFICERS_INSPECTION:smc_approval",
                     parentScriptKeys = listOf("OFFICERS_INSPECTION", "OFFICERS_INSPECTION:meetings"),
                     placeholder = "২৪/০৯/২০২৪ খ্রি.",
@@ -381,6 +385,7 @@ fun OfficersInspectionGroupEditor(
                     label = "SMC শেষ সভা",
                     value = m.smcLastMeetingDate,
                     onValueChange = { v -> setMeta { it.copy(smcLastMeetingDate = v) } },
+                    isDateField = true,
                     scriptKey = "OFFICERS_INSPECTION:smc_meeting",
                     parentScriptKeys = listOf("OFFICERS_INSPECTION", "OFFICERS_INSPECTION:meetings"),
                     modifier = Modifier.weight(1f)
@@ -391,6 +396,7 @@ fun OfficersInspectionGroupEditor(
                     label = "স্টাফ শেষ সভা",
                     value = m.staffLastMeetingDate,
                     onValueChange = { v -> setMeta { it.copy(staffLastMeetingDate = v) } },
+                    isDateField = true,
                     scriptKey = "OFFICERS_INSPECTION:staff_meeting",
                     parentScriptKeys = listOf("OFFICERS_INSPECTION", "OFFICERS_INSPECTION:meetings"),
                     modifier = Modifier.weight(1f)
@@ -399,6 +405,7 @@ fun OfficersInspectionGroupEditor(
                     label = "শেষ পরিদর্শন",
                     value = m.lastInspectionDate,
                     onValueChange = { v -> setMeta { it.copy(lastInspectionDate = v) } },
+                    isDateField = true,
                     scriptKey = "OFFICERS_INSPECTION:last_inspection",
                     parentScriptKeys = listOf("OFFICERS_INSPECTION", "OFFICERS_INSPECTION:inspection"),
                     modifier = Modifier.weight(1f)
@@ -1061,6 +1068,8 @@ fun MiscAndPdfSettingsGroupEditor(
     val m = r.meta
     val fs = m.fontSizes
     var showConfirmResetFontSizes by remember { mutableStateOf(false) }
+    var showConfirmResetColWidths by remember { mutableStateOf(false) }
+    var showConfirmResetBold by remember { mutableStateOf(false) }
     var showConfirmShowAllHidden by remember { mutableStateOf(false) }
 
     fun updateFs(transform: (MonthlyReturnFontSizeSettings) -> MonthlyReturnFontSizeSettings) {
@@ -1188,10 +1197,10 @@ fun MiscAndPdfSettingsGroupEditor(
             }
         }
 
-        // 2. Collapsible Per-Table Header & Body Font Sizes (ডিফল্ট ক্লোজড!)
+        // 2. Collapsible Per-Table Header, Title & Body Font Sizes (ডিফল্ট ক্লোজড!)
         ReturnSectionCard(
             title = "টেবিল ভেদে ফন্ট সাইজ (pt)",
-            subtitle = "(.০, .২, .৫, .৭, +১.০ ধাপ) · লাইভ প্রিভিউ পরিবর্তন",
+            subtitle = "(.০, .২, .৫, .৭, +১.০ ধাপ) · সব অংশ ও শিরোনাম সহ",
             collapsible = true,
             defaultExpanded = false,
             accentTint = TealPrimary,
@@ -1213,7 +1222,7 @@ fun MiscAndPdfSettingsGroupEditor(
                 }
             }
         ) {
-            // 2-Column Grid for Single Header / Footer Font Sizes
+            // 2-Column Grid for All Single Text Elements (Headers, Month Box, School No, Banners, Signatures)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -1221,7 +1230,7 @@ fun MiscAndPdfSettingsGroupEditor(
                 SingleFontSizeGridTile(
                     label = "উপরের শিরোনাম",
                     value = fs.topHeaderTitlePt,
-                    minPt = 7.0f,
+                    minPt = 6.5f,
                     maxPt = 18.0f,
                     enabled = isEditMode,
                     onLockedAttempt = onLockedAttempt,
@@ -1231,7 +1240,7 @@ fun MiscAndPdfSettingsGroupEditor(
                 SingleFontSizeGridTile(
                     label = "বিদ্যালয়ের নাম",
                     value = fs.topSchoolNamePt,
-                    minPt = 9.0f,
+                    minPt = 7.5f,
                     maxPt = 22.0f,
                     enabled = isEditMode,
                     onLockedAttempt = onLockedAttempt,
@@ -1244,7 +1253,42 @@ fun MiscAndPdfSettingsGroupEditor(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 SingleFontSizeGridTile(
-                    label = "ঠিকানা সারি",
+                    label = "মাস বক্স",
+                    value = fs.topMonthBoxPt,
+                    minPt = 5.0f,
+                    maxPt = 14.0f,
+                    enabled = isEditMode,
+                    onLockedAttempt = onLockedAttempt,
+                    onChange = { v -> updateFs { it.copy(topMonthBoxPt = v) } },
+                    modifier = Modifier.weight(1f)
+                )
+                SingleFontSizeGridTile(
+                    label = "বিদ্যালয় নং",
+                    value = fs.topSchoolNoPt,
+                    minPt = 7.0f,
+                    maxPt = 22.0f,
+                    enabled = isEditMode,
+                    onLockedAttempt = onLockedAttempt,
+                    onChange = { v -> updateFs { it.copy(topSchoolNoPt = v) } },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                SingleFontSizeGridTile(
+                    label = "দূরত্ব ও কর্মদিবস",
+                    value = fs.topStatusRowPt,
+                    minPt = 5.0f,
+                    maxPt = 14.0f,
+                    enabled = isEditMode,
+                    onLockedAttempt = onLockedAttempt,
+                    onChange = { v -> updateFs { it.copy(topStatusRowPt = v) } },
+                    modifier = Modifier.weight(1f)
+                )
+                SingleFontSizeGridTile(
+                    label = "ঠিকানা লেবেল",
                     value = fs.addressStripPt,
                     minPt = 5.0f,
                     maxPt = 14.0f,
@@ -1253,24 +1297,93 @@ fun MiscAndPdfSettingsGroupEditor(
                     onChange = { v -> updateFs { it.copy(addressStripPt = v) } },
                     modifier = Modifier.weight(1f)
                 )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 SingleFontSizeGridTile(
-                    label = "স্বাক্ষর ও প্রত্যয়ন",
-                    value = fs.footerAndAttestationPt,
+                    label = "ঠিকানা সারির মান",
+                    value = fs.addressStripValuePt,
                     minPt = 5.0f,
                     maxPt = 14.0f,
+                    enabled = isEditMode,
+                    onLockedAttempt = onLockedAttempt,
+                    onChange = { v -> updateFs { it.copy(addressStripValuePt = v) } },
+                    modifier = Modifier.weight(1f)
+                )
+                SingleFontSizeGridTile(
+                    label = "শিক্ষক পদসংখ্যা বার",
+                    value = fs.teacherBannerStatsPt,
+                    minPt = 5.0f,
+                    maxPt = 14.0f,
+                    enabled = isEditMode,
+                    onLockedAttempt = onLockedAttempt,
+                    onChange = { v -> updateFs { it.copy(teacherBannerStatsPt = v) } },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                SingleFontSizeGridTile(
+                    label = "কাব লিডার ঘর",
+                    value = fs.cubLeadersPt,
+                    minPt = 4.2f,
+                    maxPt = 12.0f,
+                    enabled = isEditMode,
+                    onLockedAttempt = onLockedAttempt,
+                    onChange = { v -> updateFs { it.copy(cubLeadersPt = v) } },
+                    modifier = Modifier.weight(1f)
+                )
+                SingleFontSizeGridTile(
+                    label = "পৃষ্ঠা ২ স্বাক্ষরসমূহ",
+                    value = fs.page2SignaturesPt,
+                    minPt = 5.0f,
+                    maxPt = 14.5f,
+                    enabled = isEditMode,
+                    onLockedAttempt = onLockedAttempt,
+                    onChange = { v -> updateFs { it.copy(page2SignaturesPt = v) } },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                SingleFontSizeGridTile(
+                    label = "প্রত্যয়ন ও প্র.শি. স্বাক্ষর",
+                    value = fs.footerAndAttestationPt,
+                    minPt = 5.0f,
+                    maxPt = 14.5f,
                     enabled = isEditMode,
                     onLockedAttempt = onLockedAttempt,
                     onChange = { v -> updateFs { it.copy(footerAndAttestationPt = v) } },
                     modifier = Modifier.weight(1f)
                 )
+                Spacer(Modifier.weight(1f))
             }
 
             TableFontPairCard(
                 title = "১. সাধারণ তথ্য বক্স (পৃষ্ঠা ১)",
                 cfg = fs.upperMeta,
+                showTitleStepper = false,
+                headerLabel = "লেবেল",
+                bodyLabel = "মান",
                 enabled = isEditMode,
                 onLockedAttempt = onLockedAttempt,
                 onChange = { c -> updateFs { it.copy(upperMeta = c) } }
+            )
+            TableFontPairCard(
+                title = "১ক. বৃত্তি পরীক্ষা ও ফলাফল",
+                cfg = fs.scholarshipTable,
+                titleLabel = "শিরোনাম",
+                headerLabel = "হেডার",
+                bodyLabel = "সংখ্যা",
+                enabled = isEditMode,
+                onLockedAttempt = onLockedAttempt,
+                onChange = { c -> updateFs { it.copy(scholarshipTable = c) } }
             )
             TableFontPairCard(
                 title = "২. শিক্ষক তথ্য টেবিল",
@@ -1301,11 +1414,25 @@ fun MiscAndPdfSettingsGroupEditor(
                 onChange = { c -> updateFs { it.copy(surveyTable = c) } }
             )
             TableFontPairCard(
-                title = "৬. জমি, বৃক্ষ ও নলকূপ",
-                cfg = fs.bottomSmallTables,
+                title = "৬ক. জমি সংক্রান্ত তথ্য",
+                cfg = fs.landTable,
                 enabled = isEditMode,
                 onLockedAttempt = onLockedAttempt,
-                onChange = { c -> updateFs { it.copy(bottomSmallTables = c) } }
+                onChange = { c -> updateFs { it.copy(landTable = c) } }
+            )
+            TableFontPairCard(
+                title = "৬খ. বৃক্ষ সংক্রান্ত তথ্য",
+                cfg = fs.treeTable,
+                enabled = isEditMode,
+                onLockedAttempt = onLockedAttempt,
+                onChange = { c -> updateFs { it.copy(treeTable = c) } }
+            )
+            TableFontPairCard(
+                title = "৬গ. নলকূপ সংক্রান্ত তথ্য",
+                cfg = fs.tubewellTable,
+                enabled = isEditMode,
+                onLockedAttempt = onLockedAttempt,
+                onChange = { c -> updateFs { it.copy(tubewellTable = c) } }
             )
             TableFontPairCard(
                 title = "৭. ঝরে পড়ার তথ্য টেবিল",
@@ -1342,6 +1469,234 @@ fun MiscAndPdfSettingsGroupEditor(
                 onLockedAttempt = onLockedAttempt,
                 onChange = { c -> updateFs { it.copy(baselineTable = c) } }
             )
+        }
+
+        // 2B. Collapsible Column Width Control Card (গ্রুপ ও একক কলাম)
+        val colWidthSections = remember { RETURN_COL_WIDTH_SPECS.groupBy { it.sectionTitleBn } }
+        val adjustedColCount = m.colWidthScales.size
+        ReturnSectionCard(
+            title = "কলাম প্রস্থ নিয়ন্ত্রণ (গ্রুপ ও একক)",
+            subtitle = if (adjustedColCount == 0) {
+                "ডিফল্ট মাপে আছে · গ্রুপ ও আলাদা কলাম বাড়ানো-কমানো"
+            } else {
+                "${bn(adjustedColCount.toString())}টি কলাম/গ্রুপ সমন্বয় করা হয়েছে"
+            },
+            collapsible = true,
+            defaultExpanded = false,
+            accentTint = if (adjustedColCount > 0) AmberNotice else TealPrimary,
+            trailing = {
+                if (adjustedColCount > 0) {
+                    TextButton(
+                        onClick = {
+                            if (isEditMode) showConfirmResetColWidths = true else onLockedAttempt?.invoke()
+                        },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                        modifier = Modifier.height(34.dp).testTag("reset_return_col_widths_btn")
+                    ) {
+                        Icon(Icons.Rounded.RestartAlt, contentDescription = "ডিফল্ট কলাম প্রস্থ রিসেট", modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(3.dp))
+                        Text("ডিফল্ট", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        ) {
+            Text(
+                text = "প্রায়োগিকভাবে একই ধরনের কলামগুলোকে গ্রুপ করা হয়েছে (যেমন ৪টি যোগদান, ছাত্র-ছাত্রী-মোট, হাজিরা আগমন/প্রস্থান)। পরিবর্তন করলে টেবিলের ভেতরে আনুপাতিকভাবে প্রস্থ সমন্বয় হবে।",
+                fontSize = 11.5.sp,
+                lineHeight = 16.sp,
+                color = SlateMuted
+            )
+            colWidthSections.forEach { (sectionTitle, specs) ->
+                Text(
+                    text = sectionTitle,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = TealDark,
+                    modifier = Modifier.padding(top = 4.dp)
+                )
+                specs.chunked(2).forEach { pair ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        pair.forEach { spec ->
+                            ColWidthGridTile(
+                                spec = spec,
+                                scale = m.colScaleFor(spec.key),
+                                enabled = isEditMode,
+                                onLockedAttempt = onLockedAttempt,
+                                onChange = { nextScale ->
+                                    onUpdateReport(r.copy(meta = m.withColScale(spec.key, nextScale)))
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        if (pair.size == 1) Spacer(Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+
+        // 2C. Collapsible Bold Control Card (বর্তমান ডিফল্ট অপরিবর্তিত রেখে ঐচ্ছিক বোল্ড নিয়ন্ত্রণ)
+        val boldGroups = remember { RETURN_BOLD_SPECS.groupBy { it.groupTitleBn } }
+        val customBoldCount = m.boldOverrides.size
+        ReturnSectionCard(
+            title = "বোল্ড (Bold) নিয়ন্ত্রণ",
+            subtitle = if (customBoldCount == 0) {
+                "ডিফল্ট অপরিবর্তিত · চাইলে শিরোনাম/হেডার/ডেটা বোল্ড করুন"
+            } else {
+                "${bn(customBoldCount.toString())}টি অংশে কাস্টম বোল্ড সক্রিয়"
+            },
+            collapsible = true,
+            defaultExpanded = false,
+            accentTint = if (customBoldCount > 0) TealDark else SlateMuted,
+            trailing = {
+                if (customBoldCount > 0) {
+                    TextButton(
+                        onClick = {
+                            if (isEditMode) showConfirmResetBold = true else onLockedAttempt?.invoke()
+                        },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                        modifier = Modifier.height(34.dp).testTag("reset_return_bold_btn")
+                    ) {
+                        Icon(Icons.Rounded.RestartAlt, contentDescription = "ডিফল্ট বোল্ড রিসেট", modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(3.dp))
+                        Text("ডিফল্ট", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        ) {
+            Text(
+                text = "ডিফল্টভাবে কেবল মূল শিরোনাম ও অল্প কিছু লেখা বোল্ড থাকে। প্রয়োজনে আলাদাভাবে হেডার, শিরোনাম বা ডেটা বোল্ড চালু/বন্ধ করতে পারবেন।",
+                fontSize = 11.5.sp,
+                lineHeight = 16.sp,
+                color = SlateMuted
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Surface(
+                    onClick = {
+                        if (isEditMode) {
+                            onUpdateReport(r.copy(meta = m.withBoldPresetAllHeaders(true)))
+                        } else {
+                            onLockedAttempt?.invoke()
+                        }
+                    },
+                    color = TealSoft,
+                    border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.45f)),
+                    shape = RoundedCornerShape(9.dp),
+                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = 40.dp).testTag("bold_preset_all_headers_btn")
+                ) {
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
+                        Text(
+                            text = "সব হেডার ও মোট বোল্ড",
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = TealDark,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
+                Surface(
+                    onClick = {
+                        if (isEditMode) {
+                            onUpdateReport(r.copy(meta = m.copy(boldOverrides = emptyMap())))
+                        } else {
+                            onLockedAttempt?.invoke()
+                        }
+                    },
+                    color = SlateBg,
+                    border = BorderStroke(1.dp, SlateOutline),
+                    shape = RoundedCornerShape(9.dp),
+                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = 40.dp).testTag("bold_preset_default_btn")
+                ) {
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
+                        Text(
+                            text = "বর্তমান ডিফল্ট রাখুন",
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = SlateText,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
+            }
+            boldGroups.forEach { (groupTitle, specs) ->
+                Text(
+                    text = groupTitle,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = TealDark,
+                    modifier = Modifier.padding(top = 4.dp)
+                )
+                specs.chunked(2).forEach { pair ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        pair.forEach { spec ->
+                            val isBold = m.isBoldFor(spec.key, spec.defaultBold)
+                            val isOverridden = spec.key in m.boldOverrides
+                            Surface(
+                                onClick = {
+                                    if (isEditMode) {
+                                        onUpdateReport(r.copy(meta = m.withBoldOverride(spec.key, !isBold)))
+                                    } else {
+                                        onLockedAttempt?.invoke()
+                                    }
+                                },
+                                color = if (isBold) TealSoft else SlateBg,
+                                border = BorderStroke(
+                                    1.dp,
+                                    when {
+                                        isOverridden -> TealPrimary
+                                        isBold -> TealPrimary.copy(alpha = 0.45f)
+                                        else -> SlateOutline
+                                    }
+                                ),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .testTag("bold_toggle_${spec.key.lowercase()}")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = spec.labelBn,
+                                        fontSize = 11.sp,
+                                        fontWeight = if (isBold) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (isBold) TealDark else SlateText,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                        lineHeight = 14.sp,
+                                        modifier = Modifier.weight(1f).padding(end = 4.dp)
+                                    )
+                                    Surface(
+                                        color = if (isBold) TealContainer else MaterialTheme.colorScheme.surface,
+                                        border = BorderStroke(1.dp, if (isBold) TealPrimary else SlateOutline),
+                                        shape = RoundedCornerShape(6.dp)
+                                    ) {
+                                        Text(
+                                            text = if (isBold) "Bold" else "নর্মাল",
+                                            fontSize = 9.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (isBold) TealDark else SlateMuted,
+                                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        if (pair.size == 1) Spacer(Modifier.weight(1f))
+                    }
+                }
+            }
         }
 
         // 3. Collapsible Attestation Section (ডিফল্ট ক্লোজড)
@@ -1688,6 +2043,60 @@ fun MiscAndPdfSettingsGroupEditor(
         )
     }
 
+    if (showConfirmResetColWidths) {
+        AlertDialog(
+            onDismissRequest = { showConfirmResetColWidths = false },
+            title = { Text("কলাম প্রস্থ ডিফল্টে রিসেট করবেন?", fontSize = 16.5.sp, fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    "সব গ্রুপ ও একক কলামের প্রস্থ পূর্বের ডিফল্ট মাপে ফিরিয়ে আনা হবে।",
+                    fontSize = 13.5.sp,
+                    color = SlateText
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onUpdateReport(r.copy(meta = m.copy(colWidthScales = emptyMap())))
+                        showConfirmResetColWidths = false
+                    }
+                ) { Text("হ্যাঁ, রিসেট করুন", fontSize = 13.5.sp) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showConfirmResetColWidths = false }) {
+                    Text("বাতিল", fontSize = 13.5.sp)
+                }
+            }
+        )
+    }
+
+    if (showConfirmResetBold) {
+        AlertDialog(
+            onDismissRequest = { showConfirmResetBold = false },
+            title = { Text("বোল্ড সেটিংস ডিফল্টে রিসেট করবেন?", fontSize = 16.5.sp, fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    "শিরোনাম, হেডার ও ডেটার সব কাস্টম বোল্ড পরিবর্তন বাদ দিয়ে বর্তমান ডিফল্ট অবস্থায় ফিরিয়ে আনা হবে।",
+                    fontSize = 13.5.sp,
+                    color = SlateText
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onUpdateReport(r.copy(meta = m.copy(boldOverrides = emptyMap())))
+                        showConfirmResetBold = false
+                    }
+                ) { Text("হ্যাঁ, রিসেট করুন", fontSize = 13.5.sp) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showConfirmResetBold = false }) {
+                    Text("বাতিল", fontSize = 13.5.sp)
+                }
+            }
+        )
+    }
+
     if (showConfirmShowAllHidden) {
         AlertDialog(
             onDismissRequest = { showConfirmShowAllHidden = false },
@@ -1882,9 +2291,80 @@ private fun SingleFontSizeGridTile(
 }
 
 @Composable
+private fun ColWidthGridTile(
+    spec: ReturnColWidthSpec,
+    scale: Float,
+    enabled: Boolean,
+    onLockedAttempt: (() -> Unit)?,
+    onChange: (Float) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val pct = (scale * 100f).roundToInt().coerceIn(50, 200)
+    val isModified = pct != 100
+    val decPct = (pct - 5).coerceAtLeast(50)
+    val incPct = (pct + 5).coerceAtMost(200)
+
+    Surface(
+        color = if (isModified) TealSoft.copy(alpha = 0.7f) else SlateBg,
+        shape = RoundedCornerShape(10.dp),
+        border = BorderStroke(1.dp, if (isModified) TealPrimary else SlateOutline),
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = spec.labelBn,
+                    fontSize = 11.5.sp,
+                    fontWeight = if (isModified) FontWeight.Bold else FontWeight.SemiBold,
+                    color = if (isModified) TealDark else SlateText,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    lineHeight = 14.sp,
+                    modifier = Modifier.weight(1f).padding(end = 4.dp)
+                )
+                Surface(
+                    color = if (spec.isGrouped) TealContainer else MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, if (spec.isGrouped) TealPrimary.copy(alpha = 0.5f) else SlateOutline),
+                    shape = RoundedCornerShape(5.dp)
+                ) {
+                    Text(
+                        text = if (spec.isGrouped) "গ্রুপ" else "একক",
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (spec.isGrouped) TealDark else SlateMuted,
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                    )
+                }
+            }
+            CompactPillStepper(
+                valueLabel = "${bn(pct.toString())}%",
+                canDecrement = pct > 50,
+                canIncrement = pct < 200,
+                enabled = enabled,
+                onLockedAttempt = onLockedAttempt,
+                onDecrement = { onChange(decPct / 100f) },
+                onIncrement = { onChange(incPct / 100f) },
+                modifier = Modifier.fillMaxWidth().testTag("col_width_stepper_${spec.key.lowercase()}")
+            )
+        }
+    }
+}
+
+@Composable
 private fun TableFontPairCard(
     title: String,
     cfg: ReturnTableFontConfig,
+    showTitleStepper: Boolean = true,
+    titleLabel: String = "শিরোনাম",
+    headerLabel: String = "হেডার",
+    bodyLabel: String = "তথ্য",
     enabled: Boolean,
     onLockedAttempt: (() -> Unit)?,
     onChange: (ReturnTableFontConfig) -> Unit
@@ -1907,40 +2387,101 @@ private fun TableFontPairCard(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(3.dp)
+            if (showTitleStepper) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("হেডার", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = SlateMuted)
-                    FontSizeStepper(
-                        value = cfg.headerPt,
-                        minPt = 4.5f,
-                        maxPt = 16.0f,
-                        enabled = enabled,
-                        onLockedAttempt = onLockedAttempt,
-                        onChange = { onChange(cfg.copy(headerPt = it)) },
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Text(titleLabel, fontSize = 11.sp, fontWeight = FontWeight.Medium, color = SlateMuted)
+                        FontSizeStepper(
+                            value = cfg.titlePt,
+                            minPt = 4.5f,
+                            maxPt = 16.0f,
+                            enabled = enabled,
+                            onLockedAttempt = onLockedAttempt,
+                            onChange = { onChange(cfg.copy(titlePt = it)) },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Text(headerLabel, fontSize = 11.sp, fontWeight = FontWeight.Medium, color = SlateMuted)
+                        FontSizeStepper(
+                            value = cfg.headerPt,
+                            minPt = 4.5f,
+                            maxPt = 16.0f,
+                            enabled = enabled,
+                            onLockedAttempt = onLockedAttempt,
+                            onChange = { onChange(cfg.copy(headerPt = it)) },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
                 }
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("তথ্য", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = SlateMuted)
-                    FontSizeStepper(
-                        value = cfg.bodyPt,
-                        minPt = 4.5f,
-                        maxPt = 16.0f,
-                        enabled = enabled,
-                        onLockedAttempt = onLockedAttempt,
-                        onChange = { onChange(cfg.copy(bodyPt = it)) },
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Text(bodyLabel, fontSize = 11.sp, fontWeight = FontWeight.Medium, color = SlateMuted)
+                        FontSizeStepper(
+                            value = cfg.bodyPt,
+                            minPt = 4.5f,
+                            maxPt = 16.0f,
+                            enabled = enabled,
+                            onLockedAttempt = onLockedAttempt,
+                            onChange = { onChange(cfg.copy(bodyPt = it)) },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    Spacer(Modifier.weight(1f))
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Text(headerLabel, fontSize = 11.sp, fontWeight = FontWeight.Medium, color = SlateMuted)
+                        FontSizeStepper(
+                            value = cfg.headerPt,
+                            minPt = 4.5f,
+                            maxPt = 16.0f,
+                            enabled = enabled,
+                            onLockedAttempt = onLockedAttempt,
+                            onChange = { onChange(cfg.copy(headerPt = it)) },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Text(bodyLabel, fontSize = 11.sp, fontWeight = FontWeight.Medium, color = SlateMuted)
+                        FontSizeStepper(
+                            value = cfg.bodyPt,
+                            minPt = 4.5f,
+                            maxPt = 16.0f,
+                            enabled = enabled,
+                            onLockedAttempt = onLockedAttempt,
+                            onChange = { onChange(cfg.copy(bodyPt = it)) },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
                 }
             }
         }

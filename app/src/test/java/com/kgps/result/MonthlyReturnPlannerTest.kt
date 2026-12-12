@@ -691,5 +691,130 @@ class MonthlyReturnPlannerTest {
         assertTrue(teacherParts.any { it.id == "TEACHERS_INFO:col_bank" && it.kind == ReturnPdfPartKind.COLUMN })
         assertTrue(teacherParts.any { it.id == "TEACHERS_INFO:row_0" && it.kind == ReturnPdfPartKind.ROW })
     }
+
+    @Test
+    fun banglaDateFormattingAndParsingSupportsKhriFormat() {
+        assertEquals("০৯/১২/২০২৬ খ্রি.", formatBanglaDateKhri(2026, 12, 9))
+        assertEquals("২৫/০৭/১৯৮১ খ্রি.", formatBanglaDateKhri(1981, 7, 25))
+
+        assertEquals(Triple(2026, 12, 9), parseDateTripleOrNull("০৯/১২/২০২৬ খ্রি."))
+        assertEquals(Triple(1981, 7, 25), parseDateTripleOrNull("25/07/1981"))
+        assertEquals(Triple(2024, 9, 24), parseDateTripleOrNull("24-09-2024"))
+        assertEquals(null, parseDateTripleOrNull("invalid"))
+    }
+
+    @Test
+    fun columnWidthScalingPreservesTotalWidthAndSupportsGroupedColumns() {
+        val defaultMeta = MonthlyReturnSchoolMeta()
+        val base = floatArrayOf(30f, 50f, 50f, 40f)
+        val keys = listOf(
+            ReturnColWidthKeys.STUDENT_COL_CLASS,
+            ReturnColWidthKeys.STUDENT_GRP_TOTAL,
+            ReturnColWidthKeys.STUDENT_GRP_TOTAL,
+            ReturnColWidthKeys.STUDENT_COL_HINDU
+        )
+
+        // Default (no overrides) returns exact same reference/values untouched
+        val unchanged = defaultMeta.resolveScaledWidths(base, 170f, keys)
+        assertEquals(base[0], unchanged[0], 0.0001f)
+        assertEquals(base[1], unchanged[1], 0.0001f)
+        assertEquals(base[2], unchanged[2], 0.0001f)
+        assertEquals(base[3], unchanged[3], 0.0001f)
+
+        // Scaling a grouped key widens both grouped columns proportionally while fitting targetTotalW
+        val scaledMeta = defaultMeta.withColScale(ReturnColWidthKeys.STUDENT_GRP_TOTAL, 1.5f)
+        val scaled = scaledMeta.resolveScaledWidths(base, 170f, keys)
+        assertEquals(170f, scaled.sum(), 0.01f)
+        assertEquals(scaled[1], scaled[2], 0.01f)
+        assertTrue(scaled[1] > base[1])
+        assertTrue(scaled[0] < base[0])
+
+        // Scale clamps within 50%..200% and 1.0 removes entry cleanly
+        val clamped = defaultMeta.withColScale(ReturnColWidthKeys.TEACHER_COL_NAME, 3.0f)
+        assertEquals(2.0f, clamped.colScaleFor(ReturnColWidthKeys.TEACHER_COL_NAME), 0.001f)
+        val resetOne = clamped.withColScale(ReturnColWidthKeys.TEACHER_COL_NAME, 1.0f)
+        assertTrue(resetOne.colWidthScales.isEmpty())
+    }
+
+    @Test
+    fun boldOverridesKeepCurrentDefaultsUnlessExplicitlyChanged() {
+        val defaultMeta = MonthlyReturnSchoolMeta()
+        RETURN_BOLD_SPECS.forEach { spec ->
+            assertEquals(spec.defaultBold, defaultMeta.isBoldFor(spec.key, spec.defaultBold))
+        }
+        assertFalse(defaultMeta.isBoldFor(ReturnBoldKeys.STUDENT_HEADERS, false))
+        assertTrue(defaultMeta.isBoldFor(ReturnBoldKeys.STUDENT_TITLE, true))
+
+        val preset = defaultMeta.withBoldPresetAllHeaders(true)
+        assertTrue(preset.isBoldFor(ReturnBoldKeys.STUDENT_HEADERS, false))
+        assertTrue(preset.isBoldFor(ReturnBoldKeys.STUDENT_TOTAL_ROW, false))
+        // Data rows remain normal unless toggled
+        assertFalse(preset.isBoldFor(ReturnBoldKeys.STUDENT_DATA, false))
+
+        val toggledData = preset.withBoldOverride(ReturnBoldKeys.TEACHER_DATA_NAMES, true)
+        assertTrue(toggledData.isBoldFor(ReturnBoldKeys.TEACHER_DATA_NAMES, false))
+    }
+
+    @Test
+    fun expandedFontSizesBoldAndColWidthsRoundTripAndMigrateLegacyFields() {
+        val customSizes = MonthlyReturnFontSizeSettings(
+            topHeaderTitlePt = 9.5f,
+            topSchoolNamePt = 10.0f,
+            topMonthBoxPt = 8.0f,
+            topSchoolNoPt = 14.5f,
+            topStatusRowPt = 7.7f,
+            addressStripPt = 7.5f,
+            addressStripValuePt = 8.2f,
+            scholarshipTable = ReturnTableFontConfig(headerPt = 7.5f, bodyPt = 7.2f, titlePt = 8.0f),
+            teacherTable = ReturnTableFontConfig(headerPt = 7.7f, bodyPt = 7.5f, titlePt = 8.5f),
+            teacherBannerStatsPt = 8.2f,
+            cubLeadersPt = 6.0f,
+            landTable = ReturnTableFontConfig(headerPt = 7.5f, bodyPt = 7.5f, titlePt = 8.2f),
+            treeTable = ReturnTableFontConfig(headerPt = 7.0f, bodyPt = 6.7f, titlePt = 7.7f),
+            tubewellTable = ReturnTableFontConfig(headerPt = 7.2f, bodyPt = 7.2f, titlePt = 8.0f),
+            page2SignaturesPt = 7.5f,
+            footerAndAttestationPt = 7.0f
+        )
+        val meta = MonthlyReturnSchoolMeta(fontSizes = customSizes)
+            .withBoldOverride(ReturnBoldKeys.STUDENT_HEADERS, true)
+            .withColScale(ReturnColWidthKeys.TEACHER_COL_NAME, 1.25f)
+            .withColScale(ReturnColWidthKeys.TEACHER_GRP_JOINING, 0.85f)
+
+        val encoded = MonthlyReturnLocalStore.encodeReportJson(
+            MonthlyReturnReport(2026, 12, meta = meta)
+        ).toString()
+        val decoded = MonthlyReturnLocalStore.decodeReportJson(encoded)
+
+        val dfs = decoded.meta.fontSizes
+        assertEquals(8.0f, dfs.topMonthBoxPt, 0.01f)
+        assertEquals(14.5f, dfs.topSchoolNoPt, 0.01f)
+        assertEquals(7.7f, dfs.topStatusRowPt, 0.01f)
+        assertEquals(8.2f, dfs.addressStripValuePt, 0.01f)
+        assertEquals(8.0f, dfs.scholarshipTable.titlePt, 0.01f)
+        assertEquals(8.5f, dfs.teacherTable.titlePt, 0.01f)
+        assertEquals(8.2f, dfs.teacherBannerStatsPt, 0.01f)
+        assertEquals(6.0f, dfs.cubLeadersPt, 0.01f)
+        assertEquals(8.2f, dfs.landTable.titlePt, 0.01f)
+        assertEquals(6.7f, dfs.treeTable.bodyPt, 0.01f)
+        assertEquals(8.0f, dfs.tubewellTable.titlePt, 0.01f)
+        assertEquals(7.5f, dfs.page2SignaturesPt, 0.01f)
+        assertEquals(7.0f, dfs.footerAndAttestationPt, 0.01f)
+
+        assertTrue(decoded.meta.isBoldFor(ReturnBoldKeys.STUDENT_HEADERS, false))
+        assertEquals(1.25f, decoded.meta.colScaleFor(ReturnColWidthKeys.TEACHER_COL_NAME), 0.001f)
+        assertEquals(0.85f, decoded.meta.colScaleFor(ReturnColWidthKeys.TEACHER_GRP_JOINING), 0.001f)
+
+        // Legacy v6 JSON with bottomSmallTables + footerAndAttestationPt falls back smoothly to new separate fields
+        val legacyV6 = """
+            {"schemaVersion":6,"year":2026,"month":12,"meta":{"bnFontId":"sutonny_mj","enFontId":"arimo","fontSizes":{"bottomSmallTables":{"h":8.0,"b":7.5},"footerAndAttestationPt":7.7,"addressStripPt":8.0}}}
+        """.trimIndent()
+        val migrated = MonthlyReturnLocalStore.decodeReportJson(legacyV6)
+        assertEquals(8.0f, migrated.meta.fontSizes.landTable.headerPt, 0.01f)
+        assertEquals(7.5f, migrated.meta.fontSizes.treeTable.bodyPt, 0.01f)
+        assertEquals(8.0f, migrated.meta.fontSizes.tubewellTable.titlePt, 0.01f)
+        assertEquals(7.7f, migrated.meta.fontSizes.page2SignaturesPt, 0.01f)
+        assertEquals(8.0f, migrated.meta.fontSizes.addressStripValuePt, 0.01f)
+    }
 }
+
 

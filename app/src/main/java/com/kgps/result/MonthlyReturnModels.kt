@@ -109,6 +109,20 @@ fun formatIntReturnBn(value: Int, dashIfZero: Boolean = false): String {
 fun formatIsoDateBn(year: Int, month: Int, day: Int): String =
     "${pad2Bn(day)}/${pad2Bn(month)}/${bn(year.toString())}"
 
+fun formatBanglaDateKhri(year: Int, month: Int, day: Int): String =
+    "${pad2Bn(day.coerceIn(1, 31))}/${pad2Bn(month.coerceIn(1, 12))}/${bn(year.toString())} খ্রি."
+
+fun parseDateTripleOrNull(raw: String): Triple<Int, Int, Int>? {
+    val ascii = fromBn(raw.trim())
+    val nums = Regex("\\d+").findAll(ascii).mapNotNull { it.value.toIntOrNull() }.toList()
+    if (nums.size < 3) return null
+    val d = nums[0]
+    val m = nums[1]
+    val y = nums[2]
+    if (d !in 1..31 || m !in 1..12 || y !in 1920..2100) return null
+    return Triple(y, m, d)
+}
+
 fun returnIsoDateKey(year: Int, month: Int, day: Int): String =
     "%04d-%02d-%02d".format(year, month, day)
 
@@ -344,7 +358,9 @@ data class MonthlyReturnSchoolMeta(
     val fontSizes: MonthlyReturnFontSizeSettings = MonthlyReturnFontSizeSettings(),
     val hiddenPdfGroupIds: Set<String> = emptySet(),
     val hiddenPdfSubIds: Set<String> = emptySet(),
-    val englishDigitFieldIds: Set<String> = emptySet()
+    val englishDigitFieldIds: Set<String> = emptySet(),
+    val boldOverrides: Map<String, Boolean> = emptyMap(),
+    val colWidthScales: Map<String, Float> = emptyMap()
 ) {
     fun isPdfGroupHidden(groupId: String): Boolean = groupId in hiddenPdfGroupIds
 
@@ -419,7 +435,345 @@ data class MonthlyReturnSchoolMeta(
         }
         return "${returnMonthNameBn(month)}/ $yr"
     }
+
+    fun isBoldFor(key: String, defaultBold: Boolean): Boolean =
+        boldOverrides[key] ?: defaultBold
+
+    fun withBoldOverride(key: String, bold: Boolean): MonthlyReturnSchoolMeta =
+        copy(boldOverrides = boldOverrides + (key to bold))
+
+    fun withBoldPresetAllHeaders(allBold: Boolean): MonthlyReturnSchoolMeta {
+        val next = boldOverrides.toMutableMap()
+        RETURN_BOLD_SPECS.filter { it.isHeaderOrTitle && !it.defaultBold }.forEach { spec ->
+            if (allBold) next[spec.key] = true else next.remove(spec.key)
+        }
+        return copy(boldOverrides = next)
+    }
+
+    fun colScaleFor(key: String): Float =
+        (colWidthScales[key] ?: 1.0f).coerceIn(0.50f, 2.00f)
+
+    fun withColScale(key: String, scale: Float): MonthlyReturnSchoolMeta {
+        val clamped = scale.coerceIn(0.50f, 2.00f)
+        val next = colWidthScales.toMutableMap()
+        if (kotlin.math.abs(clamped - 1.0f) < 0.01f) {
+            next.remove(key)
+        } else {
+            next[key] = clamped
+        }
+        return copy(colWidthScales = next)
+    }
+
+    fun resolveScaledWidths(
+        baseWidths: FloatArray,
+        targetTotalW: Float,
+        keys: List<String>
+    ): FloatArray {
+        if (colWidthScales.isEmpty() || baseWidths.isEmpty()) return baseWidths
+        var anyNonDefault = false
+        for (k in keys) {
+            val s = colWidthScales[k]
+            if (s != null && kotlin.math.abs(s - 1.0f) >= 0.005f) {
+                anyNonDefault = true
+                break
+            }
+        }
+        if (!anyNonDefault) return baseWidths
+        val raw = FloatArray(baseWidths.size) { idx ->
+            val k = keys.getOrNull(idx)
+            val s = if (k != null) colScaleFor(k) else 1.0f
+            (baseWidths[idx] * s).coerceAtLeast(6.0f)
+        }
+        val rawSum = raw.sum().coerceAtLeast(1.0f)
+        val ratio = targetTotalW / rawSum
+        return FloatArray(baseWidths.size) { idx -> raw[idx] * ratio }
+    }
 }
+
+object ReturnBoldKeys {
+    const val PAGE1_HEADER_TITLE = "PAGE1_HEADER_TITLE"
+    const val PAGE1_SCHOOL_NAME = "PAGE1_SCHOOL_NAME"
+    const val PAGE1_MONTH_SCHOOL_NO = "PAGE1_MONTH_SCHOOL_NO"
+    const val PAGE1_STATUS_DIST_DAYS = "PAGE1_STATUS_DIST_DAYS"
+    const val ADDRESS_STRIP_LABELS = "ADDRESS_STRIP_LABELS"
+    const val ADDRESS_STRIP_VALUES = "ADDRESS_STRIP_VALUES"
+    const val ADDRESS_STRIP_EMAIL = "ADDRESS_STRIP_EMAIL"
+    const val UPPER_META_LABELS = "UPPER_META_LABELS"
+    const val UPPER_META_VALUES = "UPPER_META_VALUES"
+    const val SCHOLARSHIP_HEADER = "SCHOLARSHIP_HEADER"
+    const val SCHOLARSHIP_BODY = "SCHOLARSHIP_BODY"
+    const val TEACHER_TITLE_BANNER = "TEACHER_TITLE_BANNER"
+    const val TEACHER_COL_HEADERS = "TEACHER_COL_HEADERS"
+    const val TEACHER_DATA_NAMES = "TEACHER_DATA_NAMES"
+    const val TEACHER_DATA_OTHER = "TEACHER_DATA_OTHER"
+    const val SCHOOL_INFO_TITLE = "SCHOOL_INFO_TITLE"
+    const val SCHOOL_INFO_HEADERS = "SCHOOL_INFO_HEADERS"
+    const val SCHOOL_INFO_LABELS = "SCHOOL_INFO_LABELS"
+    const val SCHOOL_INFO_VALUES = "SCHOOL_INFO_VALUES"
+    const val STUDENT_TITLE = "STUDENT_TITLE"
+    const val STUDENT_HEADERS = "STUDENT_HEADERS"
+    const val STUDENT_CLASS_LABELS = "STUDENT_CLASS_LABELS"
+    const val STUDENT_DATA = "STUDENT_DATA"
+    const val STUDENT_TOTAL_ROW = "STUDENT_TOTAL_ROW"
+    const val SURVEY_TITLE = "SURVEY_TITLE"
+    const val SURVEY_HEADERS = "SURVEY_HEADERS"
+    const val SURVEY_DATA = "SURVEY_DATA"
+    const val SURVEY_TOTAL_ROW = "SURVEY_TOTAL_ROW"
+    const val SMALL_TABLES_TITLES = "SMALL_TABLES_TITLES"
+    const val SMALL_TABLES_HEADERS = "SMALL_TABLES_HEADERS"
+    const val SMALL_TABLES_VALUES = "SMALL_TABLES_VALUES"
+    const val DROPOUT_TITLE = "DROPOUT_TITLE"
+    const val DROPOUT_HEADERS = "DROPOUT_HEADERS"
+    const val DROPOUT_DATA = "DROPOUT_DATA"
+    const val ATTENDANCE_TITLE = "ATTENDANCE_TITLE"
+    const val ATTENDANCE_HEADERS = "ATTENDANCE_HEADERS"
+    const val ATTENDANCE_DATA = "ATTENDANCE_DATA"
+    const val READING_TITLE = "READING_TITLE"
+    const val READING_HEADERS = "READING_HEADERS"
+    const val READING_DATA = "READING_DATA"
+    const val LAST_EXAM_TITLE = "LAST_EXAM_TITLE"
+    const val LAST_EXAM_HEADERS = "LAST_EXAM_HEADERS"
+    const val LAST_EXAM_DATA = "LAST_EXAM_DATA"
+    const val BASELINE_TITLE = "BASELINE_TITLE"
+    const val BASELINE_HEADERS = "BASELINE_HEADERS"
+    const val BASELINE_DATA = "BASELINE_DATA"
+    const val PAGE2_SIGNATURES = "PAGE2_SIGNATURES"
+    const val PAGE2_ATTESTATION = "PAGE2_ATTESTATION"
+}
+
+data class ReturnBoldSpec(
+    val key: String,
+    val labelBn: String,
+    val groupTitleBn: String,
+    val defaultBold: Boolean,
+    val isHeaderOrTitle: Boolean
+)
+
+val RETURN_BOLD_SPECS: List<ReturnBoldSpec> = listOf(
+    ReturnBoldSpec(ReturnBoldKeys.PAGE1_HEADER_TITLE, "উপরের শিরোনাম (জেলা/উপজেলা)", "১. শিরোনাম ও ঠিকানা", true, true),
+    ReturnBoldSpec(ReturnBoldKeys.PAGE1_SCHOOL_NAME, "বিদ্যালয়ের নাম", "১. শিরোনাম ও ঠিকানা", true, true),
+    ReturnBoldSpec(ReturnBoldKeys.PAGE1_MONTH_SCHOOL_NO, "মাস ও বিদ্যালয় নং", "১. শিরোনাম ও ঠিকানা", true, true),
+    ReturnBoldSpec(ReturnBoldKeys.PAGE1_STATUS_DIST_DAYS, "দূরত্ব, কার্যদিবস ও পাঠদিবস", "১. শিরোনাম ও ঠিকানা", false, false),
+    ReturnBoldSpec(ReturnBoldKeys.ADDRESS_STRIP_LABELS, "ঠিকানা সারির লেবেলসমূহ", "১. শিরোনাম ও ঠিকানা", true, true),
+    ReturnBoldSpec(ReturnBoldKeys.ADDRESS_STRIP_VALUES, "ঠিকানা সারির তথ্য (ই-মেইল বাদে)", "১. শিরোনাম ও ঠিকানা", true, false),
+    ReturnBoldSpec(ReturnBoldKeys.ADDRESS_STRIP_EMAIL, "ঠিকানা সারির ই-মেইল", "১. শিরোনাম ও ঠিকানা", false, false),
+    ReturnBoldSpec(ReturnBoldKeys.UPPER_META_LABELS, "সাধারণ তথ্য বক্সের লেবেল", "২. সাধারণ তথ্য ও বৃত্তি", false, true),
+    ReturnBoldSpec(ReturnBoldKeys.UPPER_META_VALUES, "সাধারণ তথ্য বক্সের মান", "২. সাধারণ তথ্য ও বৃত্তি", false, false),
+    ReturnBoldSpec(ReturnBoldKeys.SCHOLARSHIP_HEADER, "বৃত্তি পরীক্ষা ও ফলাফল হেডার", "২. সাধারণ তথ্য ও বৃত্তি", false, true),
+    ReturnBoldSpec(ReturnBoldKeys.SCHOLARSHIP_BODY, "বৃত্তি পরীক্ষার ছক ও সংখ্যা", "২. সাধারণ তথ্য ও বৃত্তি", false, false),
+    ReturnBoldSpec(ReturnBoldKeys.TEACHER_TITLE_BANNER, "শিক্ষক তথ্য শিরোনাম ও পদসংখ্যা", "৩. শিক্ষক তথ্য ও তথ্যাবলী", true, true),
+    ReturnBoldSpec(ReturnBoldKeys.TEACHER_COL_HEADERS, "শিক্ষক টেবিলের কলাম হেডার", "৩. শিক্ষক তথ্য ও তথ্যাবলী", false, true),
+    ReturnBoldSpec(ReturnBoldKeys.TEACHER_DATA_NAMES, "শিক্ষকের নাম ও মোবাইল (ডেটা)", "৩. শিক্ষক তথ্য ও তথ্যাবলী", false, false),
+    ReturnBoldSpec(ReturnBoldKeys.TEACHER_DATA_OTHER, "শিক্ষকের পদবী, বেতন ও অন্যান্য তথ্য", "৩. শিক্ষক তথ্য ও তথ্যাবলী", false, false),
+    ReturnBoldSpec(ReturnBoldKeys.SCHOOL_INFO_TITLE, "বিদ্যালয়ের তথ্যাবলী শিরোনাম", "৩. শিক্ষক তথ্য ও তথ্যাবলী", true, true),
+    ReturnBoldSpec(ReturnBoldKeys.SCHOOL_INFO_HEADERS, "তথ্যাবলী কলাম হেডার", "৩. শিক্ষক তথ্য ও তথ্যাবলী", false, true),
+    ReturnBoldSpec(ReturnBoldKeys.SCHOOL_INFO_LABELS, "তথ্যাবলী বাম বিবরণ", "৩. শিক্ষক তথ্য ও তথ্যাবলী", false, false),
+    ReturnBoldSpec(ReturnBoldKeys.SCHOOL_INFO_VALUES, "তথ্যাবলী ডান পাশের মান", "৩. শিক্ষক তথ্য ও তথ্যাবলী", false, false),
+    ReturnBoldSpec(ReturnBoldKeys.STUDENT_TITLE, "ছাত্র-ছাত্রীর তথ্য শিরোনাম", "৪. ছাত্র-ছাত্রী ও জরিপ", true, true),
+    ReturnBoldSpec(ReturnBoldKeys.STUDENT_HEADERS, "ছাত্র-ছাত্রী কলাম হেডার", "৪. ছাত্র-ছাত্রী ও জরিপ", false, true),
+    ReturnBoldSpec(ReturnBoldKeys.STUDENT_CLASS_LABELS, "শ্রেণি নাম (প্রাক ৪+ – ৫ম)", "৪. ছাত্র-ছাত্রী ও জরিপ", false, false),
+    ReturnBoldSpec(ReturnBoldKeys.STUDENT_DATA, "ছাত্র-ছাত্রীর সংখ্যা ও উপস্থিতি ডেটা", "৪. ছাত্র-ছাত্রী ও জরিপ", false, false),
+    ReturnBoldSpec(ReturnBoldKeys.STUDENT_TOTAL_ROW, "ছাত্র-ছাত্রী মোট সারি", "৪. ছাত্র-ছাত্রী ও জরিপ", false, true),
+    ReturnBoldSpec(ReturnBoldKeys.SURVEY_TITLE, "জরিপ তথ্য শিরোনাম", "৪. ছাত্র-ছাত্রী ও জরিপ", true, true),
+    ReturnBoldSpec(ReturnBoldKeys.SURVEY_HEADERS, "জরিপ কলাম হেডার", "৪. ছাত্র-ছাত্রী ও জরিপ", false, true),
+    ReturnBoldSpec(ReturnBoldKeys.SURVEY_DATA, "জরিপ বয়স ও সংখ্যা ডেটা", "৪. ছাত্র-ছাত্রী ও জরিপ", false, false),
+    ReturnBoldSpec(ReturnBoldKeys.SURVEY_TOTAL_ROW, "জরিপ মোট সারি", "৪. ছাত্র-ছাত্রী ও জরিপ", false, true),
+    ReturnBoldSpec(ReturnBoldKeys.SMALL_TABLES_TITLES, "জমি, বৃক্ষ ও নলকূপ শিরোনাম", "৫. জমি, বৃক্ষ, নলকূপ ও ঝরে পড়া", true, true),
+    ReturnBoldSpec(ReturnBoldKeys.SMALL_TABLES_HEADERS, "জমি, বৃক্ষ ও নলকূপ হেডার ও লেবেল", "৫. জমি, বৃক্ষ, নলকূপ ও ঝরে পড়া", false, true),
+    ReturnBoldSpec(ReturnBoldKeys.SMALL_TABLES_VALUES, "জমি, বৃক্ষ ও নলকূপ মান/সংখ্যা", "৫. জমি, বৃক্ষ, নলকূপ ও ঝরে পড়া", false, false),
+    ReturnBoldSpec(ReturnBoldKeys.DROPOUT_TITLE, "ঝরে পড়ার তথ্য শিরোনাম", "৫. জমি, বৃক্ষ, নলকূপ ও ঝরে পড়া", true, true),
+    ReturnBoldSpec(ReturnBoldKeys.DROPOUT_HEADERS, "ঝরে পড়ার কলাম হেডার", "৫. জমি, বৃক্ষ, নলকূপ ও ঝরে পড়া", false, true),
+    ReturnBoldSpec(ReturnBoldKeys.DROPOUT_DATA, "ঝরে পড়ার সংখ্যা ও হার ডেটা", "৫. জমি, বৃক্ষ, নলকূপ ও ঝরে পড়া", false, false),
+    ReturnBoldSpec(ReturnBoldKeys.ATTENDANCE_TITLE, "উপস্থিতি তালিকা শিরোনাম (পৃষ্ঠা ২)", "৬. পৃষ্ঠা ২ (হাজিরা ও ফলাফল)", true, true),
+    ReturnBoldSpec(ReturnBoldKeys.ATTENDANCE_HEADERS, "উপস্থিতি কলাম হেডার (তারিখ/আগমন/নাম)", "৬. পৃষ্ঠা ২ (হাজিরা ও ফলাফল)", false, true),
+    ReturnBoldSpec(ReturnBoldKeys.ATTENDANCE_DATA, "উপস্থিতি তারিখ ও সময় ডেটা", "৬. পৃষ্ঠা ২ (হাজিরা ও ফলাফল)", false, false),
+    ReturnBoldSpec(ReturnBoldKeys.READING_TITLE, "পঠন দক্ষতা শিরোনাম", "৬. পৃষ্ঠা ২ (হাজিরা ও ফলাফল)", true, true),
+    ReturnBoldSpec(ReturnBoldKeys.READING_HEADERS, "পঠন দক্ষতা কলাম হেডার", "৬. পৃষ্ঠা ২ (হাজিরা ও ফলাফল)", false, true),
+    ReturnBoldSpec(ReturnBoldKeys.READING_DATA, "পঠন দক্ষতা ডেটা", "৬. পৃষ্ঠা ২ (হাজিরা ও ফলাফল)", false, false),
+    ReturnBoldSpec(ReturnBoldKeys.LAST_EXAM_TITLE, "চূড়ান্ত মূল্যায়ন শিরোনাম", "৬. পৃষ্ঠা ২ (হাজিরা ও ফলাফল)", true, true),
+    ReturnBoldSpec(ReturnBoldKeys.LAST_EXAM_HEADERS, "চূড়ান্ত মূল্যায়ন কলাম হেডার", "৬. পৃষ্ঠা ২ (হাজিরা ও ফলাফল)", false, true),
+    ReturnBoldSpec(ReturnBoldKeys.LAST_EXAM_DATA, "চূড়ান্ত মূল্যায়ন ডেটা ও মোট", "৬. পৃষ্ঠা ২ (হাজিরা ও ফলাফল)", false, false),
+    ReturnBoldSpec(ReturnBoldKeys.BASELINE_TITLE, "বেস লাইন সার্ভে শিরোনাম", "৬. পৃষ্ঠা ২ (হাজিরা ও ফলাফল)", true, true),
+    ReturnBoldSpec(ReturnBoldKeys.BASELINE_HEADERS, "বেস লাইন কলাম হেডার", "৬. পৃষ্ঠা ২ (হাজিরা ও ফলাফল)", false, true),
+    ReturnBoldSpec(ReturnBoldKeys.BASELINE_DATA, "বেস লাইন শ্রেণি, বিষয় ও ডেটা", "৬. পৃষ্ঠা ২ (হাজিরা ও ফলাফল)", false, false),
+    ReturnBoldSpec(ReturnBoldKeys.PAGE2_SIGNATURES, "পৃষ্ঠা ২ স্বাক্ষর ও পদবীসমূহ", "৬. পৃষ্ঠা ২ (হাজিরা ও ফলাফল)", false, false),
+    ReturnBoldSpec(ReturnBoldKeys.PAGE2_ATTESTATION, "পৃষ্ঠা ২ প্রত্যয়ন বক্তব্য", "৬. পৃষ্ঠা ২ (হাজিরা ও ফলাফল)", false, false)
+)
+
+object ReturnColWidthKeys {
+    const val TOP_MONTH_BOX = "TOP:month_col"
+    const val TOP_SCHOOL_NO_BOX = "TOP:school_no_col"
+    const val META_COL_CLUSTER = "META:col_cluster"
+    const val META_COL_ESTABLISHED = "META:col_established"
+    const val META_COL_CODES = "META:col_codes"
+    const val META_COL_MEETINGS = "META:col_meetings"
+    const val META_COL_BANK = "META:col_bank"
+    const val META_COL_SCHOLARSHIP = "META:col_scholarship"
+    const val META_LABEL_RATIO = "META:label_ratio"
+    const val SCHOLARSHIP_LABEL_COLS = "SCHOLARSHIP:label_cols"
+    const val SCHOLARSHIP_VAL_COLS = "SCHOLARSHIP:val_cols"
+
+    const val INFO_COL_LABEL = "INFO:col_label"
+    const val INFO_COL_VALUE = "INFO:col_value"
+
+    const val TEACHER_COL_SERIAL = "TEACHER:col_serial"
+    const val TEACHER_COL_NAME = "TEACHER:col_name"
+    const val TEACHER_COL_DESIG = "TEACHER:col_desig"
+    const val TEACHER_COL_BANK = "TEACHER:col_bank"
+    const val TEACHER_COL_QUAL = "TEACHER:col_qual"
+    const val TEACHER_COL_DOB = "TEACHER:col_dob"
+    const val TEACHER_GRP_CL = "TEACHER:grp_cl"
+    const val TEACHER_GRP_JOINING = "TEACHER:grp_joining"
+    const val TEACHER_COL_PAY = "TEACHER:col_pay"
+    const val TEACHER_COL_TRAINING = "TEACHER:col_training"
+    const val TEACHER_COL_SIG = "TEACHER:col_sig"
+
+    const val STUDENT_COL_CLASS = "STUDENT:col_class"
+    const val STUDENT_GRP_TOTAL = "STUDENT:grp_total"
+    const val STUDENT_COL_HINDU = "STUDENT:col_hindu"
+    const val STUDENT_GRP_SPECIAL = "STUDENT:grp_special"
+    const val STUDENT_GRP_AVG = "STUDENT:grp_avg"
+    const val STUDENT_GRP_RATE = "STUDENT:grp_rate"
+
+    const val SURVEY_COL_AGE = "SURVEY:col_age"
+    const val SURVEY_GRP_SURVEYED = "SURVEY:grp_surveyed"
+    const val SURVEY_GRP_OWN = "SURVEY:grp_own"
+    const val SURVEY_GRP_OTHER = "SURVEY:grp_other"
+    const val SURVEY_GRP_UNADMITTED = "SURVEY:grp_unadmitted"
+    const val SURVEY_GRP_DROPOUT = "SURVEY:grp_dropout"
+    const val SURVEY_GRP_OUTSIDE = "SURVEY:grp_outside"
+
+    const val LAND_COL_LABEL = "LAND:col_label"
+    const val LAND_COL_VAL = "LAND:col_val"
+    const val TREE_COL_LABEL = "TREE:col_label"
+    const val TREE_COL_VAL = "TREE:col_val"
+    const val TUBEWELL_COL_LABEL = "TUBEWELL:col_label"
+    const val TUBEWELL_COL_VAL = "TUBEWELL:col_val"
+
+    const val DROPOUT_GRP_5Y = "DROPOUT:grp_5y"
+    const val DROPOUT_GRP_EXAM = "DROPOUT:grp_exam"
+    const val DROPOUT_GRP_REP = "DROPOUT:grp_rep"
+    const val DROPOUT_GRP_TRANS = "DROPOUT:grp_trans"
+    const val DROPOUT_GRP_COUNT = "DROPOUT:grp_count"
+    const val DROPOUT_GRP_RATE = "DROPOUT:grp_rate"
+
+    const val ATT_COL_DATE = "ATT:col_date"
+    const val ATT_GRP_IN = "ATT:grp_in"
+    const val ATT_GRP_OUT = "ATT:grp_out"
+    const val ATT_GRP_SIG = "ATT:grp_sig"
+
+    const val READ_COL_CLASS = "READ:col_class"
+    const val READ_COL_COUNT = "READ:col_count"
+    const val READ_GRP_FLUENT = "READ:grp_fluent"
+    const val READ_GRP_ASSISTED = "READ:grp_assisted"
+    const val READ_GRP_UNABLE = "READ:grp_unable"
+
+    const val EXAM_COL_CLASS = "EXAM:col_class"
+    const val EXAM_GRP_ADMITTED = "EXAM:grp_admitted"
+    const val EXAM_GRP_APPEARED = "EXAM:grp_appeared"
+    const val EXAM_GRP_PASSED = "EXAM:grp_passed"
+    const val EXAM_GRP_FAILED = "EXAM:grp_failed"
+
+    const val BASE_COL_CLASS = "BASE:col_class"
+    const val BASE_COL_ADMITTED = "BASE:col_admitted"
+    const val BASE_COL_SUBJECT = "BASE:col_subject"
+    const val BASE_COL_COMPLETED = "BASE:col_completed"
+    const val BASE_COL_GOOD = "BASE:col_good"
+    const val BASE_COL_AVERAGE = "BASE:col_average"
+    const val BASE_COL_BELOW = "BASE:col_below"
+    const val BASE_COL_EXCLUDED = "BASE:col_excluded"
+}
+
+data class ReturnColWidthSpec(
+    val key: String,
+    val labelBn: String,
+    val sectionTitleBn: String,
+    val isGrouped: Boolean
+)
+
+val RETURN_COL_WIDTH_SPECS: List<ReturnColWidthSpec> = listOf(
+    ReturnColWidthSpec(ReturnColWidthKeys.TOP_MONTH_BOX, "মাস বক্স", "১. সাধারণ তথ্য ও উপরের অংশ", false),
+    ReturnColWidthSpec(ReturnColWidthKeys.TOP_SCHOOL_NO_BOX, "বিদ্যালয় নং বক্স", "১. সাধারণ তথ্য ও উপরের অংশ", false),
+    ReturnColWidthSpec(ReturnColWidthKeys.META_COL_CLUSTER, "ক্লাস্টার / UAPEO বক্স", "১. সাধারণ তথ্য ও উপরের অংশ", false),
+    ReturnColWidthSpec(ReturnColWidthKeys.META_COL_ESTABLISHED, "স্থাপিত / নির্মাণ বক্স", "১. সাধারণ তথ্য ও উপরের অংশ", false),
+    ReturnColWidthSpec(ReturnColWidthKeys.META_COL_CODES, "EMIS / কোড / গ্রেড বক্স", "১. সাধারণ তথ্য ও উপরের অংশ", false),
+    ReturnColWidthSpec(ReturnColWidthKeys.META_COL_MEETINGS, "SMC ও স্টাফ সভা বক্স", "১. সাধারণ তথ্য ও উপরের অংশ", false),
+    ReturnColWidthSpec(ReturnColWidthKeys.META_COL_BANK, "ব্যাংক হিসাব বক্স", "১. সাধারণ তথ্য ও উপরের অংশ", false),
+    ReturnColWidthSpec(ReturnColWidthKeys.META_COL_SCHOLARSHIP, "বৃত্তি পরীক্ষা বক্স", "১. সাধারণ তথ্য ও উপরের অংশ", false),
+    ReturnColWidthSpec(ReturnColWidthKeys.META_LABEL_RATIO, "মেটা বক্স লেবেল প্রস্থ (সব বক্স)", "১. সাধারণ তথ্য ও উপরের অংশ", true),
+    ReturnColWidthSpec(ReturnColWidthKeys.SCHOLARSHIP_LABEL_COLS, "বৃত্তি: বিবরণ কলাম (২টি)", "১. সাধারণ তথ্য ও উপরের অংশ", true),
+    ReturnColWidthSpec(ReturnColWidthKeys.SCHOLARSHIP_VAL_COLS, "বৃত্তি: সংখ্যা কলাম (২টি)", "১. সাধারণ তথ্য ও উপরের অংশ", true),
+
+    ReturnColWidthSpec(ReturnColWidthKeys.INFO_COL_LABEL, "বিবরণ কলাম (বাম)", "২. বিদ্যালয়ের তথ্যাবলী (ডান)", false),
+    ReturnColWidthSpec(ReturnColWidthKeys.INFO_COL_VALUE, "তথ্যের মান কলাম (ডান)", "২. বিদ্যালয়ের তথ্যাবলী (ডান)", false),
+
+    ReturnColWidthSpec(ReturnColWidthKeys.TEACHER_COL_SERIAL, "ক্র. নং", "৩. শিক্ষক তথ্য টেবিল", false),
+    ReturnColWidthSpec(ReturnColWidthKeys.TEACHER_COL_NAME, "নাম ও মোবাইল", "৩. শিক্ষক তথ্য টেবিল", false),
+    ReturnColWidthSpec(ReturnColWidthKeys.TEACHER_COL_DESIG, "পদবী", "৩. শিক্ষক তথ্য টেবিল", false),
+    ReturnColWidthSpec(ReturnColWidthKeys.TEACHER_COL_BANK, "ব্যাংক হিসাব", "৩. শিক্ষক তথ্য টেবিল", false),
+    ReturnColWidthSpec(ReturnColWidthKeys.TEACHER_COL_QUAL, "শিক্ষাগত যোগ্যতা", "৩. শিক্ষক তথ্য টেবিল", false),
+    ReturnColWidthSpec(ReturnColWidthKeys.TEACHER_COL_DOB, "জন্মতারিখ", "৩. শিক্ষক তথ্য টেবিল", false),
+    ReturnColWidthSpec(ReturnColWidthKeys.TEACHER_GRP_CL, "নৈমিত্তিক ছুটি (২ কলাম)", "৩. শিক্ষক তথ্য টেবিল", true),
+    ReturnColWidthSpec(ReturnColWidthKeys.TEACHER_GRP_JOINING, "যোগদানের তারিখসমূহ (৪ কলাম)", "৩. শিক্ষক তথ্য টেবিল", true),
+    ReturnColWidthSpec(ReturnColWidthKeys.TEACHER_COL_PAY, "মূল বেতন", "৩. শিক্ষক তথ্য টেবিল", false),
+    ReturnColWidthSpec(ReturnColWidthKeys.TEACHER_COL_TRAINING, "বিষয়ভিত্তিক প্রশিক্ষণ", "৩. শিক্ষক তথ্য টেবিল", false),
+    ReturnColWidthSpec(ReturnColWidthKeys.TEACHER_COL_SIG, "পূর্ণ নাম স্বাক্ষর", "৩. শিক্ষক তথ্য টেবিল", false),
+
+    ReturnColWidthSpec(ReturnColWidthKeys.STUDENT_COL_CLASS, "শ্রেণি", "৪. ছাত্র-ছাত্রীর তথ্য টেবিল", false),
+    ReturnColWidthSpec(ReturnColWidthKeys.STUDENT_GRP_TOTAL, "মোট ছাত্র-ছাত্রী (৩ কলাম)", "৪. ছাত্র-ছাত্রীর তথ্য টেবিল", true),
+    ReturnColWidthSpec(ReturnColWidthKeys.STUDENT_COL_HINDU, "মোট হিন্দু", "৪. ছাত্র-ছাত্রীর তথ্য টেবিল", false),
+    ReturnColWidthSpec(ReturnColWidthKeys.STUDENT_GRP_SPECIAL, "বিশেষ চাহিদা (৩ কলাম)", "৪. ছাত্র-ছাত্রীর তথ্য টেবিল", true),
+    ReturnColWidthSpec(ReturnColWidthKeys.STUDENT_GRP_AVG, "গড় উপস্থিতি (৩ কলাম)", "৪. ছাত্র-ছাত্রীর তথ্য টেবিল", true),
+    ReturnColWidthSpec(ReturnColWidthKeys.STUDENT_GRP_RATE, "উপস্থিতির হার (৩ কলাম)", "৪. ছাত্র-ছাত্রীর তথ্য টেবিল", true),
+
+    ReturnColWidthSpec(ReturnColWidthKeys.SURVEY_COL_AGE, "বয়স", "৫. জরিপ তথ্য টেবিল", false),
+    ReturnColWidthSpec(ReturnColWidthKeys.SURVEY_GRP_SURVEYED, "জরিপকৃত শিশু (৩ কলাম)", "৫. জরিপ তথ্য টেবিল", true),
+    ReturnColWidthSpec(ReturnColWidthKeys.SURVEY_GRP_OWN, "নিজ বিদ্যালয়ে ভর্তি (৩ কলাম)", "৫. জরিপ তথ্য টেবিল", true),
+    ReturnColWidthSpec(ReturnColWidthKeys.SURVEY_GRP_OTHER, "অন্য বিদ্যালয়ে ভর্তি (৩ কলাম)", "৫. জরিপ তথ্য টেবিল", true),
+    ReturnColWidthSpec(ReturnColWidthKeys.SURVEY_GRP_UNADMITTED, "অভর্তি (৩ কলাম)", "৫. জরিপ তথ্য টেবিল", true),
+    ReturnColWidthSpec(ReturnColWidthKeys.SURVEY_GRP_DROPOUT, "এ বছরে ঝরে পড়া (৩ কলাম)", "৫. জরিপ তথ্য টেবিল", true),
+    ReturnColWidthSpec(ReturnColWidthKeys.SURVEY_GRP_OUTSIDE, "বাহির থেকে আগত (৩ কলাম)", "৫. জরিপ তথ্য টেবিল", true),
+
+    ReturnColWidthSpec(ReturnColWidthKeys.LAND_COL_LABEL, "জমি: বিবরণ কলাম", "৬. জমি, বৃক্ষ ও নলকূপ", false),
+    ReturnColWidthSpec(ReturnColWidthKeys.LAND_COL_VAL, "জমি: মান কলাম", "৬. জমি, বৃক্ষ ও নলকূপ", false),
+    ReturnColWidthSpec(ReturnColWidthKeys.TREE_COL_LABEL, "বৃক্ষ: ধরণ কলাম", "৬. জমি, বৃক্ষ ও নলকূপ", false),
+    ReturnColWidthSpec(ReturnColWidthKeys.TREE_COL_VAL, "বৃক্ষ: মোট কলাম", "৬. জমি, বৃক্ষ ও নলকূপ", false),
+    ReturnColWidthSpec(ReturnColWidthKeys.TUBEWELL_COL_LABEL, "নলকূপ: ধরণ কলাম", "৬. জমি, বৃক্ষ ও নলকূপ", false),
+    ReturnColWidthSpec(ReturnColWidthKeys.TUBEWELL_COL_VAL, "নলকূপ: সংখ্যা কলাম", "৬. জমি, বৃক্ষ ও নলকূপ", false),
+
+    ReturnColWidthSpec(ReturnColWidthKeys.DROPOUT_GRP_5Y, "৫ বছর আগে ১ম শ্রেণিতে (৩ কলাম)", "৭. ঝরে পড়ার তথ্য টেবিল", true),
+    ReturnColWidthSpec(ReturnColWidthKeys.DROPOUT_GRP_EXAM, "গত চূড়ান্ত মূল্যায়ন (৩ কলাম)", "৭. ঝরে পড়ার তথ্য টেবিল", true),
+    ReturnColWidthSpec(ReturnColWidthKeys.DROPOUT_GRP_REP, "পুনরাবৃত্তি শিশু (৩ কলাম)", "৭. ঝরে পড়ার তথ্য টেবিল", true),
+    ReturnColWidthSpec(ReturnColWidthKeys.DROPOUT_GRP_TRANS, "অন্য বিদ্যালয়ে গমন (৩ কলাম)", "৭. ঝরে পড়ার তথ্য টেবিল", true),
+    ReturnColWidthSpec(ReturnColWidthKeys.DROPOUT_GRP_COUNT, "ঝরে পড়া সংখ্যা (৩ কলাম)", "৭. ঝরে পড়ার তথ্য টেবিল", true),
+    ReturnColWidthSpec(ReturnColWidthKeys.DROPOUT_GRP_RATE, "ঝরে পড়ার হার (৩ কলাম)", "৭. ঝরে পড়ার তথ্য টেবিল", true),
+
+    ReturnColWidthSpec(ReturnColWidthKeys.ATT_COL_DATE, "তারিখ কলাম", "৮. শিক্ষক উপস্থিতি তালিকা (পৃষ্ঠা ২)", false),
+    ReturnColWidthSpec(ReturnColWidthKeys.ATT_GRP_IN, "আগমন কলামসমূহ (সব শিক্ষক)", "৮. শিক্ষক উপস্থিতি তালিকা (পৃষ্ঠা ২)", true),
+    ReturnColWidthSpec(ReturnColWidthKeys.ATT_GRP_OUT, "প্রস্থান কলামসমূহ (সব শিক্ষক)", "৮. শিক্ষক উপস্থিতি তালিকা (পৃষ্ঠা ২)", true),
+    ReturnColWidthSpec(ReturnColWidthKeys.ATT_GRP_SIG, "স্বাক্ষর ও নাম ঘরসমূহ (সব শিক্ষক)", "৮. শিক্ষক উপস্থিতি তালিকা (পৃষ্ঠা ২)", true),
+
+    ReturnColWidthSpec(ReturnColWidthKeys.READ_COL_CLASS, "শ্রেণি", "৯. পঠন দক্ষতা টেবিল", false),
+    ReturnColWidthSpec(ReturnColWidthKeys.READ_COL_COUNT, "শিক্ষার্থী সংখ্যা", "৯. পঠন দক্ষতা টেবিল", false),
+    ReturnColWidthSpec(ReturnColWidthKeys.READ_GRP_FLUENT, "সাবলীল (বাংলা+ইংরেজি)", "৯. পঠন দক্ষতা টেবিল", true),
+    ReturnColWidthSpec(ReturnColWidthKeys.READ_GRP_ASSISTED, "সহায়তায় (বাংলা+ইংরেজি)", "৯. পঠন দক্ষতা টেবিল", true),
+    ReturnColWidthSpec(ReturnColWidthKeys.READ_GRP_UNABLE, "পারে না (বাংলা+ইংরেজি)", "৯. পঠন দক্ষতা টেবিল", true),
+
+    ReturnColWidthSpec(ReturnColWidthKeys.EXAM_COL_CLASS, "শ্রেণি", "১০. গত চূড়ান্ত মূল্যায়ন টেবিল", false),
+    ReturnColWidthSpec(ReturnColWidthKeys.EXAM_GRP_ADMITTED, "ভর্তিকৃত (মোট+ছাত্রী)", "১০. গত চূড়ান্ত মূল্যায়ন টেবিল", true),
+    ReturnColWidthSpec(ReturnColWidthKeys.EXAM_GRP_APPEARED, "অংশগ্রহণকারী (মোট+ছাত্রী)", "১০. গত চূড়ান্ত মূল্যায়ন টেবিল", true),
+    ReturnColWidthSpec(ReturnColWidthKeys.EXAM_GRP_PASSED, "উত্তীর্ণ (মোট+ছাত্রী)", "১০. গত চূড়ান্ত মূল্যায়ন টেবিল", true),
+    ReturnColWidthSpec(ReturnColWidthKeys.EXAM_GRP_FAILED, "অনুত্তীর্ণ (মোট+ছাত্রী)", "১০. গত চূড়ান্ত মূল্যায়ন টেবিল", true),
+
+    ReturnColWidthSpec(ReturnColWidthKeys.BASE_COL_CLASS, "শ্রেণি", "১১. বেস লাইন সার্ভে টেবিল", false),
+    ReturnColWidthSpec(ReturnColWidthKeys.BASE_COL_ADMITTED, "ভর্তিকৃত শিক্ষার্থী", "১১. বেস লাইন সার্ভে টেবিল", false),
+    ReturnColWidthSpec(ReturnColWidthKeys.BASE_COL_SUBJECT, "বিষয়", "১১. বেস লাইন সার্ভে টেবিল", false),
+    ReturnColWidthSpec(ReturnColWidthKeys.BASE_COL_COMPLETED, "বেসলাইন সম্পূর্ণকারী", "১১. বেস লাইন সার্ভে টেবিল", false),
+    ReturnColWidthSpec(ReturnColWidthKeys.BASE_COL_GOOD, "উত্তম", "১১. বেস লাইন সার্ভে টেবিল", false),
+    ReturnColWidthSpec(ReturnColWidthKeys.BASE_COL_AVERAGE, "চলতিমান", "১১. বেস লাইন সার্ভে টেবিল", false),
+    ReturnColWidthSpec(ReturnColWidthKeys.BASE_COL_BELOW, "চলতিমানের নিচে", "১১. বেস লাইন সার্ভে টেবিল", false),
+    ReturnColWidthSpec(ReturnColWidthKeys.BASE_COL_EXCLUDED, "বেসলাইন বহির্ভূত", "১১. বেস লাইন সার্ভে টেবিল", false)
+)
 
 enum class ReturnPdfPartKind(val labelBn: String) {
     SECTION("অংশ"),
@@ -602,24 +956,36 @@ fun returnPdfSubPartsFor(groupId: String, report: MonthlyReturnReport): List<Ret
 
 data class ReturnTableFontConfig(
     val headerPt: Float,
-    val bodyPt: Float
+    val bodyPt: Float,
+    val titlePt: Float = headerPt
 )
 
 data class MonthlyReturnFontSizeSettings(
     val topHeaderTitlePt: Float = 8.9f,
     val topSchoolNamePt: Float = 8.3f,
+    val topMonthBoxPt: Float = 7.1f,
+    val topSchoolNoPt: Float = 13.3f,
+    val topStatusRowPt: Float = 7.1f,
     val addressStripPt: Float = 7.1f,
-    val upperMeta: ReturnTableFontConfig = ReturnTableFontConfig(headerPt = 7.1f, bodyPt = 7.1f),
-    val teacherTable: ReturnTableFontConfig = ReturnTableFontConfig(headerPt = 7.6f, bodyPt = 7.6f),
-    val schoolInfoTable: ReturnTableFontConfig = ReturnTableFontConfig(headerPt = 7.1f, bodyPt = 6.5f),
-    val studentTable: ReturnTableFontConfig = ReturnTableFontConfig(headerPt = 7.1f, bodyPt = 7.1f),
-    val surveyTable: ReturnTableFontConfig = ReturnTableFontConfig(headerPt = 7.1f, bodyPt = 7.1f),
-    val bottomSmallTables: ReturnTableFontConfig = ReturnTableFontConfig(headerPt = 7.1f, bodyPt = 7.1f),
-    val dropoutTable: ReturnTableFontConfig = ReturnTableFontConfig(headerPt = 7.1f, bodyPt = 7.1f),
-    val attendanceTable: ReturnTableFontConfig = ReturnTableFontConfig(headerPt = 7.8f, bodyPt = 7.8f),
-    val readingTable: ReturnTableFontConfig = ReturnTableFontConfig(headerPt = 7.2f, bodyPt = 7.2f),
-    val lastExamTable: ReturnTableFontConfig = ReturnTableFontConfig(headerPt = 7.2f, bodyPt = 7.2f),
-    val baselineTable: ReturnTableFontConfig = ReturnTableFontConfig(headerPt = 7.2f, bodyPt = 7.2f),
+    val addressStripValuePt: Float = 7.1f,
+    val upperMeta: ReturnTableFontConfig = ReturnTableFontConfig(headerPt = 7.1f, bodyPt = 7.1f, titlePt = 7.1f),
+    val scholarshipTable: ReturnTableFontConfig = ReturnTableFontConfig(headerPt = 7.1f, bodyPt = 7.0f, titlePt = 7.1f),
+    val teacherTable: ReturnTableFontConfig = ReturnTableFontConfig(headerPt = 7.6f, bodyPt = 7.6f, titlePt = 7.7f),
+    val teacherBannerStatsPt: Float = 7.5f,
+    val schoolInfoTable: ReturnTableFontConfig = ReturnTableFontConfig(headerPt = 7.1f, bodyPt = 6.5f, titlePt = 7.1f),
+    val cubLeadersPt: Float = 5.4f,
+    val studentTable: ReturnTableFontConfig = ReturnTableFontConfig(headerPt = 7.1f, bodyPt = 7.1f, titlePt = 7.1f),
+    val surveyTable: ReturnTableFontConfig = ReturnTableFontConfig(headerPt = 7.1f, bodyPt = 7.1f, titlePt = 7.1f),
+    val bottomSmallTables: ReturnTableFontConfig = ReturnTableFontConfig(headerPt = 7.1f, bodyPt = 7.1f, titlePt = 7.1f),
+    val landTable: ReturnTableFontConfig = ReturnTableFontConfig(headerPt = 7.1f, bodyPt = 7.1f, titlePt = 7.1f),
+    val treeTable: ReturnTableFontConfig = ReturnTableFontConfig(headerPt = 7.1f, bodyPt = 7.1f, titlePt = 7.1f),
+    val tubewellTable: ReturnTableFontConfig = ReturnTableFontConfig(headerPt = 7.1f, bodyPt = 7.1f, titlePt = 7.1f),
+    val dropoutTable: ReturnTableFontConfig = ReturnTableFontConfig(headerPt = 7.1f, bodyPt = 7.1f, titlePt = 7.1f),
+    val attendanceTable: ReturnTableFontConfig = ReturnTableFontConfig(headerPt = 7.8f, bodyPt = 7.8f, titlePt = 8.4f),
+    val readingTable: ReturnTableFontConfig = ReturnTableFontConfig(headerPt = 7.2f, bodyPt = 7.2f, titlePt = 7.8f),
+    val lastExamTable: ReturnTableFontConfig = ReturnTableFontConfig(headerPt = 7.2f, bodyPt = 7.2f, titlePt = 7.8f),
+    val baselineTable: ReturnTableFontConfig = ReturnTableFontConfig(headerPt = 7.2f, bodyPt = 7.2f, titlePt = 7.8f),
+    val page2SignaturesPt: Float = 6.6f,
     val footerAndAttestationPt: Float = 6.6f
 )
 

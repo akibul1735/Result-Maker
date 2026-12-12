@@ -818,6 +818,12 @@ object MonthlyReturnLocalStore {
             put("hiddenPdfGroupIds", JSONArray(m.hiddenPdfGroupIds.sorted()))
             put("hiddenPdfSubIds", JSONArray(m.hiddenPdfSubIds.sorted()))
             put("englishDigitFieldIds", JSONArray(m.englishDigitFieldIds.sorted()))
+            put("boldOverrides", JSONObject().apply {
+                m.boldOverrides.toSortedMap().forEach { (k, v) -> put(k, v) }
+            })
+            put("colWidthScales", JSONObject().apply {
+                m.colWidthScales.toSortedMap().forEach { (k, v) -> put(k, v.toDouble()) }
+            })
         })
 
         put("teachers", JSONArray().apply {
@@ -1082,6 +1088,23 @@ object MonthlyReturnLocalStore {
                 for (i in 0 until enArr.length()) {
                     enArr.optString(i).trim().takeIf { it.isNotEmpty() }?.let(::add)
                 }
+            },
+            boldOverrides = buildMap {
+                val bObj = mo.optJSONObject("boldOverrides")
+                bObj?.keys()?.forEach { k ->
+                    val clean = k.trim()
+                    if (clean.isNotEmpty()) put(clean, bObj.optBoolean(k))
+                }
+            },
+            colWidthScales = buildMap {
+                val cObj = mo.optJSONObject("colWidthScales")
+                cObj?.keys()?.forEach { k ->
+                    val clean = k.trim()
+                    val v = cObj.optDouble(k, 1.0).toFloat()
+                    if (clean.isNotEmpty() && v in 0.45f..2.20f && kotlin.math.abs(v - 1.0f) >= 0.005f) {
+                        put(clean, v.coerceIn(0.50f, 2.00f))
+                    }
+                }
             }
         )
 
@@ -1302,23 +1325,35 @@ object MonthlyReturnLocalStore {
             obj.put(key, JSONObject().apply {
                 put("h", cfg.headerPt.toDouble())
                 put("b", cfg.bodyPt.toDouble())
+                put("t", cfg.titlePt.toDouble())
             })
         }
         return JSONObject().apply {
             put("topHeaderTitlePt", fs.topHeaderTitlePt.toDouble())
             put("topSchoolNamePt", fs.topSchoolNamePt.toDouble())
+            put("topMonthBoxPt", fs.topMonthBoxPt.toDouble())
+            put("topSchoolNoPt", fs.topSchoolNoPt.toDouble())
+            put("topStatusRowPt", fs.topStatusRowPt.toDouble())
             put("addressStripPt", fs.addressStripPt.toDouble())
+            put("addressStripValuePt", fs.addressStripValuePt.toDouble())
             putCfg("upperMeta", fs.upperMeta, this)
+            putCfg("scholarshipTable", fs.scholarshipTable, this)
             putCfg("teacherTable", fs.teacherTable, this)
+            put("teacherBannerStatsPt", fs.teacherBannerStatsPt.toDouble())
             putCfg("schoolInfoTable", fs.schoolInfoTable, this)
+            put("cubLeadersPt", fs.cubLeadersPt.toDouble())
             putCfg("studentTable", fs.studentTable, this)
             putCfg("surveyTable", fs.surveyTable, this)
             putCfg("bottomSmallTables", fs.bottomSmallTables, this)
+            putCfg("landTable", fs.landTable, this)
+            putCfg("treeTable", fs.treeTable, this)
+            putCfg("tubewellTable", fs.tubewellTable, this)
             putCfg("dropoutTable", fs.dropoutTable, this)
             putCfg("attendanceTable", fs.attendanceTable, this)
             putCfg("readingTable", fs.readingTable, this)
             putCfg("lastExamTable", fs.lastExamTable, this)
             putCfg("baselineTable", fs.baselineTable, this)
+            put("page2SignaturesPt", fs.page2SignaturesPt.toDouble())
             put("footerAndAttestationPt", fs.footerAndAttestationPt.toDouble())
         }
     }
@@ -1335,24 +1370,80 @@ object MonthlyReturnLocalStore {
             val sub = obj.optJSONObject(key) ?: return fallback
             val hRaw = sub.optDouble("h", fallback.headerPt.toDouble()).toFloat().coerceIn(4.5f, 16.0f)
             val bRaw = sub.optDouble("b", fallback.bodyPt.toDouble()).toFloat().coerceIn(4.5f, 16.0f)
-            return ReturnTableFontConfig(headerPt = hRaw, bodyPt = bRaw)
+            val defaultDelta = fallback.titlePt - fallback.headerPt
+            val fallbackTitle = (hRaw + defaultDelta).coerceIn(4.5f, 16.0f)
+            val tRaw = if (sub.has("t")) {
+                sub.optDouble("t", fallbackTitle.toDouble()).toFloat().coerceIn(4.5f, 16.0f)
+            } else {
+                fallbackTitle
+            }
+            return ReturnTableFontConfig(headerPt = hRaw, bodyPt = bRaw, titlePt = tRaw)
         }
+        val topHeader = floatOf("topHeaderTitlePt", def.topHeaderTitlePt)
+        val addressStrip = floatOf("addressStripPt", def.addressStripPt)
+        val upperMeta = cfgOf("upperMeta", def.upperMeta)
+        val teacherTbl = cfgOf("teacherTable", def.teacherTable)
+        val schoolInfoTbl = cfgOf("schoolInfoTable", def.schoolInfoTable)
+        val bottomSmall = cfgOf("bottomSmallTables", def.bottomSmallTables)
+        val footerPt = floatOf("footerAndAttestationPt", def.footerAndAttestationPt)
+
+        val defaultTopMonthFallback = if (kotlin.math.abs(topHeader - def.topHeaderTitlePt) < 0.05f) {
+            def.topMonthBoxPt
+        } else {
+            (topHeader * 0.80f).coerceIn(5.0f, 14.0f)
+        }
+        val defaultSchoolNoFallback = if (kotlin.math.abs(topHeader - def.topHeaderTitlePt) < 0.05f) {
+            def.topSchoolNoPt
+        } else {
+            (topHeader * 1.49f).coerceIn(7.0f, 22.0f)
+        }
+        val defaultScholarshipFallback = if (obj.has("upperMeta")) {
+            ReturnTableFontConfig(
+                headerPt = upperMeta.headerPt,
+                bodyPt = (upperMeta.bodyPt - 0.1f).coerceAtLeast(4.5f),
+                titlePt = upperMeta.headerPt
+            )
+        } else {
+            def.scholarshipTable
+        }
+        val defaultTeacherStatsFallback = if (obj.has("teacherTable")) {
+            (teacherTbl.headerPt - 0.1f).coerceIn(4.5f, 14.0f)
+        } else {
+            def.teacherBannerStatsPt
+        }
+        val defaultCubFallback = if (obj.has("schoolInfoTable")) {
+            (schoolInfoTbl.bodyPt - 1.1f).coerceIn(4.5f, 12.0f)
+        } else {
+            def.cubLeadersPt
+        }
+
         val parsed = MonthlyReturnFontSizeSettings(
-            topHeaderTitlePt = floatOf("topHeaderTitlePt", def.topHeaderTitlePt),
+            topHeaderTitlePt = topHeader,
             topSchoolNamePt = floatOf("topSchoolNamePt", def.topSchoolNamePt),
-            addressStripPt = floatOf("addressStripPt", def.addressStripPt),
-            upperMeta = cfgOf("upperMeta", def.upperMeta),
-            teacherTable = cfgOf("teacherTable", def.teacherTable),
-            schoolInfoTable = cfgOf("schoolInfoTable", def.schoolInfoTable),
+            topMonthBoxPt = floatOf("topMonthBoxPt", defaultTopMonthFallback),
+            topSchoolNoPt = floatOf("topSchoolNoPt", defaultSchoolNoFallback),
+            topStatusRowPt = floatOf("topStatusRowPt", defaultTopMonthFallback),
+            addressStripPt = addressStrip,
+            addressStripValuePt = floatOf("addressStripValuePt", addressStrip),
+            upperMeta = upperMeta,
+            scholarshipTable = cfgOf("scholarshipTable", defaultScholarshipFallback),
+            teacherTable = teacherTbl,
+            teacherBannerStatsPt = floatOf("teacherBannerStatsPt", defaultTeacherStatsFallback),
+            schoolInfoTable = schoolInfoTbl,
+            cubLeadersPt = floatOf("cubLeadersPt", defaultCubFallback),
             studentTable = cfgOf("studentTable", def.studentTable),
             surveyTable = cfgOf("surveyTable", def.surveyTable),
-            bottomSmallTables = cfgOf("bottomSmallTables", def.bottomSmallTables),
+            bottomSmallTables = bottomSmall,
+            landTable = cfgOf("landTable", bottomSmall),
+            treeTable = cfgOf("treeTable", bottomSmall),
+            tubewellTable = cfgOf("tubewellTable", bottomSmall),
             dropoutTable = cfgOf("dropoutTable", def.dropoutTable),
             attendanceTable = cfgOf("attendanceTable", def.attendanceTable),
             readingTable = cfgOf("readingTable", def.readingTable),
             lastExamTable = cfgOf("lastExamTable", def.lastExamTable),
             baselineTable = cfgOf("baselineTable", def.baselineTable),
-            footerAndAttestationPt = floatOf("footerAndAttestationPt", def.footerAndAttestationPt)
+            page2SignaturesPt = floatOf("page2SignaturesPt", footerPt),
+            footerAndAttestationPt = footerPt
         )
         // Migrate unmodified v4/v5 default presets onto the exact base-aligned v6 defaults
         val isUnmodifiedV4 = schemaVersion == 4 &&

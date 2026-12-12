@@ -1282,9 +1282,10 @@ fun TeachersInfoGroupEditor(
                                     value = dob,
                                     onValueChange = { dob = it },
                                     enabled = true,
+                                    isDateField = true,
                                     scriptKey = "TEACHERS_INFO:t_${draft.id}:dob",
                                     parentScriptKeys = listOf("TEACHERS_INFO", "TEACHERS_INFO:col_dob"),
-                                    placeholder = "২৫/০৭/১৯৮১",
+                                    placeholder = "২৫/০৭/১৯৮১ খ্রি.",
                                     modifier = Modifier.weight(1f)
                                 )
                                 ReturnIntField(
@@ -1304,6 +1305,7 @@ fun TeachersInfoGroupEditor(
                                     value = firstJoin,
                                     onValueChange = { firstJoin = it },
                                     enabled = true,
+                                    isDateField = true,
                                     scriptKey = "TEACHERS_INFO:t_${draft.id}:first_join",
                                     parentScriptKeys = listOf("TEACHERS_INFO", "TEACHERS_INFO:col_joining"),
                                     modifier = Modifier.weight(1f)
@@ -1313,6 +1315,7 @@ fun TeachersInfoGroupEditor(
                                     value = govtJoin,
                                     onValueChange = { govtJoin = it },
                                     enabled = true,
+                                    isDateField = true,
                                     scriptKey = "TEACHERS_INFO:t_${draft.id}:govt_join",
                                     parentScriptKeys = listOf("TEACHERS_INFO", "TEACHERS_INFO:col_joining"),
                                     modifier = Modifier.weight(1f)
@@ -1326,6 +1329,7 @@ fun TeachersInfoGroupEditor(
                                     value = schoolJoin,
                                     onValueChange = { schoolJoin = it },
                                     enabled = true,
+                                    isDateField = true,
                                     scriptKey = "TEACHERS_INFO:t_${draft.id}:school_join",
                                     parentScriptKeys = listOf("TEACHERS_INFO", "TEACHERS_INFO:col_joining"),
                                     modifier = Modifier.weight(1f)
@@ -1335,6 +1339,7 @@ fun TeachersInfoGroupEditor(
                                     value = postJoin,
                                     onValueChange = { postJoin = it },
                                     enabled = true,
+                                    isDateField = true,
                                     scriptKey = "TEACHERS_INFO:t_${draft.id}:post_join",
                                     parentScriptKeys = listOf("TEACHERS_INFO", "TEACHERS_INFO:col_joining"),
                                     modifier = Modifier.weight(1f)

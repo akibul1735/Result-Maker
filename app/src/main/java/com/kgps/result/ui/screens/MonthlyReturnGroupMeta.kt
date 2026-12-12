@@ -479,16 +479,19 @@ fun ReturnTextField(
     appendCommaOnSuggestion: Boolean = false,
     enabled: Boolean = LocalReturnEditMode.current,
     scriptKey: String? = null,
-    parentScriptKeys: List<String> = emptyList()
+    parentScriptKeys: List<String> = emptyList(),
+    isDateField: Boolean = false
 ) {
     val onLockedAttempt = LocalOnLockedEditAttempt.current
     var focused by remember { mutableStateOf(false) }
     var wasFocused by remember { mutableStateOf(false) }
     var suggestionsExpanded by remember { mutableStateOf(false) }
+    var showDatePicker by remember { mutableStateOf(false) }
     val cleanSuggestions = remember(suggestions) {
         suggestions.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
     }
-    val isActive = enabled && (focused || suggestionsExpanded)
+    val effectivePlaceholder = placeholder ?: if (isDateField) "০৯/১২/২০২৬ খ্রি." else null
+    val isActive = enabled && (focused || suggestionsExpanded || showDatePicker)
 
     Box(modifier = modifier.fillMaxWidth()) {
         Surface(
@@ -556,9 +559,9 @@ fun ReturnTextField(
                         }
                     }
                     Box(modifier = Modifier.fillMaxWidth()) {
-                        if (value.isEmpty() && !placeholder.isNullOrBlank()) {
+                        if (value.isEmpty() && !effectivePlaceholder.isNullOrBlank()) {
                             Text(
-                                text = placeholder,
+                                text = effectivePlaceholder,
                                 fontSize = 13.5.sp,
                                 color = SlateMuted.copy(alpha = 0.55f),
                                 maxLines = if (singleLine) 1 else 2,
@@ -605,24 +608,52 @@ fun ReturnTextField(
                         tint = SlateMuted.copy(alpha = 0.45f),
                         modifier = Modifier.size(14.dp)
                     )
-                } else if (cleanSuggestions.isNotEmpty()) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .size(34.dp)
-                            .clickable { suggestionsExpanded = !suggestionsExpanded }
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.ArrowDropDown,
-                            contentDescription = "প্রস্তাবনা দেখুন",
-                            tint = if (suggestionsExpanded) TealPrimary else SlateMuted,
+                } else {
+                    if (isDateField) {
+                        Surface(
+                            onClick = { showDatePicker = true },
+                            color = TealSoft,
+                            border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.35f)),
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.defaultMinSize(minWidth = 36.dp, minHeight = 36.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(6.dp)) {
+                                Icon(
+                                    imageVector = Icons.Rounded.CalendarMonth,
+                                    contentDescription = "$label ক্যালেন্ডার থেকে নির্বাচন করুন",
+                                    tint = TealDark,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+                    if (cleanSuggestions.isNotEmpty()) {
+                        Box(
+                            contentAlignment = Alignment.Center,
                             modifier = Modifier
-                                .size(22.dp)
-                                .rotate(if (suggestionsExpanded) 180f else 0f)
-                        )
+                                .size(34.dp)
+                                .clickable { suggestionsExpanded = !suggestionsExpanded }
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.ArrowDropDown,
+                                contentDescription = "প্রস্তাবনা দেখুন",
+                                tint = if (suggestionsExpanded) TealPrimary else SlateMuted,
+                                modifier = Modifier
+                                    .size(22.dp)
+                                    .rotate(if (suggestionsExpanded) 180f else 0f)
+                            )
+                        }
                     }
                 }
             }
+        }
+        if (enabled && showDatePicker) {
+            BengaliDatePickerDialog(
+                title = label,
+                initialValue = value,
+                onConfirm = { picked -> onValueChange(picked) },
+                onDismiss = { showDatePicker = false }
+            )
         }
         if (enabled && cleanSuggestions.isNotEmpty()) {
             DropdownMenu(
