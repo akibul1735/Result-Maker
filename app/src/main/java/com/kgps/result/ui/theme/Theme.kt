@@ -78,6 +78,10 @@ private val LightAmberBg = Color(0xFFFFFBEB)
 private val LightAmberBorder = Color(0xFFFCD34D)
 private val LightRoseDanger = Color(0xFFBE123C)
 private val LightRoseBg = Color(0xFFFFF1F2)
+private val LightVioletAccent = Color(0xFF6D28D9)
+private val LightVioletSoft = Color(0xFFF5F3FF)
+private val LightOrangeAccent = Color(0xFFC2410C)
+private val LightOrangeSoft = Color(0xFFFFF7ED)
 
 // Eye-friendly soft charcoal dark palette (avoids pure #000000 / #FFFFFF halation on small text)
 private val DarkTealPrimary = Color(0xFF14857B)
@@ -102,6 +106,10 @@ private val DarkAmberBg = Color(0xFF2A2112)
 private val DarkAmberBorder = Color(0xFF8C6920)
 private val DarkRoseDanger = Color(0xFFD9415D)
 private val DarkRoseBg = Color(0xFF2F1720)
+private val DarkVioletAccent = Color(0xFFA78BFA)
+private val DarkVioletSoft = Color(0xFF221A36)
+private val DarkOrangeAccent = Color(0xFFFB923C)
+private val DarkOrangeSoft = Color(0xFF2E1E12)
 
 val TealPrimary: Color get() = if (AppThemeState.isDark) DarkTealPrimary else LightTealPrimary
 val TealDark: Color get() = if (AppThemeState.isDark) DarkTealDark else LightTealDark
@@ -123,6 +131,10 @@ val AmberBg: Color get() = if (AppThemeState.isDark) DarkAmberBg else LightAmber
 val AmberBorder: Color get() = if (AppThemeState.isDark) DarkAmberBorder else LightAmberBorder
 val RoseDanger: Color get() = if (AppThemeState.isDark) DarkRoseDanger else LightRoseDanger
 val RoseBg: Color get() = if (AppThemeState.isDark) DarkRoseBg else LightRoseBg
+val VioletAccent: Color get() = if (AppThemeState.isDark) DarkVioletAccent else LightVioletAccent
+val VioletSoft: Color get() = if (AppThemeState.isDark) DarkVioletSoft else LightVioletSoft
+val OrangeAccent: Color get() = if (AppThemeState.isDark) DarkOrangeAccent else LightOrangeAccent
+val OrangeSoft: Color get() = if (AppThemeState.isDark) DarkOrangeSoft else LightOrangeSoft
 
 /** Dark text on bright pastel accent buttons (AmberNotice / EmeraldGrade) in Dark Mode, white in Light Mode */
 val OnSoftAccentContent: Color get() = if (AppThemeState.isDark) Color(0xFF11161D) else Color.White

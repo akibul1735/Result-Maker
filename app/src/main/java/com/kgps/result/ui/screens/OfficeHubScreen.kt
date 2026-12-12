@@ -334,6 +334,7 @@ fun OfficeHubScreen(
         BatchReportDialog(
             sortedStudents = sortedAllowedStudents,
             initialClass = selectedClass,
+            settings = settings,
             reportDesign = reportDesign,
             onChangeReportDesign = onChangeReportDesign,
             singleTerm = singleTerm,

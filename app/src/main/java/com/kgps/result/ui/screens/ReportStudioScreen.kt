@@ -1456,6 +1456,7 @@ fun ReportStudioScreen(
         BatchReportDialog(
             sortedStudents = sorted,
             initialClass = active.cls,
+            settings = settings,
             reportDesign = reportDesign,
             onChangeReportDesign = onChangeReportDesign,
             singleTerm = singleTermReportTerm,

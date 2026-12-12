@@ -698,6 +698,7 @@ fun DashboardScreen(
         BatchReportDialog(
             sortedStudents = sortedAllowedStudents,
             initialClass = classFilter ?: selectedClass,
+            settings = settings,
             reportDesign = reportDesign,
             onChangeReportDesign = onChangeReportDesign,
             singleTerm = singleTerm,
