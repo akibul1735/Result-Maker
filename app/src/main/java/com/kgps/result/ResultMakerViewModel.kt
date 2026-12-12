@@ -11,6 +11,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -233,7 +234,8 @@ class ResultMakerViewModel(
     private val initialLocalSnapshot: Pair<List<Student>, Settings>? = null,
     val isLocalPreviewMode: Boolean = false,
     private val isBlankSeedInstall: Boolean = false,
-    private val onUiFontsChanged: () -> Unit = {}
+    private val onUiFontsChanged: () -> Unit = {},
+    private val savedStateHandle: SavedStateHandle = SavedStateHandle()
 ) : ViewModel() {
 
     private val directAiRepository = DirectGeminiAiRepository(appContext)
@@ -626,20 +628,40 @@ class ResultMakerViewModel(
             }
             .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
-    private val _selectedClass = MutableStateFlow(1)
+    private fun restoreSavedSection(key: String, default: NavSection): NavSection {
+        val raw = savedStateHandle.get<String>(key) ?: return default
+        return runCatching { NavSection.valueOf(raw) }.getOrDefault(default)
+    }
+
+    private fun restoreNullableSavedSection(key: String): NavSection? {
+        val raw = savedStateHandle.get<String>(key) ?: return null
+        return runCatching { NavSection.valueOf(raw) }.getOrNull()
+    }
+
+    private val _selectedClass = MutableStateFlow(
+        (savedStateHandle.get<Int>("nav_selected_class") ?: 1).coerceIn(1, 20)
+    )
     val selectedClass: StateFlow<Int> = _selectedClass.asStateFlow()
 
-    private val _currentSection = MutableStateFlow(NavSection.DASHBOARD)
+    private val _currentSection = MutableStateFlow(
+        restoreSavedSection("nav_current_section", NavSection.DASHBOARD)
+    )
     val currentSection: StateFlow<NavSection> = _currentSection.asStateFlow()
 
     private val _editingStudent = MutableStateFlow<Student?>(null)
     val editingStudent: StateFlow<Student?> = _editingStudent.asStateFlow()
 
-    private val _editReturnSection = MutableStateFlow(NavSection.DASHBOARD)
+    private val _editReturnSection = MutableStateFlow(
+        restoreSavedSection("nav_edit_return_section", NavSection.DASHBOARD)
+    )
     val editReturnSection: StateFlow<NavSection> = _editReturnSection.asStateFlow()
 
-    private val _toolReturnSection = MutableStateFlow(NavSection.DASHBOARD)
-    private val _settingsReturnSection = MutableStateFlow<NavSection?>(null)
+    private val _toolReturnSection = MutableStateFlow(
+        restoreSavedSection("nav_tool_return_section", NavSection.DASHBOARD)
+    )
+    private val _settingsReturnSection = MutableStateFlow<NavSection?>(
+        restoreNullableSavedSection("nav_settings_return_section")
+    )
     private val _tabulationLaunchOverride = MutableStateFlow<TabulationLaunchOverride?>(null)
     val tabulationLaunchOverride: StateFlow<TabulationLaunchOverride?> = _tabulationLaunchOverride.asStateFlow()
 
@@ -649,7 +671,7 @@ class ResultMakerViewModel(
     private val _signatureVersion = MutableStateFlow(0)
     val signatureVersion: StateFlow<Int> = _signatureVersion.asStateFlow()
 
-    private val _studioStudentId = MutableStateFlow<String?>(null)
+    private val _studioStudentId = MutableStateFlow(savedStateHandle.get<String>("nav_studio_student_id"))
     val studioStudentId: StateFlow<String?> = _studioStudentId.asStateFlow()
 
     private val _csvImportState = MutableStateFlow(CsvImportModalState())
@@ -1295,6 +1317,24 @@ class ResultMakerViewModel(
         .stateIn(viewModelScope, SharingStarted.Eagerly, TeacherPermissions.fullAccess())
 
     init {
+        viewModelScope.launch {
+            _currentSection.collect { savedStateHandle["nav_current_section"] = it.name }
+        }
+        viewModelScope.launch {
+            _toolReturnSection.collect { savedStateHandle["nav_tool_return_section"] = it.name }
+        }
+        viewModelScope.launch {
+            _settingsReturnSection.collect { savedStateHandle["nav_settings_return_section"] = it?.name }
+        }
+        viewModelScope.launch {
+            _editReturnSection.collect { savedStateHandle["nav_edit_return_section"] = it.name }
+        }
+        viewModelScope.launch {
+            _studioStudentId.collect { savedStateHandle["nav_studio_student_id"] = it }
+        }
+        viewModelScope.launch {
+            _selectedClass.collect { savedStateHandle["nav_selected_class"] = it }
+        }
         viewModelScope.launch {
             cloudRepo.ensureUserProfile().onFailure { e ->
                 if (!_isSigningOut.value) {

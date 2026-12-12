@@ -238,12 +238,13 @@ internal fun BatchStepListArea(
     onDeleteCustomStep: (String) -> Unit,
     onPrintSingleStep: (EvaluatedBatchStepGroup) -> Unit,
     onExportSingleStepPdf: (EvaluatedBatchStepGroup) -> Unit,
+    contentPadding: PaddingValues = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
     modifier: Modifier = Modifier
 ) {
     LazyColumn(
         state = listState,
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+        contentPadding = contentPadding,
         verticalArrangement = Arrangement.spacedBy(7.dp)
     ) {
         itemsIndexed(plan.groups, key = { _, g -> g.step.id }) { index, group ->

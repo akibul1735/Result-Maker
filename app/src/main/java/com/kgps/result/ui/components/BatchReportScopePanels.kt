@@ -80,13 +80,14 @@ internal fun BatchClassScopePanel(
     onOpenStepsForClass: () -> Unit,
     onOpenCustomRollForClass: () -> Unit,
     scrollState: androidx.compose.foundation.ScrollState,
+    contentPadding: PaddingValues = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
     modifier: Modifier = Modifier
 ) {
     Column(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(scrollState)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .padding(contentPadding),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Text(
@@ -308,12 +309,13 @@ internal fun BatchCustomStudentListArea(
     filteredStudents: List<Student>,
     selectedIds: Set<String>,
     onToggleStudent: (String, Boolean) -> Unit,
+    contentPadding: PaddingValues = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
     modifier: Modifier = Modifier
 ) {
     LazyColumn(
         state = listState,
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+        contentPadding = contentPadding,
         verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
         if (filteredStudents.isEmpty()) {
@@ -386,13 +388,14 @@ internal fun BatchAllScopePanel(
     pagesPerStudent: Int,
     onOpenStepsForAll: () -> Unit,
     scrollState: androidx.compose.foundation.ScrollState,
+    contentPadding: PaddingValues = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
     modifier: Modifier = Modifier
 ) {
     Column(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(scrollState)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .padding(contentPadding),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Surface(

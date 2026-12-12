@@ -80,6 +80,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.Dispatchers
@@ -178,16 +179,17 @@ fun DashboardScreen(
     rawImportRecords: List<com.kgps.result.backup.RawImportRecord> = emptyList(),
     rawImportDriveStatus: com.kgps.result.backup.RawImportDriveStatus = com.kgps.result.backup.RawImportDriveStatus(),
     onSyncRawImportBackup: () -> Unit = {},
-    onDeleteRawImportRecord: (String) -> Unit = {}
+    onDeleteRawImportRecord: (String) -> Unit = {},
+    statusMessage: String? = null
 ) {
     val context = LocalContext.current
     val availableClassIds = remember(settings.customClasses) { activeClassIds(settings) }
     val visibleClasses = remember(permissions, availableClassIds) { permissions.effectiveClasses(availableClassIds) }
-    var classFilter by remember(visibleClasses) { mutableStateOf<Int?>(null) }
-    var termFilter by remember { mutableIntStateOf(0) }
-    var activeAnalyticsTab by remember { mutableStateOf(DashboardAnalyticsTab.MERIT) }
-    var showMoreTools by remember { mutableStateOf(false) }
-    var showBatchDialog by remember { mutableStateOf(false) }
+    var classFilter by rememberSaveable(visibleClasses) { mutableStateOf<Int?>(null) }
+    var termFilter by rememberSaveable { mutableIntStateOf(0) }
+    var activeAnalyticsTab by rememberSaveable { mutableStateOf(DashboardAnalyticsTab.MERIT) }
+    var showMoreTools by rememberSaveable { mutableStateOf(false) }
+    var showBatchDialog by rememberSaveable { mutableStateOf(false) }
     var showImportChooserDialog by remember { mutableStateOf(false) }
     var showTieDialog by remember { mutableStateOf(false) }
     var selectedGradeForDialog by remember { mutableStateOf<String?>(null) }
@@ -711,6 +713,7 @@ fun DashboardScreen(
             onUpdateSummaryColumns = onUpdateSummaryColumns,
             onPrintBatch = onPrintBatch,
             onExportBatchPdf = onExportBatchPdf,
+            statusMessage = statusMessage,
             onDismiss = { showBatchDialog = false }
         )
     }

@@ -124,6 +124,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -145,6 +146,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
@@ -348,6 +350,7 @@ private fun AppRoot(
                     val localGateway = LocalPreviewSchoolGateway(appContext)
                     val autoBackupManager = AutoBackupManager(appContext, LocalPreviewSchoolGateway.PREVIEW_UID)
                     val localSeed = Repo.load(appContext)
+                    val savedStateHandle = createSavedStateHandle()
                     ResultMakerViewModel(
                         appContext = appContext,
                         cloudRepo = localGateway,
@@ -358,7 +361,8 @@ private fun AppRoot(
                         currentUserEmail = LocalPreviewSchoolGateway.PREVIEW_EMAIL,
                         initialLocalSnapshot = localSeed,
                         isLocalPreviewMode = true,
-                        onUiFontsChanged = onRefreshAppFonts
+                        onUiFontsChanged = onRefreshAppFonts,
+                        savedStateHandle = savedStateHandle
                     )
                 }
             }
@@ -465,6 +469,7 @@ private fun AppRoot(
                     )
                     val autoBackupManager = AutoBackupManager(appContext, user.uid)
                     val localSeed = Repo.load(appContext)
+                    val savedStateHandle = createSavedStateHandle()
                     ResultMakerViewModel(
                         appContext = appContext,
                         cloudRepo = localGateway,
@@ -476,7 +481,8 @@ private fun AppRoot(
                         initialLocalSnapshot = localSeed,
                         isLocalPreviewMode = false,
                         isBlankSeedInstall = localGateway.isBlankSeedInstall,
-                        onUiFontsChanged = onRefreshAppFonts
+                        onUiFontsChanged = onRefreshAppFonts,
+                        savedStateHandle = savedStateHandle
                     )
                 }
             }
@@ -885,10 +891,12 @@ fun ResultMakerWorkspace(
     val allLeaversAcrossYears by vm.allLeaversAcrossYears.collectAsStateWithLifecycle()
     val hasPromotionHistoryInYear by vm.hasPromotionHistoryInYear.collectAsStateWithLifecycle()
 
+    val snackbarMessage by vm.snackbarMessage.collectAsStateWithLifecycle()
     val workspaceScope = rememberCoroutineScope()
     var askSignOut by remember { mutableStateOf(false) }
 
     var pendingPdfStudents by remember { mutableStateOf<List<Student>>(emptyList()) }
+    var pendingPdfStudentIdsEncoded by rememberSaveable { mutableStateOf("") }
     var pendingPdfOptionPrompt by remember { mutableStateOf<Pair<List<Student>, String>?>(null) }
     var pdfExportingCount by remember { mutableStateOf<Int?>(null) }
     var pendingBlankPdfPages by remember { mutableStateOf<List<BlankSheetPageSpec>>(emptyList()) }
@@ -1050,7 +1058,14 @@ fun ResultMakerWorkspace(
         }
     }
     val pdfLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
-        val listToWrite = pendingPdfStudents
+        val listToWrite = if (pendingPdfStudents.isNotEmpty()) {
+            pendingPdfStudents
+        } else if (pendingPdfStudentIdsEncoded.isNotEmpty()) {
+            val studentById = students.associateBy { it.id }
+            pendingPdfStudentIdsEncoded.split("\u001F").mapNotNull { studentById[it] }
+        } else {
+            emptyList()
+        }
         if (uri != null && listToWrite.isNotEmpty()) {
             pdfExportingCount = listToWrite.size
             workspaceScope.launch {
@@ -1138,6 +1153,7 @@ fun ResultMakerWorkspace(
             vm.showMessage("PDF তৈরির জন্য কোনো শিক্ষার্থী নেই")
         } else {
             pendingPdfStudents = list
+            pendingPdfStudentIdsEncoded = list.joinToString("\u001F") { it.id }
             val effectiveFileName = if (reportDesign == ReportCardDesign.SINGLE_TERM_PORTRAIT && !fileName.contains("প্রান্তিক")) {
                 val stem = fileName.removeSuffix(".pdf")
                 "$stem-${termNameBn(singleTermReportTerm)}.pdf"
@@ -1503,7 +1519,8 @@ fun ResultMakerWorkspace(
                                     rawImportRecords = rawImportRecords,
                                     rawImportDriveStatus = rawImportDriveStatus,
                                     onSyncRawImportBackup = { vm.syncRawImportBackupWithDrive(interactive = true) },
-                                    onDeleteRawImportRecord = vm::deleteRawImportRecord
+                                    onDeleteRawImportRecord = vm::deleteRawImportRecord,
+                                    statusMessage = snackbarMessage
                                 )
 
                                 NavSection.ROSTER -> RosterScreen(
@@ -1610,7 +1627,8 @@ fun ResultMakerWorkspace(
                                     onExportBatchPdf = { batchList, fileName ->
                                         makePdf(batchList, fileName)
                                     },
-                                    onOpenSettings = { vm.navigate(NavSection.SETTINGS) }
+                                    onOpenSettings = { vm.navigate(NavSection.SETTINGS) },
+                                    statusMessage = snackbarMessage
                                 )
 
                                 NavSection.STUDIO,
@@ -1646,6 +1664,7 @@ fun ResultMakerWorkspace(
                                     signatureVersion = signatureVersion,
                                     onPrintReportsByDesign = printReportsByDesign,
                                     onMakePdf = makePdf,
+                                    statusMessage = snackbarMessage,
                                     onLaunchBlankPdf = { pages, orientation, fileName ->
                                         pendingBlankPdfPages = pages
                                         pendingBlankPdfOrientation = orientation
@@ -2779,6 +2798,7 @@ private fun WorkspaceSecondaryToolSection(
     signatureVersion: Int,
     onPrintReportsByDesign: (List<Student>, String) -> Unit,
     onMakePdf: (List<Student>, String) -> Unit,
+    statusMessage: String? = null,
     onLaunchBlankPdf: (List<BlankSheetPageSpec>, BlankSheetOrientation, String) -> Unit,
     onLaunchSeatPlanPdf: (List<SeatPlanPageSpec>, String) -> Unit,
     onLaunchTabulationPdf: (List<TabulationPageSpec>, String) -> Unit,
@@ -2851,6 +2871,7 @@ private fun WorkspaceSecondaryToolSection(
                 onExportBatchPdf = { batchList, fileName ->
                     onMakePdf(batchList, fileName)
                 },
+                statusMessage = statusMessage,
                 onBack = { vm.navigateBackFromTool() }
             )
         }

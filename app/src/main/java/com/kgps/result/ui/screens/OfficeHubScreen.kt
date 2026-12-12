@@ -43,6 +43,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -116,9 +117,10 @@ fun OfficeHubScreen(
     onOpenTestimonialPdf: () -> Unit,
     onPrintBatch: (List<Student>, String) -> Unit,
     onExportBatchPdf: (List<Student>, String) -> Unit,
-    onOpenSettings: () -> Unit
+    onOpenSettings: () -> Unit,
+    statusMessage: String? = null
 ) {
-    var showBatchDialog by remember { mutableStateOf(false) }
+    var showBatchDialog by rememberSaveable { mutableStateOf(false) }
 
     val availableClassIds = remember(settings.customClasses) { activeClassIds(settings) }
     val visibleClasses = remember(permissions, availableClassIds) {
@@ -347,6 +349,7 @@ fun OfficeHubScreen(
             onUpdateSummaryColumns = onUpdateSummaryColumns,
             onPrintBatch = onPrintBatch,
             onExportBatchPdf = onExportBatchPdf,
+            statusMessage = statusMessage,
             onDismiss = { showBatchDialog = false }
         )
     }

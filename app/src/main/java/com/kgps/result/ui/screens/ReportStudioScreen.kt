@@ -76,6 +76,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -291,6 +292,7 @@ fun ReportStudioScreen(
     onExportPdf: (Student) -> Unit,
     onPrintBatch: (List<Student>, String) -> Unit = { list, _ -> list.firstOrNull()?.let(onPrintStudent) },
     onExportBatchPdf: (List<Student>, String) -> Unit = { list, _ -> list.firstOrNull()?.let(onExportPdf) },
+    statusMessage: String? = null,
     onBack: () -> Unit
 ) {
     val ctx = LocalContext.current
@@ -319,8 +321,8 @@ fun ReportStudioScreen(
     var showCustomizeSheet by remember { mutableStateOf(false) }
     var panelHeightFraction by remember { mutableFloatStateOf(0.50f) }
     var previewViewportHeightPx by remember { mutableIntStateOf(0) }
-    var showFullscreenPreview by remember { mutableStateOf(false) }
-    var showBatchDialog by remember { mutableStateOf(false) }
+    var showFullscreenPreview by rememberSaveable { mutableStateOf(false) }
+    var showBatchDialog by rememberSaveable { mutableStateOf(false) }
 
     var zoomScale by remember { mutableFloatStateOf(1f) }
     var panOffset by remember { mutableStateOf(Offset.Zero) }
@@ -1469,6 +1471,7 @@ fun ReportStudioScreen(
             onUpdateSummaryColumns = onUpdateSummaryColumns,
             onPrintBatch = onPrintBatch,
             onExportBatchPdf = onExportBatchPdf,
+            statusMessage = statusMessage,
             onDismiss = { showBatchDialog = false }
         )
     }
