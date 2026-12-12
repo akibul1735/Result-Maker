@@ -8,10 +8,13 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -61,25 +64,28 @@ import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Print
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.UnfoldLess
 import androidx.compose.material.icons.rounded.UnfoldMore
 import androidx.compose.material.icons.rounded.ViewAgenda
 import androidx.compose.material.icons.rounded.ViewList
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -94,6 +100,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -124,6 +131,7 @@ import com.kgps.result.fiscalYearLabelBn
 import com.kgps.result.returnMonthNameBn
 import com.kgps.result.ui.components.BiometricDeleteConfirmDialog
 import com.kgps.result.ui.theme.EmeraldGrade
+import com.kgps.result.ui.theme.RoseDanger
 import com.kgps.result.ui.theme.SlateBg
 import com.kgps.result.ui.theme.SlateMuted
 import com.kgps.result.ui.theme.SlateOutline
@@ -210,6 +218,39 @@ fun MonthlyReturnScreen(
     var showFullscreenPreview by remember { mutableStateOf(false) }
     var showHiddenResetDialog by remember { mutableStateOf(false) }
     var pendingDeleteMonthYm by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    var pendingVisibilityConfirmGroup by remember { mutableStateOf<MonthlyReturnGroupId?>(null) }
+    var activeVisibilityDialogGroup by remember { mutableStateOf<MonthlyReturnGroupId?>(null) }
+
+    // Preserve exact scroll offsets across তথ্যাবলী root, সেটিংস ও ফন্ট, and each opened menu
+    val infoDirectoryScrollState = rememberScrollState()
+    val settingsScrollState = rememberScrollState()
+    val groupScrollStates = remember {
+        MonthlyReturnGroupId.entries.associateWith { ScrollState(0) }
+    }
+    val activeBodyScrollState = when {
+        openTab == 1 -> settingsScrollState
+        openTab == 0 && activeGroup != null -> groupScrollStates[activeGroup] ?: infoDirectoryScrollState
+        else -> infoDirectoryScrollState
+    }
+    var isEditFabVisible by remember { mutableStateOf(true) }
+    LaunchedEffect(openTab, activeGroup, activeBodyScrollState) {
+        isEditFabVisible = true
+        var prevScroll = activeBodyScrollState.value
+        snapshotFlow { activeBodyScrollState.value }
+            .collect { currentScroll ->
+                if (openTab == null || currentScroll <= 8) {
+                    isEditFabVisible = true
+                } else {
+                    val delta = currentScroll - prevScroll
+                    if (delta > 16) {
+                        isEditFabVisible = false
+                    } else if (delta < -10) {
+                        isEditFabVisible = true
+                    }
+                }
+                prevScroll = currentScroll
+            }
+    }
 
     var panelHeightFraction by remember { mutableFloatStateOf(DEFAULT_INFO_PANEL_HEIGHT_FRACTION) }
     var isCustomPanelHeight by remember { mutableStateOf(false) }
@@ -228,7 +269,7 @@ fun MonthlyReturnScreen(
         val now = System.currentTimeMillis()
         if (now - lastLockHintMs > 1800L) {
             lastLockHintMs = now
-            onShowMessage("সম্পাদনা করতে নিচের 'এডিট' বাটনে ট্যাপ করুন")
+            onShowMessage("সম্পাদনা করতে 'এডিট' বাটনে ট্যাপ করুন")
         }
     }
 
@@ -713,7 +754,7 @@ fun MonthlyReturnScreen(
                                         Column(Modifier.weight(1f)) {
                                             Row(
                                                 verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                horizontalArrangement = Arrangement.spacedBy(5.dp)
                                             ) {
                                                 Text(
                                                     text = currentGroup?.titleBn ?: tabMeta.panelTitle,
@@ -724,7 +765,38 @@ fun MonthlyReturnScreen(
                                                     overflow = TextOverflow.Ellipsis,
                                                     modifier = Modifier.weight(1f, fill = false)
                                                 )
+                                                if (currentGroup != null) {
+                                                    val grpHidden = report.meta.isPdfGroupHidden(currentGroup.name)
+                                                    Surface(
+                                                        onClick = { pendingVisibilityConfirmGroup = currentGroup },
+                                                        color = if (grpHidden) RoseDanger.copy(alpha = 0.12f) else SlateBg,
+                                                        border = BorderStroke(
+                                                            1.dp,
+                                                            if (grpHidden) RoseDanger.copy(alpha = 0.45f) else SlateOutline
+                                                        ),
+                                                        shape = RoundedCornerShape(8.dp),
+                                                        modifier = Modifier
+                                                            .size(28.dp)
+                                                            .testTag("monthly_return_active_group_visibility_btn")
+                                                    ) {
+                                                        Box(contentAlignment = Alignment.Center) {
+                                                            Icon(
+                                                                imageVector = Icons.Rounded.Settings,
+                                                                contentDescription = "${currentGroup.titleBn} হাইড/শো সেটিংস",
+                                                                tint = if (grpHidden) RoseDanger else SlateMuted,
+                                                                modifier = Modifier.size(15.dp)
+                                                            )
+                                                        }
+                                                    }
+                                                }
                                                 Surface(
+                                                    onClick = {
+                                                        isEditMode = !isEditMode
+                                                        onShowMessage(
+                                                            if (isEditMode) "এডিট মোড চালু হয়েছে — এডিট শেষে আবার ট্যাপ করুন"
+                                                            else "এডিট মোড বন্ধ করা হয়েছে"
+                                                        )
+                                                    },
                                                     color = if (isEditMode) EmeraldGrade.copy(alpha = 0.14f) else SlateBg,
                                                     border = BorderStroke(
                                                         1.dp,
@@ -813,103 +885,110 @@ fun MonthlyReturnScreen(
 
                                 HorizontalDivider(color = SlateOutline.copy(alpha = 0.65f))
 
-                                // Panel Scrollable Body
-                                androidx.compose.runtime.key(selectedTabIdx, currentGroup?.name ?: "root") {
-                                    Column(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .verticalScroll(rememberScrollState())
-                                            .padding(horizontal = 10.dp, vertical = 8.dp),
-                                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        if (selectedTabIdx == 0) {
-                                            if (currentGroup != null) {
-                                                RenderReturnGroupEditor(
-                                                    group = currentGroup,
-                                                    resolved = resolved,
-                                                    onUpdateReport = ::updateReport
-                                                )
-                                            } else {
-                                                ReturnDataGroupDirectoryBody(
-                                                    groups = dataGroups,
-                                                    resolved = resolved,
-                                                    searchQuery = searchQuery,
-                                                    onSearchChange = { searchQuery = it },
-                                                    showAllExpanded = showAllGroupsExpanded,
-                                                    onToggleAllExpanded = { showAllGroupsExpanded = !showAllGroupsExpanded },
-                                                    onSelectGroup = {
-                                                        activeGroup = it
-                                                        if (panelHeightFraction < DEFAULT_GROUP_PANEL_HEIGHT_FRACTION) {
-                                                            isCustomPanelHeight = true
-                                                            panelHeightFraction = DEFAULT_GROUP_PANEL_HEIGHT_FRACTION
-                                                        }
-                                                    },
-                                                    onUpdateReport = ::updateReport
-                                                )
-                                            }
-                                        } else {
-                                            MiscAndPdfSettingsGroupEditor(
+                                // Panel Scrollable Body (preserves scroll positions cleanly)
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .verticalScroll(activeBodyScrollState)
+                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    if (selectedTabIdx == 0) {
+                                        if (currentGroup != null) {
+                                            RenderReturnGroupEditor(
+                                                group = currentGroup,
                                                 resolved = resolved,
-                                                fiscalStartMonth = fiscalStartMonth,
-                                                onUpdateFiscalStartMonth = ::updateFiscalStartMonth,
-                                                onUpdateReport = ::updateReport,
-                                                onRequestFullReset = { showHiddenResetDialog = true }
+                                                onUpdateReport = ::updateReport
+                                            )
+                                        } else {
+                                            ReturnDataGroupDirectoryBody(
+                                                groups = dataGroups,
+                                                resolved = resolved,
+                                                searchQuery = searchQuery,
+                                                onSearchChange = { searchQuery = it },
+                                                showAllExpanded = showAllGroupsExpanded,
+                                                onToggleAllExpanded = { showAllGroupsExpanded = !showAllGroupsExpanded },
+                                                onSelectGroup = {
+                                                    activeGroup = it
+                                                    if (panelHeightFraction < DEFAULT_GROUP_PANEL_HEIGHT_FRACTION) {
+                                                        isCustomPanelHeight = true
+                                                        panelHeightFraction = DEFAULT_GROUP_PANEL_HEIGHT_FRACTION
+                                                    }
+                                                },
+                                                onRequestVisibilitySettings = { pendingVisibilityConfirmGroup = it },
+                                                onUpdateReport = ::updateReport
                                             )
                                         }
-                                        // Leave room above Floating Edit Button
-                                        Spacer(Modifier.height(74.dp))
+                                    } else {
+                                        MiscAndPdfSettingsGroupEditor(
+                                            resolved = resolved,
+                                            fiscalStartMonth = fiscalStartMonth,
+                                            onUpdateFiscalStartMonth = ::updateFiscalStartMonth,
+                                            onUpdateReport = ::updateReport,
+                                            onRequestFullReset = { showHiddenResetDialog = true }
+                                        )
                                     }
+                                    // Leave comfortable room above compact Floating Edit pill
+                                    Spacer(Modifier.height(52.dp))
                                 }
                             }
                         }
                     }
 
-                    // 3B. Universal Floating Edit Toggle Button (Tap to Edit -> Tap again to Turn Edit Off)
-                    ExtendedFloatingActionButton(
-                        onClick = {
-                            if (isEditMode) {
-                                isEditMode = false
-                                onShowMessage("এডিট মোড বন্ধ করা হয়েছে")
-                            } else {
-                                isEditMode = true
-                                if (openTab == null) {
-                                    openTab = 0
-                                    isCustomPanelHeight = previewZoomScale > 1.02f
-                                    panelHeightFraction = if (activeGroup != null) {
-                                        DEFAULT_GROUP_PANEL_HEIGHT_FRACTION
-                                    } else {
-                                        DEFAULT_INFO_PANEL_HEIGHT_FRACTION
-                                    }
-                                }
-                                onShowMessage("এডিট মোড চালু হয়েছে — এডিট শেষে আবার ট্যাপ করুন")
-                            }
-                        },
-                        containerColor = if (isEditMode) EmeraldGrade else TealPrimary,
-                        contentColor = Color.White,
-                        elevation = FloatingActionButtonDefaults.elevation(
-                            defaultElevation = 6.dp,
-                            pressedElevation = 10.dp
-                        ),
-                        shape = RoundedCornerShape(16.dp),
-                        icon = {
-                            Icon(
-                                imageVector = if (isEditMode) Icons.Rounded.Check else Icons.Rounded.Edit,
-                                contentDescription = if (isEditMode) "এডিট বন্ধ করুন" else "এডিট চালু করুন",
-                                modifier = Modifier.size(20.dp)
-                            )
-                        },
-                        text = {
-                            Text(
-                                text = if (isEditMode) "এডিট বন্ধ" else "এডিট",
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 13.5.sp
-                            )
-                        },
+                    // 3B. Compact Auto-Hiding Universal Floating Edit Toggle Pill
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = openTab == null || isEditFabVisible,
+                        enter = fadeIn(tween(160)) + scaleIn(tween(160), initialScale = 0.85f),
+                        exit = fadeOut(tween(140)) + scaleOut(tween(140), targetScale = 0.85f),
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
-                            .padding(end = 12.dp, bottom = 12.dp)
-                            .testTag("monthly_return_universal_edit_fab")
-                    )
+                            .padding(end = 10.dp, bottom = 10.dp)
+                    ) {
+                        Surface(
+                            onClick = {
+                                if (isEditMode) {
+                                    isEditMode = false
+                                    onShowMessage("এডিট মোড বন্ধ করা হয়েছে")
+                                } else {
+                                    isEditMode = true
+                                    if (openTab == null) {
+                                        openTab = 0
+                                        isCustomPanelHeight = previewZoomScale > 1.02f
+                                        panelHeightFraction = if (activeGroup != null) {
+                                            DEFAULT_GROUP_PANEL_HEIGHT_FRACTION
+                                        } else {
+                                            DEFAULT_INFO_PANEL_HEIGHT_FRACTION
+                                        }
+                                    }
+                                    onShowMessage("এডিট মোড চালু হয়েছে — এডিট শেষে আবার ট্যাপ করুন")
+                                }
+                            },
+                            color = if (isEditMode) EmeraldGrade else TealPrimary,
+                            contentColor = Color.White,
+                            shadowElevation = 5.dp,
+                            shape = RoundedCornerShape(999.dp),
+                            modifier = Modifier
+                                .heightIn(min = 36.dp)
+                                .testTag("monthly_return_universal_edit_fab")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (isEditMode) Icons.Rounded.Check else Icons.Rounded.Edit,
+                                    contentDescription = if (isEditMode) "এডিট বন্ধ করুন" else "এডিট চালু করুন",
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Text(
+                                    text = if (isEditMode) "এডিট বন্ধ" else "এডিট",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp
+                                )
+                            }
+                        }
+                    }
                 }
 
                 // 4. Compact Fixed Bottom 2-Tab Dock Bar
@@ -1078,6 +1157,214 @@ fun MonthlyReturnScreen(
             onDismiss = { showHiddenResetDialog = false }
         )
     }
+
+    pendingVisibilityConfirmGroup?.let { grp ->
+        AlertDialog(
+            onDismissRequest = { pendingVisibilityConfirmGroup = null },
+            title = {
+                Text(
+                    "হাইড/শো সেটিংসে প্রবেশ করবেন?",
+                    fontSize = 16.5.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Text(
+                    "“${grp.titleBn}” অংশের তথ্য সংরক্ষিত রেখে প্রিভিউ ও PDF-এ শুধু ছক দেখাতে বা তথ্য হাইড করতে এই সেটিংস খুলবেন?",
+                    fontSize = 13.5.sp,
+                    color = SlateText
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        activeVisibilityDialogGroup = grp
+                        pendingVisibilityConfirmGroup = null
+                    },
+                    modifier = Modifier.testTag("monthly_return_confirm_open_visibility_btn")
+                ) { Text("হ্যাঁ, প্রবেশ করুন", fontSize = 13.5.sp) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingVisibilityConfirmGroup = null }) {
+                    Text("বাতিল", fontSize = 13.5.sp)
+                }
+            }
+        )
+    }
+
+    activeVisibilityDialogGroup?.let { focusGroup ->
+        val m = report.meta
+        val isFocusHidden = m.isPdfGroupHidden(focusGroup.name)
+        var showOtherSections by remember(focusGroup.name) { mutableStateOf(false) }
+
+        AlertDialog(
+            onDismissRequest = { activeVisibilityDialogGroup = null },
+            title = {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        "প্রিভিউ ও PDF: ${focusGroup.titleBn}",
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = TealDark
+                    )
+                    Text(
+                        "তথ্য সেভ থাকবে · ছক রেখে মান হাইড/শো করুন",
+                        fontSize = 11.5.sp,
+                        color = SlateMuted
+                    )
+                }
+            },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 390.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Surface(
+                        color = if (isFocusHidden) RoseDanger.copy(alpha = 0.08f) else TealSoft.copy(alpha = 0.55f),
+                        border = BorderStroke(1.dp, if (isFocusHidden) RoseDanger.copy(alpha = 0.5f) else TealContainer),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(
+                                    modifier = Modifier.weight(1f),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = if (isFocusHidden) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                        contentDescription = null,
+                                        tint = if (isFocusHidden) RoseDanger else TealPrimary,
+                                        modifier = Modifier.size(19.dp)
+                                    )
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            text = if (isFocusHidden) "ভ্যালু হাইড করা (শুধু ছক)" else "তথ্য প্রদর্শিত হচ্ছে (শো)",
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (isFocusHidden) RoseDanger else TealDark
+                                        )
+                                        Text(
+                                            text = focusGroup.pdfMaskShortLabelBn(),
+                                            fontSize = 11.sp,
+                                            color = SlateMuted
+                                        )
+                                    }
+                                }
+                                Switch(
+                                    checked = isFocusHidden,
+                                    onCheckedChange = { checked ->
+                                        updateReport(report.copy(meta = m.withPdfGroupHidden(focusGroup.name, checked)))
+                                    },
+                                    modifier = Modifier.testTag("visibility_dialog_focus_switch")
+                                )
+                            }
+                            Text(
+                                text = focusGroup.pdfMaskDescriptionBn(),
+                                fontSize = 11.5.sp,
+                                lineHeight = 16.sp,
+                                color = SlateText
+                            )
+                        }
+                    }
+
+                    Surface(
+                        onClick = { showOtherSections = !showOtherSections },
+                        color = SlateBg,
+                        border = BorderStroke(1.dp, SlateOutline),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "অন্যান্য অংশ সংক্ষেপে (${bn(m.hiddenPdfGroupIds.size.toString())}টি হাইড)",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = SlateText
+                            )
+                            Icon(
+                                imageVector = if (showOtherSections) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                contentDescription = null,
+                                tint = SlateMuted,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+
+                    if (showOtherSections) {
+                        MonthlyReturnGroupId.entries.chunked(2).forEach { pair ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                pair.forEach { g ->
+                                    val hidden = m.isPdfGroupHidden(g.name)
+                                    Surface(
+                                        onClick = {
+                                            updateReport(report.copy(meta = m.withPdfGroupHidden(g.name, !hidden)))
+                                        },
+                                        color = if (hidden) RoseDanger.copy(alpha = 0.09f) else MaterialTheme.colorScheme.surface,
+                                        border = BorderStroke(1.dp, if (hidden) RoseDanger.copy(alpha = 0.5f) else SlateOutline),
+                                        shape = RoundedCornerShape(9.dp),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 6.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = if (hidden) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                                contentDescription = null,
+                                                tint = if (hidden) RoseDanger else TealPrimary,
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                            Column(Modifier.weight(1f)) {
+                                                Text(
+                                                    text = g.titleBn,
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = if (hidden) RoseDanger else SlateText,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Text(
+                                                    text = if (hidden) "হাইড" else "শো",
+                                                    fontSize = 9.5.sp,
+                                                    color = if (hidden) RoseDanger else SlateMuted
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                                if (pair.size == 1) Spacer(Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = { activeVisibilityDialogGroup = null }) {
+                    Text("সম্পন্ন", fontSize = 13.5.sp)
+                }
+            }
+        )
+    }
 }
 
 @Composable
@@ -1089,6 +1376,7 @@ private fun ReturnDataGroupDirectoryBody(
     showAllExpanded: Boolean,
     onToggleAllExpanded: () -> Unit,
     onSelectGroup: (MonthlyReturnGroupId) -> Unit,
+    onRequestVisibilitySettings: (MonthlyReturnGroupId) -> Unit,
     onUpdateReport: (MonthlyReturnReport) -> Unit
 ) {
     val filteredGroups = remember(groups, searchQuery) {
@@ -1177,6 +1465,8 @@ private fun ReturnDataGroupDirectoryBody(
                         group = group,
                         resolved = resolved,
                         onClick = { onSelectGroup(group) },
+                        isPdfHidden = resolved.report.meta.isPdfGroupHidden(group.name),
+                        onOpenVisibilitySettings = { onRequestVisibilitySettings(group) },
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -1189,11 +1479,16 @@ private fun ReturnDataGroupDirectoryBody(
         // Collapsible Accordion List — Every group collapsed by default
         filteredGroups.forEach { group ->
             var groupExpanded by remember(group.name) { mutableStateOf(false) }
+            val isHiddenInPdf = resolved.report.meta.isPdfGroupHidden(group.name)
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 border = BorderStroke(
                     width = 1.dp,
-                    color = if (groupExpanded) group.tint.copy(alpha = 0.45f) else SlateOutline
+                    color = when {
+                        isHiddenInPdf -> RoseDanger.copy(alpha = 0.5f)
+                        groupExpanded -> group.tint.copy(alpha = 0.45f)
+                        else -> SlateOutline
+                    }
                 ),
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth()
@@ -1206,7 +1501,7 @@ private fun ReturnDataGroupDirectoryBody(
                             .clickable { groupExpanded = !groupExpanded }
                             .padding(horizontal = 12.dp, vertical = 9.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(9.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Surface(
                             color = group.tint.copy(alpha = 0.13f),
@@ -1220,18 +1515,45 @@ private fun ReturnDataGroupDirectoryBody(
                             )
                         }
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Text(
+                                    text = group.titleBn,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 14.sp,
+                                    color = if (groupExpanded) group.tint else SlateText,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
+                                Surface(
+                                    onClick = { onRequestVisibilitySettings(group) },
+                                    color = if (isHiddenInPdf) RoseDanger.copy(alpha = 0.12f) else SlateBg,
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (isHiddenInPdf) RoseDanger.copy(alpha = 0.45f) else SlateOutline
+                                    ),
+                                    shape = RoundedCornerShape(8.dp),
+                                    modifier = Modifier
+                                        .size(28.dp)
+                                        .testTag("monthly_return_accordion_visibility_btn_${group.name.lowercase()}")
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Settings,
+                                            contentDescription = "${group.titleBn} হাইড/শো সেটিংস",
+                                            tint = if (isHiddenInPdf) RoseDanger else SlateMuted,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                    }
+                                }
+                            }
                             Text(
-                                text = group.titleBn,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 14.sp,
-                                color = if (groupExpanded) group.tint else SlateText,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = group.liveSummaryBn(resolved),
+                                text = if (isHiddenInPdf) "প্রিভিউ ও PDF-এ হাইড (শুধু ছক) · ${group.liveSummaryBn(resolved)}" else group.liveSummaryBn(resolved),
                                 fontSize = 11.5.sp,
-                                color = SlateMuted,
+                                color = if (isHiddenInPdf) RoseDanger else SlateMuted,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )

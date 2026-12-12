@@ -815,6 +815,7 @@ object MonthlyReturnLocalStore {
             put("bnFontId", m.bnFontId)
             put("enFontId", m.enFontId)
             put("fontSizes", encodeFontSizes(m.fontSizes))
+            put("hiddenPdfGroupIds", JSONArray(m.hiddenPdfGroupIds.sorted()))
         })
 
         put("teachers", JSONArray().apply {
@@ -1061,7 +1062,13 @@ object MonthlyReturnLocalStore {
             showEnglishMonthInAttendanceCorner = mo.optBoolean("showEnglishMonthInAttendanceCorner", false),
             bnFontId = resolvedBnFont,
             enFontId = resolvedEnFont,
-            fontSizes = decodeFontSizes(mo.optJSONObject("fontSizes"), schemaVersion = schemaVersion)
+            fontSizes = decodeFontSizes(mo.optJSONObject("fontSizes"), schemaVersion = schemaVersion),
+            hiddenPdfGroupIds = buildSet {
+                val hiddenArr = mo.optJSONArray("hiddenPdfGroupIds") ?: JSONArray()
+                for (i in 0 until hiddenArr.length()) {
+                    hiddenArr.optString(i).trim().takeIf { it.isNotEmpty() }?.let(::add)
+                }
+            }
         )
 
         val teachers = buildList {

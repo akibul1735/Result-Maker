@@ -96,6 +96,7 @@ fun ThisMonthGroupEditor(
     val r = resolved.report
     val ws = resolved.workingDayStats
     val m = r.meta
+    var showConfirmAutoDays by remember { mutableStateOf(false) }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
@@ -147,7 +148,7 @@ fun ThisMonthGroupEditor(
                 TextButton(
                     onClick = {
                         if (isEditMode) {
-                            onUpdateReport(r.copy(manualWorkingDays = null, manualTeachingDays = null))
+                            showConfirmAutoDays = true
                         } else {
                             onLockedAttempt?.invoke()
                         }
@@ -186,6 +187,33 @@ fun ThisMonthGroupEditor(
                 )
             }
         }
+    }
+
+    if (showConfirmAutoDays) {
+        AlertDialog(
+            onDismissRequest = { showConfirmAutoDays = false },
+            title = { Text("অটো কার্য ও পাঠদিবস সেট করবেন?", fontSize = 16.5.sp, fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    "হাতে লেখা কার্য ও পাঠদিবস বাদ দিয়ে ক্যালেন্ডার অনুযায়ী অটো ${pad2Bn(ws.autoWorkingDays)} দিনে ফিরিয়ে আনা হবে।",
+                    fontSize = 13.5.sp,
+                    color = SlateText
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onUpdateReport(r.copy(manualWorkingDays = null, manualTeachingDays = null))
+                        showConfirmAutoDays = false
+                    }
+                ) { Text("অটো করুন", fontSize = 13.5.sp) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showConfirmAutoDays = false }) {
+                    Text("বাতিল", fontSize = 13.5.sp)
+                }
+            }
+        )
     }
 }
 
@@ -571,6 +599,8 @@ fun TeacherAttendance11To10GroupEditor(
         mutableStateOf(r.teachers.firstOrNull()?.id.orEmpty())
     }
     var editingCellPair by remember { mutableStateOf<Pair<MonthlyReturnTeacher, ReturnCalendarDay>?>(null) }
+    var showConfirmBulkAuto by remember { mutableStateOf(false) }
+    var pendingSingleDayAuto by remember { mutableStateOf<Pair<MonthlyReturnTeacher, ReturnCalendarDay>?>(null) }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         ReturnSectionCard(
@@ -656,11 +686,7 @@ fun TeacherAttendance11To10GroupEditor(
                     OutlinedButton(
                         onClick = {
                             if (isEditMode) {
-                                onUpdateReport(
-                                    r.copy(
-                                        teachers = r.teachers.map { it.copy(attendanceOverrides = emptyMap()) }
-                                    )
-                                )
+                                showConfirmBulkAuto = true
                             } else {
                                 onLockedAttempt?.invoke()
                             }
@@ -852,19 +878,79 @@ fun TeacherAttendance11To10GroupEditor(
                 Row {
                     TextButton(
                         onClick = {
-                            onUpdateReport(
-                                r.copy(
-                                    teachers = r.teachers.map { t ->
-                                        if (t.id == teacher.id) {
-                                            t.copy(attendanceOverrides = t.attendanceOverrides - day.dateIso)
-                                        } else t
-                                    }
-                                )
-                            )
-                            editingCellPair = null
+                            pendingSingleDayAuto = teacher to day
                         }
                     ) { Text("অটো", fontSize = 13.5.sp) }
                     TextButton(onClick = { editingCellPair = null }) { Text("বাতিল", fontSize = 13.5.sp) }
+                }
+            }
+        )
+    }
+
+    if (showConfirmBulkAuto) {
+        AlertDialog(
+            onDismissRequest = { showConfirmBulkAuto = false },
+            title = { Text("সব হাজিরা অটো করবেন?", fontSize = 16.5.sp, fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    "সকল শিক্ষকের ম্যানুয়াল হাজিরা ও সময়ের পরিবর্তন মুছে ক্যালেন্ডার ও ডিফল্ট সময়সূচি অনুযায়ী অটো সেট হবে।",
+                    fontSize = 13.5.sp,
+                    color = SlateText
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onUpdateReport(
+                            r.copy(
+                                teachers = r.teachers.map { it.copy(attendanceOverrides = emptyMap()) }
+                            )
+                        )
+                        showConfirmBulkAuto = false
+                    }
+                ) { Text("হ্যাঁ, অটো করুন", fontSize = 13.5.sp) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showConfirmBulkAuto = false }) {
+                    Text("বাতিল", fontSize = 13.5.sp)
+                }
+            }
+        )
+    }
+
+    val singleAutoPair = pendingSingleDayAuto
+    if (singleAutoPair != null) {
+        val (autoTeacher, autoDay) = singleAutoPair
+        AlertDialog(
+            onDismissRequest = { pendingSingleDayAuto = null },
+            title = { Text("এই দিনের হাজিরা অটো করবেন?", fontSize = 16.5.sp, fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    "${pad2Bn(autoDay.day)} ${returnMonthNameBn(autoDay.month)} তারিখের (${autoTeacher.splitLinesNameAndMobile().first}) ম্যানুয়াল পরিবর্তন বাদ দিয়ে অটো নিয়মে ফিরিয়ে আনা হবে।",
+                    fontSize = 13.5.sp,
+                    color = SlateText
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onUpdateReport(
+                            r.copy(
+                                teachers = r.teachers.map { t ->
+                                    if (t.id == autoTeacher.id) {
+                                        t.copy(attendanceOverrides = t.attendanceOverrides - autoDay.dateIso)
+                                    } else t
+                                }
+                            )
+                        )
+                        pendingSingleDayAuto = null
+                        editingCellPair = null
+                    }
+                ) { Text("অটো করুন", fontSize = 13.5.sp) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingSingleDayAuto = null }) {
+                    Text("বাতিল", fontSize = 13.5.sp)
                 }
             }
         )
@@ -883,6 +969,7 @@ fun TeachersInfoGroupEditor(
     val m = r.meta
     var editingTeacher by remember { mutableStateOf<MonthlyReturnTeacher?>(null) }
     var pendingDeleteTeacher by remember { mutableStateOf<MonthlyReturnTeacher?>(null) }
+    var showConfirmAddTeacher by remember { mutableStateOf(false) }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         ReturnSectionCard(
@@ -935,10 +1022,7 @@ fun TeachersInfoGroupEditor(
                 Button(
                     onClick = {
                         if (isEditMode) {
-                            editingTeacher = MonthlyReturnTeacher(
-                                id = UUID.randomUUID().toString(),
-                                designation = if (r.teachers.isEmpty()) "প্র. শি." else "সহ. শি."
-                            )
+                            showConfirmAddTeacher = true
                         } else {
                             onLockedAttempt?.invoke()
                         }
@@ -1040,6 +1124,36 @@ fun TeachersInfoGroupEditor(
                 }
             }
         }
+    }
+
+    if (showConfirmAddTeacher) {
+        AlertDialog(
+            onDismissRequest = { showConfirmAddTeacher = false },
+            title = { Text("নতুন শিক্ষক যোগ করবেন?", fontSize = 16.5.sp, fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    "মাসিক রিটার্নের শিক্ষক তালিকায় নতুন শিক্ষক যুক্ত করতে এগিয়ে যাবেন?",
+                    fontSize = 13.5.sp,
+                    color = SlateText
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showConfirmAddTeacher = false
+                        editingTeacher = MonthlyReturnTeacher(
+                            id = UUID.randomUUID().toString(),
+                            designation = if (r.teachers.isEmpty()) "প্র. শি." else "সহ. শি."
+                        )
+                    }
+                ) { Text("হ্যাঁ, যোগ করুন", fontSize = 13.5.sp) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showConfirmAddTeacher = false }) {
+                    Text("বাতিল", fontSize = 13.5.sp)
+                }
+            }
+        )
     }
 
     pendingDeleteTeacher?.let { delTeacher ->

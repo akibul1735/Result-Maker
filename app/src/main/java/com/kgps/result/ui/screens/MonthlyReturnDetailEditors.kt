@@ -26,6 +26,10 @@ import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -916,6 +920,8 @@ fun MiscAndPdfSettingsGroupEditor(
     val r = resolved.report
     val m = r.meta
     val fs = m.fontSizes
+    var showConfirmResetFontSizes by remember { mutableStateOf(false) }
+    var showConfirmShowAllHidden by remember { mutableStateOf(false) }
 
     fun updateFs(transform: (MonthlyReturnFontSizeSettings) -> MonthlyReturnFontSizeSettings) {
         onUpdateReport(r.copy(meta = m.copy(fontSizes = transform(fs))))
@@ -1053,7 +1059,7 @@ fun MiscAndPdfSettingsGroupEditor(
                 TextButton(
                     onClick = {
                         if (isEditMode) {
-                            onUpdateReport(r.copy(meta = m.copy(fontSizes = MonthlyReturnFontSizeSettings())))
+                            showConfirmResetFontSizes = true
                         } else {
                             onLockedAttempt?.invoke()
                         }
@@ -1250,6 +1256,152 @@ fun MiscAndPdfSettingsGroupEditor(
                     }
                 )
                 .testTag("monthly_return_hidden_reset_trigger")
+        )
+
+        // 4. Concise Preview & PDF Value Hiding Summary Card (তথ্য সেভ থাকবে, শুধু ছক দেখাবে)
+        ReturnSectionCard(
+            title = "প্রিভিউ ও PDF-এ তথ্য হাইড/শো (শুধু ছক)",
+            subtitle = if (m.hiddenPdfGroupIds.isEmpty()) {
+                "সব অংশের তথ্য দেখাচ্ছে · প্রয়োজনে যেকোনো অংশ শুধু ছক রাখুন"
+            } else {
+                "${bn(m.hiddenPdfGroupIds.size.toString())}টি অংশের তথ্য হাইড (শুধু ছক) · ডেটা সেভ আছে"
+            },
+            collapsible = true,
+            defaultExpanded = false,
+            accentTint = if (m.hiddenPdfGroupIds.isNotEmpty()) RoseDanger else TealPrimary,
+            trailing = {
+                if (m.hiddenPdfGroupIds.isNotEmpty()) {
+                    TextButton(
+                        onClick = {
+                            if (isEditMode) showConfirmShowAllHidden = true else onLockedAttempt?.invoke()
+                        },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                        modifier = Modifier.height(34.dp).testTag("show_all_hidden_return_sections_btn")
+                    ) {
+                        Text("সব দেখান", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        ) {
+            Text(
+                text = "হাইড করা অংশের সব তথ্য অ্যাপে সংরক্ষিত থাকবে; প্রিভিউ ও PDF তৈরির সময় শুধু ছক (লাইন ও শিরোনাম) রেখে মান ফাঁকা থাকবে।",
+                fontSize = 11.5.sp,
+                lineHeight = 16.sp,
+                color = SlateMuted
+            )
+            MonthlyReturnGroupId.entries.chunked(2).forEach { pair ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    pair.forEach { group ->
+                        val isHidden = m.isPdfGroupHidden(group.name)
+                        Surface(
+                            onClick = {
+                                if (isEditMode) {
+                                    onUpdateReport(r.copy(meta = m.withPdfGroupHidden(group.name, !isHidden)))
+                                } else {
+                                    onLockedAttempt?.invoke()
+                                }
+                            },
+                            color = if (isHidden) RoseDanger.copy(alpha = 0.08f) else SlateBg,
+                            border = BorderStroke(
+                                1.dp,
+                                if (isHidden) RoseDanger.copy(alpha = 0.5f) else SlateOutline
+                            ),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 52.dp)
+                                .testTag("settings_pdf_mask_tile_${group.name.lowercase()}")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (isHidden) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                    contentDescription = if (isHidden) "হাইড করা" else "প্রদর্শিত",
+                                    tint = if (isHidden) RoseDanger else TealPrimary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                    Text(
+                                        text = group.titleBn,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isHidden) RoseDanger else SlateText,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = if (isHidden) "হাইড (শুধু ছক)" else "তথ্য শো",
+                                        fontSize = 10.sp,
+                                        color = if (isHidden) RoseDanger else SlateMuted,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    if (pair.size == 1) Spacer(Modifier.weight(1f))
+                }
+            }
+        }
+    }
+
+    if (showConfirmResetFontSizes) {
+        AlertDialog(
+            onDismissRequest = { showConfirmResetFontSizes = false },
+            title = { Text("ফন্ট সাইজ ডিফল্টে রিসেট করবেন?", fontSize = 16.5.sp, fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    "সকল টেবিল ও শিরোনামের পরিবর্তিত ফন্ট সাইজ বাদ দিয়ে পূর্বের ডিফল্ট মাপে ফিরিয়ে আনা হবে।",
+                    fontSize = 13.5.sp,
+                    color = SlateText
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onUpdateReport(r.copy(meta = m.copy(fontSizes = MonthlyReturnFontSizeSettings())))
+                        showConfirmResetFontSizes = false
+                    }
+                ) { Text("হ্যাঁ, রিসেট করুন", fontSize = 13.5.sp) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showConfirmResetFontSizes = false }) {
+                    Text("বাতিল", fontSize = 13.5.sp)
+                }
+            }
+        )
+    }
+
+    if (showConfirmShowAllHidden) {
+        AlertDialog(
+            onDismissRequest = { showConfirmShowAllHidden = false },
+            title = { Text("সব হাইড অংশ প্রদর্শন করবেন?", fontSize = 16.5.sp, fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    "প্রিভিউ ও PDF-এ হাইড রাখা সকল অংশের তথ্য আবার দেখানো হবে।",
+                    fontSize = 13.5.sp,
+                    color = SlateText
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onUpdateReport(r.copy(meta = m.copy(hiddenPdfGroupIds = emptySet())))
+                        showConfirmShowAllHidden = false
+                    }
+                ) { Text("হ্যাঁ, সব দেখান", fontSize = 13.5.sp) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showConfirmShowAllHidden = false }) {
+                    Text("বাতিল", fontSize = 13.5.sp)
+                }
+            }
         )
     }
 }

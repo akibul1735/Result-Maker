@@ -207,17 +207,34 @@ object MonthlyReturnPdfGen {
         val enFont = m.enFontId.ifBlank { "arimo" }
         val style = styleFor(darkPreview)
 
+        val hideThisMonth = m.isPdfGroupHidden("THIS_MONTH")
+        val hideSchoolProfile = m.isPdfGroupHidden("SCHOOL_PROFILE")
+        val hideOfficers = m.isPdfGroupHidden("OFFICERS_INSPECTION")
+        val hideSchoolInfo = m.isPdfGroupHidden("SCHOOL_FACILITIES")
+        val hideTeachers = m.isPdfGroupHidden("TEACHERS_INFO")
+        val hideLeave = m.isPdfGroupHidden("HOLIDAY_LEAVE")
+        val hideStudentCounts = m.isPdfGroupHidden("STUDENTS_COUNT")
+        val hideStudentAttendance = m.isPdfGroupHidden("STUDENTS_ATTENDANCE")
+        val hideSurvey = m.isPdfGroupHidden("SURVEY_INFO")
+        val hideLandTreeWell = m.isPdfGroupHidden("LAND_TREE_TUBEWELL")
+        val hideDropout = m.isPdfGroupHidden("DROPOUT_INFO")
+
         // 1. Header Band (x = 18..723.4, y = 18..58.7) — no outer page margin frame, matching reference
         val upazilaTxt = m.upazila.ifBlank { DEFAULT_UPAZILA }
         val districtTxt = m.district.ifBlank { DEFAULT_DISTRICT }
+        val topHeaderTitle = if (hideSchoolProfile) {
+            "বিদ্যালয়ের মাসিক বিবরণী (রিটার্ন), উপজেলা শিক্ষা অফিস ।"
+        } else {
+            "বিদ্যালয়ের মাসিক বিবরণী (রিটার্ন), উপজেলা শিক্ষা অফিস, $upazilaTxt, $districtTxt ।"
+        }
         drawCellTextOnly(
             ctx, c,
-            "বিদ্যালয়ের মাসিক বিবরণী (রিটার্ন), উপজেলা শিক্ষা অফিস, $upazilaTxt, $districtTxt ।",
+            topHeaderTitle,
             18.0f, 18.5f, 705.4f, 18.0f, fs.topHeaderTitlePt, bold = true, bnFont = bnFont, enFont = enFont, style = style
         )
         drawCellTextOnly(
             ctx, c,
-            m.schoolName.ifBlank { "বিদ্যালয়ের নাম" },
+            if (hideSchoolProfile) "" else m.schoolName.ifBlank { "বিদ্যালয়ের নাম" },
             18.0f, 36.5f, 705.4f, 21.5f, fs.topSchoolNamePt, bold = true, bnFont = bnFont, enFont = enFont, style = style
         )
 
@@ -233,13 +250,13 @@ object MonthlyReturnPdfGen {
         val statusRowPt = (fs.topHeaderTitlePt * 0.80f).coerceIn(6.2f, 11.0f)
         drawCellTextOnly(
             ctx, c,
-            "মাস : ${r.monthTitleBn}",
+            if (hideThisMonth) "মাস : " else "মাস : ${r.monthTitleBn}",
             bx + 6f, by, 146f, r1H, monthBoxPt, bold = true, align = Paint.Align.LEFT,
             bnFont = bnFont, enFont = enFont, style = style
         )
         drawSchoolNoTextOnly(
             ctx, c,
-            bn(m.schoolNumber),
+            if (hideThisMonth) "" else bn(m.schoolNumber),
             bx + 152f, by, bw - 154f, r1H,
             labelPt = monthBoxPt,
             valPt = schoolNoValPt,
@@ -247,46 +264,50 @@ object MonthlyReturnPdfGen {
         )
         drawCellTextOnly(
             ctx, c,
-            "উপজেলা থেকে বিদ্যালয়ের দূরত্ব : ${bn(m.distanceFromUpazila)}",
+            if (hideThisMonth) "উপজেলা থেকে বিদ্যালয়ের দূরত্ব : " else "উপজেলা থেকে বিদ্যালয়ের দূরত্ব : ${bn(m.distanceFromUpazila)}",
             bx, by + r1H, bw, r2H, statusRowPt, bold = false, align = Paint.Align.CENTER,
             bnFont = bnFont, enFont = enFont, style = style
         )
         drawCellTextOnly(
             ctx, c,
-            "কার্য দিবস সংখ্যা: ${pad2Bn(resolved.workingDayStats.effectiveWorkingDays)}",
+            if (hideThisMonth) "কার্য দিবস সংখ্যা:" else "কার্য দিবস সংখ্যা: ${pad2Bn(resolved.workingDayStats.effectiveWorkingDays)}",
             bx, by + r1H + r2H, bw / 2f, r3H, statusRowPt, bold = false, align = Paint.Align.CENTER,
             bnFont = bnFont, enFont = enFont, style = style
         )
         drawCellTextOnly(
             ctx, c,
-            "পাঠ দিবস সংখ্যা : ${pad2Bn(resolved.workingDayStats.effectiveTeachingDays)}",
+            if (hideThisMonth) "পাঠ দিবস সংখ্যা :" else "পাঠ দিবস সংখ্যা : ${pad2Bn(resolved.workingDayStats.effectiveTeachingDays)}",
             bx + bw / 2f, by + r1H + r2H, bw / 2f, r3H, statusRowPt, bold = false, align = Paint.Align.CENTER,
             bnFont = bnFont, enFont = enFont, style = style
         )
         c.drawRect(bx, by, bx + bw, by + r1H + r2H + r3H, style.thickBorderPaint)
 
         // Address strip (x = 18.0..990.2, y = 59.5..75.5) with exact base dotted spans
-        drawAddressStrip(ctx, c, m, 18.0f, 59.5f, 972.2f, 16.0f, fs.addressStripPt, bnFont, enFont, style)
+        drawAddressStrip(ctx, c, m, 18.0f, 59.5f, 972.2f, 16.0f, fs.addressStripPt, bnFont, enFont, style, hideValues = hideSchoolProfile)
 
         // 2. Upper Metadata Strip (Left 6 cols x = 18.0..817.3 + 17.2pt gutter + Right col x = 834.5..990.1, y = 76.9..129.0)
-        drawUpperMetadataGrid(ctx, c, m, 18.0f, 76.9f, 799.3f, 52.1f, 834.5f, 155.6f, fs.upperMeta, bnFont, enFont, style)
+        drawUpperMetadataGrid(
+            ctx, c, m, 18.0f, 76.9f, 799.3f, 52.1f, 834.5f, 155.6f, fs.upperMeta, bnFont, enFont, style,
+            hideSchoolProfile = hideSchoolProfile,
+            hideOfficers = hideOfficers
+        )
 
         // 3. Right Full-Height Column: বিদ্যালয়ের তথ্যাবলী (x = 834.5..990.1, y = 138.1..593.1)
-        drawSchoolInfoSidebar(ctx, c, m.schoolInfoItems, 834.5f, 138.1f, 155.6f, 455.0f, fs.schoolInfoTable, bnFont, enFont, style)
+        drawSchoolInfoSidebar(ctx, c, m.schoolInfoItems, 834.5f, 138.1f, 155.6f, 455.0f, fs.schoolInfoTable, bnFont, enFont, style, hideValues = hideSchoolInfo)
 
         // 4. Middle-Left: শিক্ষক তথ্য (x = 18.0..817.3, y = 138.0..383.1)
-        drawTeacherInfoTable(ctx, c, resolved, 18.0f, 138.0f, 799.3f, 245.1f, fs.teacherTable, bnFont, enFont, style)
+        drawTeacherInfoTable(ctx, c, resolved, 18.0f, 138.0f, 799.3f, 245.1f, fs.teacherTable, bnFont, enFont, style, hideValues = hideTeachers, hideCasualLeave = hideLeave)
 
         // 5. Lower-Left Middle Row (flush-joined at x = 375.2):
         //    ছাত্র-ছাত্রীর তথ্য (x = 18.0..375.2) & জরিপ তথ্য (x = 375.2..817.3), y = 392.2..510.1
-        drawStudentStatsTable(ctx, c, resolved, 18.0f, 392.2f, 357.2f, 117.9f, fs.studentTable, bnFont, enFont, style)
-        drawSurveyTable(ctx, c, r.surveyRows, 375.2f, 392.2f, 442.1f, 117.9f, fs.surveyTable, bnFont, enFont, style)
+        drawStudentStatsTable(ctx, c, resolved, 18.0f, 392.2f, 357.2f, 117.9f, fs.studentTable, bnFont, enFont, style, hideCounts = hideStudentCounts, hideAttendance = hideStudentAttendance)
+        drawSurveyTable(ctx, c, r.surveyRows, 375.2f, 392.2f, 442.1f, 117.9f, fs.surveyTable, bnFont, enFont, style, hideValues = hideSurvey)
 
         // 6. Bottom-Left Row (y = 519.2..593.1, h = 73.9) — Land/Tree/Tubewell joined flush at x = 18.0..375.2
-        drawLandTable(ctx, c, m, 18.0f, 519.2f, 144.4f, 73.9f, fs.bottomSmallTables, bnFont, enFont, style)
-        drawTreeTable(ctx, c, m, 162.4f, 519.2f, 116.6f, 73.9f, fs.bottomSmallTables, bnFont, enFont, style)
-        drawTubewellTable(ctx, c, m, 279.0f, 519.2f, 96.2f, 73.9f, fs.bottomSmallTables, bnFont, enFont, style)
-        drawDropoutTable(ctx, c, r.dropoutSummary, 402.6f, 519.2f, 414.7f, 73.9f, fs.dropoutTable, bnFont, enFont, style)
+        drawLandTable(ctx, c, m, 18.0f, 519.2f, 144.4f, 73.9f, fs.bottomSmallTables, bnFont, enFont, style, hideValues = hideLandTreeWell)
+        drawTreeTable(ctx, c, m, 162.4f, 519.2f, 116.6f, 73.9f, fs.bottomSmallTables, bnFont, enFont, style, hideValues = hideLandTreeWell)
+        drawTubewellTable(ctx, c, m, 279.0f, 519.2f, 96.2f, 73.9f, fs.bottomSmallTables, bnFont, enFont, style, hideValues = hideLandTreeWell)
+        drawDropoutTable(ctx, c, r.dropoutSummary, 402.6f, 519.2f, 414.7f, 73.9f, fs.dropoutTable, bnFont, enFont, style, hideValues = hideDropout)
     }
 
     private fun drawSchoolNoTextOnly(
@@ -331,7 +352,8 @@ object MonthlyReturnPdfGen {
         fontSizePt: Float,
         bnFont: String,
         enFont: String,
-        style: ReturnDrawStyle
+        style: ReturnDrawStyle,
+        hideValues: Boolean = false
     ) {
         data class AddressFieldSpec(
             val label: String,
@@ -342,13 +364,13 @@ object MonthlyReturnPdfGen {
         )
         // Exact Base PDF label starts & dotted span coordinates (aligned to table columns underneath)
         val specs = listOf(
-            AddressFieldSpec("গ্রাম :", m.village, 29.1f, 45.5f, 162.5f),
-            AddressFieldSpec("ডাকঘর :", m.postOffice, 207.7f, 233.0f, 324.9f),
-            AddressFieldSpec("ইউনিয়ন/ পৌরসভা :", m.unionOrPourashava, 343.7f, 402.5f, 494.4f),
-            AddressFieldSpec("ওয়ার্ড নং :", bn(m.wardNo), 508.2f, 540.0f, 586.0f),
-            AddressFieldSpec("উপজেলা :", m.upazila, 599.1f, 631.6f, 677.6f),
-            AddressFieldSpec("জেলা :", m.district, 702.6f, 723.2f, 771.6f),
-            AddressFieldSpec("বিদ্যালয়ের ই-মেইল :", m.email, 777.5f, 834.4f, x + w)
+            AddressFieldSpec("গ্রাম :", if (hideValues) "" else m.village, 29.1f, 45.5f, 162.5f),
+            AddressFieldSpec("ডাকঘর :", if (hideValues) "" else m.postOffice, 207.7f, 233.0f, 324.9f),
+            AddressFieldSpec("ইউনিয়ন/ পৌরসভা :", if (hideValues) "" else m.unionOrPourashava, 343.7f, 402.5f, 494.4f),
+            AddressFieldSpec("ওয়ার্ড নং :", if (hideValues) "" else bn(m.wardNo), 508.2f, 540.0f, 586.0f),
+            AddressFieldSpec("উপজেলা :", if (hideValues) "" else m.upazila, 599.1f, 631.6f, 677.6f),
+            AddressFieldSpec("জেলা :", if (hideValues) "" else m.district, 702.6f, 723.2f, 771.6f),
+            AddressFieldSpec("বিদ্যালয়ের ই-মেইল :", if (hideValues) "" else m.email, 777.5f, 834.4f, x + w)
         )
         val dpBold = PdfGen.dualPaint(ctx, fontSizePt, true, bnFont, enFont, style.ink)
         val baseline = y + h * 0.66f
@@ -395,7 +417,9 @@ object MonthlyReturnPdfGen {
         cfg: ReturnTableFontConfig,
         bnFont: String,
         enFont: String,
-        style: ReturnDrawStyle
+        style: ReturnDrawStyle,
+        hideSchoolProfile: Boolean = false,
+        hideOfficers: Boolean = false
     ) {
         // Cols 0..5 span 18.0..817.3 (799.3), Col 6 spans 834.5..990.1 (155.6)
         val widths = floatArrayOf(119.1f, 118.9f, 146.5f, 137.5f, 137.4f, 139.9f)
@@ -424,9 +448,9 @@ object MonthlyReturnPdfGen {
         drawThreeLineBox(
             curX, widths[0],
             listOf(
-                "ক্লাস্টার:" to m.cluster,
-                "UAPEO:" to m.uapeoName,
-                "মোবাইল:" to bn(m.uapeoMobile)
+                "ক্লাস্টার:" to if (hideOfficers) "" else m.cluster,
+                "UAPEO:" to if (hideOfficers) "" else m.uapeoName,
+                "মোবাইল:" to if (hideOfficers) "" else bn(m.uapeoMobile)
             ),
             labelColFrac = 0.25f
         )
@@ -434,9 +458,9 @@ object MonthlyReturnPdfGen {
         drawThreeLineBox(
             curX, widths[1],
             listOf(
-                "স্থাপিত :" to bn(m.establishedYear),
-                "নির্মাণ সন :" to bn(m.constructionYears),
-                "পুনঃনির্মাণ সন :" to bn(m.reconstructionYears)
+                "স্থাপিত :" to if (hideSchoolProfile) "" else bn(m.establishedYear),
+                "নির্মাণ সন :" to if (hideSchoolProfile) "" else bn(m.constructionYears),
+                "পুনঃনির্মাণ সন :" to if (hideSchoolProfile) "" else bn(m.reconstructionYears)
             ),
             labelColFrac = 0.42f
         )
@@ -444,9 +468,9 @@ object MonthlyReturnPdfGen {
         drawThreeLineBox(
             curX, widths[2],
             listOf(
-                "EMIS কোড:" to bn(m.emisCode),
-                "বিদ্যালয়ের কোড:" to bn(m.schoolCode),
-                "বিদ্যালয়ের গ্রেড:" to m.schoolGrade
+                "EMIS কোড:" to if (hideSchoolProfile) "" else bn(m.emisCode),
+                "বিদ্যালয়ের কোড:" to if (hideSchoolProfile) "" else bn(m.schoolCode),
+                "বিদ্যালয়ের গ্রেড:" to if (hideSchoolProfile) "" else m.schoolGrade
             ),
             labelColFrac = 0.34f
         )
@@ -454,9 +478,9 @@ object MonthlyReturnPdfGen {
         drawThreeLineBox(
             curX, widths[3],
             listOf(
-                "SMC অনুমোদনের তারিখ:" to bn(m.smcApprovalDate),
-                "SMC শেষ সভার তারিখ:" to bn(m.smcLastMeetingDate),
-                "স্টাফ শেষ সভার তারিখ:" to bn(m.staffLastMeetingDate)
+                "SMC অনুমোদনের তারিখ:" to if (hideOfficers) "" else bn(m.smcApprovalDate),
+                "SMC শেষ সভার তারিখ:" to if (hideOfficers) "" else bn(m.smcLastMeetingDate),
+                "স্টাফ শেষ সভার তারিখ:" to if (hideOfficers) "" else bn(m.staffLastMeetingDate)
             ),
             labelColFrac = 0.51f
         )
@@ -464,9 +488,9 @@ object MonthlyReturnPdfGen {
         drawThreeLineBox(
             curX, widths[4],
             listOf(
-                "স্লিপ হিসাব নম্বর :" to bn(m.slipAccountNo),
-                "বিদ্যালয়ের হিসাব নম্বর :" to bn(m.schoolAccountNo),
-                "প্রধান শিক্ষকের হিসাব নম্বর:" to bn(m.headTeacherAccountNo)
+                "স্লিপ হিসাব নম্বর :" to if (hideSchoolProfile) "" else bn(m.slipAccountNo),
+                "বিদ্যালয়ের হিসাব নম্বর :" to if (hideSchoolProfile) "" else bn(m.schoolAccountNo),
+                "প্রধান শিক্ষকের হিসাব নম্বর:" to if (hideSchoolProfile) "" else bn(m.headTeacherAccountNo)
             ),
             labelColFrac = 0.50f
         )
@@ -483,9 +507,9 @@ object MonthlyReturnPdfGen {
         cell(ctx, c, "ফলাফল", curX + c1 + c2, y, c3 + c4, srHeights[0], cfg.headerPt, bold = false, bnFont = bnFont, enFont = enFont, style = style)
 
         val scRows = listOf(
-            listOf("ডি আর ভুক্ত", bn(sc.drCount), "ট্যালেন্ট", bn(sc.talentCount)),
-            listOf("অংশগ্রহণ", bn(sc.appearedCount), "সাধারণ", bn(sc.generalCount)),
-            listOf("পাশ", bn(sc.passedCount), "সম্পূরক", bn(sc.supplementaryCount))
+            listOf("ডি আর ভুক্ত", if (hideOfficers) "" else bn(sc.drCount), "ট্যালেন্ট", if (hideOfficers) "" else bn(sc.talentCount)),
+            listOf("অংশগ্রহণ", if (hideOfficers) "" else bn(sc.appearedCount), "সাধারণ", if (hideOfficers) "" else bn(sc.generalCount)),
+            listOf("পাশ", if (hideOfficers) "" else bn(sc.passedCount), "সম্পূরক", if (hideOfficers) "" else bn(sc.supplementaryCount))
         )
         val scBodyPt = (cfg.bodyPt - 0.1f).coerceAtLeast(4.5f)
         var scY = y + srHeights[0]
@@ -503,9 +527,9 @@ object MonthlyReturnPdfGen {
         drawThreeLineBox(
             rightBoxX, rightBoxW,
             listOf(
-                "শেষ পরিদর্শন :" to bn(m.lastInspectionDate),
-                "পরিদর্শক :" to m.inspectorName,
-                "পদবী :" to m.inspectorDesignation
+                "শেষ পরিদর্শন :" to if (hideOfficers) "" else bn(m.lastInspectionDate),
+                "পরিদর্শক :" to if (hideOfficers) "" else m.inspectorName,
+                "পদবী :" to if (hideOfficers) "" else m.inspectorDesignation
             ),
             labelColFrac = 82.1f / rightBoxW,
             centerRightValue = true
@@ -580,20 +604,32 @@ object MonthlyReturnPdfGen {
         cfg: ReturnTableFontConfig,
         bnFont: String,
         enFont: String,
-        style: ReturnDrawStyle
+        style: ReturnDrawStyle,
+        hideValues: Boolean = false,
+        hideCasualLeave: Boolean = false
     ) {
         val r = resolved.report
         val m = r.meta
 
         val topH = 11.5f
         val barWidths = floatArrayOf(270f, 155f, 92f, 146f, w - 663f)
-        val barTexts = listOf(
-            "শিক্ষক তথ্য",
-            "অনুমোদিত শিক্ষক পদসংখ্যা: ${pad2Bn(m.sanctionedTeacherPosts)}",
-            "কর্মরত: ${pad2Bn(r.teachers.size)}",
-            "শূন্যপদ (প্রধান শিক্ষক) : ${pad2Bn(m.vacantHeadTeacher)}",
-            "শূন্যপদ (সহকারী শিক্ষক): ${pad2Bn(m.vacantAssistantTeacher)}"
-        )
+        val barTexts = if (hideValues) {
+            listOf(
+                "শিক্ষক তথ্য",
+                "অনুমোদিত শিক্ষক পদসংখ্যা:",
+                "কর্মরত:",
+                "শূন্যপদ (প্রধান শিক্ষক) :",
+                "শূন্যপদ (সহকারী শিক্ষক):"
+            )
+        } else {
+            listOf(
+                "শিক্ষক তথ্য",
+                "অনুমোদিত শিক্ষক পদসংখ্যা: ${pad2Bn(m.sanctionedTeacherPosts)}",
+                "কর্মরত: ${pad2Bn(r.teachers.size)}",
+                "শূন্যপদ (প্রধান শিক্ষক) : ${pad2Bn(m.vacantHeadTeacher)}",
+                "শূন্যপদ (সহকারী শিক্ষক): ${pad2Bn(m.vacantAssistantTeacher)}"
+            )
+        }
         var bx = x
         val sectionTitlePt = (cfg.headerPt + 0.1f).coerceIn(6.8f, 12.0f)
         val bannerStatPt = (cfg.headerPt - 0.1f).coerceIn(6.5f, 11.5f)
@@ -691,7 +727,7 @@ object MonthlyReturnPdfGen {
             val ry = bodyY + slotIdx * rowH
             val summary = resolved.teacherSummaries.getOrNull(slotIdx)
             val t = summary?.teacher
-            val values = if (t != null) {
+            val values = if (t != null && !hideValues) {
                 listOf(
                     pad2Bn(slotIdx + 1),
                     bn(t.nameAndMobile),
@@ -699,8 +735,8 @@ object MonthlyReturnPdfGen {
                     bn(t.bankAccount),
                     t.qualificationAndTraining,
                     bn(t.birthDate),
-                    pad2Bn(summary.casualLeaveCurrentMonth),
-                    pad2Bn(summary.casualLeaveYtd),
+                    if (hideCasualLeave) "" else pad2Bn(summary.casualLeaveCurrentMonth),
+                    if (hideCasualLeave) "" else pad2Bn(summary.casualLeaveYtd),
                     bn(t.firstJoiningDate),
                     bn(t.govtJoiningDate),
                     bn(t.currentSchoolJoiningDate),
@@ -743,7 +779,8 @@ object MonthlyReturnPdfGen {
         cfg: ReturnTableFontConfig,
         bnFont: String,
         enFont: String,
-        style: ReturnDrawStyle
+        style: ReturnDrawStyle,
+        hideValues: Boolean = false
     ) {
         val titleH = 11.4f
         val headH = 34.0f
@@ -772,7 +809,8 @@ object MonthlyReturnPdfGen {
         val isTallFlags = BooleanArray(items.size)
         items.forEachIndexed { idx, item ->
             val lLines = wrapMixedText(item.label, dpProbe, availL).size.coerceAtLeast(1)
-            val rLines = wrapMixedText(bn(item.value), dpProbe, availR).size.coerceAtLeast(1)
+            val valText = if (hideValues) "" else bn(item.value)
+            val rLines = wrapMixedText(valText, dpProbe, availR).size.coerceAtLeast(1)
             val maxLines = max(lLines, rLines)
             val isCub = item.key == "cub_scouts_leaders"
             isTallFlags[idx] = isCub || maxLines > 1
@@ -803,7 +841,7 @@ object MonthlyReturnPdfGen {
                 bnFont = bnFont, enFont = enFont, padX = 1.5f, allowSingleLineWrap = allowWrap, style = style
             )
             cell(
-                ctx, c, bn(item.value), x + c1, curY, c2, rh,
+                ctx, c, if (hideValues) "" else bn(item.value), x + c1, curY, c2, rh,
                 size = valPt, bold = false, align = Paint.Align.CENTER,
                 bnFont = bnFont, enFont = enFont, padX = 1.2f, allowSingleLineWrap = allowWrap, style = style
             )
@@ -823,7 +861,9 @@ object MonthlyReturnPdfGen {
         cfg: ReturnTableFontConfig,
         bnFont: String,
         enFont: String,
-        style: ReturnDrawStyle
+        style: ReturnDrawStyle,
+        hideCounts: Boolean = false,
+        hideAttendance: Boolean = false
     ) {
         val titleH = 11.3f
         val sectionTitlePt = cfg.headerPt.coerceIn(6.5f, 12.0f)
@@ -895,19 +935,19 @@ object MonthlyReturnPdfGen {
             val row = st.row
             val cells = listOf(
                 row.classLabel,
-                formatIntReturnBn(row.boys, dashIfZero = true),
-                formatIntReturnBn(row.girls, dashIfZero = true),
-                formatIntReturnBn(st.totalStudents, dashIfZero = true),
-                formatIntReturnBn(row.hinduBoys + row.hinduGirls, dashIfZero = true),
-                formatIntReturnBn(row.specialBoys, dashIfZero = true),
-                formatIntReturnBn(row.specialGirls, dashIfZero = true),
-                formatIntReturnBn(st.specialTotal, dashIfZero = true),
-                formatIntReturnBn(st.avgBoys, dashIfZero = true),
-                formatIntReturnBn(st.avgGirls, dashIfZero = true),
-                formatIntReturnBn(st.avgTotal, dashIfZero = true),
-                pctText(st.rateBoysPct),
-                pctText(st.rateGirlsPct),
-                pctText(st.rateTotalPct)
+                if (hideCounts) "" else formatIntReturnBn(row.boys, dashIfZero = true),
+                if (hideCounts) "" else formatIntReturnBn(row.girls, dashIfZero = true),
+                if (hideCounts) "" else formatIntReturnBn(st.totalStudents, dashIfZero = true),
+                if (hideCounts) "" else formatIntReturnBn(row.hinduBoys + row.hinduGirls, dashIfZero = true),
+                if (hideCounts) "" else formatIntReturnBn(row.specialBoys, dashIfZero = true),
+                if (hideCounts) "" else formatIntReturnBn(row.specialGirls, dashIfZero = true),
+                if (hideCounts) "" else formatIntReturnBn(st.specialTotal, dashIfZero = true),
+                if (hideAttendance) "" else formatIntReturnBn(st.avgBoys, dashIfZero = true),
+                if (hideAttendance) "" else formatIntReturnBn(st.avgGirls, dashIfZero = true),
+                if (hideAttendance) "" else formatIntReturnBn(st.avgTotal, dashIfZero = true),
+                if (hideAttendance) "" else pctText(st.rateBoysPct),
+                if (hideAttendance) "" else pctText(st.rateGirlsPct),
+                if (hideAttendance) "" else pctText(st.rateTotalPct)
             )
             cells.forEachIndexed { cIdx, txt ->
                 cell(ctx, c, txt, colOffsets[cIdx], ry, colW[cIdx], rowH, cfg.bodyPt, bold = false, bnFont = bnFont, enFont = enFont, style = style)
@@ -918,19 +958,19 @@ object MonthlyReturnPdfGen {
         val gy = bodyY + resolved.studentStats.size * rowH
         val totalCells = listOf(
             "মোট",
-            formatIntReturnBn(g.boys, dashIfZero = true),
-            formatIntReturnBn(g.girls, dashIfZero = true),
-            formatIntReturnBn(g.total, dashIfZero = true),
-            formatIntReturnBn(g.hinduBoys + g.hinduGirls, dashIfZero = true),
-            formatIntReturnBn(g.specialBoys, dashIfZero = true),
-            formatIntReturnBn(g.specialGirls, dashIfZero = true),
-            formatIntReturnBn(g.specialTotal, dashIfZero = true),
-            formatIntReturnBn(g.avgBoys, dashIfZero = true),
-            formatIntReturnBn(g.avgGirls, dashIfZero = true),
-            formatIntReturnBn(g.avgTotal, dashIfZero = true),
-            pctText(g.rateBoysPct),
-            pctText(g.rateGirlsPct),
-            pctText(g.rateTotalPct)
+            if (hideCounts) "" else formatIntReturnBn(g.boys, dashIfZero = true),
+            if (hideCounts) "" else formatIntReturnBn(g.girls, dashIfZero = true),
+            if (hideCounts) "" else formatIntReturnBn(g.total, dashIfZero = true),
+            if (hideCounts) "" else formatIntReturnBn(g.hinduBoys + g.hinduGirls, dashIfZero = true),
+            if (hideCounts) "" else formatIntReturnBn(g.specialBoys, dashIfZero = true),
+            if (hideCounts) "" else formatIntReturnBn(g.specialGirls, dashIfZero = true),
+            if (hideCounts) "" else formatIntReturnBn(g.specialTotal, dashIfZero = true),
+            if (hideAttendance) "" else formatIntReturnBn(g.avgBoys, dashIfZero = true),
+            if (hideAttendance) "" else formatIntReturnBn(g.avgGirls, dashIfZero = true),
+            if (hideAttendance) "" else formatIntReturnBn(g.avgTotal, dashIfZero = true),
+            if (hideAttendance) "" else pctText(g.rateBoysPct),
+            if (hideAttendance) "" else pctText(g.rateGirlsPct),
+            if (hideAttendance) "" else pctText(g.rateTotalPct)
         )
         totalCells.forEachIndexed { cIdx, txt ->
             cell(ctx, c, txt, colOffsets[cIdx], gy, colW[cIdx], rowH, cfg.bodyPt, bold = false, bnFont = bnFont, enFont = enFont, style = style)
@@ -949,7 +989,8 @@ object MonthlyReturnPdfGen {
         cfg: ReturnTableFontConfig,
         bnFont: String,
         enFont: String,
-        style: ReturnDrawStyle
+        style: ReturnDrawStyle,
+        hideValues: Boolean = false
     ) {
         val titleH = 11.3f
         val sectionTitlePt = cfg.headerPt.coerceIn(6.5f, 12.0f)
@@ -1024,7 +1065,8 @@ object MonthlyReturnPdfGen {
             var cx = x
             vals.forEachIndexed { cIdx, txt ->
                 val cw = if (cIdx == 0) ageW else allSubW[cIdx - 1]
-                cell(ctx, c, txt, cx, ry, cw, rowH, cfg.bodyPt, bold = false, bnFont = bnFont, enFont = enFont, style = style)
+                val disp = if (cIdx == 0 || !hideValues) txt else ""
+                cell(ctx, c, disp, cx, ry, cw, rowH, cfg.bodyPt, bold = false, bnFont = bnFont, enFont = enFont, style = style)
                 cx += cw
             }
         }
@@ -1055,7 +1097,8 @@ object MonthlyReturnPdfGen {
         var tx = x
         totVals.forEachIndexed { cIdx, txt ->
             val cw = if (cIdx == 0) ageW else allSubW[cIdx - 1]
-            cell(ctx, c, txt, tx, ty, cw, rowH, cfg.bodyPt, bold = false, bnFont = bnFont, enFont = enFont, style = style)
+            val disp = if (cIdx == 0 || !hideValues) txt else ""
+            cell(ctx, c, disp, tx, ty, cw, rowH, cfg.bodyPt, bold = false, bnFont = bnFont, enFont = enFont, style = style)
             tx += cw
         }
         c.drawRect(x, y, x + w, y + h, style.thickBorderPaint)
@@ -1080,17 +1123,18 @@ object MonthlyReturnPdfGen {
         cfg: ReturnTableFontConfig,
         bnFont: String,
         enFont: String,
-        style: ReturnDrawStyle
+        style: ReturnDrawStyle,
+        hideValues: Boolean = false
     ) {
         val (titleH, rowHeights) = bottomLeftRowHeights(h)
         val titlePt = cfg.headerPt.coerceIn(6.5f, 12.0f)
         cell(ctx, c, "জমি সংক্রান্ত তথ্য", x, y, w, titleH, titlePt, bold = true, bnFont = bnFont, enFont = enFont, style = style)
         val rows = listOf(
-            "জমির পরিমাণ" to bn(m.landAmount),
-            "দলিল নং" to bn(m.deedNo),
-            "খতিয়ান নং" to bn(m.khatianNo),
-            "দাগ নং" to bn(m.dagNo),
-            "নামজারী হয়েছে কিনা" to m.mutationDone
+            "জমির পরিমাণ" to if (hideValues) "" else bn(m.landAmount),
+            "দলিল নং" to if (hideValues) "" else bn(m.deedNo),
+            "খতিয়ান নং" to if (hideValues) "" else bn(m.khatianNo),
+            "দাগ নং" to if (hideValues) "" else bn(m.dagNo),
+            "নামজারী হয়েছে কিনা" to if (hideValues) "" else m.mutationDone
         )
         val c1 = 73.4f
         val c2 = w - c1
@@ -1115,7 +1159,8 @@ object MonthlyReturnPdfGen {
         cfg: ReturnTableFontConfig,
         bnFont: String,
         enFont: String,
-        style: ReturnDrawStyle
+        style: ReturnDrawStyle,
+        hideValues: Boolean = false
     ) {
         val (titleH, rowHeights) = bottomLeftRowHeights(h)
         val titlePt = cfg.headerPt.coerceIn(6.5f, 12.0f)
@@ -1127,10 +1172,10 @@ object MonthlyReturnPdfGen {
         cell(ctx, c, "মোট", x + c1, ry, c2, rowHeights[0], cfg.headerPt, bold = false, bnFont = bnFont, enFont = enFont, style = style)
         ry += rowHeights[0]
         val rows = listOf(
-            "ফলজ" to pad2Bn(m.treesFruit),
-            "বনজ" to pad2Bn(m.treesTimber),
-            "ঔষধি" to pad2Bn(m.treesMedicinal),
-            "সৌন্দর্য বর্ধক" to pad2Bn(m.treesOrnamental)
+            "ফলজ" to if (hideValues) "" else pad2Bn(m.treesFruit),
+            "বনজ" to if (hideValues) "" else pad2Bn(m.treesTimber),
+            "ঔষধি" to if (hideValues) "" else pad2Bn(m.treesMedicinal),
+            "সৌন্দর্য বর্ধক" to if (hideValues) "" else pad2Bn(m.treesOrnamental)
         )
         rows.forEachIndexed { idx, (k, v) ->
             val rh = rowHeights[idx + 1]
@@ -1152,7 +1197,8 @@ object MonthlyReturnPdfGen {
         cfg: ReturnTableFontConfig,
         bnFont: String,
         enFont: String,
-        style: ReturnDrawStyle
+        style: ReturnDrawStyle,
+        hideValues: Boolean = false
     ) {
         val (titleH, rowHeights) = bottomLeftRowHeights(h)
         val titlePt = cfg.headerPt.coerceIn(6.5f, 12.0f)
@@ -1164,10 +1210,10 @@ object MonthlyReturnPdfGen {
         cell(ctx, c, "সংখ্যা", x + c1, ry, c2, rowHeights[0], cfg.headerPt, bold = false, bnFont = bnFont, enFont = enFont, style = style)
         ry += rowHeights[0]
         val rows = listOf(
-            "সচল" to formatIntReturnBn(m.tubewellWorking, true),
-            "অচল" to formatIntReturnBn(m.tubewellBroken, true),
-            "নিরাপদ (গভীর)" to formatIntReturnBn(m.tubewellDeepSafe, true),
-            "সাবমার্সিবল" to formatIntReturnBn(m.tubewellSubmersible, true)
+            "সচল" to if (hideValues) "" else formatIntReturnBn(m.tubewellWorking, true),
+            "অচল" to if (hideValues) "" else formatIntReturnBn(m.tubewellBroken, true),
+            "নিরাপদ (গভীর)" to if (hideValues) "" else formatIntReturnBn(m.tubewellDeepSafe, true),
+            "সাবমার্সিবল" to if (hideValues) "" else formatIntReturnBn(m.tubewellSubmersible, true)
         )
         rows.forEachIndexed { idx, (k, v) ->
             val rh = rowHeights[idx + 1]
@@ -1189,7 +1235,8 @@ object MonthlyReturnPdfGen {
         cfg: ReturnTableFontConfig,
         bnFont: String,
         enFont: String,
-        style: ReturnDrawStyle
+        style: ReturnDrawStyle,
+        hideValues: Boolean = false
     ) {
         val titleH = 11.3f
         val titlePt = cfg.headerPt.coerceIn(6.5f, 12.0f)
@@ -1231,26 +1278,30 @@ object MonthlyReturnPdfGen {
         }
 
         val dy = y + titleH + head1H + head2H
-        val vals = listOf(
-            formatIntReturnBn(d.enrolled5YearsAgoBoys, true),
-            formatIntReturnBn(d.enrolled5YearsAgoGirls, true),
-            formatIntReturnBn(d.enrolled5YearsAgoBoys + d.enrolled5YearsAgoGirls, true),
-            formatIntReturnBn(d.lastYearFinalExamBoys, true),
-            formatIntReturnBn(d.lastYearFinalExamGirls, true),
-            formatIntReturnBn(d.lastYearFinalExamBoys + d.lastYearFinalExamGirls, true),
-            formatIntReturnBn(d.repeaterBoys, true),
-            formatIntReturnBn(d.repeaterGirls, true),
-            formatIntReturnBn(d.repeaterBoys + d.repeaterGirls, true),
-            formatIntReturnBn(d.transferredOut5YearsBoys, true),
-            formatIntReturnBn(d.transferredOut5YearsGirls, true),
-            formatIntReturnBn(d.transferredOut5YearsBoys + d.transferredOut5YearsGirls, true),
-            formatIntReturnBn(d.dropoutCountBoys, true),
-            formatIntReturnBn(d.dropoutCountGirls, true),
-            formatIntReturnBn(d.dropoutCountBoys + d.dropoutCountGirls, true),
-            d.dropoutRateBoys.ifBlank { "-" }.let { bn(it) },
-            d.dropoutRateGirls.ifBlank { "-" }.let { bn(it) },
-            d.dropoutRateTotal.ifBlank { "-" }.let { bn(it) }
-        )
+        val vals = if (hideValues) {
+            List(allSubW.size) { "" }
+        } else {
+            listOf(
+                formatIntReturnBn(d.enrolled5YearsAgoBoys, true),
+                formatIntReturnBn(d.enrolled5YearsAgoGirls, true),
+                formatIntReturnBn(d.enrolled5YearsAgoBoys + d.enrolled5YearsAgoGirls, true),
+                formatIntReturnBn(d.lastYearFinalExamBoys, true),
+                formatIntReturnBn(d.lastYearFinalExamGirls, true),
+                formatIntReturnBn(d.lastYearFinalExamBoys + d.lastYearFinalExamGirls, true),
+                formatIntReturnBn(d.repeaterBoys, true),
+                formatIntReturnBn(d.repeaterGirls, true),
+                formatIntReturnBn(d.repeaterBoys + d.repeaterGirls, true),
+                formatIntReturnBn(d.transferredOut5YearsBoys, true),
+                formatIntReturnBn(d.transferredOut5YearsGirls, true),
+                formatIntReturnBn(d.transferredOut5YearsBoys + d.transferredOut5YearsGirls, true),
+                formatIntReturnBn(d.dropoutCountBoys, true),
+                formatIntReturnBn(d.dropoutCountGirls, true),
+                formatIntReturnBn(d.dropoutCountBoys + d.dropoutCountGirls, true),
+                d.dropoutRateBoys.ifBlank { "-" }.let { bn(it) },
+                d.dropoutRateGirls.ifBlank { "-" }.let { bn(it) },
+                d.dropoutRateTotal.ifBlank { "-" }.let { bn(it) }
+            )
+        }
         var cx = x
         vals.forEachIndexed { idx, v ->
             val sw = allSubW[idx]
@@ -1275,8 +1326,19 @@ object MonthlyReturnPdfGen {
         val enFont = m.enFontId.ifBlank { "arimo" }
         val style = styleFor(darkPreview)
 
+        val hideAttendance = m.isPdfGroupHidden("TEACHER_ATTENDANCE_11_10")
+        val hideTeachers = m.isPdfGroupHidden("TEACHERS_INFO")
+        val hideReading = m.isPdfGroupHidden("READING_FLUENCY")
+        val hideLastExam = m.isPdfGroupHidden("LAST_FINAL_EXAM")
+        val hideBaseline = m.isPdfGroupHidden("BASELINE_SURVEY")
+        val hideAttestation = m.isPdfGroupHidden("MISC_SETTINGS")
+
         // Left block: Teacher Attendance (x = 18.0..695.9, width = 677.9, table ends exact y = 513.0) — no outer margin frame
-        drawTeacherAttendanceMatrix(ctx, c, resolved, 18.0f, 20.0f, 677.9f, 493.0f, fs.attendanceTable, bnFont, enFont, style)
+        drawTeacherAttendanceMatrix(
+            ctx, c, resolved, 18.0f, 20.0f, 677.9f, 493.0f, fs.attendanceTable, bnFont, enFont, style,
+            hideAttendanceValues = hideAttendance,
+            hideTeacherNames = hideTeachers
+        )
 
         // Bottom 3 Signatures under Left Table (y = 515.0..590.6)
         drawPage2Signatures(ctx, c, 18.0f, 515.0f, 677.9f, 75.6f, fs.footerAndAttestationPt, bnFont, enFont, style)
@@ -1284,10 +1346,10 @@ object MonthlyReturnPdfGen {
         // Right block (x = 707.4..990.2, width = 282.8, 11.5pt gutter)
         val rx = 707.4f
         val rw = 282.8f
-        drawReadingFluencyTable(ctx, c, r.readingRows, rx, 38.5f, rw, 124.4f, fs.readingTable, bnFont, enFont, style)
-        drawLastExamResultTable(ctx, c, r.lastExamRows, rx, 176.7f, rw, 165.8f, fs.lastExamTable, bnFont, enFont, style)
-        drawBaselineSurveyTable(ctx, c, r.baselineRows, rx, 356.4f, rw, 156.6f, fs.baselineTable, bnFont, enFont, style)
-        drawPage2Attestation(ctx, c, r.attestationText, rx, 515.0f, rw, 75.6f, fs.footerAndAttestationPt, bnFont, enFont, style)
+        drawReadingFluencyTable(ctx, c, r.readingRows, rx, 38.5f, rw, 124.4f, fs.readingTable, bnFont, enFont, style, hideValues = hideReading)
+        drawLastExamResultTable(ctx, c, r.lastExamRows, rx, 176.7f, rw, 165.8f, fs.lastExamTable, bnFont, enFont, style, hideValues = hideLastExam)
+        drawBaselineSurveyTable(ctx, c, r.baselineRows, rx, 356.4f, rw, 156.6f, fs.baselineTable, bnFont, enFont, style, hideValues = hideBaseline)
+        drawPage2Attestation(ctx, c, r.attestationText, rx, 515.0f, rw, 75.6f, fs.footerAndAttestationPt, bnFont, enFont, style, hideBody = hideAttestation)
     }
 
     private fun drawTeacherAttendanceMatrix(
@@ -1301,7 +1363,9 @@ object MonthlyReturnPdfGen {
         cfg: ReturnTableFontConfig,
         bnFont: String,
         enFont: String,
-        style: ReturnDrawStyle
+        style: ReturnDrawStyle,
+        hideAttendanceValues: Boolean = false,
+        hideTeacherNames: Boolean = false
     ) {
         // Title above table (20.0..38.5, ~8.4pt bold matching reference 8.38pt)
         val titleH = 18.5f
@@ -1328,13 +1392,13 @@ object MonthlyReturnPdfGen {
         var tx = x + dateColW
         for (slotIdx in 0 until slots) {
             val t = resolved.teacherSummaries.getOrNull(slotIdx)?.teacher
-            val topTitle = if (t != null) {
+            val topTitle = if (t != null && !hideTeacherNames) {
                 "${bn((slotIdx + 1).toString())}. ${t.shortDesignationForHeader()}"
             } else {
                 val emptyRole = if (slotIdx == 0) "প্রধান শিক্ষক" else "সহকারী শিক্ষক"
                 "${bn((slotIdx + 1).toString())}. $emptyRole"
             }
-            val tName = t?.splitLinesNameAndMobile()?.first.orEmpty()
+            val tName = if (hideTeacherNames) "" else t?.splitLinesNameAndMobile()?.first.orEmpty()
 
             drawVerticalHeaderCell(ctx, c, "আগমন", tx, ty, inW, headerH, rotHeaderPt, bnFont, enFont, style)
             drawVerticalHeaderCell(ctx, c, "প্রস্থান", tx + inW, ty, outW, headerH, rotHeaderPt, bnFont, enFont, style)
@@ -1357,8 +1421,8 @@ object MonthlyReturnPdfGen {
             for (slotIdx in 0 until slots) {
                 val t = resolved.teacherSummaries.getOrNull(slotIdx)?.teacher
                 val cellData = if (t != null) resolved.teacherGrid[t.id]?.get(day.dateIso) else null
-                val inTxt = if (cellData != null) bn(cellData.inTime) else ""
-                val outTxt = if (cellData != null) bn(cellData.outTime) else ""
+                val inTxt = if (!hideAttendanceValues && cellData != null) bn(cellData.inTime) else ""
+                val outTxt = if (!hideAttendanceValues && cellData != null) bn(cellData.outTime) else ""
                 cell(ctx, c, inTxt, tCellX, ry, inW, rowH, cfg.bodyPt, bold = false, bnFont = bnFont, enFont = enFont, style = style)
                 cell(ctx, c, outTxt, tCellX + inW, ry, outW, rowH, cfg.bodyPt, bold = false, bnFont = bnFont, enFont = enFont, style = style)
                 // Signature space under teacher name
@@ -1440,7 +1504,8 @@ object MonthlyReturnPdfGen {
         cfg: ReturnTableFontConfig,
         bnFont: String,
         enFont: String,
-        style: ReturnDrawStyle
+        style: ReturnDrawStyle,
+        hideValues: Boolean = false
     ) {
         val titleH = 13.8f
         val titlePt = (cfg.headerPt + 0.6f).coerceIn(6.8f, 11.5f)
@@ -1473,16 +1538,20 @@ object MonthlyReturnPdfGen {
         val rowH = ((y + h) - bodyY) / max(1, rows.size).toFloat()
         rows.forEachIndexed { idx, rr ->
             val ry = bodyY + idx * rowH
-            val vals = listOf(
-                rr.classLabel,
-                pad2Bn(rr.studentCount),
-                pad2Bn(rr.fluentBn),
-                pad2Bn(rr.fluentEn),
-                pad2Bn(rr.assistedBn),
-                pad2Bn(rr.assistedEn),
-                pad2Bn(rr.unableBn),
-                pad2Bn(rr.unableEn)
-            )
+            val vals = if (hideValues) {
+                listOf(rr.classLabel, "", "", "", "", "", "", "")
+            } else {
+                listOf(
+                    rr.classLabel,
+                    pad2Bn(rr.studentCount),
+                    pad2Bn(rr.fluentBn),
+                    pad2Bn(rr.fluentEn),
+                    pad2Bn(rr.assistedBn),
+                    pad2Bn(rr.assistedEn),
+                    pad2Bn(rr.unableBn),
+                    pad2Bn(rr.unableEn)
+                )
+            }
             var cx = x
             vals.forEachIndexed { cIdx, txt ->
                 cell(ctx, c, txt, cx, ry, colW[cIdx], rowH, cfg.bodyPt, bold = false, bnFont = bnFont, enFont = enFont, style = style)
@@ -1503,7 +1572,8 @@ object MonthlyReturnPdfGen {
         cfg: ReturnTableFontConfig,
         bnFont: String,
         enFont: String,
-        style: ReturnDrawStyle
+        style: ReturnDrawStyle,
+        hideValues: Boolean = false
     ) {
         val titleH = 13.8f
         val titlePt = (cfg.headerPt + 0.6f).coerceIn(6.8f, 11.5f)
@@ -1534,17 +1604,21 @@ object MonthlyReturnPdfGen {
 
         rows.forEachIndexed { idx, er ->
             val ry = bodyY + idx * rowH
-            val vals = listOf(
-                er.classLabel,
-                formatIntReturnBn(er.admittedTotal, true),
-                formatIntReturnBn(er.admittedGirls, true),
-                formatIntReturnBn(er.appearedTotal, true),
-                formatIntReturnBn(er.appearedGirls, true),
-                formatIntReturnBn(er.passedTotal, true),
-                formatIntReturnBn(er.passedGirls, true),
-                formatIntReturnBn(er.failedTotal, true),
-                formatIntReturnBn(er.failedGirls, true)
-            )
+            val vals = if (hideValues) {
+                listOf(er.classLabel) + List(8) { "" }
+            } else {
+                listOf(
+                    er.classLabel,
+                    formatIntReturnBn(er.admittedTotal, true),
+                    formatIntReturnBn(er.admittedGirls, true),
+                    formatIntReturnBn(er.appearedTotal, true),
+                    formatIntReturnBn(er.appearedGirls, true),
+                    formatIntReturnBn(er.passedTotal, true),
+                    formatIntReturnBn(er.passedGirls, true),
+                    formatIntReturnBn(er.failedTotal, true),
+                    formatIntReturnBn(er.failedGirls, true)
+                )
+            }
             var cx = x
             vals.forEachIndexed { cIdx, txt ->
                 cell(ctx, c, txt, cx, ry, colW[cIdx], rowH, cfg.bodyPt, bold = false, bnFont = bnFont, enFont = enFont, style = style)
@@ -1553,17 +1627,21 @@ object MonthlyReturnPdfGen {
         }
 
         val ty = bodyY + rows.size * rowH
-        val totVals = listOf(
-            "মোট",
-            formatIntReturnBn(rows.sumOf { it.admittedTotal }, true),
-            formatIntReturnBn(rows.sumOf { it.admittedGirls }, true),
-            formatIntReturnBn(rows.sumOf { it.appearedTotal }, true),
-            formatIntReturnBn(rows.sumOf { it.appearedGirls }, true),
-            formatIntReturnBn(rows.sumOf { it.passedTotal }, true),
-            formatIntReturnBn(rows.sumOf { it.passedGirls }, true),
-            formatIntReturnBn(rows.sumOf { it.failedTotal }, true),
-            formatIntReturnBn(rows.sumOf { it.failedGirls }, true)
-        )
+        val totVals = if (hideValues) {
+            listOf("মোট") + List(8) { "" }
+        } else {
+            listOf(
+                "মোট",
+                formatIntReturnBn(rows.sumOf { it.admittedTotal }, true),
+                formatIntReturnBn(rows.sumOf { it.admittedGirls }, true),
+                formatIntReturnBn(rows.sumOf { it.appearedTotal }, true),
+                formatIntReturnBn(rows.sumOf { it.appearedGirls }, true),
+                formatIntReturnBn(rows.sumOf { it.passedTotal }, true),
+                formatIntReturnBn(rows.sumOf { it.passedGirls }, true),
+                formatIntReturnBn(rows.sumOf { it.failedTotal }, true),
+                formatIntReturnBn(rows.sumOf { it.failedGirls }, true)
+            )
+        }
         var tx = x
         totVals.forEachIndexed { cIdx, txt ->
             cell(ctx, c, txt, tx, ty, colW[cIdx], rowH, cfg.bodyPt, bold = false, bnFont = bnFont, enFont = enFont, style = style)
@@ -1583,7 +1661,8 @@ object MonthlyReturnPdfGen {
         cfg: ReturnTableFontConfig,
         bnFont: String,
         enFont: String,
-        style: ReturnDrawStyle
+        style: ReturnDrawStyle,
+        hideValues: Boolean = false
     ) {
         val titleH = 13.8f
         val titlePt = (cfg.headerPt + 0.6f).coerceIn(6.8f, 11.5f)
@@ -1617,19 +1696,23 @@ object MonthlyReturnPdfGen {
             val subs = br.subjects.ifEmpty { defaultBaselineRows().first().subjects }
             val clsSpanH = subH * subs.size
             cell(ctx, c, br.classLabel, x, curY, colW[0], clsSpanH, cfg.bodyPt, bold = false, bnFont = bnFont, enFont = enFont, style = style)
-            cell(ctx, c, formatIntReturnBn(br.admittedCount, true), x + colW[0], curY, colW[1], clsSpanH, cfg.bodyPt, bold = false, bnFont = bnFont, enFont = enFont, style = style)
+            cell(ctx, c, if (hideValues) "" else formatIntReturnBn(br.admittedCount, true), x + colW[0], curY, colW[1], clsSpanH, cfg.bodyPt, bold = false, bnFont = bnFont, enFont = enFont, style = style)
 
             subs.forEachIndexed { sIdx, sub ->
                 val sy = curY + sIdx * subH
                 var sx = x + colW[0] + colW[1]
-                val vals = listOf(
-                    sub.subjectLabel,
-                    bn(sub.completed),
-                    bn(sub.good),
-                    bn(sub.average),
-                    bn(sub.belowAverage),
-                    bn(sub.excluded)
-                )
+                val vals = if (hideValues) {
+                    listOf(sub.subjectLabel, "", "", "", "", "")
+                } else {
+                    listOf(
+                        sub.subjectLabel,
+                        bn(sub.completed),
+                        bn(sub.good),
+                        bn(sub.average),
+                        bn(sub.belowAverage),
+                        bn(sub.excluded)
+                    )
+                }
                 vals.forEachIndexed { vIdx, v ->
                     cell(ctx, c, v, sx, sy, colW[vIdx + 2], subH, cfg.bodyPt, bold = false, bnFont = bnFont, enFont = enFont, style = style)
                     sx += colW[vIdx + 2]
@@ -1651,31 +1734,34 @@ object MonthlyReturnPdfGen {
         basePt: Float,
         bnFont: String,
         enFont: String,
-        style: ReturnDrawStyle
+        style: ReturnDrawStyle,
+        hideBody: Boolean = false
     ) {
         val textPt = basePt.coerceIn(5.5f, 13.5f)
         val dpBody = PdfGen.dualPaint(ctx, textPt, false, bnFont, enFont, style.ink)
         val sigBottomY = y + h - 10f
-        val availLinesH = (sigBottomY - 6f - (y + textPt)).coerceAtLeast(18f)
-        val paraCount = attestationBody.split("\n").size.coerceAtLeast(1)
-        var lines = wrapMixedText(attestationBody, dpBody, w - 4f)
-        while (dpBody.textSize > 5.0f) {
-            val lhTest = dpBody.textSize * 1.38f
-            val fitsHeight = lines.size * lhTest <= availLinesH
-            val fitsBulletsOneLine = dpBody.textSize <= 5.5f || lines.size <= paraCount
-            if (fitsHeight && fitsBulletsOneLine) break
-            dpBody.textSize = max(5.0f, dpBody.textSize - 0.25f)
-            lines = wrapMixedText(attestationBody, dpBody, w - 4f)
-        }
-        val lh = (dpBody.textSize * 1.42f).coerceAtMost(availLinesH / (lines.size + 1).coerceAtLeast(1))
-        var curY = y + dpBody.textSize * 1.05f
-        PdfGen.drawMixedText(c, "এই মর্মে প্রত্যয়ন করছি যে,", x + 2f, curY, dpBody, Paint.Align.LEFT)
-        curY += lh
-        lines.forEach { line ->
-            if (curY <= sigBottomY - 4f) {
-                PdfGen.drawMixedText(c, line, x + 2f, curY, dpBody, Paint.Align.LEFT)
+        if (!hideBody) {
+            val availLinesH = (sigBottomY - 6f - (y + textPt)).coerceAtLeast(18f)
+            val paraCount = attestationBody.split("\n").size.coerceAtLeast(1)
+            var lines = wrapMixedText(attestationBody, dpBody, w - 4f)
+            while (dpBody.textSize > 5.0f) {
+                val lhTest = dpBody.textSize * 1.38f
+                val fitsHeight = lines.size * lhTest <= availLinesH
+                val fitsBulletsOneLine = dpBody.textSize <= 5.5f || lines.size <= paraCount
+                if (fitsHeight && fitsBulletsOneLine) break
+                dpBody.textSize = max(5.0f, dpBody.textSize - 0.25f)
+                lines = wrapMixedText(attestationBody, dpBody, w - 4f)
             }
+            val lh = (dpBody.textSize * 1.42f).coerceAtMost(availLinesH / (lines.size + 1).coerceAtLeast(1))
+            var curY = y + dpBody.textSize * 1.05f
+            PdfGen.drawMixedText(c, "এই মর্মে প্রত্যয়ন করছি যে,", x + 2f, curY, dpBody, Paint.Align.LEFT)
             curY += lh
+            lines.forEach { line ->
+                if (curY <= sigBottomY - 4f) {
+                    PdfGen.drawMixedText(c, line, x + 2f, curY, dpBody, Paint.Align.LEFT)
+                }
+                curY += lh
+            }
         }
         drawCellTextOnly(
             ctx, c,

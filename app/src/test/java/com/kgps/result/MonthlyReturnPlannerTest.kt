@@ -581,5 +581,41 @@ class MonthlyReturnPlannerTest {
         assertTrue(attendanceSummary.contains("গড় উপস্থিতি"))
         assertTrue(attendanceSummary.contains("%"))
     }
+
+    @Test
+    fun hiddenPdfGroupIdsRoundTripPreservesSavedValuesAndMaskMetadata() {
+        val sample = samplePrefilledMonthlyReturn(2026, 10)
+        val maskedMeta = sample.meta
+            .withPdfGroupHidden("BASELINE_SURVEY", true)
+            .withPdfGroupHidden("STUDENTS_COUNT", true)
+        assertTrue(maskedMeta.isPdfGroupHidden("BASELINE_SURVEY"))
+        assertTrue(maskedMeta.isPdfGroupHidden("STUDENTS_COUNT"))
+        assertFalse(maskedMeta.isPdfGroupHidden("THIS_MONTH"))
+
+        val updated = sample.copy(meta = maskedMeta)
+        val encoded = MonthlyReturnLocalStore.encodeReportJson(updated)
+        val decoded = MonthlyReturnLocalStore.decodeReportJson(encoded.toString())
+
+        assertEquals(setOf("BASELINE_SURVEY", "STUDENTS_COUNT"), decoded.meta.hiddenPdfGroupIds)
+        // Saved baseline survey counts stay intact even when masked for preview/PDF
+        assertEquals(sample.baselineRows, decoded.baselineRows)
+        assertEquals(sample.studentRows, decoded.studentRows)
+
+        val unmasked = decoded.meta.withPdfGroupHidden("STUDENTS_COUNT", false)
+        assertEquals(setOf("BASELINE_SURVEY"), unmasked.hiddenPdfGroupIds)
+
+        val nextMonth = MonthlyReturnLocalStore.createMonthFromExisting(
+            targetYear = 2026,
+            targetMonth = 11,
+            source = decoded,
+            keepMonthlyCounts = true
+        )
+        assertEquals(setOf("BASELINE_SURVEY", "STUDENTS_COUNT"), nextMonth.meta.hiddenPdfGroupIds)
+
+        com.kgps.result.ui.screens.MonthlyReturnGroupId.entries.forEach { group ->
+            assertTrue(group.pdfMaskShortLabelBn().isNotBlank())
+            assertTrue(group.pdfMaskDescriptionBn().isNotBlank())
+        }
+    }
 }
 

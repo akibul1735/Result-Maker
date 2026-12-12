@@ -48,6 +48,7 @@ import androidx.compose.material.icons.rounded.Park
 import androidx.compose.material.icons.rounded.PersonOff
 import androidx.compose.material.icons.rounded.QueryStats
 import androidx.compose.material.icons.rounded.School
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SupervisorAccount
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Card
@@ -248,6 +249,44 @@ enum class MonthlyReturnGroupId(
             BASELINE_SURVEY -> "৩য়–৫ম শ্রেণি (${bn(r.baselineRows.sumOf { it.admittedCount }.toString())} জন)"
             MISC_SETTINGS -> if (m.trimEmptyTeacherSlots) "ফাঁকা শিক্ষক স্লট লুকানো" else "ন্যূনতম ${bn(m.minTeacherSlots.toString())} শিক্ষক স্লট"
         }
+    }
+
+    fun pdfMaskShortLabelBn(): String = when (this) {
+        THIS_MONTH -> "মাস, বিদ্যালয় নং, দূরত্ব ও কার্য/পাঠদিবস"
+        HOLIDAY_LEAVE -> "শিক্ষকের CL সংখ্যা (১ম পাতা)"
+        TEACHER_ATTENDANCE_11_10 -> "দৈনিক আগমন-প্রস্থান ও ছুটি"
+        TEACHERS_INFO -> "শিক্ষক পদসংখ্যা ও ১৬ কলামের তথ্য"
+        STUDENTS_COUNT -> "ছাত্র-ছাত্রী, হিন্দু ও বিশেষ চাহিদা সংখ্যা"
+        STUDENTS_ATTENDANCE -> "মাসিক হাজিরা, গড় উপস্থিতি ও হার"
+        SCHOOL_PROFILE -> "বিদ্যালয়ের নাম, ঠিকানা, কোড ও ব্যাংক"
+        OFFICERS_INSPECTION -> "কর্মকর্তা, পরিদর্শন, সভা ও বৃত্তি"
+        SCHOOL_FACILITIES -> "৩৯টি তথ্যাবলীর ডান কলামের মান"
+        LAND_TREE_TUBEWELL -> "জমি, বৃক্ষ ও নলকূপের পরিমাণ/সংখ্যা"
+        SURVEY_INFO -> "৪+–১০+ শিশু জরিপ ও ভর্তির সংখ্যা"
+        DROPOUT_INFO -> "ঝরে পড়ার সংখ্যা ও শতকরা হার"
+        READING_FLUENCY -> "বাংলা ও ইংরেজি পঠন দক্ষতার সংখ্যা"
+        LAST_FINAL_EXAM -> "গত চূড়ান্ত মূল্যায়নের সংখ্যা"
+        BASELINE_SURVEY -> "বেসলাইন সার্ভের সংখ্যা (শুধু ছক থাকবে)"
+        MISC_SETTINGS -> "২য় পাতার প্রত্যয়ন বক্তব্য"
+    }
+
+    fun pdfMaskDescriptionBn(): String = when (this) {
+        THIS_MONTH -> "ছক ও শিরোনাম থাকবে; মাস, বিদ্যালয় নং, দূরত্ব এবং কার্য ও পাঠদিবসের সংখ্যা হাইড থাকবে।"
+        HOLIDAY_LEAVE -> "শিক্ষক সারির ছক থাকবে; ১ম পাতায় চলতি মাস ও এ পর্যন্ত CL সংখ্যা হাইড থাকবে।"
+        TEACHER_ATTENDANCE_11_10 -> "১১–১০ তারিখের হাজিরা ছক ও তারিখ থাকবে; আগমন-প্রস্থান ও ছুটির ঘর ফাঁকা থাকবে।"
+        TEACHERS_INFO -> "ক্রমিক ও কলাম শিরোনাম থাকবে; অনুমোদিত/শূন্যপদ এবং শিক্ষকদের সব তথ্য হাইড থাকবে।"
+        STUDENTS_COUNT -> "শ্রেণি ও মোট সারি থাকবে; ছাত্র, ছাত্রী, হিন্দু ও বিশেষ চাহিদার সংখ্যা হাইড থাকবে।"
+        STUDENTS_ATTENDANCE -> "শ্রেণি ও মোট সারি থাকবে; মাসিক হাজিরা, গড় উপস্থিতি ও হার হাইড থাকবে।"
+        SCHOOL_PROFILE -> "শিরোনাম ও ডট লাইন থাকবে; বিদ্যালয়ের নাম, ঠিকানা, কোড ও ব্যাংক তথ্য হাইড থাকবে।"
+        OFFICERS_INSPECTION -> "কর্মকর্তা ও বৃত্তির ছক থাকবে; নাম, তারিখ ও সংখ্যার মান হাইড থাকবে।"
+        SCHOOL_FACILITIES -> "৩৯টি ক্রমিক ও বিবরণের বাম কলাম থাকবে; ডান পাশের মান/সংখ্যা হাইড থাকবে।"
+        LAND_TREE_TUBEWELL -> "জমি, বৃক্ষ ও নলকূপের ছক থাকবে; সকল পরিমাণ ও সংখ্যা হাইড থাকবে।"
+        SURVEY_INFO -> "৪+–১০+ বয়স ও মোট সারি থাকবে; জরিপ ও ভর্তির সকল সংখ্যা হাইড থাকবে।"
+        DROPOUT_INFO -> "ঝরে পড়ার বিবরণের ছক থাকবে; শিক্ষার্থী সংখ্যা ও শতকরা হার হাইড থাকবে।"
+        READING_FLUENCY -> "১ম–৫ম শ্রেণি ও মোট সারি থাকবে; পঠন দক্ষতার সব সংখ্যা হাইড থাকবে।"
+        LAST_FINAL_EXAM -> "শ্রেণির সারি ও মোট সারি থাকবে; ভর্তিকৃত, অংশগ্রহণ ও উত্তীর্ণ সংখ্যা হাইড থাকবে।"
+        BASELINE_SURVEY -> "৩য়–৫ম শ্রেণি ও বাংলা/গণিত/ইংরেজি বিষয় থাকবে; সব সংখ্যা হাইড থাকবে (শুধু ছক)।"
+        MISC_SETTINGS -> "স্বাক্ষর ও প্রত্যয়নের ছক থাকবে; প্রত্যয়ন বক্তব্যের লেখা হাইড থাকবে।"
     }
 }
 
@@ -756,26 +795,28 @@ fun ReturnGroupCompactGridTile(
     group: MonthlyReturnGroupId,
     resolved: ResolvedMonthlyReturn,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isPdfHidden: Boolean = false,
+    onOpenVisibilitySettings: (() -> Unit)? = null
 ) {
     Surface(
         onClick = onClick,
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, SlateOutline),
+        color = if (isPdfHidden) RoseDanger.copy(alpha = 0.04f) else MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, if (isPdfHidden) RoseDanger.copy(alpha = 0.45f) else SlateOutline),
         shape = RoundedCornerShape(12.dp),
         shadowElevation = 0.8.dp,
         modifier = modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = 58.dp)
+            .defaultMinSize(minHeight = 60.dp)
             .testTag("monthly_return_group_tile_${group.name.lowercase()}")
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            modifier = Modifier.padding(start = 10.dp, end = 6.dp, top = 7.dp, bottom = 7.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(7.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Surface(
                     color = group.tint.copy(alpha = 0.13f),
@@ -785,27 +826,71 @@ fun ReturnGroupCompactGridTile(
                         imageVector = group.icon,
                         contentDescription = group.titleBn,
                         tint = group.tint,
-                        modifier = Modifier.padding(5.dp).size(17.dp)
+                        modifier = Modifier.padding(5.dp).size(16.dp)
                     )
                 }
                 Text(
                     text = group.titleBn,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 13.sp,
+                    fontSize = 12.5.sp,
                     color = SlateText,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
+                if (onOpenVisibilitySettings != null) {
+                    Surface(
+                        onClick = onOpenVisibilitySettings,
+                        color = if (isPdfHidden) RoseDanger.copy(alpha = 0.12f) else SlateBg,
+                        border = BorderStroke(
+                            1.dp,
+                            if (isPdfHidden) RoseDanger.copy(alpha = 0.4f) else SlateOutline.copy(alpha = 0.8f)
+                        ),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier
+                            .size(28.dp)
+                            .testTag("monthly_return_group_visibility_btn_${group.name.lowercase()}")
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.Settings,
+                                contentDescription = "${group.titleBn} হাইড/শো সেটিংস",
+                                tint = if (isPdfHidden) RoseDanger else SlateMuted,
+                                modifier = Modifier.size(15.dp)
+                            )
+                        }
+                    }
+                }
             }
-            Text(
-                text = group.liveSummaryBn(resolved),
-                fontSize = 11.sp,
-                color = group.tint,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(end = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = group.liveSummaryBn(resolved),
+                    fontSize = 11.sp,
+                    color = group.tint,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                if (isPdfHidden) {
+                    Surface(
+                        color = RoseDanger.copy(alpha = 0.12f),
+                        shape = RoundedCornerShape(5.dp)
+                    ) {
+                        Text(
+                            text = "হাইড",
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = RoseDanger,
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                        )
+                    }
+                }
+            }
         }
     }
 }

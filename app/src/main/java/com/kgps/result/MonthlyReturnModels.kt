@@ -341,8 +341,20 @@ data class MonthlyReturnSchoolMeta(
     val showEnglishMonthInAttendanceCorner: Boolean = false,
     val bnFontId: String = "sutonny_mj",
     val enFontId: String = "arimo",
-    val fontSizes: MonthlyReturnFontSizeSettings = MonthlyReturnFontSizeSettings()
-)
+    val fontSizes: MonthlyReturnFontSizeSettings = MonthlyReturnFontSizeSettings(),
+    val hiddenPdfGroupIds: Set<String> = emptySet()
+) {
+    fun isPdfGroupHidden(groupId: String): Boolean = groupId in hiddenPdfGroupIds
+
+    fun withPdfGroupHidden(groupId: String, hidden: Boolean): MonthlyReturnSchoolMeta =
+        copy(
+            hiddenPdfGroupIds = if (hidden) {
+                hiddenPdfGroupIds + groupId
+            } else {
+                hiddenPdfGroupIds - groupId
+            }
+        )
+}
 
 data class ReturnTableFontConfig(
     val headerPt: Float,
