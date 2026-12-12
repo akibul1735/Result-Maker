@@ -104,6 +104,8 @@ import com.kgps.result.ui.theme.TealSoft
  */
 val LocalReturnEditMode = compositionLocalOf { true }
 val LocalOnLockedEditAttempt = compositionLocalOf<(() -> Unit)?> { null }
+val LocalReturnEnglishIds = compositionLocalOf<Set<String>> { emptySet() }
+val LocalOnToggleReturnEnglishId = compositionLocalOf<((String) -> Unit)?> { null }
 
 enum class MonthlyReturnGroupId(
     val titleBn: String,
@@ -429,17 +431,55 @@ fun mergeCommaSuggestion(current: String, token: String, separator: String = ", 
 }
 
 @Composable
+private fun ReturnFieldScriptPill(
+    scriptKey: String,
+    parentScriptKeys: List<String>,
+    isFieldActive: Boolean,
+    enabled: Boolean,
+    onLockedAttempt: (() -> Unit)?
+) {
+    val englishIds = LocalReturnEnglishIds.current
+    val onToggle = LocalOnToggleReturnEnglishId.current ?: return
+    val isDirectEn = scriptKey in englishIds
+    val activeParentKey = parentScriptKeys.firstOrNull { it in englishIds }
+    val isEnEffective = isDirectEn || activeParentKey != null
+    if (!isFieldActive && !isEnEffective) return
+
+    val targetKey = if (isDirectEn || activeParentKey == null) scriptKey else activeParentKey
+    Surface(
+        onClick = {
+            if (enabled) onToggle(targetKey) else onLockedAttempt?.invoke()
+        },
+        color = if (isEnEffective) TealContainer else SlateBg,
+        border = BorderStroke(1.dp, if (isEnEffective) TealPrimary else SlateOutline),
+        shape = RoundedCornerShape(6.dp),
+        modifier = Modifier.testTag("field_script_toggle_${scriptKey.lowercase()}")
+    ) {
+        Text(
+            text = if (isEnEffective) "EN" else "বাং",
+            fontSize = 9.5.sp,
+            fontWeight = FontWeight.Bold,
+            color = if (isEnEffective) TealDark else SlateMuted,
+            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+        )
+    }
+}
+
+@Composable
 fun ReturnTextField(
     label: String,
     value: String,
     onValueChange: (String) -> Unit,
     modifier: Modifier = Modifier,
-    singleLine: Boolean = true,
+    singleLine: Boolean = false,
+    maxLines: Int = if (singleLine) 1 else 6,
     placeholder: String? = null,
     keyboardType: KeyboardType = KeyboardType.Text,
     suggestions: List<String> = emptyList(),
     appendCommaOnSuggestion: Boolean = false,
-    enabled: Boolean = LocalReturnEditMode.current
+    enabled: Boolean = LocalReturnEditMode.current,
+    scriptKey: String? = null,
+    parentScriptKeys: List<String> = emptyList()
 ) {
     val onLockedAttempt = LocalOnLockedEditAttempt.current
     var focused by remember { mutableStateOf(false) }
@@ -468,7 +508,7 @@ fun ReturnTextField(
             shape = RoundedCornerShape(10.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .defaultMinSize(minHeight = if (singleLine) 48.dp else 72.dp)
+                .defaultMinSize(minHeight = if (singleLine) 48.dp else 52.dp)
                 .let { mod ->
                     if (!enabled && onLockedAttempt != null) {
                         mod.clickable(
@@ -491,14 +531,30 @@ fun ReturnTextField(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    Text(
-                        text = label,
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = if (isActive) TealDark else SlateMuted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = label,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = if (isActive) TealDark else SlateMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (scriptKey != null) {
+                            ReturnFieldScriptPill(
+                                scriptKey = scriptKey,
+                                parentScriptKeys = parentScriptKeys,
+                                isFieldActive = isActive,
+                                enabled = enabled,
+                                onLockedAttempt = onLockedAttempt
+                            )
+                        }
+                    }
                     Box(modifier = Modifier.fillMaxWidth()) {
                         if (value.isEmpty() && !placeholder.isNullOrBlank()) {
                             Text(
@@ -520,6 +576,7 @@ fun ReturnTextField(
                             enabled = enabled,
                             readOnly = !enabled,
                             singleLine = singleLine,
+                            maxLines = maxLines,
                             keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
                             textStyle = TextStyle(
                                 fontSize = 14.sp,
@@ -633,9 +690,13 @@ fun ReturnIntField(
     onValueChange: (Int) -> Unit,
     modifier: Modifier = Modifier,
     allowEmptyZero: Boolean = true,
-    enabled: Boolean = LocalReturnEditMode.current
+    enabled: Boolean = LocalReturnEditMode.current,
+    scriptKey: String? = null,
+    parentScriptKeys: List<String> = emptyList()
 ) {
     val onLockedAttempt = LocalOnLockedEditAttempt.current
+    val englishIds = LocalReturnEnglishIds.current
+    val isEnEffective = scriptKey != null && (scriptKey in englishIds || parentScriptKeys.any { it in englishIds })
     val display = if (value == 0 && allowEmptyZero) "" else value.toString()
     var focused by remember { mutableStateOf(false) }
     val isActive = enabled && focused
@@ -679,18 +740,34 @@ fun ReturnIntField(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
-                Text(
-                    text = label,
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = if (isActive) TealDark else SlateMuted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = label,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = if (isActive) TealDark else SlateMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (scriptKey != null) {
+                        ReturnFieldScriptPill(
+                            scriptKey = scriptKey,
+                            parentScriptKeys = parentScriptKeys,
+                            isFieldActive = isActive,
+                            enabled = enabled,
+                            onLockedAttempt = onLockedAttempt
+                        )
+                    }
+                }
                 Box(modifier = Modifier.fillMaxWidth()) {
                     if (display.isEmpty()) {
                         Text(
-                            text = "০",
+                            text = if (isEnEffective) "0" else "০",
                             fontSize = 13.5.sp,
                             color = SlateMuted.copy(alpha = 0.55f),
                             maxLines = 1
@@ -797,12 +874,31 @@ fun ReturnGroupCompactGridTile(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     isPdfHidden: Boolean = false,
+    hiddenSubCount: Int = 0,
+    isEnglishEnabled: Boolean = false,
     onOpenVisibilitySettings: (() -> Unit)? = null
 ) {
+    val hasPartialMask = !isPdfHidden && hiddenSubCount > 0
+    val gearTint = when {
+        isPdfHidden -> RoseDanger
+        hasPartialMask -> AmberNotice
+        else -> SlateMuted
+    }
     Surface(
         onClick = onClick,
-        color = if (isPdfHidden) RoseDanger.copy(alpha = 0.04f) else MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, if (isPdfHidden) RoseDanger.copy(alpha = 0.45f) else SlateOutline),
+        color = when {
+            isPdfHidden -> RoseDanger.copy(alpha = 0.04f)
+            hasPartialMask -> AmberNotice.copy(alpha = 0.04f)
+            else -> MaterialTheme.colorScheme.surface
+        },
+        border = BorderStroke(
+            1.dp,
+            when {
+                isPdfHidden -> RoseDanger.copy(alpha = 0.45f)
+                hasPartialMask -> AmberNotice.copy(alpha = 0.45f)
+                else -> SlateOutline
+            }
+        ),
         shape = RoundedCornerShape(12.dp),
         shadowElevation = 0.8.dp,
         modifier = modifier
@@ -841,10 +937,18 @@ fun ReturnGroupCompactGridTile(
                 if (onOpenVisibilitySettings != null) {
                     Surface(
                         onClick = onOpenVisibilitySettings,
-                        color = if (isPdfHidden) RoseDanger.copy(alpha = 0.12f) else SlateBg,
+                        color = when {
+                            isPdfHidden -> RoseDanger.copy(alpha = 0.12f)
+                            hasPartialMask -> AmberNotice.copy(alpha = 0.14f)
+                            else -> SlateBg
+                        },
                         border = BorderStroke(
                             1.dp,
-                            if (isPdfHidden) RoseDanger.copy(alpha = 0.4f) else SlateOutline.copy(alpha = 0.8f)
+                            when {
+                                isPdfHidden -> RoseDanger.copy(alpha = 0.4f)
+                                hasPartialMask -> AmberNotice.copy(alpha = 0.45f)
+                                else -> SlateOutline.copy(alpha = 0.8f)
+                            }
                         ),
                         shape = RoundedCornerShape(8.dp),
                         modifier = Modifier
@@ -855,7 +959,7 @@ fun ReturnGroupCompactGridTile(
                             Icon(
                                 imageVector = Icons.Rounded.Settings,
                                 contentDescription = "${group.titleBn} হাইড/শো সেটিংস",
-                                tint = if (isPdfHidden) RoseDanger else SlateMuted,
+                                tint = gearTint,
                                 modifier = Modifier.size(15.dp)
                             )
                         }
@@ -876,6 +980,20 @@ fun ReturnGroupCompactGridTile(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
+                if (isEnglishEnabled) {
+                    Surface(
+                        color = TealContainer.copy(alpha = 0.85f),
+                        shape = RoundedCornerShape(5.dp)
+                    ) {
+                        Text(
+                            text = "EN",
+                            fontSize = 8.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = TealDark,
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                        )
+                    }
+                }
                 if (isPdfHidden) {
                     Surface(
                         color = RoseDanger.copy(alpha = 0.12f),
@@ -886,6 +1004,19 @@ fun ReturnGroupCompactGridTile(
                             fontSize = 9.sp,
                             fontWeight = FontWeight.Bold,
                             color = RoseDanger,
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                        )
+                    }
+                } else if (hasPartialMask) {
+                    Surface(
+                        color = AmberNotice.copy(alpha = 0.14f),
+                        shape = RoundedCornerShape(5.dp)
+                    ) {
+                        Text(
+                            text = "${bn(hiddenSubCount.toString())} অংশ",
+                            fontSize = 8.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = AmberNotice,
                             modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
                         )
                     }

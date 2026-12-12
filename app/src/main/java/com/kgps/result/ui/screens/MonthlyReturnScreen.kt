@@ -124,12 +124,15 @@ import com.kgps.result.MonthlyReturnLocalStore
 import com.kgps.result.MonthlyReturnPlanner
 import com.kgps.result.MonthlyReturnReport
 import com.kgps.result.ResolvedMonthlyReturn
+import com.kgps.result.ReturnPdfPartKind
 import com.kgps.result.Settings
 import com.kgps.result.Student
 import com.kgps.result.bn
 import com.kgps.result.fiscalYearLabelBn
 import com.kgps.result.returnMonthNameBn
+import com.kgps.result.returnPdfSubPartsFor
 import com.kgps.result.ui.components.BiometricDeleteConfirmDialog
+import com.kgps.result.ui.theme.AmberNotice
 import com.kgps.result.ui.theme.EmeraldGrade
 import com.kgps.result.ui.theme.RoseDanger
 import com.kgps.result.ui.theme.SlateBg
@@ -282,6 +285,11 @@ fun MonthlyReturnScreen(
         savedMonths = MonthlyReturnLocalStore.listSavedMonths(ctx)
     }
 
+    fun toggleEnglishScriptKey(key: String) {
+        val currentlyEn = key in report.meta.englishDigitFieldIds
+        updateReport(report.copy(meta = report.meta.withEnglishPreserved(key, !currentlyEn)))
+    }
+
     fun updateFiscalStartMonth(startMonth: Int) {
         val valid = com.kgps.result.normalizeFiscalYearStartMonth(startMonth)
         MonthlyReturnLocalStore.saveFiscalYearStartMonth(ctx, valid)
@@ -337,7 +345,9 @@ fun MonthlyReturnScreen(
     val density = LocalDensity.current
     CompositionLocalProvider(
         LocalReturnEditMode provides isEditMode,
-        LocalOnLockedEditAttempt provides onLockedEditAttempt
+        LocalOnLockedEditAttempt provides onLockedEditAttempt,
+        LocalReturnEnglishIds provides report.meta.englishDigitFieldIds,
+        LocalOnToggleReturnEnglishId provides ::toggleEnglishScriptKey
     ) {
         BoxWithConstraints(
             modifier = modifier
@@ -767,12 +777,22 @@ fun MonthlyReturnScreen(
                                                 )
                                                 if (currentGroup != null) {
                                                     val grpHidden = report.meta.isPdfGroupHidden(currentGroup.name)
+                                                    val grpSubCount = report.meta.hiddenSubCountForGroup(currentGroup.name)
+                                                    val grpPartial = !grpHidden && grpSubCount > 0
                                                     Surface(
                                                         onClick = { pendingVisibilityConfirmGroup = currentGroup },
-                                                        color = if (grpHidden) RoseDanger.copy(alpha = 0.12f) else SlateBg,
+                                                        color = when {
+                                                            grpHidden -> RoseDanger.copy(alpha = 0.12f)
+                                                            grpPartial -> AmberNotice.copy(alpha = 0.14f)
+                                                            else -> SlateBg
+                                                        },
                                                         border = BorderStroke(
                                                             1.dp,
-                                                            if (grpHidden) RoseDanger.copy(alpha = 0.45f) else SlateOutline
+                                                            when {
+                                                                grpHidden -> RoseDanger.copy(alpha = 0.45f)
+                                                                grpPartial -> AmberNotice.copy(alpha = 0.45f)
+                                                                else -> SlateOutline
+                                                            }
                                                         ),
                                                         shape = RoundedCornerShape(8.dp),
                                                         modifier = Modifier
@@ -783,7 +803,11 @@ fun MonthlyReturnScreen(
                                                             Icon(
                                                                 imageVector = Icons.Rounded.Settings,
                                                                 contentDescription = "${currentGroup.titleBn} হাইড/শো সেটিংস",
-                                                                tint = if (grpHidden) RoseDanger else SlateMuted,
+                                                                tint = when {
+                                                                    grpHidden -> RoseDanger
+                                                                    grpPartial -> AmberNotice
+                                                                    else -> SlateMuted
+                                                                },
                                                                 modifier = Modifier.size(15.dp)
                                                             )
                                                         }
@@ -925,6 +949,7 @@ fun MonthlyReturnScreen(
                                             fiscalStartMonth = fiscalStartMonth,
                                             onUpdateFiscalStartMonth = ::updateFiscalStartMonth,
                                             onUpdateReport = ::updateReport,
+                                            onOpenVisibilitySettings = { pendingVisibilityConfirmGroup = it },
                                             onRequestFullReset = { showHiddenResetDialog = true }
                                         )
                                     }
@@ -1195,6 +1220,17 @@ fun MonthlyReturnScreen(
     activeVisibilityDialogGroup?.let { focusGroup ->
         val m = report.meta
         val isFocusHidden = m.isPdfGroupHidden(focusGroup.name)
+        val isFocusEn = m.isEnglishPreserved(focusGroup.name)
+        val subParts = remember(
+            focusGroup.name,
+            report.teachers,
+            report.meta.minTeacherSlots,
+            report.meta.trimEmptyTeacherSlots,
+            report.meta.schoolInfoItems
+        ) {
+            returnPdfSubPartsFor(focusGroup.name, report)
+        }
+        val focusHiddenSubCount = m.hiddenSubCountForGroup(focusGroup.name)
         var showOtherSections by remember(focusGroup.name) { mutableStateOf(false) }
 
         AlertDialog(
@@ -1208,7 +1244,7 @@ fun MonthlyReturnScreen(
                         color = TealDark
                     )
                     Text(
-                        "তথ্য সেভ থাকবে · ছক রেখে মান হাইড/শো করুন",
+                        "তথ্য সেভ থাকবে · সম্পূর্ণ বা নির্দিষ্ট কলাম/রো হাইড এবং ইংরেজি (EN) নিয়ন্ত্রণ",
                         fontSize = 11.5.sp,
                         color = SlateMuted
                     )
@@ -1218,10 +1254,11 @@ fun MonthlyReturnScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 390.dp)
+                        .heightIn(max = 430.dp)
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
+                    // 1. Whole-section Hide/Show On-Off Switch
                     Surface(
                         color = if (isFocusHidden) RoseDanger.copy(alpha = 0.08f) else TealSoft.copy(alpha = 0.55f),
                         border = BorderStroke(1.dp, if (isFocusHidden) RoseDanger.copy(alpha = 0.5f) else TealContainer),
@@ -1230,7 +1267,7 @@ fun MonthlyReturnScreen(
                     ) {
                         Column(
                             modifier = Modifier.padding(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -1250,7 +1287,7 @@ fun MonthlyReturnScreen(
                                     )
                                     Column(Modifier.weight(1f)) {
                                         Text(
-                                            text = if (isFocusHidden) "ভ্যালু হাইড করা (শুধু ছক)" else "তথ্য প্রদর্শিত হচ্ছে (শো)",
+                                            text = if (isFocusHidden) "সম্পূর্ণ অংশ হাইড (শুধু ছক)" else "সম্পূর্ণ অংশ প্রদর্শিত (শো)",
                                             fontSize = 13.sp,
                                             fontWeight = FontWeight.Bold,
                                             color = if (isFocusHidden) RoseDanger else TealDark
@@ -1272,13 +1309,161 @@ fun MonthlyReturnScreen(
                             }
                             Text(
                                 text = focusGroup.pdfMaskDescriptionBn(),
-                                fontSize = 11.5.sp,
-                                lineHeight = 16.sp,
+                                fontSize = 11.sp,
+                                lineHeight = 15.5.sp,
                                 color = SlateText
                             )
                         }
                     }
 
+                    // 2. Keep Values in English / Digits Switch for This Section
+                    Surface(
+                        color = if (isFocusEn) TealSoft else SlateBg,
+                        border = BorderStroke(1.dp, if (isFocusEn) TealPrimary else SlateOutline),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = "মান ইংরেজিতে রাখুন (EN)",
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isFocusEn) TealDark else SlateText
+                                )
+                                Text(
+                                    text = "চালু করলে এই অংশের সংখ্যা বাংলা হবে না; আলাদা ঘরের জন্য ফিল্ডের 'বাং / EN' চাপুন।",
+                                    fontSize = 10.5.sp,
+                                    lineHeight = 14.sp,
+                                    color = SlateMuted
+                                )
+                            }
+                            Switch(
+                                checked = isFocusEn,
+                                onCheckedChange = { checked ->
+                                    updateReport(report.copy(meta = m.withEnglishPreserved(focusGroup.name, checked)))
+                                },
+                                modifier = Modifier.testTag("visibility_dialog_en_switch")
+                            )
+                        }
+                    }
+
+                    // 3. Granular Columns / Rows / Tables Hide/Show
+                    if (subParts.isNotEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = if (focusHiddenSubCount > 0) {
+                                        "কলাম, রো ও অংশ (${bn(focusHiddenSubCount.toString())}টি হাইড)"
+                                    } else {
+                                        "নির্দিষ্ট কলাম, রো বা অংশ হাইড করুন"
+                                    },
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = TealDark
+                                )
+                                if (focusHiddenSubCount > 0) {
+                                    TextButton(
+                                        onClick = {
+                                            updateReport(report.copy(meta = m.clearPdfSubHiddenForGroup(focusGroup.name)))
+                                        },
+                                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                                        modifier = Modifier.height(30.dp).testTag("visibility_dialog_reset_parts_btn")
+                                    ) {
+                                        Text("সব অংশ শো", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                                    }
+                                }
+                            }
+                            if (isFocusHidden) {
+                                Text(
+                                    text = "পুরো অংশ হাইড চালু আছে; নিচের অংশভিত্তিক নির্বাচন প্রযোজ্য করতে উপরের মূল সুইচটি বন্ধ করুন।",
+                                    fontSize = 10.5.sp,
+                                    color = RoseDanger
+                                )
+                            }
+
+                            val kindOrder = listOf(
+                                ReturnPdfPartKind.COLUMN to "কলামসমূহ",
+                                ReturnPdfPartKind.ROW to "রো / সারিসমূহ",
+                                ReturnPdfPartKind.TABLE to "টেবিলসমূহ",
+                                ReturnPdfPartKind.SECTION to "অংশসমূহ"
+                            )
+                            kindOrder.forEach { (kind, kindHeading) ->
+                                val partsForKind = subParts.filter { it.kind == kind }
+                                if (partsForKind.isNotEmpty()) {
+                                    Text(
+                                        text = kindHeading,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = SlateMuted,
+                                        modifier = Modifier.padding(top = 2.dp)
+                                    )
+                                    partsForKind.chunked(2).forEach { pair ->
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            pair.forEach { part ->
+                                                val subHidden = m.isPdfSubHidden(part.id)
+                                                Surface(
+                                                    onClick = {
+                                                        updateReport(report.copy(meta = m.withPdfSubHidden(part.id, !subHidden)))
+                                                    },
+                                                    color = when {
+                                                        subHidden -> RoseDanger.copy(alpha = 0.09f)
+                                                        isFocusHidden -> SlateBg.copy(alpha = 0.6f)
+                                                        else -> MaterialTheme.colorScheme.surface
+                                                    },
+                                                    border = BorderStroke(
+                                                        1.dp,
+                                                        if (subHidden) RoseDanger.copy(alpha = 0.55f) else SlateOutline
+                                                    ),
+                                                    shape = RoundedCornerShape(9.dp),
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .defaultMinSize(minHeight = 42.dp)
+                                                        .testTag("visibility_part_toggle_${part.id.lowercase()}")
+                                                ) {
+                                                    Row(
+                                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 6.dp),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = if (subHidden) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                                            contentDescription = null,
+                                                            tint = if (subHidden) RoseDanger else TealPrimary,
+                                                            modifier = Modifier.size(14.dp)
+                                                        )
+                                                        Text(
+                                                            text = part.labelBn,
+                                                            fontSize = 11.sp,
+                                                            fontWeight = if (subHidden) FontWeight.Bold else FontWeight.Medium,
+                                                            color = if (subHidden) RoseDanger else SlateText,
+                                                            maxLines = 2,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                            modifier = Modifier.weight(1f)
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                            if (pair.size == 1) Spacer(Modifier.weight(1f))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // 4. Other Sections Quick Toggle Summary
                     Surface(
                         onClick = { showOtherSections = !showOtherSections },
                         color = SlateBg,
@@ -1292,7 +1477,7 @@ fun MonthlyReturnScreen(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
-                                text = "অন্যান্য অংশ সংক্ষেপে (${bn(m.hiddenPdfGroupIds.size.toString())}টি হাইড)",
+                                text = "অন্যান্য অংশ সংক্ষেপে (${bn(m.hiddenPdfGroupIds.size.toString())} সম্পূর্ণ · ${bn(m.hiddenPdfSubIds.size.toString())} অংশ)",
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = SlateText
@@ -1314,12 +1499,25 @@ fun MonthlyReturnScreen(
                             ) {
                                 pair.forEach { g ->
                                     val hidden = m.isPdfGroupHidden(g.name)
+                                    val gSubCnt = m.hiddenSubCountForGroup(g.name)
+                                    val gPartial = !hidden && gSubCnt > 0
                                     Surface(
                                         onClick = {
                                             updateReport(report.copy(meta = m.withPdfGroupHidden(g.name, !hidden)))
                                         },
-                                        color = if (hidden) RoseDanger.copy(alpha = 0.09f) else MaterialTheme.colorScheme.surface,
-                                        border = BorderStroke(1.dp, if (hidden) RoseDanger.copy(alpha = 0.5f) else SlateOutline),
+                                        color = when {
+                                            hidden -> RoseDanger.copy(alpha = 0.09f)
+                                            gPartial -> AmberNotice.copy(alpha = 0.09f)
+                                            else -> MaterialTheme.colorScheme.surface
+                                        },
+                                        border = BorderStroke(
+                                            1.dp,
+                                            when {
+                                                hidden -> RoseDanger.copy(alpha = 0.5f)
+                                                gPartial -> AmberNotice.copy(alpha = 0.5f)
+                                                else -> SlateOutline
+                                            }
+                                        ),
                                         shape = RoundedCornerShape(9.dp),
                                         modifier = Modifier.weight(1f)
                                     ) {
@@ -1329,9 +1527,13 @@ fun MonthlyReturnScreen(
                                             horizontalArrangement = Arrangement.spacedBy(5.dp)
                                         ) {
                                             Icon(
-                                                imageVector = if (hidden) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                                imageVector = if (hidden || gPartial) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
                                                 contentDescription = null,
-                                                tint = if (hidden) RoseDanger else TealPrimary,
+                                                tint = when {
+                                                    hidden -> RoseDanger
+                                                    gPartial -> AmberNotice
+                                                    else -> TealPrimary
+                                                },
                                                 modifier = Modifier.size(14.dp)
                                             )
                                             Column(Modifier.weight(1f)) {
@@ -1339,14 +1541,26 @@ fun MonthlyReturnScreen(
                                                     text = g.titleBn,
                                                     fontSize = 11.sp,
                                                     fontWeight = FontWeight.Bold,
-                                                    color = if (hidden) RoseDanger else SlateText,
+                                                    color = when {
+                                                        hidden -> RoseDanger
+                                                        gPartial -> AmberNotice
+                                                        else -> SlateText
+                                                    },
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis
                                                 )
                                                 Text(
-                                                    text = if (hidden) "হাইড" else "শো",
+                                                    text = when {
+                                                        hidden -> "হাইড"
+                                                        gPartial -> "${bn(gSubCnt.toString())} অংশ"
+                                                        else -> "শো"
+                                                    },
                                                     fontSize = 9.5.sp,
-                                                    color = if (hidden) RoseDanger else SlateMuted
+                                                    color = when {
+                                                        hidden -> RoseDanger
+                                                        gPartial -> AmberNotice
+                                                        else -> SlateMuted
+                                                    }
                                                 )
                                             }
                                         }
@@ -1461,11 +1675,14 @@ private fun ReturnDataGroupDirectoryBody(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 pair.forEach { group ->
+                    val meta = resolved.report.meta
                     ReturnGroupCompactGridTile(
                         group = group,
                         resolved = resolved,
                         onClick = { onSelectGroup(group) },
-                        isPdfHidden = resolved.report.meta.isPdfGroupHidden(group.name),
+                        isPdfHidden = meta.isPdfGroupHidden(group.name),
+                        hiddenSubCount = meta.hiddenSubCountForGroup(group.name),
+                        isEnglishEnabled = meta.isEnglishPreserved(group.name),
                         onOpenVisibilitySettings = { onRequestVisibilitySettings(group) },
                         modifier = Modifier.weight(1f)
                     )
@@ -1479,13 +1696,17 @@ private fun ReturnDataGroupDirectoryBody(
         // Collapsible Accordion List — Every group collapsed by default
         filteredGroups.forEach { group ->
             var groupExpanded by remember(group.name) { mutableStateOf(false) }
-            val isHiddenInPdf = resolved.report.meta.isPdfGroupHidden(group.name)
+            val meta = resolved.report.meta
+            val isHiddenInPdf = meta.isPdfGroupHidden(group.name)
+            val hiddenSubCnt = meta.hiddenSubCountForGroup(group.name)
+            val isPartialMask = !isHiddenInPdf && hiddenSubCnt > 0
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 border = BorderStroke(
                     width = 1.dp,
                     color = when {
                         isHiddenInPdf -> RoseDanger.copy(alpha = 0.5f)
+                        isPartialMask -> AmberNotice.copy(alpha = 0.5f)
                         groupExpanded -> group.tint.copy(alpha = 0.45f)
                         else -> SlateOutline
                     }
@@ -1530,10 +1751,18 @@ private fun ReturnDataGroupDirectoryBody(
                                 )
                                 Surface(
                                     onClick = { onRequestVisibilitySettings(group) },
-                                    color = if (isHiddenInPdf) RoseDanger.copy(alpha = 0.12f) else SlateBg,
+                                    color = when {
+                                        isHiddenInPdf -> RoseDanger.copy(alpha = 0.12f)
+                                        isPartialMask -> AmberNotice.copy(alpha = 0.14f)
+                                        else -> SlateBg
+                                    },
                                     border = BorderStroke(
                                         1.dp,
-                                        if (isHiddenInPdf) RoseDanger.copy(alpha = 0.45f) else SlateOutline
+                                        when {
+                                            isHiddenInPdf -> RoseDanger.copy(alpha = 0.45f)
+                                            isPartialMask -> AmberNotice.copy(alpha = 0.45f)
+                                            else -> SlateOutline
+                                        }
                                     ),
                                     shape = RoundedCornerShape(8.dp),
                                     modifier = Modifier
@@ -1544,16 +1773,28 @@ private fun ReturnDataGroupDirectoryBody(
                                         Icon(
                                             imageVector = Icons.Rounded.Settings,
                                             contentDescription = "${group.titleBn} হাইড/শো সেটিংস",
-                                            tint = if (isHiddenInPdf) RoseDanger else SlateMuted,
+                                            tint = when {
+                                                isHiddenInPdf -> RoseDanger
+                                                isPartialMask -> AmberNotice
+                                                else -> SlateMuted
+                                            },
                                             modifier = Modifier.size(15.dp)
                                         )
                                     }
                                 }
                             }
                             Text(
-                                text = if (isHiddenInPdf) "প্রিভিউ ও PDF-এ হাইড (শুধু ছক) · ${group.liveSummaryBn(resolved)}" else group.liveSummaryBn(resolved),
+                                text = when {
+                                    isHiddenInPdf -> "প্রিভিউ ও PDF-এ হাইড (শুধু ছক) · ${group.liveSummaryBn(resolved)}"
+                                    isPartialMask -> "${bn(hiddenSubCnt.toString())} অংশ হাইড · ${group.liveSummaryBn(resolved)}"
+                                    else -> group.liveSummaryBn(resolved)
+                                },
                                 fontSize = 11.5.sp,
-                                color = if (isHiddenInPdf) RoseDanger else SlateMuted,
+                                color = when {
+                                    isHiddenInPdf -> RoseDanger
+                                    isPartialMask -> AmberNotice
+                                    else -> SlateMuted
+                                },
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )

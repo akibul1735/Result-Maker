@@ -617,5 +617,79 @@ class MonthlyReturnPlannerTest {
             assertTrue(group.pdfMaskDescriptionBn().isNotBlank())
         }
     }
+
+    @Test
+    fun granularPdfSubPartsAndEnglishPreservationRoundTripAndFormatCorrectly() {
+        val sample = samplePrefilledMonthlyReturn(2026, 10)
+        val meta = sample.meta
+            .withPdfSubHidden("BASELINE_SURVEY:col_good", true)
+            .withPdfSubHidden("BASELINE_SURVEY:row_class_5", true)
+            .withPdfSubHidden("SCHOOL_FACILITIES:item_classroom_count", true)
+            .withEnglishPreserved("SCHOOL_PROFILE:codes_box", true)
+            .withEnglishPreserved("THIS_MONTH:month", true)
+            .withEnglishPreserved("TEACHERS_INFO", true)
+
+        assertFalse(meta.isPdfGroupHidden("BASELINE_SURVEY"))
+        assertEquals(2, meta.hiddenSubCountForGroup("BASELINE_SURVEY"))
+        assertEquals(1, meta.hiddenSubCountForGroup("SCHOOL_FACILITIES"))
+        assertTrue(meta.isPdfPartHidden("BASELINE_SURVEY", "BASELINE_SURVEY:col_good"))
+        assertFalse(meta.isPdfPartHidden("BASELINE_SURVEY", "BASELINE_SURVEY:col_average"))
+
+        // Whole-group mask combines cleanly with sub-part checks
+        val wholeMasked = meta.withPdfGroupHidden("DROPOUT_INFO", true)
+        assertTrue(wholeMasked.isPdfPartHidden("DROPOUT_INFO", "DROPOUT_INFO:col_dropout_rate"))
+
+        // Clearing sub-parts for one group preserves other groups and whole-group flags
+        val clearedBaselineSubs = wholeMasked.clearPdfSubHiddenForGroup("BASELINE_SURVEY")
+        assertEquals(0, clearedBaselineSubs.hiddenSubCountForGroup("BASELINE_SURVEY"))
+        assertEquals(1, clearedBaselineSubs.hiddenSubCountForGroup("SCHOOL_FACILITIES"))
+        assertTrue(clearedBaselineSubs.isPdfGroupHidden("DROPOUT_INFO"))
+
+        // JSON round-trip and month-to-month copy keep sub-parts and English preservation
+        val encoded = MonthlyReturnLocalStore.encodeReportJson(sample.copy(meta = meta)).toString()
+        val decoded = MonthlyReturnLocalStore.decodeReportJson(encoded)
+        assertEquals(meta.hiddenPdfSubIds, decoded.meta.hiddenPdfSubIds)
+        assertEquals(meta.englishDigitFieldIds, decoded.meta.englishDigitFieldIds)
+
+        val nextMonth = MonthlyReturnLocalStore.createMonthFromExisting(
+            targetYear = 2026,
+            targetMonth = 11,
+            source = decoded
+        )
+        assertEquals(meta.hiddenPdfSubIds, nextMonth.meta.hiddenPdfSubIds)
+        assertEquals(meta.englishDigitFieldIds, nextMonth.meta.englishDigitFieldIds)
+
+        // Formatting helpers: English preserved vs default Bengali digit conversion, including multi-line text
+        assertEquals("2025/2026\nA+", meta.formatTextForPdf("2025/2026\nA+", "SCHOOL_PROFILE:codes_box"))
+        assertEquals("২০২৫/২০২৬\nA+", meta.formatTextForPdf("2025/2026\nA+", "SCHOOL_PROFILE:bank_box"))
+        assertEquals("05", meta.formatIntForPdf(5, dashIfZero = true, pad2 = true, "TEACHERS_INFO:col_pay"))
+        assertEquals("০৫", meta.formatIntForPdf(5, dashIfZero = true, pad2 = true, "STUDENTS_COUNT:boys"))
+        assertEquals("অক্টোবর/ 2026", meta.formatMonthTitleForPdf(2026, 10))
+        assertEquals("অক্টোবর/ ২০২৬", MonthlyReturnSchoolMeta().formatMonthTitleForPdf(2026, 10))
+    }
+
+    @Test
+    fun returnPdfSubPartsCatalogCoversAll16GroupsWithExpectedParts() {
+        val sample = samplePrefilledMonthlyReturn(2026, 10)
+        com.kgps.result.ui.screens.MonthlyReturnGroupId.entries.forEach { group ->
+            val parts = returnPdfSubPartsFor(group.name, sample)
+            assertTrue("Expected sub-parts for ${group.name}", parts.isNotEmpty())
+        }
+
+        val baselineIds = returnPdfSubPartsFor("BASELINE_SURVEY", sample).map { it.id }
+        assertTrue("BASELINE_SURVEY:col_good" in baselineIds)
+        assertTrue("BASELINE_SURVEY:row_class_3" in baselineIds)
+        assertTrue("BASELINE_SURVEY:sub_en" in baselineIds)
+
+        val facilityParts = returnPdfSubPartsFor("SCHOOL_FACILITIES", sample)
+        // 3 section ranges + 39 schoolInfoItems = 42
+        assertEquals(42, facilityParts.size)
+        assertTrue(facilityParts.any { it.id == "SCHOOL_FACILITIES:part_infra" && it.kind == ReturnPdfPartKind.SECTION })
+        assertTrue(facilityParts.any { it.id.startsWith("SCHOOL_FACILITIES:item_") && it.kind == ReturnPdfPartKind.ROW })
+
+        val teacherParts = returnPdfSubPartsFor("TEACHERS_INFO", sample)
+        assertTrue(teacherParts.any { it.id == "TEACHERS_INFO:col_bank" && it.kind == ReturnPdfPartKind.COLUMN })
+        assertTrue(teacherParts.any { it.id == "TEACHERS_INFO:row_0" && it.kind == ReturnPdfPartKind.ROW })
+    }
 }
 

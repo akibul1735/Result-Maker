@@ -26,6 +26,7 @@ import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.AlertDialog
@@ -67,11 +68,13 @@ import com.kgps.result.ResolvedMonthlyReturn
 import com.kgps.result.ReturnTableFontConfig
 import com.kgps.result.bn
 import com.kgps.result.ui.components.CompactOptionDropdown
+import com.kgps.result.ui.theme.AmberNotice
 import com.kgps.result.ui.theme.RoseDanger
 import com.kgps.result.ui.theme.SlateBg
 import com.kgps.result.ui.theme.SlateMuted
 import com.kgps.result.ui.theme.SlateOutline
 import com.kgps.result.ui.theme.SlateText
+import com.kgps.result.ui.theme.TealContainer
 import com.kgps.result.ui.theme.TealDark
 import com.kgps.result.ui.theme.TealPrimary
 import com.kgps.result.ui.theme.TealSoft
@@ -142,19 +145,25 @@ fun SchoolProfileGroupEditor(
             ReturnTextField(
                 label = "বিদ্যালয়ের নাম",
                 value = m.schoolName,
-                onValueChange = { v -> setMeta { it.copy(schoolName = v) } }
+                onValueChange = { v -> setMeta { it.copy(schoolName = v) } },
+                scriptKey = "SCHOOL_PROFILE:school_name",
+                parentScriptKeys = listOf("SCHOOL_PROFILE")
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ReturnTextField(
                     label = "গ্রাম",
                     value = m.village,
                     onValueChange = { v -> setMeta { it.copy(village = v) } },
+                    scriptKey = "SCHOOL_PROFILE:village",
+                    parentScriptKeys = listOf("SCHOOL_PROFILE", "SCHOOL_PROFILE:address_strip"),
                     modifier = Modifier.weight(1f)
                 )
                 ReturnTextField(
                     label = "ডাকঘর",
                     value = m.postOffice,
                     onValueChange = { v -> setMeta { it.copy(postOffice = v) } },
+                    scriptKey = "SCHOOL_PROFILE:post_office",
+                    parentScriptKeys = listOf("SCHOOL_PROFILE", "SCHOOL_PROFILE:address_strip"),
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -163,12 +172,16 @@ fun SchoolProfileGroupEditor(
                     label = "ইউনিয়ন/ পৌরসভা",
                     value = m.unionOrPourashava,
                     onValueChange = { v -> setMeta { it.copy(unionOrPourashava = v) } },
+                    scriptKey = "SCHOOL_PROFILE:union",
+                    parentScriptKeys = listOf("SCHOOL_PROFILE", "SCHOOL_PROFILE:address_strip"),
                     modifier = Modifier.weight(1.3f)
                 )
                 ReturnTextField(
                     label = "ওয়ার্ড নং",
                     value = m.wardNo,
                     onValueChange = { v -> setMeta { it.copy(wardNo = v) } },
+                    scriptKey = "SCHOOL_PROFILE:ward_no",
+                    parentScriptKeys = listOf("SCHOOL_PROFILE", "SCHOOL_PROFILE:address_strip"),
                     modifier = Modifier.weight(0.7f)
                 )
             }
@@ -177,12 +190,16 @@ fun SchoolProfileGroupEditor(
                     label = "উপজেলা",
                     value = m.upazila,
                     onValueChange = { v -> setMeta { it.copy(upazila = v) } },
+                    scriptKey = "SCHOOL_PROFILE:upazila",
+                    parentScriptKeys = listOf("SCHOOL_PROFILE", "SCHOOL_PROFILE:address_strip"),
                     modifier = Modifier.weight(1f)
                 )
                 ReturnTextField(
                     label = "জেলা",
                     value = m.district,
                     onValueChange = { v -> setMeta { it.copy(district = v) } },
+                    scriptKey = "SCHOOL_PROFILE:district",
+                    parentScriptKeys = listOf("SCHOOL_PROFILE", "SCHOOL_PROFILE:address_strip"),
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -205,6 +222,8 @@ fun SchoolProfileGroupEditor(
                     label = "স্থাপিত",
                     value = m.establishedYear,
                     onValueChange = { v -> setMeta { it.copy(establishedYear = v) } },
+                    scriptKey = "SCHOOL_PROFILE:established_year",
+                    parentScriptKeys = listOf("SCHOOL_PROFILE", "SCHOOL_PROFILE:established_box"),
                     modifier = Modifier.weight(1f),
                     placeholder = "১৯৭৩ খ্রি."
                 )
@@ -212,6 +231,8 @@ fun SchoolProfileGroupEditor(
                     label = "বিদ্যালয়ের গ্রেড",
                     value = m.schoolGrade,
                     onValueChange = { v -> setMeta { it.copy(schoolGrade = v) } },
+                    scriptKey = "SCHOOL_PROFILE:school_grade",
+                    parentScriptKeys = listOf("SCHOOL_PROFILE", "SCHOOL_PROFILE:codes_box"),
                     modifier = Modifier.weight(1f),
                     placeholder = "\"এ\""
                 )
@@ -221,12 +242,16 @@ fun SchoolProfileGroupEditor(
                     label = "EMIS কোড",
                     value = m.emisCode,
                     onValueChange = { v -> setMeta { it.copy(emisCode = v) } },
+                    scriptKey = "SCHOOL_PROFILE:emis_code",
+                    parentScriptKeys = listOf("SCHOOL_PROFILE", "SCHOOL_PROFILE:codes_box"),
                     modifier = Modifier.weight(1f)
                 )
                 ReturnTextField(
                     label = "বিদ্যালয়ের কোড",
                     value = m.schoolCode,
                     onValueChange = { v -> setMeta { it.copy(schoolCode = v) } },
+                    scriptKey = "SCHOOL_PROFILE:school_code",
+                    parentScriptKeys = listOf("SCHOOL_PROFILE", "SCHOOL_PROFILE:codes_box"),
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -235,6 +260,8 @@ fun SchoolProfileGroupEditor(
                     label = "নির্মাণ সন",
                     value = m.constructionYears,
                     onValueChange = { v -> setMeta { it.copy(constructionYears = v) } },
+                    scriptKey = "SCHOOL_PROFILE:construction_years",
+                    parentScriptKeys = listOf("SCHOOL_PROFILE", "SCHOOL_PROFILE:established_box"),
                     placeholder = "১৯৯১, ২০০৯ খ্রি.",
                     modifier = Modifier.weight(1f)
                 )
@@ -242,6 +269,8 @@ fun SchoolProfileGroupEditor(
                     label = "পুনঃনির্মাণ সন",
                     value = m.reconstructionYears,
                     onValueChange = { v -> setMeta { it.copy(reconstructionYears = v) } },
+                    scriptKey = "SCHOOL_PROFILE:reconstruction_years",
+                    parentScriptKeys = listOf("SCHOOL_PROFILE", "SCHOOL_PROFILE:established_box"),
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -259,19 +288,25 @@ fun SchoolProfileGroupEditor(
                     label = "স্লিপ হিসাব নম্বর",
                     value = m.slipAccountNo,
                     onValueChange = { v -> setMeta { it.copy(slipAccountNo = v) } },
+                    scriptKey = "SCHOOL_PROFILE:slip_account",
+                    parentScriptKeys = listOf("SCHOOL_PROFILE", "SCHOOL_PROFILE:bank_box"),
                     modifier = Modifier.weight(1f)
                 )
                 ReturnTextField(
                     label = "বিদ্যালয়ের হিসাব নম্বর",
                     value = m.schoolAccountNo,
                     onValueChange = { v -> setMeta { it.copy(schoolAccountNo = v) } },
+                    scriptKey = "SCHOOL_PROFILE:school_account",
+                    parentScriptKeys = listOf("SCHOOL_PROFILE", "SCHOOL_PROFILE:bank_box"),
                     modifier = Modifier.weight(1f)
                 )
             }
             ReturnTextField(
                 label = "প্রধান শিক্ষকের হিসাব নম্বর",
                 value = m.headTeacherAccountNo,
-                onValueChange = { v -> setMeta { it.copy(headTeacherAccountNo = v) } }
+                onValueChange = { v -> setMeta { it.copy(headTeacherAccountNo = v) } },
+                scriptKey = "SCHOOL_PROFILE:head_account",
+                parentScriptKeys = listOf("SCHOOL_PROFILE", "SCHOOL_PROFILE:bank_box")
             )
         }
     }
@@ -301,19 +336,25 @@ fun OfficersInspectionGroupEditor(
             ReturnTextField(
                 label = "ক্লাস্টার",
                 value = m.cluster,
-                onValueChange = { v -> setMeta { it.copy(cluster = v) } }
+                onValueChange = { v -> setMeta { it.copy(cluster = v) } },
+                scriptKey = "OFFICERS_INSPECTION:cluster",
+                parentScriptKeys = listOf("OFFICERS_INSPECTION", "OFFICERS_INSPECTION:cluster_uapeo")
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ReturnTextField(
                     label = "UAPEO নাম",
                     value = m.uapeoName,
                     onValueChange = { v -> setMeta { it.copy(uapeoName = v) } },
+                    scriptKey = "OFFICERS_INSPECTION:uapeo_name",
+                    parentScriptKeys = listOf("OFFICERS_INSPECTION", "OFFICERS_INSPECTION:cluster_uapeo"),
                     modifier = Modifier.weight(1.1f)
                 )
                 ReturnTextField(
                     label = "মোবাইল",
                     value = m.uapeoMobile,
                     onValueChange = { v -> setMeta { it.copy(uapeoMobile = v) } },
+                    scriptKey = "OFFICERS_INSPECTION:uapeo_mobile",
+                    parentScriptKeys = listOf("OFFICERS_INSPECTION", "OFFICERS_INSPECTION:cluster_uapeo"),
                     modifier = Modifier.weight(0.9f)
                 )
             }
@@ -331,6 +372,8 @@ fun OfficersInspectionGroupEditor(
                     label = "SMC অনুমোদন",
                     value = m.smcApprovalDate,
                     onValueChange = { v -> setMeta { it.copy(smcApprovalDate = v) } },
+                    scriptKey = "OFFICERS_INSPECTION:smc_approval",
+                    parentScriptKeys = listOf("OFFICERS_INSPECTION", "OFFICERS_INSPECTION:meetings"),
                     placeholder = "২৪/০৯/২০২৪ খ্রি.",
                     modifier = Modifier.weight(1f)
                 )
@@ -338,6 +381,8 @@ fun OfficersInspectionGroupEditor(
                     label = "SMC শেষ সভা",
                     value = m.smcLastMeetingDate,
                     onValueChange = { v -> setMeta { it.copy(smcLastMeetingDate = v) } },
+                    scriptKey = "OFFICERS_INSPECTION:smc_meeting",
+                    parentScriptKeys = listOf("OFFICERS_INSPECTION", "OFFICERS_INSPECTION:meetings"),
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -346,12 +391,16 @@ fun OfficersInspectionGroupEditor(
                     label = "স্টাফ শেষ সভা",
                     value = m.staffLastMeetingDate,
                     onValueChange = { v -> setMeta { it.copy(staffLastMeetingDate = v) } },
+                    scriptKey = "OFFICERS_INSPECTION:staff_meeting",
+                    parentScriptKeys = listOf("OFFICERS_INSPECTION", "OFFICERS_INSPECTION:meetings"),
                     modifier = Modifier.weight(1f)
                 )
                 ReturnTextField(
                     label = "শেষ পরিদর্শন",
                     value = m.lastInspectionDate,
                     onValueChange = { v -> setMeta { it.copy(lastInspectionDate = v) } },
+                    scriptKey = "OFFICERS_INSPECTION:last_inspection",
+                    parentScriptKeys = listOf("OFFICERS_INSPECTION", "OFFICERS_INSPECTION:inspection"),
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -361,12 +410,16 @@ fun OfficersInspectionGroupEditor(
                     label = "পরিদর্শকের নাম",
                     value = m.inspectorName,
                     onValueChange = { v -> setMeta { it.copy(inspectorName = v) } },
+                    scriptKey = "OFFICERS_INSPECTION:inspector_name",
+                    parentScriptKeys = listOf("OFFICERS_INSPECTION", "OFFICERS_INSPECTION:inspection"),
                     modifier = Modifier.weight(1.1f)
                 )
                 ReturnTextField(
                     label = "পদবী",
                     value = m.inspectorDesignation,
                     onValueChange = { v -> setMeta { it.copy(inspectorDesignation = v) } },
+                    scriptKey = "OFFICERS_INSPECTION:inspector_desig",
+                    parentScriptKeys = listOf("OFFICERS_INSPECTION", "OFFICERS_INSPECTION:inspection"),
                     modifier = Modifier.weight(0.9f),
                     suggestions = mergeMinSuggestions(
                         listOf(m.inspectorDesignation),
@@ -384,16 +437,46 @@ fun OfficersInspectionGroupEditor(
             accentTint = Color(0xFF0F766E)
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ReturnTextField("ডি আর ভুক্ত", sc.drCount, { v -> setMeta { it.copy(scholarship = sc.copy(drCount = v)) } }, Modifier.weight(1f))
-                ReturnTextField("অংশগ্রহণ", sc.appearedCount, { v -> setMeta { it.copy(scholarship = sc.copy(appearedCount = v)) } }, Modifier.weight(1f))
+                ReturnTextField(
+                    "ডি আর ভুক্ত", sc.drCount, { v -> setMeta { it.copy(scholarship = sc.copy(drCount = v)) } },
+                    Modifier.weight(1f),
+                    scriptKey = "OFFICERS_INSPECTION:sc_dr",
+                    parentScriptKeys = listOf("OFFICERS_INSPECTION", "OFFICERS_INSPECTION:scholarship")
+                )
+                ReturnTextField(
+                    "অংশগ্রহণ", sc.appearedCount, { v -> setMeta { it.copy(scholarship = sc.copy(appearedCount = v)) } },
+                    Modifier.weight(1f),
+                    scriptKey = "OFFICERS_INSPECTION:sc_appeared",
+                    parentScriptKeys = listOf("OFFICERS_INSPECTION", "OFFICERS_INSPECTION:scholarship")
+                )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ReturnTextField("পাশ", sc.passedCount, { v -> setMeta { it.copy(scholarship = sc.copy(passedCount = v)) } }, Modifier.weight(1f))
-                ReturnTextField("ট্যালেন্ট", sc.talentCount, { v -> setMeta { it.copy(scholarship = sc.copy(talentCount = v)) } }, Modifier.weight(1f))
+                ReturnTextField(
+                    "পাশ", sc.passedCount, { v -> setMeta { it.copy(scholarship = sc.copy(passedCount = v)) } },
+                    Modifier.weight(1f),
+                    scriptKey = "OFFICERS_INSPECTION:sc_passed",
+                    parentScriptKeys = listOf("OFFICERS_INSPECTION", "OFFICERS_INSPECTION:scholarship")
+                )
+                ReturnTextField(
+                    "ট্যালেন্ট", sc.talentCount, { v -> setMeta { it.copy(scholarship = sc.copy(talentCount = v)) } },
+                    Modifier.weight(1f),
+                    scriptKey = "OFFICERS_INSPECTION:sc_talent",
+                    parentScriptKeys = listOf("OFFICERS_INSPECTION", "OFFICERS_INSPECTION:scholarship")
+                )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ReturnTextField("সাধারণ", sc.generalCount, { v -> setMeta { it.copy(scholarship = sc.copy(generalCount = v)) } }, Modifier.weight(1f))
-                ReturnTextField("সম্পূরক", sc.supplementaryCount, { v -> setMeta { it.copy(scholarship = sc.copy(supplementaryCount = v)) } }, Modifier.weight(1f))
+                ReturnTextField(
+                    "সাধারণ", sc.generalCount, { v -> setMeta { it.copy(scholarship = sc.copy(generalCount = v)) } },
+                    Modifier.weight(1f),
+                    scriptKey = "OFFICERS_INSPECTION:sc_general",
+                    parentScriptKeys = listOf("OFFICERS_INSPECTION", "OFFICERS_INSPECTION:scholarship")
+                )
+                ReturnTextField(
+                    "সম্পূরক", sc.supplementaryCount, { v -> setMeta { it.copy(scholarship = sc.copy(supplementaryCount = v)) } },
+                    Modifier.weight(1f),
+                    scriptKey = "OFFICERS_INSPECTION:sc_supp",
+                    parentScriptKeys = listOf("OFFICERS_INSPECTION", "OFFICERS_INSPECTION:scholarship")
+                )
             }
         }
     }
@@ -431,6 +514,7 @@ fun SchoolFacilitiesGroupEditor(
             label = "তালিকায় খুঁজুন",
             value = query,
             onValueChange = { query = it },
+            singleLine = true,
             placeholder = "৩৯টি আইটেমের মধ্যে খুঁজুন...",
             enabled = true
         )
@@ -462,7 +546,9 @@ fun SchoolFacilitiesGroupEditor(
                                 }
                                 onUpdateReport(r.copy(meta = m.copy(schoolInfoItems = nextItems)))
                             },
-                            singleLine = true,
+                            singleLine = false,
+                            scriptKey = "SCHOOL_FACILITIES:item_${item.key}",
+                            parentScriptKeys = listOf("SCHOOL_FACILITIES"),
                             suggestions = if (isBinary) listOf("আছে", "নাই", "হ্যাঁ", "না") else emptyList(),
                             appendCommaOnSuggestion = false,
                             modifier = Modifier.weight(1f)
@@ -481,7 +567,9 @@ fun SchoolFacilitiesGroupEditor(
                         }
                         onUpdateReport(r.copy(meta = m.copy(schoolInfoItems = nextItems)))
                     },
-                    singleLine = false
+                    singleLine = false,
+                    scriptKey = "SCHOOL_FACILITIES:item_${leaderItem.key}",
+                    parentScriptKeys = listOf("SCHOOL_FACILITIES")
                 )
             }
         }
@@ -514,6 +602,8 @@ fun LandTreeTubewellGroupEditor(
                     label = "জমির পরিমাণ",
                     value = m.landAmount,
                     onValueChange = { v -> setMeta { it.copy(landAmount = v) } },
+                    scriptKey = "LAND_TREE_TUBEWELL:land_amount",
+                    parentScriptKeys = listOf("LAND_TREE_TUBEWELL", "LAND_TREE_TUBEWELL:table_land"),
                     placeholder = "৩৩ শতক",
                     modifier = Modifier.weight(1f)
                 )
@@ -521,6 +611,8 @@ fun LandTreeTubewellGroupEditor(
                     label = "দাগ নং",
                     value = m.dagNo,
                     onValueChange = { v -> setMeta { it.copy(dagNo = v) } },
+                    scriptKey = "LAND_TREE_TUBEWELL:dag_no",
+                    parentScriptKeys = listOf("LAND_TREE_TUBEWELL", "LAND_TREE_TUBEWELL:table_land"),
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -529,12 +621,16 @@ fun LandTreeTubewellGroupEditor(
                     label = "দলিল নং",
                     value = m.deedNo,
                     onValueChange = { v -> setMeta { it.copy(deedNo = v) } },
+                    scriptKey = "LAND_TREE_TUBEWELL:deed_no",
+                    parentScriptKeys = listOf("LAND_TREE_TUBEWELL", "LAND_TREE_TUBEWELL:table_land"),
                     modifier = Modifier.weight(1f)
                 )
                 ReturnTextField(
                     label = "খতিয়ান নং",
                     value = m.khatianNo,
                     onValueChange = { v -> setMeta { it.copy(khatianNo = v) } },
+                    scriptKey = "LAND_TREE_TUBEWELL:khatian_no",
+                    parentScriptKeys = listOf("LAND_TREE_TUBEWELL", "LAND_TREE_TUBEWELL:table_land"),
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -559,12 +655,28 @@ fun LandTreeTubewellGroupEditor(
             accentTint = Color(0xFF15803D)
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ReturnIntField("ফলজ", m.treesFruit, { v -> setMeta { it.copy(treesFruit = v) } }, Modifier.weight(1f))
-                ReturnIntField("বনজ", m.treesTimber, { v -> setMeta { it.copy(treesTimber = v) } }, Modifier.weight(1f))
+                ReturnIntField(
+                    "ফলজ", m.treesFruit, { v -> setMeta { it.copy(treesFruit = v) } }, Modifier.weight(1f),
+                    scriptKey = "LAND_TREE_TUBEWELL:trees_fruit",
+                    parentScriptKeys = listOf("LAND_TREE_TUBEWELL", "LAND_TREE_TUBEWELL:table_tree")
+                )
+                ReturnIntField(
+                    "বনজ", m.treesTimber, { v -> setMeta { it.copy(treesTimber = v) } }, Modifier.weight(1f),
+                    scriptKey = "LAND_TREE_TUBEWELL:trees_timber",
+                    parentScriptKeys = listOf("LAND_TREE_TUBEWELL", "LAND_TREE_TUBEWELL:table_tree")
+                )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ReturnIntField("ঔষধি", m.treesMedicinal, { v -> setMeta { it.copy(treesMedicinal = v) } }, Modifier.weight(1f))
-                ReturnIntField("সৌন্দর্য বর্ধক", m.treesOrnamental, { v -> setMeta { it.copy(treesOrnamental = v) } }, Modifier.weight(1f))
+                ReturnIntField(
+                    "ঔষধি", m.treesMedicinal, { v -> setMeta { it.copy(treesMedicinal = v) } }, Modifier.weight(1f),
+                    scriptKey = "LAND_TREE_TUBEWELL:trees_medicinal",
+                    parentScriptKeys = listOf("LAND_TREE_TUBEWELL", "LAND_TREE_TUBEWELL:table_tree")
+                )
+                ReturnIntField(
+                    "সৌন্দর্য বর্ধক", m.treesOrnamental, { v -> setMeta { it.copy(treesOrnamental = v) } }, Modifier.weight(1f),
+                    scriptKey = "LAND_TREE_TUBEWELL:trees_ornamental",
+                    parentScriptKeys = listOf("LAND_TREE_TUBEWELL", "LAND_TREE_TUBEWELL:table_tree")
+                )
             }
         }
 
@@ -577,12 +689,28 @@ fun LandTreeTubewellGroupEditor(
             accentTint = Color(0xFF15803D)
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ReturnIntField("সচল", m.tubewellWorking, { v -> setMeta { it.copy(tubewellWorking = v) } }, Modifier.weight(1f))
-                ReturnIntField("অচল", m.tubewellBroken, { v -> setMeta { it.copy(tubewellBroken = v) } }, Modifier.weight(1f))
+                ReturnIntField(
+                    "সচল", m.tubewellWorking, { v -> setMeta { it.copy(tubewellWorking = v) } }, Modifier.weight(1f),
+                    scriptKey = "LAND_TREE_TUBEWELL:well_working",
+                    parentScriptKeys = listOf("LAND_TREE_TUBEWELL", "LAND_TREE_TUBEWELL:table_tubewell")
+                )
+                ReturnIntField(
+                    "অচল", m.tubewellBroken, { v -> setMeta { it.copy(tubewellBroken = v) } }, Modifier.weight(1f),
+                    scriptKey = "LAND_TREE_TUBEWELL:well_broken",
+                    parentScriptKeys = listOf("LAND_TREE_TUBEWELL", "LAND_TREE_TUBEWELL:table_tubewell")
+                )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ReturnIntField("নিরাপদ (গভীর)", m.tubewellDeepSafe, { v -> setMeta { it.copy(tubewellDeepSafe = v) } }, Modifier.weight(1f))
-                ReturnIntField("সাবমার্সিবল", m.tubewellSubmersible, { v -> setMeta { it.copy(tubewellSubmersible = v) } }, Modifier.weight(1f))
+                ReturnIntField(
+                    "নিরাপদ (গভীর)", m.tubewellDeepSafe, { v -> setMeta { it.copy(tubewellDeepSafe = v) } }, Modifier.weight(1f),
+                    scriptKey = "LAND_TREE_TUBEWELL:well_deep",
+                    parentScriptKeys = listOf("LAND_TREE_TUBEWELL", "LAND_TREE_TUBEWELL:table_tubewell")
+                )
+                ReturnIntField(
+                    "সাবমার্সিবল", m.tubewellSubmersible, { v -> setMeta { it.copy(tubewellSubmersible = v) } }, Modifier.weight(1f),
+                    scriptKey = "LAND_TREE_TUBEWELL:well_sub",
+                    parentScriptKeys = listOf("LAND_TREE_TUBEWELL", "LAND_TREE_TUBEWELL:table_tubewell")
+                )
             }
         }
     }
@@ -619,6 +747,7 @@ fun SurveyInfoGroupEditor(
                 val next = r.surveyRows.mapIndexed { i, cur -> if (i == idx) fn(cur) else cur }
                 onUpdateReport(r.copy(surveyRows = next))
             }
+            val surveyRowKey = "SURVEY_INFO:row_${4 + idx}"
             ReturnSectionCard(
                 title = "বয়স ${sv.ageLabel}",
                 subtitle = "জরিপকৃত: ${bn((sv.surveyedBoys + sv.surveyedGirls).toString())} · নিজ বিঃ ভর্তি: ${bn((sv.admittedOwnBoys + sv.admittedOwnGirls).toString())}",
@@ -627,28 +756,28 @@ fun SurveyInfoGroupEditor(
                 accentTint = Color(0xFF7C3AED)
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ReturnIntField("জরিপকৃত বালক", sv.surveyedBoys, { v -> updateSv { it.copy(surveyedBoys = v) } }, Modifier.weight(1f))
-                    ReturnIntField("জরিপকৃত বালিকা", sv.surveyedGirls, { v -> updateSv { it.copy(surveyedGirls = v) } }, Modifier.weight(1f))
+                    ReturnIntField("জরিপকৃত বালক", sv.surveyedBoys, { v -> updateSv { it.copy(surveyedBoys = v) } }, Modifier.weight(1f), scriptKey = "SURVEY_INFO:col_surveyed", parentScriptKeys = listOf("SURVEY_INFO", surveyRowKey))
+                    ReturnIntField("জরিপকৃত বালিকা", sv.surveyedGirls, { v -> updateSv { it.copy(surveyedGirls = v) } }, Modifier.weight(1f), scriptKey = "SURVEY_INFO:col_surveyed", parentScriptKeys = listOf("SURVEY_INFO", surveyRowKey))
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ReturnIntField("নিজ বিঃ ছাত্র", sv.admittedOwnBoys, { v -> updateSv { it.copy(admittedOwnBoys = v) } }, Modifier.weight(1f))
-                    ReturnIntField("নিজ বিঃ ছাত্রী", sv.admittedOwnGirls, { v -> updateSv { it.copy(admittedOwnGirls = v) } }, Modifier.weight(1f))
+                    ReturnIntField("নিজ বিঃ ছাত্র", sv.admittedOwnBoys, { v -> updateSv { it.copy(admittedOwnBoys = v) } }, Modifier.weight(1f), scriptKey = "SURVEY_INFO:col_own", parentScriptKeys = listOf("SURVEY_INFO", surveyRowKey))
+                    ReturnIntField("নিজ বিঃ ছাত্রী", sv.admittedOwnGirls, { v -> updateSv { it.copy(admittedOwnGirls = v) } }, Modifier.weight(1f), scriptKey = "SURVEY_INFO:col_own", parentScriptKeys = listOf("SURVEY_INFO", surveyRowKey))
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ReturnIntField("অন্য বিঃ ছাত্র", sv.admittedOtherBoys, { v -> updateSv { it.copy(admittedOtherBoys = v) } }, Modifier.weight(1f))
-                    ReturnIntField("অন্য বিঃ ছাত্রী", sv.admittedOtherGirls, { v -> updateSv { it.copy(admittedOtherGirls = v) } }, Modifier.weight(1f))
+                    ReturnIntField("অন্য বিঃ ছাত্র", sv.admittedOtherBoys, { v -> updateSv { it.copy(admittedOtherBoys = v) } }, Modifier.weight(1f), scriptKey = "SURVEY_INFO:col_other", parentScriptKeys = listOf("SURVEY_INFO", surveyRowKey))
+                    ReturnIntField("অন্য বিঃ ছাত্রী", sv.admittedOtherGirls, { v -> updateSv { it.copy(admittedOtherGirls = v) } }, Modifier.weight(1f), scriptKey = "SURVEY_INFO:col_other", parentScriptKeys = listOf("SURVEY_INFO", surveyRowKey))
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ReturnIntField("অভর্তি বালক", sv.unadmittedBoys, { v -> updateSv { it.copy(unadmittedBoys = v) } }, Modifier.weight(1f))
-                    ReturnIntField("অভর্তি বালিকা", sv.unadmittedGirls, { v -> updateSv { it.copy(unadmittedGirls = v) } }, Modifier.weight(1f))
+                    ReturnIntField("অভর্তি বালক", sv.unadmittedBoys, { v -> updateSv { it.copy(unadmittedBoys = v) } }, Modifier.weight(1f), scriptKey = "SURVEY_INFO:col_unadmitted", parentScriptKeys = listOf("SURVEY_INFO", surveyRowKey))
+                    ReturnIntField("অভর্তি বালিকা", sv.unadmittedGirls, { v -> updateSv { it.copy(unadmittedGirls = v) } }, Modifier.weight(1f), scriptKey = "SURVEY_INFO:col_unadmitted", parentScriptKeys = listOf("SURVEY_INFO", surveyRowKey))
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ReturnIntField("ঝরে পড়া ছাত্র", sv.dropoutBoys, { v -> updateSv { it.copy(dropoutBoys = v) } }, Modifier.weight(1f))
-                    ReturnIntField("ঝরে পড়া ছাত্রী", sv.dropoutGirls, { v -> updateSv { it.copy(dropoutGirls = v) } }, Modifier.weight(1f))
+                    ReturnIntField("ঝরে পড়া ছাত্র", sv.dropoutBoys, { v -> updateSv { it.copy(dropoutBoys = v) } }, Modifier.weight(1f), scriptKey = "SURVEY_INFO:col_dropout", parentScriptKeys = listOf("SURVEY_INFO", surveyRowKey))
+                    ReturnIntField("ঝরে পড়া ছাত্রী", sv.dropoutGirls, { v -> updateSv { it.copy(dropoutGirls = v) } }, Modifier.weight(1f), scriptKey = "SURVEY_INFO:col_dropout", parentScriptKeys = listOf("SURVEY_INFO", surveyRowKey))
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ReturnIntField("বাহির হতে আগত ছাত্র", sv.outsideIncomingBoys, { v -> updateSv { it.copy(outsideIncomingBoys = v) } }, Modifier.weight(1f))
-                    ReturnIntField("বাহির হতে আগত ছাত্রী", sv.outsideIncomingGirls, { v -> updateSv { it.copy(outsideIncomingGirls = v) } }, Modifier.weight(1f))
+                    ReturnIntField("বাহির হতে আগত ছাত্র", sv.outsideIncomingBoys, { v -> updateSv { it.copy(outsideIncomingBoys = v) } }, Modifier.weight(1f), scriptKey = "SURVEY_INFO:col_outside", parentScriptKeys = listOf("SURVEY_INFO", surveyRowKey))
+                    ReturnIntField("বাহির হতে আগত ছাত্রী", sv.outsideIncomingGirls, { v -> updateSv { it.copy(outsideIncomingGirls = v) } }, Modifier.weight(1f), scriptKey = "SURVEY_INFO:col_outside", parentScriptKeys = listOf("SURVEY_INFO", surveyRowKey))
                 }
             }
         }
@@ -692,40 +821,40 @@ fun DropoutInfoGroupEditor(
         ) {
             Text("৫ বছর আগে ১ম শ্রেণিতে ভর্তিকৃত শিশু", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = SlateText)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ReturnIntField("ছাত্র", d.enrolled5YearsAgoBoys, { v -> setD { it.copy(enrolled5YearsAgoBoys = v) } }, Modifier.weight(1f))
-                ReturnIntField("ছাত্রী", d.enrolled5YearsAgoGirls, { v -> setD { it.copy(enrolled5YearsAgoGirls = v) } }, Modifier.weight(1f))
+                ReturnIntField("ছাত্র", d.enrolled5YearsAgoBoys, { v -> setD { it.copy(enrolled5YearsAgoBoys = v) } }, Modifier.weight(1f), scriptKey = "DROPOUT_INFO:col_enrolled_5y", parentScriptKeys = listOf("DROPOUT_INFO"))
+                ReturnIntField("ছাত্রী", d.enrolled5YearsAgoGirls, { v -> setD { it.copy(enrolled5YearsAgoGirls = v) } }, Modifier.weight(1f), scriptKey = "DROPOUT_INFO:col_enrolled_5y", parentScriptKeys = listOf("DROPOUT_INFO"))
             }
 
             Text("গত বছর চূড়ান্ত মূল্যায়নে অংশগ্রহণকারী", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = SlateText)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ReturnIntField("ছাত্র", d.lastYearFinalExamBoys, { v -> setD { it.copy(lastYearFinalExamBoys = v) } }, Modifier.weight(1f))
-                ReturnIntField("ছাত্রী", d.lastYearFinalExamGirls, { v -> setD { it.copy(lastYearFinalExamGirls = v) } }, Modifier.weight(1f))
+                ReturnIntField("ছাত্র", d.lastYearFinalExamBoys, { v -> setD { it.copy(lastYearFinalExamBoys = v) } }, Modifier.weight(1f), scriptKey = "DROPOUT_INFO:col_last_exam", parentScriptKeys = listOf("DROPOUT_INFO"))
+                ReturnIntField("ছাত্রী", d.lastYearFinalExamGirls, { v -> setD { it.copy(lastYearFinalExamGirls = v) } }, Modifier.weight(1f), scriptKey = "DROPOUT_INFO:col_last_exam", parentScriptKeys = listOf("DROPOUT_INFO"))
             }
 
             Text("পুনরাবৃত্তি শিশুর সংখ্যা", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = SlateText)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ReturnIntField("ছাত্র", d.repeaterBoys, { v -> setD { it.copy(repeaterBoys = v) } }, Modifier.weight(1f))
-                ReturnIntField("ছাত্রী", d.repeaterGirls, { v -> setD { it.copy(repeaterGirls = v) } }, Modifier.weight(1f))
+                ReturnIntField("ছাত্র", d.repeaterBoys, { v -> setD { it.copy(repeaterBoys = v) } }, Modifier.weight(1f), scriptKey = "DROPOUT_INFO:col_repeater", parentScriptKeys = listOf("DROPOUT_INFO"))
+                ReturnIntField("ছাত্রী", d.repeaterGirls, { v -> setD { it.copy(repeaterGirls = v) } }, Modifier.weight(1f), scriptKey = "DROPOUT_INFO:col_repeater", parentScriptKeys = listOf("DROPOUT_INFO"))
             }
 
             Text("গত ৫ বছরে অন্য বিদ্যালয়ে গমনকৃত শিশু", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = SlateText)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ReturnIntField("ছাত্র", d.transferredOut5YearsBoys, { v -> setD { it.copy(transferredOut5YearsBoys = v) } }, Modifier.weight(1f))
-                ReturnIntField("ছাত্রী", d.transferredOut5YearsGirls, { v -> setD { it.copy(transferredOut5YearsGirls = v) } }, Modifier.weight(1f))
+                ReturnIntField("ছাত্র", d.transferredOut5YearsBoys, { v -> setD { it.copy(transferredOut5YearsBoys = v) } }, Modifier.weight(1f), scriptKey = "DROPOUT_INFO:col_transferred", parentScriptKeys = listOf("DROPOUT_INFO"))
+                ReturnIntField("ছাত্রী", d.transferredOut5YearsGirls, { v -> setD { it.copy(transferredOut5YearsGirls = v) } }, Modifier.weight(1f), scriptKey = "DROPOUT_INFO:col_transferred", parentScriptKeys = listOf("DROPOUT_INFO"))
             }
 
             Text("ঝরে পড়া শিশুর সংখ্যা", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = SlateText)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ReturnIntField("ছাত্র", d.dropoutCountBoys, { v -> setD { it.copy(dropoutCountBoys = v) } }, Modifier.weight(1f))
-                ReturnIntField("ছাত্রী", d.dropoutCountGirls, { v -> setD { it.copy(dropoutCountGirls = v) } }, Modifier.weight(1f))
+                ReturnIntField("ছাত্র", d.dropoutCountBoys, { v -> setD { it.copy(dropoutCountBoys = v) } }, Modifier.weight(1f), scriptKey = "DROPOUT_INFO:col_dropout_count", parentScriptKeys = listOf("DROPOUT_INFO"))
+                ReturnIntField("ছাত্রী", d.dropoutCountGirls, { v -> setD { it.copy(dropoutCountGirls = v) } }, Modifier.weight(1f), scriptKey = "DROPOUT_INFO:col_dropout_count", parentScriptKeys = listOf("DROPOUT_INFO"))
             }
 
             Text("ঝরে পড়ার হার", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = SlateText)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ReturnTextField("ছাত্র হার", d.dropoutRateBoys, { v -> setD { it.copy(dropoutRateBoys = v) } }, Modifier.weight(1f), placeholder = "-")
-                ReturnTextField("ছাত্রী হার", d.dropoutRateGirls, { v -> setD { it.copy(dropoutRateGirls = v) } }, Modifier.weight(1f), placeholder = "-")
+                ReturnTextField("ছাত্র হার", d.dropoutRateBoys, { v -> setD { it.copy(dropoutRateBoys = v) } }, Modifier.weight(1f), placeholder = "-", scriptKey = "DROPOUT_INFO:rate_boys", parentScriptKeys = listOf("DROPOUT_INFO", "DROPOUT_INFO:col_dropout_rate"))
+                ReturnTextField("ছাত্রী হার", d.dropoutRateGirls, { v -> setD { it.copy(dropoutRateGirls = v) } }, Modifier.weight(1f), placeholder = "-", scriptKey = "DROPOUT_INFO:rate_girls", parentScriptKeys = listOf("DROPOUT_INFO", "DROPOUT_INFO:col_dropout_rate"))
             }
-            ReturnTextField("মোট হার", d.dropoutRateTotal, { v -> setD { it.copy(dropoutRateTotal = v) } }, placeholder = "-")
+            ReturnTextField("মোট হার", d.dropoutRateTotal, { v -> setD { it.copy(dropoutRateTotal = v) } }, placeholder = "-", scriptKey = "DROPOUT_INFO:rate_total", parentScriptKeys = listOf("DROPOUT_INFO", "DROPOUT_INFO:col_dropout_rate"))
         }
     }
 }
@@ -761,6 +890,7 @@ fun ReadingFluencyGroupEditor(
                 val next = r.readingRows.mapIndexed { i, cur -> if (i == idx) fn(cur) else cur }
                 onUpdateReport(r.copy(readingRows = next))
             }
+            val readRowKey = "READING_FLUENCY:row_${idx + 1}"
             ReturnSectionCard(
                 title = "${rr.classLabel} শ্রেণি — পঠন দক্ষতা",
                 subtitle = "শিক্ষার্থী ${bn(rr.studentCount.toString())} · সাবলীল (বাং ${bn(rr.fluentBn.toString())}, ইং ${bn(rr.fluentEn.toString())})",
@@ -769,7 +899,7 @@ fun ReadingFluencyGroupEditor(
                 accentTint = Color(0xFFB45309)
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ReturnIntField("শিক্ষার্থী সংখ্যা", rr.studentCount, { v -> updateR { it.copy(studentCount = v) } }, Modifier.weight(1f))
+                    ReturnIntField("শিক্ষার্থী সংখ্যা", rr.studentCount, { v -> updateR { it.copy(studentCount = v) } }, Modifier.weight(1f), scriptKey = "READING_FLUENCY:col_count", parentScriptKeys = listOf("READING_FLUENCY", readRowKey))
                     ReturnSummaryStatPill(
                         label = "সাবলীল (বাং+ইং)",
                         value = "${bn(rr.fluentBn.toString())} / ${bn(rr.fluentEn.toString())}",
@@ -778,16 +908,16 @@ fun ReadingFluencyGroupEditor(
                     )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ReturnIntField("সাবলীল (বাংলা)", rr.fluentBn, { v -> updateR { it.copy(fluentBn = v) } }, Modifier.weight(1f))
-                    ReturnIntField("সাবলীল (ইংরেজি)", rr.fluentEn, { v -> updateR { it.copy(fluentEn = v) } }, Modifier.weight(1f))
+                    ReturnIntField("সাবলীল (বাংলা)", rr.fluentBn, { v -> updateR { it.copy(fluentBn = v) } }, Modifier.weight(1f), scriptKey = "READING_FLUENCY:col_fluent", parentScriptKeys = listOf("READING_FLUENCY", readRowKey))
+                    ReturnIntField("সাবলীল (ইংরেজি)", rr.fluentEn, { v -> updateR { it.copy(fluentEn = v) } }, Modifier.weight(1f), scriptKey = "READING_FLUENCY:col_fluent", parentScriptKeys = listOf("READING_FLUENCY", readRowKey))
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ReturnIntField("সহায়তায় (বাংলা)", rr.assistedBn, { v -> updateR { it.copy(assistedBn = v) } }, Modifier.weight(1f))
-                    ReturnIntField("সহায়তায় (ইংরেজি)", rr.assistedEn, { v -> updateR { it.copy(assistedEn = v) } }, Modifier.weight(1f))
+                    ReturnIntField("সহায়তায় (বাংলা)", rr.assistedBn, { v -> updateR { it.copy(assistedBn = v) } }, Modifier.weight(1f), scriptKey = "READING_FLUENCY:col_assisted", parentScriptKeys = listOf("READING_FLUENCY", readRowKey))
+                    ReturnIntField("সহায়তায় (ইংরেজি)", rr.assistedEn, { v -> updateR { it.copy(assistedEn = v) } }, Modifier.weight(1f), scriptKey = "READING_FLUENCY:col_assisted", parentScriptKeys = listOf("READING_FLUENCY", readRowKey))
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ReturnIntField("পারে না (বাংলা)", rr.unableBn, { v -> updateR { it.copy(unableBn = v) } }, Modifier.weight(1f))
-                    ReturnIntField("পারে না (ইংরেজি)", rr.unableEn, { v -> updateR { it.copy(unableEn = v) } }, Modifier.weight(1f))
+                    ReturnIntField("পারে না (বাংলা)", rr.unableBn, { v -> updateR { it.copy(unableBn = v) } }, Modifier.weight(1f), scriptKey = "READING_FLUENCY:col_unable", parentScriptKeys = listOf("READING_FLUENCY", readRowKey))
+                    ReturnIntField("পারে না (ইংরেজি)", rr.unableEn, { v -> updateR { it.copy(unableEn = v) } }, Modifier.weight(1f), scriptKey = "READING_FLUENCY:col_unable", parentScriptKeys = listOf("READING_FLUENCY", readRowKey))
                 }
             }
         }
@@ -822,6 +952,7 @@ fun LastFinalExamGroupEditor(
                 val next = r.lastExamRows.mapIndexed { i, cur -> if (i == idx) fn(cur) else cur }
                 onUpdateReport(r.copy(lastExamRows = next))
             }
+            val examRowKey = "LAST_FINAL_EXAM:row_${er.classId}"
             ReturnSectionCard(
                 title = "${er.classLabel} শ্রেণি",
                 subtitle = "অংশগ্রহণ ${bn(er.appearedTotal.toString())} · উত্তীর্ণ ${bn(er.passedTotal.toString())} · অনুত্তীর্ণ ${bn(er.failedTotal.toString())}",
@@ -830,20 +961,20 @@ fun LastFinalExamGroupEditor(
                 accentTint = Color(0xFF047857)
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ReturnIntField("মোট ভর্তিকৃত", er.admittedTotal, { v -> updateE { it.copy(admittedTotal = v) } }, Modifier.weight(1f))
-                    ReturnIntField("ভর্তিকৃত ছাত্রী", er.admittedGirls, { v -> updateE { it.copy(admittedGirls = v) } }, Modifier.weight(1f))
+                    ReturnIntField("মোট ভর্তিকৃত", er.admittedTotal, { v -> updateE { it.copy(admittedTotal = v) } }, Modifier.weight(1f), scriptKey = "LAST_FINAL_EXAM:col_admitted", parentScriptKeys = listOf("LAST_FINAL_EXAM", examRowKey))
+                    ReturnIntField("ভর্তিকৃত ছাত্রী", er.admittedGirls, { v -> updateE { it.copy(admittedGirls = v) } }, Modifier.weight(1f), scriptKey = "LAST_FINAL_EXAM:col_admitted", parentScriptKeys = listOf("LAST_FINAL_EXAM", examRowKey))
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ReturnIntField("অংশগ্রহণ (মোট)", er.appearedTotal, { v -> updateE { it.copy(appearedTotal = v) } }, Modifier.weight(1f))
-                    ReturnIntField("অংশগ্রহণ (ছাত্রী)", er.appearedGirls, { v -> updateE { it.copy(appearedGirls = v) } }, Modifier.weight(1f))
+                    ReturnIntField("অংশগ্রহণ (মোট)", er.appearedTotal, { v -> updateE { it.copy(appearedTotal = v) } }, Modifier.weight(1f), scriptKey = "LAST_FINAL_EXAM:col_appeared", parentScriptKeys = listOf("LAST_FINAL_EXAM", examRowKey))
+                    ReturnIntField("অংশগ্রহণ (ছাত্রী)", er.appearedGirls, { v -> updateE { it.copy(appearedGirls = v) } }, Modifier.weight(1f), scriptKey = "LAST_FINAL_EXAM:col_appeared", parentScriptKeys = listOf("LAST_FINAL_EXAM", examRowKey))
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ReturnIntField("উত্তীর্ণ (মোট)", er.passedTotal, { v -> updateE { it.copy(passedTotal = v) } }, Modifier.weight(1f))
-                    ReturnIntField("উত্তীর্ণ (ছাত্রী)", er.passedGirls, { v -> updateE { it.copy(passedGirls = v) } }, Modifier.weight(1f))
+                    ReturnIntField("উত্তীর্ণ (মোট)", er.passedTotal, { v -> updateE { it.copy(passedTotal = v) } }, Modifier.weight(1f), scriptKey = "LAST_FINAL_EXAM:col_passed", parentScriptKeys = listOf("LAST_FINAL_EXAM", examRowKey))
+                    ReturnIntField("উত্তীর্ণ (ছাত্রী)", er.passedGirls, { v -> updateE { it.copy(passedGirls = v) } }, Modifier.weight(1f), scriptKey = "LAST_FINAL_EXAM:col_passed", parentScriptKeys = listOf("LAST_FINAL_EXAM", examRowKey))
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ReturnIntField("অনুত্তীর্ণ (মোট)", er.failedTotal, { v -> updateE { it.copy(failedTotal = v) } }, Modifier.weight(1f))
-                    ReturnIntField("অনুত্তীর্ণ (ছাত্রী)", er.failedGirls, { v -> updateE { it.copy(failedGirls = v) } }, Modifier.weight(1f))
+                    ReturnIntField("অনুত্তীর্ণ (মোট)", er.failedTotal, { v -> updateE { it.copy(failedTotal = v) } }, Modifier.weight(1f), scriptKey = "LAST_FINAL_EXAM:col_failed", parentScriptKeys = listOf("LAST_FINAL_EXAM", examRowKey))
+                    ReturnIntField("অনুত্তীর্ণ (ছাত্রী)", er.failedGirls, { v -> updateE { it.copy(failedGirls = v) } }, Modifier.weight(1f), scriptKey = "LAST_FINAL_EXAM:col_failed", parentScriptKeys = listOf("LAST_FINAL_EXAM", examRowKey))
                 }
             }
         }
@@ -859,6 +990,7 @@ fun BaselineSurveyGroupEditor(
     val r = resolved.report
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         r.baselineRows.forEachIndexed { clsIdx, br ->
+            val clsRowKey = "BASELINE_SURVEY:row_class_${clsIdx + 3}"
             ReturnSectionCard(
                 title = "${br.classLabel} শ্রেণি — বেস লাইন সার্ভে",
                 subtitle = "ভর্তিকৃত শিক্ষার্থী ${bn(br.admittedCount.toString())} জন · ${bn(br.subjects.size.toString())} টি বিষয়",
@@ -872,9 +1004,16 @@ fun BaselineSurveyGroupEditor(
                     onValueChange = { v ->
                         val next = r.baselineRows.mapIndexed { i, cur -> if (i == clsIdx) cur.copy(admittedCount = v) else cur }
                         onUpdateReport(r.copy(baselineRows = next))
-                    }
+                    },
+                    scriptKey = "BASELINE_SURVEY:col_admitted",
+                    parentScriptKeys = listOf("BASELINE_SURVEY", clsRowKey)
                 )
                 br.subjects.forEachIndexed { subIdx, sub ->
+                    val subKey = when (subIdx) {
+                        0 -> "BASELINE_SURVEY:sub_bn"
+                        1 -> "BASELINE_SURVEY:sub_math"
+                        else -> "BASELINE_SURVEY:sub_en"
+                    }
                     fun updateSub(fn: (com.kgps.result.MonthlyReturnBaselineSubjectRow) -> com.kgps.result.MonthlyReturnBaselineSubjectRow) {
                         val nextSubs = br.subjects.mapIndexed { j, curS -> if (j == subIdx) fn(curS) else curS }
                         val nextRows = r.baselineRows.mapIndexed { i, curC -> if (i == clsIdx) curC.copy(subjects = nextSubs) else curC }
@@ -889,14 +1028,14 @@ fun BaselineSurveyGroupEditor(
                         Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                             Text("বিষয়: ${sub.subjectLabel}", fontWeight = FontWeight.Bold, fontSize = 13.5.sp, color = TealDark)
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                ReturnTextField("সম্পূর্ণকারী", sub.completed, { v -> updateSub { it.copy(completed = v) } }, Modifier.weight(1f))
-                                ReturnTextField("উত্তম", sub.good, { v -> updateSub { it.copy(good = v) } }, Modifier.weight(1f))
+                                ReturnTextField("সম্পূর্ণকারী", sub.completed, { v -> updateSub { it.copy(completed = v) } }, Modifier.weight(1f), scriptKey = "BASELINE_SURVEY:col_completed", parentScriptKeys = listOf("BASELINE_SURVEY", clsRowKey, subKey))
+                                ReturnTextField("উত্তম", sub.good, { v -> updateSub { it.copy(good = v) } }, Modifier.weight(1f), scriptKey = "BASELINE_SURVEY:col_good", parentScriptKeys = listOf("BASELINE_SURVEY", clsRowKey, subKey))
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                ReturnTextField("চলতিমান", sub.average, { v -> updateSub { it.copy(average = v) } }, Modifier.weight(1f))
-                                ReturnTextField("চলতিমানের নিচে", sub.belowAverage, { v -> updateSub { it.copy(belowAverage = v) } }, Modifier.weight(1f))
+                                ReturnTextField("চলতিমান", sub.average, { v -> updateSub { it.copy(average = v) } }, Modifier.weight(1f), scriptKey = "BASELINE_SURVEY:col_average", parentScriptKeys = listOf("BASELINE_SURVEY", clsRowKey, subKey))
+                                ReturnTextField("চলতিমানের নিচে", sub.belowAverage, { v -> updateSub { it.copy(belowAverage = v) } }, Modifier.weight(1f), scriptKey = "BASELINE_SURVEY:col_below", parentScriptKeys = listOf("BASELINE_SURVEY", clsRowKey, subKey))
                             }
-                            ReturnTextField("বহির্ভূত", sub.excluded, { v -> updateSub { it.copy(excluded = v) } })
+                            ReturnTextField("বহির্ভূত", sub.excluded, { v -> updateSub { it.copy(excluded = v) } }, scriptKey = "BASELINE_SURVEY:col_excluded", parentScriptKeys = listOf("BASELINE_SURVEY", clsRowKey, subKey))
                         }
                     }
                 }
@@ -912,6 +1051,7 @@ fun MiscAndPdfSettingsGroupEditor(
     fiscalStartMonth: Int = com.kgps.result.DEFAULT_FISCAL_YEAR_START_MONTH,
     onUpdateFiscalStartMonth: (Int) -> Unit = {},
     onUpdateReport: (MonthlyReturnReport) -> Unit,
+    onOpenVisibilitySettings: (MonthlyReturnGroupId) -> Unit = {},
     onRequestFullReset: () -> Unit = {}
 ) {
     val isEditMode = LocalReturnEditMode.current
@@ -1217,6 +1357,8 @@ fun MiscAndPdfSettingsGroupEditor(
                 value = r.attestationText,
                 onValueChange = { onUpdateReport(r.copy(attestationText = it)) },
                 singleLine = false,
+                scriptKey = "MISC_SETTINGS:attestation_body",
+                parentScriptKeys = listOf("MISC_SETTINGS"),
                 suggestions = mergeMinSuggestions(
                     listOf(DEFAULT_MONTHLY_RETURN_ATTESTATION),
                     listOf(
@@ -1258,19 +1400,30 @@ fun MiscAndPdfSettingsGroupEditor(
                 .testTag("monthly_return_hidden_reset_trigger")
         )
 
-        // 4. Concise Preview & PDF Value Hiding Summary Card (তথ্য সেভ থাকবে, শুধু ছক দেখাবে)
+        // 4. Concise Preview & PDF Value Hiding Summary Card (সম্পূর্ণ অংশ অথবা নির্দিষ্ট কলাম/রো/টেবিল হাইড)
+        val totalHiddenGroups = m.hiddenPdfGroupIds.size
+        val totalHiddenSubs = m.hiddenPdfSubIds.size
+        val hasAnyPdfMask = totalHiddenGroups > 0 || totalHiddenSubs > 0
         ReturnSectionCard(
             title = "প্রিভিউ ও PDF-এ তথ্য হাইড/শো (শুধু ছক)",
-            subtitle = if (m.hiddenPdfGroupIds.isEmpty()) {
-                "সব অংশের তথ্য দেখাচ্ছে · প্রয়োজনে যেকোনো অংশ শুধু ছক রাখুন"
-            } else {
-                "${bn(m.hiddenPdfGroupIds.size.toString())}টি অংশের তথ্য হাইড (শুধু ছক) · ডেটা সেভ আছে"
+            subtitle = when {
+                !hasAnyPdfMask -> "সব অংশের তথ্য দেখাচ্ছে · কলাম, রো বা পুরো ছক হাইড করুন"
+                totalHiddenGroups > 0 && totalHiddenSubs > 0 ->
+                    "${bn(totalHiddenGroups.toString())}টি সম্পূর্ণ ও ${bn(totalHiddenSubs.toString())}টি অংশ হাইড · ডেটা সেভ আছে"
+                totalHiddenGroups > 0 ->
+                    "${bn(totalHiddenGroups.toString())}টি সম্পূর্ণ অংশ হাইড (শুধু ছক) · ডেটা সেভ আছে"
+                else ->
+                    "${bn(totalHiddenSubs.toString())}টি কলাম/রো হাইড (শুধু ছক) · ডেটা সেভ আছে"
             },
             collapsible = true,
             defaultExpanded = false,
-            accentTint = if (m.hiddenPdfGroupIds.isNotEmpty()) RoseDanger else TealPrimary,
+            accentTint = when {
+                totalHiddenGroups > 0 -> RoseDanger
+                totalHiddenSubs > 0 -> AmberNotice
+                else -> TealPrimary
+            },
             trailing = {
-                if (m.hiddenPdfGroupIds.isNotEmpty()) {
+                if (hasAnyPdfMask) {
                     TextButton(
                         onClick = {
                             if (isEditMode) showConfirmShowAllHidden = true else onLockedAttempt?.invoke()
@@ -1284,7 +1437,7 @@ fun MiscAndPdfSettingsGroupEditor(
             }
         ) {
             Text(
-                text = "হাইড করা অংশের সব তথ্য অ্যাপে সংরক্ষিত থাকবে; প্রিভিউ ও PDF তৈরির সময় শুধু ছক (লাইন ও শিরোনাম) রেখে মান ফাঁকা থাকবে।",
+                text = "কার্ডে ট্যাপ করলে পুরো অংশ হাইড/শো হবে; ডানের সেটিংস আইকন থেকে টেবিলের নির্দিষ্ট কলাম, রো বা অংশ বেছে হাইড করতে পারবেন।",
                 fontSize = 11.5.sp,
                 lineHeight = 16.sp,
                 color = SlateMuted
@@ -1296,6 +1449,8 @@ fun MiscAndPdfSettingsGroupEditor(
                 ) {
                     pair.forEach { group ->
                         val isHidden = m.isPdfGroupHidden(group.name)
+                        val subCount = m.hiddenSubCountForGroup(group.name)
+                        val isPartial = !isHidden && subCount > 0
                         Surface(
                             onClick = {
                                 if (isEditMode) {
@@ -1304,10 +1459,18 @@ fun MiscAndPdfSettingsGroupEditor(
                                     onLockedAttempt?.invoke()
                                 }
                             },
-                            color = if (isHidden) RoseDanger.copy(alpha = 0.08f) else SlateBg,
+                            color = when {
+                                isHidden -> RoseDanger.copy(alpha = 0.08f)
+                                isPartial -> AmberNotice.copy(alpha = 0.08f)
+                                else -> SlateBg
+                            },
                             border = BorderStroke(
                                 1.dp,
-                                if (isHidden) RoseDanger.copy(alpha = 0.5f) else SlateOutline
+                                when {
+                                    isHidden -> RoseDanger.copy(alpha = 0.5f)
+                                    isPartial -> AmberNotice.copy(alpha = 0.5f)
+                                    else -> SlateOutline
+                                }
                             ),
                             shape = RoundedCornerShape(10.dp),
                             modifier = Modifier
@@ -1316,14 +1479,18 @@ fun MiscAndPdfSettingsGroupEditor(
                                 .testTag("settings_pdf_mask_tile_${group.name.lowercase()}")
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp),
+                                modifier = Modifier.padding(start = 8.dp, end = 5.dp, top = 7.dp, bottom = 7.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
                                 Icon(
-                                    imageVector = if (isHidden) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                    imageVector = if (isHidden || isPartial) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
                                     contentDescription = if (isHidden) "হাইড করা" else "প্রদর্শিত",
-                                    tint = if (isHidden) RoseDanger else TealPrimary,
+                                    tint = when {
+                                        isHidden -> RoseDanger
+                                        isPartial -> AmberNotice
+                                        else -> TealPrimary
+                                    },
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
@@ -1331,15 +1498,158 @@ fun MiscAndPdfSettingsGroupEditor(
                                         text = group.titleBn,
                                         fontSize = 11.5.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = if (isHidden) RoseDanger else SlateText,
+                                        color = when {
+                                            isHidden -> RoseDanger
+                                            isPartial -> AmberNotice
+                                            else -> SlateText
+                                        },
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = if (isHidden) "হাইড (শুধু ছক)" else "তথ্য শো",
+                                        text = when {
+                                            isHidden -> "সব হাইড (শুধু ছক)"
+                                            isPartial -> "${bn(subCount.toString())} অংশ হাইড"
+                                            else -> "সব তথ্য শো"
+                                        },
                                         fontSize = 10.sp,
-                                        color = if (isHidden) RoseDanger else SlateMuted,
+                                        color = when {
+                                            isHidden -> RoseDanger
+                                            isPartial -> AmberNotice
+                                            else -> SlateMuted
+                                        },
                                         fontWeight = FontWeight.Medium
+                                    )
+                                }
+                                Surface(
+                                    onClick = { onOpenVisibilitySettings(group) },
+                                    color = MaterialTheme.colorScheme.surface,
+                                    border = BorderStroke(1.dp, SlateOutline),
+                                    shape = RoundedCornerShape(7.dp),
+                                    modifier = Modifier
+                                        .size(28.dp)
+                                        .testTag("settings_pdf_mask_parts_btn_${group.name.lowercase()}")
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Settings,
+                                            contentDescription = "${group.titleBn} কলাম ও রো সেটিংস",
+                                            tint = when {
+                                                isHidden -> RoseDanger
+                                                isPartial -> AmberNotice
+                                                else -> TealDark
+                                            },
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (pair.size == 1) Spacer(Modifier.weight(1f))
+                }
+            }
+        }
+
+        // 5. English Values / Digits & Line Breaks Control Card
+        val quickEnglishTargets = remember {
+            listOf(
+                "SCHOOL_PROFILE:codes_box" to "EMIS, কোড ও গ্রেড",
+                "SCHOOL_PROFILE:bank_box" to "বিদ্যালয় ব্যাংক হিসাব",
+                "TEACHERS_INFO:col_bank" to "শিক্ষকের ব্যাংক হিসাব",
+                "TEACHERS_INFO:col_pay" to "শিক্ষকের মূল বেতন",
+                "TEACHER_ATTENDANCE_11_10:in_time" to "আগমন সময় (১১–১০)",
+                "TEACHER_ATTENDANCE_11_10:out_time" to "প্রস্থান সময় (১১–১০)",
+                "THIS_MONTH" to "মাস, নং ও কর্মদিবস",
+                "STUDENTS_COUNT" to "শিক্ষার্থীর সংখ্যা",
+                "STUDENTS_ATTENDANCE" to "শিক্ষার্থীর উপস্থিতি",
+                "BASELINE_SURVEY" to "বেস লাইন সার্ভে",
+                "LAND_TREE_TUBEWELL" to "জমি, বৃক্ষ ও নলকূপ",
+                "SCHOOL_FACILITIES" to "৩৯টি তথ্যাবলী"
+            )
+        }
+        ReturnSectionCard(
+            title = "ইংরেজি সংখ্যা ও লাইন ব্রেক (EN)",
+            subtitle = if (m.englishDigitFieldIds.isEmpty()) {
+                "ডিফল্ট বাংলা সংখ্যা · নির্দিষ্ট ঘরে EN ও এন্টার লাইন ব্রেক সক্রিয়"
+            } else {
+                "${bn(m.englishDigitFieldIds.size.toString())}টি অংশে ইংরেজি সংখ্যা/লেখা সক্রিয়"
+            },
+            collapsible = true,
+            defaultExpanded = false,
+            accentTint = TealPrimary,
+            trailing = {
+                if (m.englishDigitFieldIds.isNotEmpty()) {
+                    TextButton(
+                        onClick = {
+                            if (isEditMode) {
+                                onUpdateReport(r.copy(meta = m.copy(englishDigitFieldIds = emptySet())))
+                            } else {
+                                onLockedAttempt?.invoke()
+                            }
+                        },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                        modifier = Modifier.height(34.dp).testTag("reset_all_english_fields_btn")
+                    ) {
+                        Text("সব বাংলা", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        ) {
+            Text(
+                text = "• লাইন ব্রেক: যেকোনো তথ্য ঘরে কীবোর্ডের এন্টার (Enter) চাপলে নতুন লাইন হবে এবং PDF-এও থাকবে।\n• ইংরেজি রাখা: তথ্য এন্ট্রির সময় ঘর সিলেক্ট করে উপরে ডানের 'বাং / EN' ব্যাজে ট্যাপ করলে কেবল ওই ঘর বা কলামটি ইংরেজিতে (0–9 সহ) থাকবে।",
+                fontSize = 11.5.sp,
+                lineHeight = 16.5.sp,
+                color = SlateMuted
+            )
+            quickEnglishTargets.chunked(2).forEach { pair ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    pair.forEach { (key, label) ->
+                        val active = key in m.englishDigitFieldIds
+                        Surface(
+                            onClick = {
+                                if (isEditMode) {
+                                    onUpdateReport(r.copy(meta = m.withEnglishPreserved(key, !active)))
+                                } else {
+                                    onLockedAttempt?.invoke()
+                                }
+                            },
+                            color = if (active) TealSoft else SlateBg,
+                            border = BorderStroke(1.dp, if (active) TealPrimary else SlateOutline),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 46.dp)
+                                .testTag("settings_en_toggle_${key.lowercase()}")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = label,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (active) TealDark else SlateText,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Surface(
+                                    color = if (active) TealContainer else MaterialTheme.colorScheme.surface,
+                                    border = BorderStroke(1.dp, if (active) TealPrimary else SlateOutline),
+                                    shape = RoundedCornerShape(6.dp)
+                                ) {
+                                    Text(
+                                        text = if (active) "EN" else "বাং",
+                                        fontSize = 9.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (active) TealDark else SlateMuted,
+                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
                                     )
                                 }
                             }
@@ -1384,7 +1694,7 @@ fun MiscAndPdfSettingsGroupEditor(
             title = { Text("সব হাইড অংশ প্রদর্শন করবেন?", fontSize = 16.5.sp, fontWeight = FontWeight.Bold) },
             text = {
                 Text(
-                    "প্রিভিউ ও PDF-এ হাইড রাখা সকল অংশের তথ্য আবার দেখানো হবে।",
+                    "প্রিভিউ ও PDF-এ হাইড রাখা সকল অংশ, কলাম ও রো-এর তথ্য আবার দেখানো হবে।",
                     fontSize = 13.5.sp,
                     color = SlateText
                 )
@@ -1392,7 +1702,14 @@ fun MiscAndPdfSettingsGroupEditor(
             confirmButton = {
                 Button(
                     onClick = {
-                        onUpdateReport(r.copy(meta = m.copy(hiddenPdfGroupIds = emptySet())))
+                        onUpdateReport(
+                            r.copy(
+                                meta = m.copy(
+                                    hiddenPdfGroupIds = emptySet(),
+                                    hiddenPdfSubIds = emptySet()
+                                )
+                            )
+                        )
                         showConfirmShowAllHidden = false
                     }
                 ) { Text("হ্যাঁ, সব দেখান", fontSize = 13.5.sp) }

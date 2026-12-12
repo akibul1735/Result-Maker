@@ -816,6 +816,8 @@ object MonthlyReturnLocalStore {
             put("enFontId", m.enFontId)
             put("fontSizes", encodeFontSizes(m.fontSizes))
             put("hiddenPdfGroupIds", JSONArray(m.hiddenPdfGroupIds.sorted()))
+            put("hiddenPdfSubIds", JSONArray(m.hiddenPdfSubIds.sorted()))
+            put("englishDigitFieldIds", JSONArray(m.englishDigitFieldIds.sorted()))
         })
 
         put("teachers", JSONArray().apply {
@@ -1067,6 +1069,18 @@ object MonthlyReturnLocalStore {
                 val hiddenArr = mo.optJSONArray("hiddenPdfGroupIds") ?: JSONArray()
                 for (i in 0 until hiddenArr.length()) {
                     hiddenArr.optString(i).trim().takeIf { it.isNotEmpty() }?.let(::add)
+                }
+            },
+            hiddenPdfSubIds = buildSet {
+                val subArr = mo.optJSONArray("hiddenPdfSubIds") ?: JSONArray()
+                for (i in 0 until subArr.length()) {
+                    subArr.optString(i).trim().takeIf { it.isNotEmpty() }?.let(::add)
+                }
+            },
+            englishDigitFieldIds = buildSet {
+                val enArr = mo.optJSONArray("englishDigitFieldIds") ?: JSONArray()
+                for (i in 0 until enArr.length()) {
+                    enArr.optString(i).trim().takeIf { it.isNotEmpty() }?.let(::add)
                 }
             }
         )

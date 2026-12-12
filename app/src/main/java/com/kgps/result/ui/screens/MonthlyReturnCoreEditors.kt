@@ -133,6 +133,8 @@ fun ThisMonthGroupEditor(
                     onValueChange = { v ->
                         onUpdateReport(r.copy(manualWorkingDays = if (v == 0) null else v))
                     },
+                    scriptKey = "THIS_MONTH:working_days",
+                    parentScriptKeys = listOf("THIS_MONTH"),
                     modifier = Modifier.weight(1f)
                 )
                 ReturnIntField(
@@ -141,6 +143,8 @@ fun ThisMonthGroupEditor(
                     onValueChange = { v ->
                         onUpdateReport(r.copy(manualTeachingDays = if (v == 0) null else v))
                     },
+                    scriptKey = "THIS_MONTH:teaching_days",
+                    parentScriptKeys = listOf("THIS_MONTH"),
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -176,6 +180,8 @@ fun ThisMonthGroupEditor(
                     label = "বিদ্যালয় নং",
                     value = m.schoolNumber,
                     onValueChange = { onUpdateReport(r.copy(meta = m.copy(schoolNumber = it))) },
+                    scriptKey = "THIS_MONTH:school_no",
+                    parentScriptKeys = listOf("THIS_MONTH"),
                     modifier = Modifier.weight(1f)
                 )
                 ReturnTextField(
@@ -183,6 +189,8 @@ fun ThisMonthGroupEditor(
                     value = m.distanceFromUpazila,
                     placeholder = "যেমন: ০৩ কি. মি.",
                     onValueChange = { onUpdateReport(r.copy(meta = m.copy(distanceFromUpazila = it))) },
+                    scriptKey = "THIS_MONTH:distance",
+                    parentScriptKeys = listOf("THIS_MONTH"),
                     modifier = Modifier.weight(1.2f)
                 )
             }
@@ -618,6 +626,8 @@ fun TeacherAttendance11To10GroupEditor(
                     label = "ডিফল্ট আগমন",
                     value = m.defaultInTime,
                     onValueChange = { onUpdateReport(r.copy(meta = m.copy(defaultInTime = it))) },
+                    scriptKey = "TEACHER_ATTENDANCE_11_10:in_time",
+                    parentScriptKeys = listOf("TEACHER_ATTENDANCE_11_10"),
                     modifier = Modifier.weight(1f),
                     suggestions = mergeMinSuggestions(
                         listOf(m.defaultInTime),
@@ -628,6 +638,8 @@ fun TeacherAttendance11To10GroupEditor(
                     label = "ডিফল্ট প্রস্থান",
                     value = m.defaultOutTime,
                     onValueChange = { onUpdateReport(r.copy(meta = m.copy(defaultOutTime = it))) },
+                    scriptKey = "TEACHER_ATTENDANCE_11_10:out_time",
+                    parentScriptKeys = listOf("TEACHER_ATTENDANCE_11_10"),
                     modifier = Modifier.weight(1f),
                     suggestions = mergeMinSuggestions(
                         listOf(m.defaultOutTime),
@@ -826,6 +838,8 @@ fun TeacherAttendance11To10GroupEditor(
                                 value = inDraft,
                                 onValueChange = { inDraft = it },
                                 enabled = true,
+                                scriptKey = "TEACHER_ATTENDANCE_11_10:in_time",
+                                parentScriptKeys = listOf("TEACHER_ATTENDANCE_11_10"),
                                 modifier = Modifier.weight(1f),
                                 suggestions = mergeMinSuggestions(
                                     listOf(m.defaultInTime),
@@ -837,6 +851,8 @@ fun TeacherAttendance11To10GroupEditor(
                                 value = outDraft,
                                 onValueChange = { outDraft = it },
                                 enabled = true,
+                                scriptKey = "TEACHER_ATTENDANCE_11_10:out_time",
+                                parentScriptKeys = listOf("TEACHER_ATTENDANCE_11_10"),
                                 modifier = Modifier.weight(1f),
                                 suggestions = mergeMinSuggestions(
                                     listOf(m.defaultOutTime),
@@ -985,6 +1001,8 @@ fun TeachersInfoGroupEditor(
                     value = m.sanctionedTeacherPosts,
                     onValueChange = { onUpdateReport(r.copy(meta = m.copy(sanctionedTeacherPosts = it))) },
                     allowEmptyZero = false,
+                    scriptKey = "TEACHERS_INFO:sanctioned_posts",
+                    parentScriptKeys = listOf("TEACHERS_INFO", "TEACHERS_INFO:banner_stats"),
                     modifier = Modifier.weight(1f)
                 )
                 ReturnIntField(
@@ -992,6 +1010,8 @@ fun TeachersInfoGroupEditor(
                     value = m.vacantHeadTeacher,
                     onValueChange = { onUpdateReport(r.copy(meta = m.copy(vacantHeadTeacher = it))) },
                     allowEmptyZero = false,
+                    scriptKey = "TEACHERS_INFO:vacant_head",
+                    parentScriptKeys = listOf("TEACHERS_INFO", "TEACHERS_INFO:banner_stats"),
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -1001,6 +1021,8 @@ fun TeachersInfoGroupEditor(
                     value = m.vacantAssistantTeacher,
                     onValueChange = { onUpdateReport(r.copy(meta = m.copy(vacantAssistantTeacher = it))) },
                     allowEmptyZero = false,
+                    scriptKey = "TEACHERS_INFO:vacant_asst",
+                    parentScriptKeys = listOf("TEACHERS_INFO", "TEACHERS_INFO:banner_stats"),
                     modifier = Modifier.weight(1f)
                 )
                 ReturnSummaryStatPill(
@@ -1202,6 +1224,8 @@ fun TeachersInfoGroupEditor(
                                 onValueChange = { nameMob = it },
                                 singleLine = false,
                                 enabled = true,
+                                scriptKey = "TEACHERS_INFO:t_${draft.id}:name_mobile",
+                                parentScriptKeys = listOf("TEACHERS_INFO", "TEACHERS_INFO:col_name_mobile"),
                                 placeholder = "শাহনাজ পারভীন\n০১৭১৮২৯০৮৭৮"
                             )
                         }
@@ -1212,6 +1236,8 @@ fun TeachersInfoGroupEditor(
                                     value = desig,
                                     onValueChange = { desig = it },
                                     enabled = true,
+                                    scriptKey = "TEACHERS_INFO:t_${draft.id}:designation",
+                                    parentScriptKeys = listOf("TEACHERS_INFO", "TEACHERS_INFO:col_designation"),
                                     placeholder = "প্র. শি. / সহ. শি.",
                                     suggestions = listOf("প্র. শি.", "সহ. শি.", "চ. দা. প্র. শি."),
                                     modifier = Modifier.weight(1f)
@@ -1221,6 +1247,8 @@ fun TeachersInfoGroupEditor(
                                     value = pay,
                                     onValueChange = { pay = it },
                                     enabled = true,
+                                    scriptKey = "TEACHERS_INFO:t_${draft.id}:pay",
+                                    parentScriptKeys = listOf("TEACHERS_INFO", "TEACHERS_INFO:col_pay"),
                                     placeholder = "২৪,৮৭০/-",
                                     modifier = Modifier.weight(1f)
                                 )
@@ -1231,7 +1259,9 @@ fun TeachersInfoGroupEditor(
                                 label = "ব্যাংক হিসাব নম্বর",
                                 value = bank,
                                 onValueChange = { bank = it },
-                                enabled = true
+                                enabled = true,
+                                scriptKey = "TEACHERS_INFO:t_${draft.id}:bank",
+                                parentScriptKeys = listOf("TEACHERS_INFO", "TEACHERS_INFO:col_bank")
                             )
                         }
                         item {
@@ -1240,7 +1270,9 @@ fun TeachersInfoGroupEditor(
                                 value = qual,
                                 onValueChange = { qual = it },
                                 singleLine = false,
-                                enabled = true
+                                enabled = true,
+                                scriptKey = "TEACHERS_INFO:t_${draft.id}:qual",
+                                parentScriptKeys = listOf("TEACHERS_INFO", "TEACHERS_INFO:col_qualification")
                             )
                         }
                         item {
@@ -1250,6 +1282,8 @@ fun TeachersInfoGroupEditor(
                                     value = dob,
                                     onValueChange = { dob = it },
                                     enabled = true,
+                                    scriptKey = "TEACHERS_INFO:t_${draft.id}:dob",
+                                    parentScriptKeys = listOf("TEACHERS_INFO", "TEACHERS_INFO:col_dob"),
                                     placeholder = "২৫/০৭/১৯৮১",
                                     modifier = Modifier.weight(1f)
                                 )
@@ -1270,6 +1304,8 @@ fun TeachersInfoGroupEditor(
                                     value = firstJoin,
                                     onValueChange = { firstJoin = it },
                                     enabled = true,
+                                    scriptKey = "TEACHERS_INFO:t_${draft.id}:first_join",
+                                    parentScriptKeys = listOf("TEACHERS_INFO", "TEACHERS_INFO:col_joining"),
                                     modifier = Modifier.weight(1f)
                                 )
                                 ReturnTextField(
@@ -1277,6 +1313,8 @@ fun TeachersInfoGroupEditor(
                                     value = govtJoin,
                                     onValueChange = { govtJoin = it },
                                     enabled = true,
+                                    scriptKey = "TEACHERS_INFO:t_${draft.id}:govt_join",
+                                    parentScriptKeys = listOf("TEACHERS_INFO", "TEACHERS_INFO:col_joining"),
                                     modifier = Modifier.weight(1f)
                                 )
                             }
@@ -1288,6 +1326,8 @@ fun TeachersInfoGroupEditor(
                                     value = schoolJoin,
                                     onValueChange = { schoolJoin = it },
                                     enabled = true,
+                                    scriptKey = "TEACHERS_INFO:t_${draft.id}:school_join",
+                                    parentScriptKeys = listOf("TEACHERS_INFO", "TEACHERS_INFO:col_joining"),
                                     modifier = Modifier.weight(1f)
                                 )
                                 ReturnTextField(
@@ -1295,6 +1335,8 @@ fun TeachersInfoGroupEditor(
                                     value = postJoin,
                                     onValueChange = { postJoin = it },
                                     enabled = true,
+                                    scriptKey = "TEACHERS_INFO:t_${draft.id}:post_join",
+                                    parentScriptKeys = listOf("TEACHERS_INFO", "TEACHERS_INFO:col_joining"),
                                     modifier = Modifier.weight(1f)
                                 )
                             }
@@ -1306,6 +1348,8 @@ fun TeachersInfoGroupEditor(
                                 onValueChange = { train = it },
                                 singleLine = false,
                                 enabled = true,
+                                scriptKey = "TEACHERS_INFO:t_${draft.id}:training",
+                                parentScriptKeys = listOf("TEACHERS_INFO", "TEACHERS_INFO:col_training"),
                                 suggestions = reusableTrainings,
                                 appendCommaOnSuggestion = true
                             )
@@ -1406,16 +1450,40 @@ fun StudentsCountGroupEditor(
                 accentTint = TealDark
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ReturnIntField("ছাত্র", row.boys, { v -> updateRow { it.copy(boys = v) } }, Modifier.weight(1f))
-                    ReturnIntField("ছাত্রী", row.girls, { v -> updateRow { it.copy(girls = v) } }, Modifier.weight(1f))
+                    ReturnIntField(
+                        "ছাত্র", row.boys, { v -> updateRow { it.copy(boys = v) } }, Modifier.weight(1f),
+                        scriptKey = "STUDENTS_COUNT:row_${row.classId}",
+                        parentScriptKeys = listOf("STUDENTS_COUNT", "STUDENTS_COUNT:col_boys_girls")
+                    )
+                    ReturnIntField(
+                        "ছাত্রী", row.girls, { v -> updateRow { it.copy(girls = v) } }, Modifier.weight(1f),
+                        scriptKey = "STUDENTS_COUNT:row_${row.classId}",
+                        parentScriptKeys = listOf("STUDENTS_COUNT", "STUDENTS_COUNT:col_boys_girls")
+                    )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ReturnIntField("হিন্দু (ছাত্র)", row.hinduBoys, { v -> updateRow { it.copy(hinduBoys = v) } }, Modifier.weight(1f))
-                    ReturnIntField("হিন্দু (ছাত্রী)", row.hinduGirls, { v -> updateRow { it.copy(hinduGirls = v) } }, Modifier.weight(1f))
+                    ReturnIntField(
+                        "হিন্দু (ছাত্র)", row.hinduBoys, { v -> updateRow { it.copy(hinduBoys = v) } }, Modifier.weight(1f),
+                        scriptKey = "STUDENTS_COUNT:col_hindu",
+                        parentScriptKeys = listOf("STUDENTS_COUNT", "STUDENTS_COUNT:row_${row.classId}")
+                    )
+                    ReturnIntField(
+                        "হিন্দু (ছাত্রী)", row.hinduGirls, { v -> updateRow { it.copy(hinduGirls = v) } }, Modifier.weight(1f),
+                        scriptKey = "STUDENTS_COUNT:col_hindu",
+                        parentScriptKeys = listOf("STUDENTS_COUNT", "STUDENTS_COUNT:row_${row.classId}")
+                    )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ReturnIntField("বিশেষ চাহিদা (ছাত্র)", row.specialBoys, { v -> updateRow { it.copy(specialBoys = v) } }, Modifier.weight(1f))
-                    ReturnIntField("বিশেষ চাহিদা (ছাত্রী)", row.specialGirls, { v -> updateRow { it.copy(specialGirls = v) } }, Modifier.weight(1f))
+                    ReturnIntField(
+                        "বিশেষ চাহিদা (ছাত্র)", row.specialBoys, { v -> updateRow { it.copy(specialBoys = v) } }, Modifier.weight(1f),
+                        scriptKey = "STUDENTS_COUNT:col_special",
+                        parentScriptKeys = listOf("STUDENTS_COUNT", "STUDENTS_COUNT:row_${row.classId}")
+                    )
+                    ReturnIntField(
+                        "বিশেষ চাহিদা (ছাত্রী)", row.specialGirls, { v -> updateRow { it.copy(specialGirls = v) } }, Modifier.weight(1f),
+                        scriptKey = "STUDENTS_COUNT:col_special",
+                        parentScriptKeys = listOf("STUDENTS_COUNT", "STUDENTS_COUNT:row_${row.classId}")
+                    )
                 }
             }
         }
@@ -1499,13 +1567,29 @@ fun StudentsAttendanceGroupEditor(
 
                 if (row.useManualAverage) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ReturnIntField("গড় ছাত্র", row.manualAvgBoys, { v -> updateRow { it.copy(manualAvgBoys = v) } }, Modifier.weight(1f))
-                        ReturnIntField("গড় ছাত্রী", row.manualAvgGirls, { v -> updateRow { it.copy(manualAvgGirls = v) } }, Modifier.weight(1f))
+                        ReturnIntField(
+                            "গড় ছাত্র", row.manualAvgBoys, { v -> updateRow { it.copy(manualAvgBoys = v) } }, Modifier.weight(1f),
+                            scriptKey = "STUDENTS_ATTENDANCE:row_${row.classId}",
+                            parentScriptKeys = listOf("STUDENTS_ATTENDANCE", "STUDENTS_ATTENDANCE:col_avg", "STUDENTS_ATTENDANCE:col_rate")
+                        )
+                        ReturnIntField(
+                            "গড় ছাত্রী", row.manualAvgGirls, { v -> updateRow { it.copy(manualAvgGirls = v) } }, Modifier.weight(1f),
+                            scriptKey = "STUDENTS_ATTENDANCE:row_${row.classId}",
+                            parentScriptKeys = listOf("STUDENTS_ATTENDANCE", "STUDENTS_ATTENDANCE:col_avg", "STUDENTS_ATTENDANCE:col_rate")
+                        )
                     }
                 } else {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ReturnIntField("মাসিক হাজিরা (ছাত্র)", row.monthlyPresentBoysSum, { v -> updateRow { it.copy(monthlyPresentBoysSum = v) } }, Modifier.weight(1f))
-                        ReturnIntField("মাসিক হাজিরা (ছাত্রী)", row.monthlyPresentGirlsSum, { v -> updateRow { it.copy(monthlyPresentGirlsSum = v) } }, Modifier.weight(1f))
+                        ReturnIntField(
+                            "মাসিক হাজিরা (ছাত্র)", row.monthlyPresentBoysSum, { v -> updateRow { it.copy(monthlyPresentBoysSum = v) } }, Modifier.weight(1f),
+                            scriptKey = "STUDENTS_ATTENDANCE:row_${row.classId}",
+                            parentScriptKeys = listOf("STUDENTS_ATTENDANCE", "STUDENTS_ATTENDANCE:col_avg", "STUDENTS_ATTENDANCE:col_rate")
+                        )
+                        ReturnIntField(
+                            "মাসিক হাজিরা (ছাত্রী)", row.monthlyPresentGirlsSum, { v -> updateRow { it.copy(monthlyPresentGirlsSum = v) } }, Modifier.weight(1f),
+                            scriptKey = "STUDENTS_ATTENDANCE:row_${row.classId}",
+                            parentScriptKeys = listOf("STUDENTS_ATTENDANCE", "STUDENTS_ATTENDANCE:col_avg", "STUDENTS_ATTENDANCE:col_rate")
+                        )
                     }
                 }
 

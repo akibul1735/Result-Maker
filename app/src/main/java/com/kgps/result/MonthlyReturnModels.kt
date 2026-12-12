@@ -342,9 +342,21 @@ data class MonthlyReturnSchoolMeta(
     val bnFontId: String = "sutonny_mj",
     val enFontId: String = "arimo",
     val fontSizes: MonthlyReturnFontSizeSettings = MonthlyReturnFontSizeSettings(),
-    val hiddenPdfGroupIds: Set<String> = emptySet()
+    val hiddenPdfGroupIds: Set<String> = emptySet(),
+    val hiddenPdfSubIds: Set<String> = emptySet(),
+    val englishDigitFieldIds: Set<String> = emptySet()
 ) {
     fun isPdfGroupHidden(groupId: String): Boolean = groupId in hiddenPdfGroupIds
+
+    fun isPdfSubHidden(subId: String): Boolean = subId in hiddenPdfSubIds
+
+    fun isPdfPartHidden(groupId: String, vararg subIds: String): Boolean =
+        (groupId in hiddenPdfGroupIds) || subIds.any { it in hiddenPdfSubIds }
+
+    fun hiddenSubCountForGroup(groupId: String): Int {
+        val prefix = "$groupId:"
+        return hiddenPdfSubIds.count { it.startsWith(prefix) }
+    }
 
     fun withPdfGroupHidden(groupId: String, hidden: Boolean): MonthlyReturnSchoolMeta =
         copy(
@@ -354,6 +366,238 @@ data class MonthlyReturnSchoolMeta(
                 hiddenPdfGroupIds - groupId
             }
         )
+
+    fun withPdfSubHidden(subId: String, hidden: Boolean): MonthlyReturnSchoolMeta =
+        copy(
+            hiddenPdfSubIds = if (hidden) {
+                hiddenPdfSubIds + subId
+            } else {
+                hiddenPdfSubIds - subId
+            }
+        )
+
+    fun clearPdfSubHiddenForGroup(groupId: String): MonthlyReturnSchoolMeta {
+        val prefix = "$groupId:"
+        return copy(hiddenPdfSubIds = hiddenPdfSubIds.filterNot { it.startsWith(prefix) }.toSet())
+    }
+
+    fun isEnglishPreserved(vararg keys: String): Boolean =
+        keys.any { key ->
+            key in englishDigitFieldIds ||
+                (':' in key && key.substringBefore(':') in englishDigitFieldIds)
+        }
+
+    fun withEnglishPreserved(key: String, enabled: Boolean): MonthlyReturnSchoolMeta =
+        copy(
+            englishDigitFieldIds = if (enabled) {
+                englishDigitFieldIds + key
+            } else {
+                englishDigitFieldIds - key
+            }
+        )
+
+    fun formatTextForPdf(raw: String, vararg keys: String): String =
+        if (isEnglishPreserved(*keys)) raw else bn(raw)
+
+    fun formatIntForPdf(
+        value: Int,
+        dashIfZero: Boolean = false,
+        pad2: Boolean = true,
+        vararg keys: String
+    ): String {
+        val safe = value.coerceAtLeast(0)
+        if (safe <= 0 && dashIfZero) return "-"
+        val base = if (pad2) safe.toString().padStart(2, '0') else safe.toString()
+        return if (isEnglishPreserved(*keys)) base else bn(base)
+    }
+
+    fun formatMonthTitleForPdf(year: Int, month: Int): String {
+        val yr = if (isEnglishPreserved("THIS_MONTH", "THIS_MONTH:month")) {
+            year.toString()
+        } else {
+            bn(year.toString())
+        }
+        return "${returnMonthNameBn(month)}/ $yr"
+    }
+}
+
+enum class ReturnPdfPartKind(val labelBn: String) {
+    SECTION("অংশ"),
+    COLUMN("কলাম"),
+    ROW("রো / সারি"),
+    TABLE("টেবিল")
+}
+
+data class ReturnPdfSubPartSpec(
+    val id: String,
+    val labelBn: String,
+    val kind: ReturnPdfPartKind
+)
+
+fun returnPdfSubPartsFor(groupId: String, report: MonthlyReturnReport): List<ReturnPdfSubPartSpec> {
+    return when (groupId) {
+        "THIS_MONTH" -> listOf(
+            ReturnPdfSubPartSpec("THIS_MONTH:month", "মাস ও সাল", ReturnPdfPartKind.SECTION),
+            ReturnPdfSubPartSpec("THIS_MONTH:school_no", "বিদ্যালয় নং", ReturnPdfPartKind.SECTION),
+            ReturnPdfSubPartSpec("THIS_MONTH:distance", "উপজেলা থেকে দূরত্ব", ReturnPdfPartKind.SECTION),
+            ReturnPdfSubPartSpec("THIS_MONTH:working_days", "কার্য দিবস সংখ্যা", ReturnPdfPartKind.SECTION),
+            ReturnPdfSubPartSpec("THIS_MONTH:teaching_days", "পাঠ দিবস সংখ্যা", ReturnPdfPartKind.SECTION)
+        )
+        "HOLIDAY_LEAVE" -> listOf(
+            ReturnPdfSubPartSpec("HOLIDAY_LEAVE:cl_current", "নৈমিত্তিক ছুটি (চলতি মাস)", ReturnPdfPartKind.COLUMN),
+            ReturnPdfSubPartSpec("HOLIDAY_LEAVE:cl_ytd", "নৈমিত্তিক ছুটি (এ পর্যন্ত)", ReturnPdfPartKind.COLUMN)
+        )
+        "TEACHER_ATTENDANCE_11_10" -> buildList {
+            add(ReturnPdfSubPartSpec("TEACHER_ATTENDANCE_11_10:cycle_title", "মাস ও চক্রের শিরোনাম", ReturnPdfPartKind.SECTION))
+            add(ReturnPdfSubPartSpec("TEACHER_ATTENDANCE_11_10:in_time", "আগমন সময়", ReturnPdfPartKind.COLUMN))
+            add(ReturnPdfSubPartSpec("TEACHER_ATTENDANCE_11_10:out_time", "প্রস্থান সময়", ReturnPdfPartKind.COLUMN))
+            add(ReturnPdfSubPartSpec("TEACHER_ATTENDANCE_11_10:teacher_names_p2", "শিক্ষকের পদবী ও নাম (২য় পাতা)", ReturnPdfPartKind.COLUMN))
+            add(ReturnPdfSubPartSpec("TEACHER_ATTENDANCE_11_10:dates_11_end", "চলতি মাসের ১১–শেষ তারিখ", ReturnPdfPartKind.ROW))
+            add(ReturnPdfSubPartSpec("TEACHER_ATTENDANCE_11_10:dates_1_10", "পরের মাসের ১–১০ তারিখ", ReturnPdfPartKind.ROW))
+            val slots = if (report.meta.trimEmptyTeacherSlots) {
+                report.teachers.size.coerceAtLeast(1)
+            } else {
+                maxOf(report.teachers.size, report.meta.minTeacherSlots).coerceAtLeast(1)
+            }
+            for (idx in 0 until slots) {
+                val tName = report.teachers.getOrNull(idx)?.splitLinesNameAndMobile()?.first.orEmpty()
+                val label = if (tName.isNotBlank()) "কলাম ${pad2Bn(idx + 1)}: $tName" else "শিক্ষক কলাম ${pad2Bn(idx + 1)}"
+                add(ReturnPdfSubPartSpec("TEACHER_ATTENDANCE_11_10:slot_$idx", label, ReturnPdfPartKind.COLUMN))
+            }
+        }
+        "TEACHERS_INFO" -> buildList {
+            add(ReturnPdfSubPartSpec("TEACHERS_INFO:banner_stats", "অনুমোদিত, কর্মরত ও শূন্যপদ", ReturnPdfPartKind.SECTION))
+            add(ReturnPdfSubPartSpec("TEACHERS_INFO:col_name_mobile", "শিক্ষকের নাম ও মোবাইল", ReturnPdfPartKind.COLUMN))
+            add(ReturnPdfSubPartSpec("TEACHERS_INFO:col_designation", "পদবী", ReturnPdfPartKind.COLUMN))
+            add(ReturnPdfSubPartSpec("TEACHERS_INFO:col_bank", "ব্যাংক হিসাব নম্বর", ReturnPdfPartKind.COLUMN))
+            add(ReturnPdfSubPartSpec("TEACHERS_INFO:col_qualification", "শিক্ষাগত যোগ্যতা ও প্রশিক্ষণ", ReturnPdfPartKind.COLUMN))
+            add(ReturnPdfSubPartSpec("TEACHERS_INFO:col_dob", "জন্মতারিখ", ReturnPdfPartKind.COLUMN))
+            add(ReturnPdfSubPartSpec("TEACHERS_INFO:col_joining", "যোগদানের তারিখসমূহ (৪টি)", ReturnPdfPartKind.COLUMN))
+            add(ReturnPdfSubPartSpec("TEACHERS_INFO:col_pay", "মূল বেতন", ReturnPdfPartKind.COLUMN))
+            add(ReturnPdfSubPartSpec("TEACHERS_INFO:col_training", "বিষয়ভিত্তিক প্রশিক্ষণ (ICT)", ReturnPdfPartKind.COLUMN))
+            report.teachers.forEachIndexed { idx, t ->
+                val nm = t.splitLinesNameAndMobile().first.ifBlank { "শিক্ষক" }
+                add(ReturnPdfSubPartSpec("TEACHERS_INFO:row_$idx", "সারি ${pad2Bn(idx + 1)}: $nm", ReturnPdfPartKind.ROW))
+            }
+        }
+        "STUDENTS_COUNT" -> buildList {
+            add(ReturnPdfSubPartSpec("STUDENTS_COUNT:col_boys_girls", "মোট ছাত্র-ছাত্রী (৩ কলাম)", ReturnPdfPartKind.COLUMN))
+            add(ReturnPdfSubPartSpec("STUDENTS_COUNT:col_hindu", "মোট হিন্দু", ReturnPdfPartKind.COLUMN))
+            add(ReturnPdfSubPartSpec("STUDENTS_COUNT:col_special", "বিশেষ চাহিদাসম্পন্ন (৩ কলাম)", ReturnPdfPartKind.COLUMN))
+            report.studentRows.forEach { row ->
+                add(ReturnPdfSubPartSpec("STUDENTS_COUNT:row_${row.classId}", "${row.classLabel} শ্রেণি", ReturnPdfPartKind.ROW))
+            }
+            add(ReturnPdfSubPartSpec("STUDENTS_COUNT:row_total", "মোট সারি", ReturnPdfPartKind.ROW))
+        }
+        "STUDENTS_ATTENDANCE" -> buildList {
+            add(ReturnPdfSubPartSpec("STUDENTS_ATTENDANCE:col_avg", "গড় উপস্থিতি (৩ কলাম)", ReturnPdfPartKind.COLUMN))
+            add(ReturnPdfSubPartSpec("STUDENTS_ATTENDANCE:col_rate", "গড় উপস্থিতির হার (৩ কলাম)", ReturnPdfPartKind.COLUMN))
+            report.studentRows.forEach { row ->
+                add(ReturnPdfSubPartSpec("STUDENTS_ATTENDANCE:row_${row.classId}", "${row.classLabel} শ্রেণি", ReturnPdfPartKind.ROW))
+            }
+            add(ReturnPdfSubPartSpec("STUDENTS_ATTENDANCE:row_total", "মোট সারি", ReturnPdfPartKind.ROW))
+        }
+        "SCHOOL_PROFILE" -> listOf(
+            ReturnPdfSubPartSpec("SCHOOL_PROFILE:school_name", "বিদ্যালয়ের নাম ও উপজেলা/জেলা", ReturnPdfPartKind.SECTION),
+            ReturnPdfSubPartSpec("SCHOOL_PROFILE:address_strip", "ঠিকানা সারি (গ্রাম–ইমেইল)", ReturnPdfPartKind.SECTION),
+            ReturnPdfSubPartSpec("SCHOOL_PROFILE:established_box", "স্থাপিত, নির্মাণ ও পুনঃনির্মাণ", ReturnPdfPartKind.SECTION),
+            ReturnPdfSubPartSpec("SCHOOL_PROFILE:codes_box", "EMIS, বিদ্যালয় কোড ও গ্রেড", ReturnPdfPartKind.SECTION),
+            ReturnPdfSubPartSpec("SCHOOL_PROFILE:bank_box", "স্লিপ, বিদ্যালয় ও প্র.শি. হিসাব", ReturnPdfPartKind.SECTION)
+        )
+        "OFFICERS_INSPECTION" -> listOf(
+            ReturnPdfSubPartSpec("OFFICERS_INSPECTION:cluster_uapeo", "ক্লাস্টার, UAPEO ও মোবাইল", ReturnPdfPartKind.SECTION),
+            ReturnPdfSubPartSpec("OFFICERS_INSPECTION:meetings", "SMC অনুমোদন ও সভা তারিখ", ReturnPdfPartKind.SECTION),
+            ReturnPdfSubPartSpec("OFFICERS_INSPECTION:scholarship", "বৃত্তি পরীক্ষা ও ফলাফল", ReturnPdfPartKind.TABLE),
+            ReturnPdfSubPartSpec("OFFICERS_INSPECTION:inspection", "শেষ পরিদর্শন, পরিদর্শক ও পদবী", ReturnPdfPartKind.SECTION)
+        )
+        "SCHOOL_FACILITIES" -> buildList {
+            add(ReturnPdfSubPartSpec("SCHOOL_FACILITIES:part_infra", "রো ১–১৩: ভবন, কক্ষ, বেঞ্চ ও আসবাব", ReturnPdfPartKind.SECTION))
+            add(ReturnPdfSubPartSpec("SCHOOL_FACILITIES:part_digital", "রো ১৪–২৫: ল্যাপটপ, টয়লেট, ফ্যান ও বোর্ড", ReturnPdfPartKind.SECTION))
+            add(ReturnPdfSubPartSpec("SCHOOL_FACILITIES:part_activities", "রো ২৬–৩৯: কর্নার, কাব, সমাবেশ ও পিটিএ", ReturnPdfPartKind.SECTION))
+            report.meta.schoolInfoItems.forEachIndexed { idx, item ->
+                add(
+                    ReturnPdfSubPartSpec(
+                        "SCHOOL_FACILITIES:item_${item.key}",
+                        "${pad2Bn(idx + 1)}. ${item.label}",
+                        ReturnPdfPartKind.ROW
+                    )
+                )
+            }
+        }
+        "LAND_TREE_TUBEWELL" -> listOf(
+            ReturnPdfSubPartSpec("LAND_TREE_TUBEWELL:table_land", "জমি সংক্রান্ত তথ্য", ReturnPdfPartKind.TABLE),
+            ReturnPdfSubPartSpec("LAND_TREE_TUBEWELL:table_tree", "বৃক্ষ সংক্রান্ত তথ্য", ReturnPdfPartKind.TABLE),
+            ReturnPdfSubPartSpec("LAND_TREE_TUBEWELL:table_tubewell", "নলকূপ তথ্য", ReturnPdfPartKind.TABLE),
+            ReturnPdfSubPartSpec("LAND_TREE_TUBEWELL:land_amount", "জমির পরিমাণ", ReturnPdfPartKind.ROW),
+            ReturnPdfSubPartSpec("LAND_TREE_TUBEWELL:deed_no", "দলিল নং", ReturnPdfPartKind.ROW),
+            ReturnPdfSubPartSpec("LAND_TREE_TUBEWELL:khatian_no", "খতিয়ান নং", ReturnPdfPartKind.ROW),
+            ReturnPdfSubPartSpec("LAND_TREE_TUBEWELL:dag_no", "দাগ নং", ReturnPdfPartKind.ROW),
+            ReturnPdfSubPartSpec("LAND_TREE_TUBEWELL:mutation_done", "নামজারী হয়েছে কিনা", ReturnPdfPartKind.ROW)
+        )
+        "SURVEY_INFO" -> listOf(
+            ReturnPdfSubPartSpec("SURVEY_INFO:col_surveyed", "জরিপকৃত শিশু", ReturnPdfPartKind.COLUMN),
+            ReturnPdfSubPartSpec("SURVEY_INFO:col_own", "নিজ বিদ্যালয়ে ভর্তি", ReturnPdfPartKind.COLUMN),
+            ReturnPdfSubPartSpec("SURVEY_INFO:col_other", "অন্য বিদ্যালয়ে ভর্তি", ReturnPdfPartKind.COLUMN),
+            ReturnPdfSubPartSpec("SURVEY_INFO:col_unadmitted", "অভর্তি", ReturnPdfPartKind.COLUMN),
+            ReturnPdfSubPartSpec("SURVEY_INFO:col_dropout", "এ বছরে ঝরে পড়া", ReturnPdfPartKind.COLUMN),
+            ReturnPdfSubPartSpec("SURVEY_INFO:col_outside", "বাহির থেকে আগত", ReturnPdfPartKind.COLUMN),
+            ReturnPdfSubPartSpec("SURVEY_INFO:row_4", "বয়স ৪+", ReturnPdfPartKind.ROW),
+            ReturnPdfSubPartSpec("SURVEY_INFO:row_5", "বয়স ৫+", ReturnPdfPartKind.ROW),
+            ReturnPdfSubPartSpec("SURVEY_INFO:row_6", "বয়স ৬+", ReturnPdfPartKind.ROW),
+            ReturnPdfSubPartSpec("SURVEY_INFO:row_7", "বয়স ৭+", ReturnPdfPartKind.ROW),
+            ReturnPdfSubPartSpec("SURVEY_INFO:row_8", "বয়স ৮+", ReturnPdfPartKind.ROW),
+            ReturnPdfSubPartSpec("SURVEY_INFO:row_9", "বয়স ৯+", ReturnPdfPartKind.ROW),
+            ReturnPdfSubPartSpec("SURVEY_INFO:row_10", "বয়স ১০+", ReturnPdfPartKind.ROW),
+            ReturnPdfSubPartSpec("SURVEY_INFO:row_total", "মোট সারি", ReturnPdfPartKind.ROW)
+        )
+        "DROPOUT_INFO" -> listOf(
+            ReturnPdfSubPartSpec("DROPOUT_INFO:col_enrolled_5y", "৫ বছর আগে ১ম শ্রেণিতে", ReturnPdfPartKind.COLUMN),
+            ReturnPdfSubPartSpec("DROPOUT_INFO:col_last_exam", "গত বছর চূড়ান্ত মূল্যায়ন", ReturnPdfPartKind.COLUMN),
+            ReturnPdfSubPartSpec("DROPOUT_INFO:col_repeater", "পুনরাবৃত্তি শিশু", ReturnPdfPartKind.COLUMN),
+            ReturnPdfSubPartSpec("DROPOUT_INFO:col_transferred", "অন্য বিদ্যালয়ে গমনকৃত", ReturnPdfPartKind.COLUMN),
+            ReturnPdfSubPartSpec("DROPOUT_INFO:col_dropout_count", "ঝরে পড়া শিশুর সংখ্যা", ReturnPdfPartKind.COLUMN),
+            ReturnPdfSubPartSpec("DROPOUT_INFO:col_dropout_rate", "ঝরে পড়ার হার", ReturnPdfPartKind.COLUMN)
+        )
+        "READING_FLUENCY" -> listOf(
+            ReturnPdfSubPartSpec("READING_FLUENCY:col_count", "শিক্ষার্থী সংখ্যা", ReturnPdfPartKind.COLUMN),
+            ReturnPdfSubPartSpec("READING_FLUENCY:col_fluent", "সাবলীলভাবে পড়তে পারে", ReturnPdfPartKind.COLUMN),
+            ReturnPdfSubPartSpec("READING_FLUENCY:col_assisted", "শিক্ষকের সহায়তায়", ReturnPdfPartKind.COLUMN),
+            ReturnPdfSubPartSpec("READING_FLUENCY:col_unable", "একেবারেই পড়তে পারে না", ReturnPdfPartKind.COLUMN),
+            ReturnPdfSubPartSpec("READING_FLUENCY:row_1", "১ম শ্রেণি", ReturnPdfPartKind.ROW),
+            ReturnPdfSubPartSpec("READING_FLUENCY:row_2", "২য় শ্রেণি", ReturnPdfPartKind.ROW),
+            ReturnPdfSubPartSpec("READING_FLUENCY:row_3", "৩য় শ্রেণি", ReturnPdfPartKind.ROW),
+            ReturnPdfSubPartSpec("READING_FLUENCY:row_4", "৪র্থ শ্রেণি", ReturnPdfPartKind.ROW),
+            ReturnPdfSubPartSpec("READING_FLUENCY:row_5", "৫ম শ্রেণি", ReturnPdfPartKind.ROW)
+        )
+        "LAST_FINAL_EXAM" -> buildList {
+            add(ReturnPdfSubPartSpec("LAST_FINAL_EXAM:col_admitted", "মোট ভর্তিকৃত", ReturnPdfPartKind.COLUMN))
+            add(ReturnPdfSubPartSpec("LAST_FINAL_EXAM:col_appeared", "পরীক্ষায় অংশগ্রহণকারী", ReturnPdfPartKind.COLUMN))
+            add(ReturnPdfSubPartSpec("LAST_FINAL_EXAM:col_passed", "উত্তীর্ণ", ReturnPdfPartKind.COLUMN))
+            add(ReturnPdfSubPartSpec("LAST_FINAL_EXAM:col_failed", "অনুত্তীর্ণ", ReturnPdfPartKind.COLUMN))
+            report.lastExamRows.forEach { er ->
+                add(ReturnPdfSubPartSpec("LAST_FINAL_EXAM:row_${er.classId}", "${er.classLabel} শ্রেণি", ReturnPdfPartKind.ROW))
+            }
+            add(ReturnPdfSubPartSpec("LAST_FINAL_EXAM:row_total", "মোট সারি", ReturnPdfPartKind.ROW))
+        }
+        "BASELINE_SURVEY" -> listOf(
+            ReturnPdfSubPartSpec("BASELINE_SURVEY:col_admitted", "ভর্তিকৃত শিক্ষার্থী", ReturnPdfPartKind.COLUMN),
+            ReturnPdfSubPartSpec("BASELINE_SURVEY:col_completed", "বেসলাইন সম্পূর্ণকারী", ReturnPdfPartKind.COLUMN),
+            ReturnPdfSubPartSpec("BASELINE_SURVEY:col_good", "উত্তম", ReturnPdfPartKind.COLUMN),
+            ReturnPdfSubPartSpec("BASELINE_SURVEY:col_average", "চলতিমান", ReturnPdfPartKind.COLUMN),
+            ReturnPdfSubPartSpec("BASELINE_SURVEY:col_below", "চলতিমানের নিচে", ReturnPdfPartKind.COLUMN),
+            ReturnPdfSubPartSpec("BASELINE_SURVEY:col_excluded", "বেসলাইন বহির্ভূত", ReturnPdfPartKind.COLUMN),
+            ReturnPdfSubPartSpec("BASELINE_SURVEY:row_class_3", "৩য় শ্রেণি", ReturnPdfPartKind.ROW),
+            ReturnPdfSubPartSpec("BASELINE_SURVEY:row_class_4", "৪র্থ শ্রেণি", ReturnPdfPartKind.ROW),
+            ReturnPdfSubPartSpec("BASELINE_SURVEY:row_class_5", "৫ম শ্রেণি", ReturnPdfPartKind.ROW),
+            ReturnPdfSubPartSpec("BASELINE_SURVEY:sub_bn", "বিষয়: বাংলা", ReturnPdfPartKind.ROW),
+            ReturnPdfSubPartSpec("BASELINE_SURVEY:sub_math", "বিষয়: গণিত", ReturnPdfPartKind.ROW),
+            ReturnPdfSubPartSpec("BASELINE_SURVEY:sub_en", "বিষয়: ইংরেজি", ReturnPdfPartKind.ROW)
+        )
+        "MISC_SETTINGS" -> listOf(
+            ReturnPdfSubPartSpec("MISC_SETTINGS:attestation_body", "২য় পাতার প্রত্যয়ন বক্তব্য", ReturnPdfPartKind.SECTION)
+        )
+        else -> emptyList()
+    }
 }
 
 data class ReturnTableFontConfig(
