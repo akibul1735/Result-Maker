@@ -249,22 +249,47 @@ jobs:
           RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS || secrets.KEY_ALIAS }}
           RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD || secrets.KEY_PASSWORD }}
         run: |
+          CLEAN_STORE_PWD=$(printf '%s' "$RELEASE_KEYSTORE_PASSWORD" | tr -d '\r\n')
+          CLEAN_ALIAS=$(printf '%s' "$RELEASE_KEY_ALIAS" | tr -d '\r\n')
+          CLEAN_KEY_PWD=$(printf '%s' "$RELEASE_KEY_PASSWORD" | tr -d '\r\n')
+
           if [ -n "$RELEASE_KEYSTORE_BASE64" ]; then
-            printf '%s' "$RELEASE_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > app/release.keystore
+            if ! printf '%s' "$RELEASE_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > app/release.keystore 2>build-logs/keystore.log; then
+              echo "::error::Failed to Base64-decode RELEASE_KEYSTORE_BASE64 (or KEYSTORE_BASE64)."
+              cat build-logs/keystore.log || true
+              exit 1
+            fi
             if [ ! -s app/release.keystore ]; then
               echo "::error::Decoded app/release.keystore is empty."
               exit 1
             fi
-            STORE_PWD="$RELEASE_KEYSTORE_PASSWORD"
+            STORE_PWD="$CLEAN_STORE_PWD"
             if [ -z "$STORE_PWD" ]; then
               echo "::error::RELEASE_KEYSTORE_PASSWORD (or KEYSTORE_PASSWORD) secret is required when RELEASE_KEYSTORE_BASE64 (or KEYSTORE_BASE64) is set."
               exit 1
             fi
-            KEY_ALIAS="${RELEASE_KEY_ALIAS:-release}"
-            KEY_PWD="${RELEASE_KEY_PASSWORD:-$STORE_PWD}"
+            if ! KS_LIST=$(keytool -list -keystore app/release.keystore -storepass "$STORE_PWD" 2>&1); then
+              echo "::error::Unable to open decoded release keystore with provided store password."
+              echo "$KS_LIST"
+              exit 1
+            fi
+            if [ -n "$CLEAN_ALIAS" ]; then
+              KEY_ALIAS="$CLEAN_ALIAS"
+            elif printf '%s\n' "$KS_LIST" | grep -q '^release,'; then
+              KEY_ALIAS="release"
+            else
+              DETECTED_ALIAS=$(printf '%s\n' "$KS_LIST" | awk -F',' '/PrivateKeyEntry/ {print $1; exit}' | xargs)
+              KEY_ALIAS="${DETECTED_ALIAS:-release}"
+            fi
+            if ! keytool -list -keystore app/release.keystore -storepass "$STORE_PWD" -alias "$KEY_ALIAS" >/dev/null 2>&1; then
+              echo "::error::Key alias '${KEY_ALIAS}' was not found in the provided release keystore."
+              echo "$KS_LIST"
+              exit 1
+            fi
+            KEY_PWD="${CLEAN_KEY_PWD:-$STORE_PWD}"
             echo "generated_fallback=false" >> "$GITHUB_OUTPUT"
             echo "keystore_mode=secret" >> "$GITHUB_OUTPUT"
-          elif [ -f app/release.keystore ] && [ -s app/release.keystore ]; then
+          elif [ -f app/release.keystore ] && [ -s app/release.keystore ] && keytool -list -keystore app/release.keystore -storepass android -alias release >/dev/null 2>&1; then
             echo "Reusing cached CI release keystore so APK updates over previous cached builds."
             STORE_PWD="android"
             KEY_ALIAS="release"
@@ -272,7 +297,7 @@ jobs:
             echo "generated_fallback=false" >> "$GITHUB_OUTPUT"
             echo "keystore_mode=cached_fallback" >> "$GITHUB_OUTPUT"
           else
-            echo "::warning::Neither RELEASE_KEYSTORE_BASE64 nor KEYSTORE_BASE64 secret is set. Generating fallback keystore and caching it (configure RELEASE_KEYSTORE_BASE64 or KEYSTORE_BASE64 for permanent upgrade continuity across >7-day gaps)."
+            echo "::warning::Neither RELEASE_KEYSTORE_BASE64 nor KEYSTORE_BASE64 secret is set (or cached keystore was invalid). Generating fallback keystore and caching it."
             rm -f app/release.keystore
             keytool -genkeypair -v \
               -keystore app/release.keystore \
@@ -291,7 +316,7 @@ jobs:
             echo "keystore_mode=new_fallback" >> "$GITHUB_OUTPUT"
           fi
           {
-            echo "RELEASE_KEYSTORE_PATH=release.keystore"
+            echo "RELEASE_KEYSTORE_PATH=${GITHUB_WORKSPACE}/app/release.keystore"
             echo "RELEASE_KEYSTORE_PASSWORD=${STORE_PWD}"
             echo "RELEASE_KEY_ALIAS=${KEY_ALIAS}"
             echo "RELEASE_KEY_PASSWORD=${KEY_PWD}"
@@ -311,11 +336,12 @@ jobs:
           VERSION_CODE: ${{ steps.meta.outputs.version_code }}
         run: |
           set -o pipefail
-          if [ -f ./gradlew ]; then
+          GRADLE_ARGS=(assembleRelease --no-daemon --stacktrace --info -Dorg.gradle.jvmargs="-Xmx3584m -XX:+HeapDumpOnOutOfMemoryError -Dfile.encoding=UTF-8")
+          if [ -f ./gradlew ] && [ -f gradle/wrapper/gradle-wrapper.jar ]; then
             chmod +x ./gradlew
-            ./gradlew assembleRelease --no-daemon --stacktrace --info 2>&1 | tee build-logs/gradle-build.log
+            ./gradlew "${GRADLE_ARGS[@]}" 2>&1 | tee build-logs/gradle-build.log
           else
-            gradle assembleRelease --no-daemon --stacktrace --info 2>&1 | tee build-logs/gradle-build.log
+            gradle "${GRADLE_ARGS[@]}" 2>&1 | tee build-logs/gradle-build.log
           fi
 
       - name: Stage result_maker_release.apk
