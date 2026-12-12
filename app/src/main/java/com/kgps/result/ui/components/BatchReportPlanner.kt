@@ -291,11 +291,21 @@ data class BatchPrintStep(
     val subtitleBn: String = "",
     val enabled: Boolean = true,
     val paperColor: BatchPaperColor = BatchPaperColor.NONE,
+    val customColorName: String = "",
     val isCustom: Boolean = false,
     val condition: BatchStepCondition = BatchStepCondition()
 ) {
     fun displaySubtitle(): String =
         subtitleBn.ifBlank { condition.describeBn() }
+
+    fun hasColorTag(): Boolean =
+        customColorName.isNotBlank() || paperColor != BatchPaperColor.NONE
+
+    fun colorDisplayLabelBn(): String = when {
+        customColorName.isNotBlank() -> customColorName.trim()
+        paperColor != BatchPaperColor.NONE -> "${paperColor.labelBn} কাগজ"
+        else -> "কাগজের রঙ"
+    }
 }
 
 data class EvaluatedBatchStepGroup(
@@ -754,14 +764,25 @@ object BatchReportPlanner {
 
 data class SavedBatchPrintState(
     val preset: BatchStepPreset = BatchStepPreset.RESULT_RAINBOW,
+    val activeSavedArrangementId: String? = null,
     val steps: List<BatchPrintStep> = BatchReportPlanner.defaultStepsFor(BatchStepPreset.RESULT_RAINBOW),
     val withinStepSort: BatchWithinStepSort = BatchWithinStepSort.ROLL_ASC,
     val multiClassGrouping: BatchMultiClassGrouping = BatchMultiClassGrouping.STEP_FIRST
 )
 
+data class SavedBatchArrangement(
+    val id: String,
+    val nameBn: String,
+    val steps: List<BatchPrintStep>,
+    val withinStepSort: BatchWithinStepSort = BatchWithinStepSort.ROLL_ASC,
+    val multiClassGrouping: BatchMultiClassGrouping = BatchMultiClassGrouping.STEP_FIRST,
+    val savedAtMs: Long = System.currentTimeMillis()
+)
+
 object BatchPrintConfigStore {
     private const val PREF_NAME = "batch_report_print_prefs_v1"
     private const val KEY_JSON = "saved_state_json"
+    private const val KEY_ARRANGEMENTS = "saved_arrangements_json"
 
     fun load(context: Context): SavedBatchPrintState {
         val raw = runCatching {
@@ -772,6 +793,7 @@ object BatchPrintConfigStore {
         return runCatching {
             val obj = JSONObject(raw)
             val preset = BatchStepPreset.fromId(obj.optString("preset"))
+            val savedArrId = obj.optString("activeSavedArrangementId").trim().ifEmpty { null }
             val withinSort = BatchWithinStepSort.fromId(obj.optString("withinSort"))
             val grouping = BatchMultiClassGrouping.fromId(obj.optString("grouping"))
             val arr = obj.optJSONArray("steps")
@@ -784,6 +806,7 @@ object BatchPrintConfigStore {
             }
             SavedBatchPrintState(
                 preset = preset,
+                activeSavedArrangementId = savedArrId,
                 steps = parsedSteps.ifEmpty { BatchReportPlanner.defaultStepsFor(preset) },
                 withinStepSort = withinSort,
                 multiClassGrouping = grouping
@@ -795,6 +818,9 @@ object BatchPrintConfigStore {
         runCatching {
             val obj = JSONObject().apply {
                 put("preset", state.preset.id)
+                if (!state.activeSavedArrangementId.isNullOrBlank()) {
+                    put("activeSavedArrangementId", state.activeSavedArrangementId)
+                }
                 put("withinSort", state.withinStepSort.id)
                 put("grouping", state.multiClassGrouping.id)
                 put("steps", JSONArray().apply {
@@ -808,12 +834,69 @@ object BatchPrintConfigStore {
         }
     }
 
+    fun loadArrangements(context: Context): List<SavedBatchArrangement> {
+        val raw = runCatching {
+            context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE).getString(KEY_ARRANGEMENTS, null)
+        }.getOrNull().orEmpty()
+        if (raw.isBlank()) return emptyList()
+
+        return runCatching {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).mapNotNull { i ->
+                val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                val id = o.optString("id").trim()
+                val name = o.optString("nameBn").trim()
+                val stepsArr = o.optJSONArray("steps")
+                val steps = if (stepsArr != null) {
+                    (0 until stepsArr.length()).mapNotNull { parseStep(stepsArr.optJSONObject(it)) }
+                } else {
+                    emptyList()
+                }
+                if (id.isEmpty() || name.isEmpty() || steps.isEmpty()) return@mapNotNull null
+                SavedBatchArrangement(
+                    id = id,
+                    nameBn = name,
+                    steps = steps,
+                    withinStepSort = BatchWithinStepSort.fromId(o.optString("withinSort")),
+                    multiClassGrouping = BatchMultiClassGrouping.fromId(o.optString("grouping")),
+                    savedAtMs = o.optLong("savedAtMs", 0L)
+                )
+            }
+        }.getOrElse { emptyList() }
+    }
+
+    fun saveArrangements(context: Context, list: List<SavedBatchArrangement>) {
+        runCatching {
+            val arr = JSONArray().apply {
+                list.forEach { item ->
+                    put(
+                        JSONObject().apply {
+                            put("id", item.id)
+                            put("nameBn", item.nameBn)
+                            put("withinSort", item.withinStepSort.id)
+                            put("grouping", item.multiClassGrouping.id)
+                            put("savedAtMs", item.savedAtMs)
+                            put("steps", JSONArray().apply {
+                                item.steps.forEach { put(serializeStep(it)) }
+                            })
+                        }
+                    )
+                }
+            }
+            context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putString(KEY_ARRANGEMENTS, arr.toString())
+                .apply()
+        }
+    }
+
     private fun serializeStep(step: BatchPrintStep): JSONObject = JSONObject().apply {
         put("id", step.id)
         put("titleBn", step.titleBn)
         put("subtitleBn", step.subtitleBn)
         put("enabled", step.enabled)
         put("paperColor", step.paperColor.id)
+        if (step.customColorName.isNotBlank()) put("customColorName", step.customColorName.trim())
         put("isCustom", step.isCustom)
         put("cond", JSONObject().apply {
             val c = step.condition
@@ -856,6 +939,7 @@ object BatchPrintConfigStore {
             subtitleBn = obj.optString("subtitleBn"),
             enabled = obj.optBoolean("enabled", true),
             paperColor = BatchPaperColor.fromId(obj.optString("paperColor")),
+            customColorName = obj.optString("customColorName", "").trim(),
             isCustom = obj.optBoolean("isCustom", false),
             condition = cond
         )

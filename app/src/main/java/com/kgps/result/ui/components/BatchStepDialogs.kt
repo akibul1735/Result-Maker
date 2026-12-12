@@ -28,6 +28,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AddCircleOutline
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FormatListNumbered
 import androidx.compose.material.icons.rounded.Palette
@@ -84,6 +85,9 @@ internal fun CustomBatchStepBuilderDialog(
     }
     var paperColor by remember(initialStep) {
         mutableStateOf(initialStep?.paperColor ?: BatchPaperColor.YELLOW)
+    }
+    var customColorNameText by remember(initialStep) {
+        mutableStateOf(initialStep?.customColorName ?: "")
     }
     var passFilter by remember(initialStep) {
         mutableStateOf(initialStep?.condition?.passFilter ?: BatchPassFilter.PROMOTED_ANY)
@@ -295,6 +299,15 @@ internal fun CustomBatchStepBuilderDialog(
                                 }
                             }
                         }
+                        OutlinedTextField(
+                            value = customColorNameText,
+                            onValueChange = { customColorNameText = it.take(28) },
+                            label = { Text("কাস্টম কালার নেম (ঐচ্ছিক)", fontSize = 11.sp) },
+                            placeholder = { Text("যেমন: লেমন ইয়েলো, ক্রিম, পিস্তা সবুজ", fontSize = 11.sp) },
+                            singleLine = true,
+                            textStyle = TextStyle(fontSize = 12.5.sp),
+                            modifier = Modifier.fillMaxWidth().testTag("custom_step_color_name_input")
+                        )
                     }
 
                     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -451,6 +464,7 @@ internal fun CustomBatchStepBuilderDialog(
                                 subtitleBn = "",
                                 enabled = initialStep?.enabled ?: true,
                                 paperColor = paperColor,
+                                customColorName = customColorNameText.trim(),
                                 isCustom = true,
                                 condition = builtCondition
                             )
@@ -472,9 +486,13 @@ internal fun CustomBatchStepBuilderDialog(
 internal fun BatchStepColorPickerDialog(
     stepTitle: String,
     currentColor: BatchPaperColor,
-    onSelectColor: (BatchPaperColor) -> Unit,
+    currentCustomColorName: String = "",
+    onSaveColor: (BatchPaperColor, String) -> Unit,
     onDismiss: () -> Unit
 ) {
+    var selectedSwatch by remember(currentColor) { mutableStateOf(currentColor) }
+    var customName by remember(currentCustomColorName) { mutableStateOf(currentCustomColorName) }
+
     Dialog(onDismissRequest = onDismiss) {
         Surface(
             shape = RoundedCornerShape(16.dp),
@@ -492,7 +510,7 @@ internal fun BatchStepColorPickerDialog(
                 ) {
                     Icon(Icons.Rounded.Palette, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(20.dp))
                     Column(Modifier.weight(1f)) {
-                        Text("কাগজের রঙ নির্বাচন", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = SlateText)
+                        Text("কাগজের রঙ ও কাস্টম নাম", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = SlateText)
                         Text(stepTitle, fontSize = 11.sp, color = SlateMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
@@ -501,9 +519,9 @@ internal fun BatchStepColorPickerDialog(
                     verticalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
                     BatchPaperColor.entries.forEach { color ->
-                        val isSel = currentColor == color
+                        val isSel = selectedSwatch == color
                         Surface(
-                            onClick = { onSelectColor(color) },
+                            onClick = { selectedSwatch = color },
                             color = if (isSel) color.softBg() else SlateBg,
                             border = BorderStroke(if (isSel) 1.5.dp else 1.dp, if (isSel) color.fgColor() else SlateOutline),
                             shape = RoundedCornerShape(10.dp),
@@ -528,6 +546,41 @@ internal fun BatchStepColorPickerDialog(
                                 )
                             }
                         }
+                    }
+                }
+                OutlinedTextField(
+                    value = customName,
+                    onValueChange = { customName = it.take(28) },
+                    label = { Text("কাস্টম কালার নেম (ঐচ্ছিক)", fontSize = 11.5.sp) },
+                    placeholder = { Text("যেমন: ক্রিম, পিস্তা, সোনালি হলুদ", fontSize = 11.5.sp) },
+                    trailingIcon = if (customName.isNotEmpty()) {
+                        {
+                            IconButton(onClick = { customName = "" }) {
+                                Icon(Icons.Rounded.Close, contentDescription = "মুছুন", modifier = Modifier.size(16.dp))
+                            }
+                        }
+                    } else null,
+                    singleLine = true,
+                    textStyle = TextStyle(fontSize = 12.5.sp),
+                    modifier = Modifier.fillMaxWidth().testTag("step_custom_color_name_input")
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = onDismiss,
+                        shape = RoundedCornerShape(9.dp),
+                        modifier = Modifier.weight(1f).heightIn(min = 44.dp)
+                    ) {
+                        Text("বাতিল", fontSize = 12.sp)
+                    }
+                    Button(
+                        onClick = { onSaveColor(selectedSwatch, customName.trim()) },
+                        shape = RoundedCornerShape(9.dp),
+                        modifier = Modifier.weight(1.2f).heightIn(min = 44.dp).testTag("step_color_save_btn")
+                    ) {
+                        Text("সংরক্ষণ", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -687,7 +740,7 @@ internal fun BatchPlanOrderPreviewDialog(
                                                         verticalAlignment = Alignment.CenterVertically,
                                                         horizontalArrangement = Arrangement.spacedBy(3.dp)
                                                     ) {
-                                                        if (step.paperColor != BatchPaperColor.NONE) {
+                                                        if (step.hasColorTag()) {
                                                             Box(
                                                                 modifier = Modifier
                                                                     .size(6.dp)
@@ -695,8 +748,9 @@ internal fun BatchPlanOrderPreviewDialog(
                                                                     .background(step.paperColor.swatchColor())
                                                             )
                                                         }
+                                                        val colorTag = if (step.hasColorTag()) " · ${step.colorDisplayLabelBn()}" else ""
                                                         Text(
-                                                            text = step.titleBn,
+                                                            text = "${step.titleBn}$colorTag",
                                                             fontSize = 9.5.sp,
                                                             fontWeight = FontWeight.SemiBold,
                                                             color = step.paperColor.fgColor(),
@@ -740,6 +794,110 @@ internal fun BatchPlanOrderPreviewDialog(
                     modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp)
                 ) {
                     Text("ঠিক আছে", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun SaveBatchArrangementDialog(
+    initialName: String = "",
+    activeStepsCount: Int,
+    onSave: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var nameText by remember(initialName) { mutableStateOf(initialName) }
+    val suggestions = listOf("৭ রঙের বার্ষিক সেট", "মেধা ও পাস সেট", "প্রান্তিক প্রিন্ট", "অভিভাবক সভা সেট")
+
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, SlateOutline),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Surface(
+                        color = TealSoft,
+                        shape = RoundedCornerShape(9.dp),
+                        modifier = Modifier.size(34.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(Icons.Rounded.BookmarkAdd, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(19.dp))
+                        }
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text("কাস্টম সাজানো সেভ করুন", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = SlateText)
+                        Text(
+                            "${bn(activeStepsCount.toString())}টি সক্রিয় ধাপ ও রঙের ট্যাগ স্থায়ীভাবে সংরক্ষিত হবে",
+                            fontSize = 11.sp,
+                            color = SlateMuted
+                        )
+                    }
+                }
+
+                OutlinedTextField(
+                    value = nameText,
+                    onValueChange = { nameText = it.take(36) },
+                    label = { Text("সাজানো সেটের নাম", fontSize = 12.sp) },
+                    placeholder = { Text("যেমন: ৭ রঙের বার্ষিক প্রিন্ট", fontSize = 12.sp) },
+                    singleLine = true,
+                    textStyle = TextStyle(fontSize = 13.sp),
+                    modifier = Modifier.fillMaxWidth().testTag("save_arrangement_name_input")
+                )
+
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    suggestions.forEach { sug ->
+                        Surface(
+                            onClick = { nameText = sug },
+                            color = TealSoft,
+                            border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.25f)),
+                            shape = RoundedCornerShape(8.dp)
+                        ) {
+                            Text(
+                                text = sug,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = TealDark,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = onDismiss,
+                        shape = RoundedCornerShape(9.dp),
+                        modifier = Modifier.weight(1f).heightIn(min = 46.dp)
+                    ) {
+                        Text("বাতিল", fontSize = 12.sp)
+                    }
+                    Button(
+                        onClick = {
+                            val clean = nameText.trim().ifBlank { "কাস্টম সেট (${bn(activeStepsCount.toString())} ধাপ)" }
+                            onSave(clean)
+                        },
+                        shape = RoundedCornerShape(9.dp),
+                        modifier = Modifier.weight(1.2f).heightIn(min = 46.dp).testTag("save_arrangement_confirm_btn")
+                    ) {
+                        Text("সেভ করুন", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
                 }
             }
         }

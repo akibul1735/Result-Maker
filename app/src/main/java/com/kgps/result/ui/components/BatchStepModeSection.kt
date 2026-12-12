@@ -2,22 +2,23 @@ package com.kgps.result.ui.components
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -26,6 +27,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.BookmarkAdd
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
@@ -39,7 +43,6 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -57,12 +60,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.kgps.result.Student
 import com.kgps.result.bn
 import com.kgps.result.classNameBn
 import com.kgps.result.ui.theme.AmberBg
 import com.kgps.result.ui.theme.AmberBorder
 import com.kgps.result.ui.theme.AmberNotice
+import com.kgps.result.ui.theme.EmeraldGrade
+import com.kgps.result.ui.theme.EmeraldSoft
 import com.kgps.result.ui.theme.SlateBg
 import com.kgps.result.ui.theme.SlateMuted
 import com.kgps.result.ui.theme.SlateOutline
@@ -75,35 +79,22 @@ import com.kgps.result.ui.theme.appFilterChipBorder
 import com.kgps.result.ui.theme.appFilterChipColors
 
 @Composable
-internal fun BatchStepModeSection(
+internal fun BatchStepTopControls(
     availableClasses: List<Int>,
     classCounts: Map<Int, Int>,
     stepTargetClass: Int?,
     onSelectTargetClass: (Int?) -> Unit,
     activePreset: BatchStepPreset,
+    activeSavedArrangementId: String?,
+    savedArrangements: List<SavedBatchArrangement>,
     onSelectPreset: (BatchStepPreset) -> Unit,
-    withinStepSort: BatchWithinStepSort,
-    onSelectWithinStepSort: (BatchWithinStepSort) -> Unit,
-    multiClassGrouping: BatchMultiClassGrouping,
-    onToggleMultiClassGrouping: () -> Unit,
-    plan: BatchPrintPlanResult,
-    onToggleStepEnabled: (String, Boolean) -> Unit,
-    onMoveStep: (Int, Int) -> Unit,
-    onRequestColorPick: (BatchPrintStep) -> Unit,
-    onRequestAddCustomStep: () -> Unit,
-    onRequestEditCustomStep: (BatchPrintStep) -> Unit,
-    onDeleteCustomStep: (String) -> Unit,
-    onResetPreset: () -> Unit,
-    onOpenOrderPreview: () -> Unit,
-    onPrintSingleStep: (EvaluatedBatchStepGroup) -> Unit,
-    onExportSingleStepPdf: (EvaluatedBatchStepGroup) -> Unit,
+    onSelectSavedArrangement: (SavedBatchArrangement) -> Unit,
+    onDeleteSavedArrangement: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var sortMenuOpen by remember { mutableStateOf(false) }
-
     Column(
-        modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(7.dp)
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         // Class target chips (All classes or specific class)
         Row(
@@ -119,7 +110,7 @@ internal fun BatchStepModeSection(
                 onClick = { onSelectTargetClass(null) },
                 colors = appFilterChipColors(),
                 border = appFilterChipBorder(allSelected),
-                modifier = Modifier.height(32.dp).testTag("batch_step_cls_all"),
+                modifier = Modifier.height(30.dp).testTag("batch_step_cls_all"),
                 label = { Text("সব শ্রেণি", fontSize = 11.sp, fontWeight = if (allSelected) FontWeight.Bold else FontWeight.Medium) }
             )
             availableClasses.forEach { c ->
@@ -130,7 +121,7 @@ internal fun BatchStepModeSection(
                     onClick = { onSelectTargetClass(c) },
                     colors = appFilterChipColors(),
                     border = appFilterChipBorder(isSel),
-                    modifier = Modifier.height(32.dp).testTag("batch_step_cls_$c"),
+                    modifier = Modifier.height(30.dp).testTag("batch_step_cls_$c"),
                     label = {
                         Text(
                             "${classNameBn(c)} (${bn(cnt.toString())})",
@@ -142,7 +133,7 @@ internal fun BatchStepModeSection(
             }
         }
 
-        // Preset selector cards
+        // Preset selector cards + Saved Custom Arrangements
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -150,8 +141,62 @@ internal fun BatchStepModeSection(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            savedArrangements.forEach { arr ->
+                val isSel = activeSavedArrangementId == arr.id
+                Surface(
+                    onClick = { onSelectSavedArrangement(arr) },
+                    color = if (isSel) EmeraldSoft else MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, if (isSel) EmeraldGrade else EmeraldGrade.copy(alpha = 0.4f)),
+                    shape = RoundedCornerShape(9.dp),
+                    modifier = Modifier.testTag("batch_saved_arr_${arr.id}")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(start = 8.dp, end = 4.dp, top = 5.dp, bottom = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Bookmark,
+                            contentDescription = null,
+                            tint = EmeraldGrade,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Column {
+                            Text(
+                                text = arr.nameBn,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (isSel) EmeraldGrade else SlateText,
+                                maxLines = 1
+                            )
+                            Text(
+                                text = "সেভকৃত · ${bn(arr.steps.count { it.enabled }.toString())} ধাপ",
+                                fontSize = 9.5.sp,
+                                color = EmeraldGrade,
+                                maxLines = 1
+                            )
+                        }
+                        Surface(
+                            onClick = { onDeleteSavedArrangement(arr.id) },
+                            color = Color.Transparent,
+                            shape = CircleShape,
+                            modifier = Modifier.size(22.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "সেভ করা সেট মুছুন",
+                                    tint = SlateMuted,
+                                    modifier = Modifier.size(12.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             BatchStepPreset.entries.forEach { preset ->
-                val isSel = activePreset == preset
+                val isSel = activeSavedArrangementId == null && activePreset == preset
                 Surface(
                     onClick = { onSelectPreset(preset) },
                     color = if (isSel) TealSoft else SlateBg,
@@ -179,160 +224,217 @@ internal fun BatchStepModeSection(
                 }
             }
         }
+    }
+}
 
-        // Action & Sort Toolbar
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically
+@Composable
+internal fun BatchStepListArea(
+    listState: LazyListState,
+    plan: BatchPrintPlanResult,
+    onToggleStepEnabled: (String, Boolean) -> Unit,
+    onMoveStep: (Int, Int) -> Unit,
+    onRequestColorPick: (BatchPrintStep) -> Unit,
+    onRequestEditCustomStep: (BatchPrintStep) -> Unit,
+    onDeleteCustomStep: (String) -> Unit,
+    onPrintSingleStep: (EvaluatedBatchStepGroup) -> Unit,
+    onExportSingleStepPdf: (EvaluatedBatchStepGroup) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    LazyColumn(
+        state = listState,
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(7.dp)
+    ) {
+        itemsIndexed(plan.groups, key = { _, g -> g.step.id }) { index, group ->
+            BatchStepRowCard(
+                index = index,
+                totalSteps = plan.groups.size,
+                group = group,
+                onToggleEnabled = { onToggleStepEnabled(group.step.id, it) },
+                onMoveUp = { onMoveStep(index, index - 1) },
+                onMoveDown = { onMoveStep(index, index + 1) },
+                onPickColor = { onRequestColorPick(group.step) },
+                onEditCustom = { onRequestEditCustomStep(group.step) },
+                onDeleteCustom = { onDeleteCustomStep(group.step.id) },
+                onPrintStep = { onPrintSingleStep(group) },
+                onExportStepPdf = { onExportSingleStepPdf(group) }
+            )
+        }
+
+        if (plan.unmatchedStudents.isNotEmpty()) {
+            item(key = "unmatched_notice") {
+                Surface(
+                    color = AmberBg,
+                    border = BorderStroke(1.dp, AmberBorder),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "সক্রিয় ধাপগুলোর বাইরে বাকি আছে ${bn(plan.unmatchedStudents.size.toString())} জন শিক্ষার্থী (প্রয়োজনে নিচের ধাপ চালু করুন বা কাস্টম ধাপ যোগ করুন)।",
+                        fontSize = 11.sp,
+                        color = AmberNotice,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun BatchStepBottomToolbar(
+    availableClasses: List<Int>,
+    stepTargetClass: Int?,
+    withinStepSort: BatchWithinStepSort,
+    onSelectWithinStepSort: (BatchWithinStepSort) -> Unit,
+    multiClassGrouping: BatchMultiClassGrouping,
+    onToggleMultiClassGrouping: () -> Unit,
+    onRequestAddCustomStep: () -> Unit,
+    onRequestSaveArrangement: () -> Unit,
+    onOpenOrderPreview: () -> Unit,
+    onResetPreset: () -> Unit,
+    onSortMenuOpenChanged: (Boolean) -> Unit = {},
+    modifier: Modifier = Modifier
+) {
+    var sortMenuOpen by remember { mutableStateOf(false) }
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Surface(
+            onClick = onRequestAddCustomStep,
+            color = TealPrimary,
+            shape = RoundedCornerShape(8.dp),
+            modifier = Modifier.height(30.dp).testTag("batch_add_custom_step_btn")
         ) {
-            Surface(
-                onClick = onRequestAddCustomStep,
-                color = TealPrimary,
-                shape = RoundedCornerShape(8.dp),
-                modifier = Modifier.height(30.dp).testTag("batch_add_custom_step_btn")
+            Row(
+                modifier = Modifier.padding(horizontal = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 9.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Icon(Icons.Rounded.Add, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
-                    Text("কাস্টম ধাপ", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                }
+                Icon(Icons.Rounded.Add, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
+                Text("কাস্টম ধাপ", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White)
             }
+        }
 
-            Box {
-                Surface(
-                    onClick = { sortMenuOpen = true },
-                    color = SlateSurfaceVariant,
-                    border = BorderStroke(1.dp, SlateOutline),
-                    shape = RoundedCornerShape(8.dp),
-                    modifier = Modifier.height(30.dp).testTag("batch_within_sort_btn")
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Icon(Icons.Rounded.Sort, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(13.dp))
-                        Text(withinStepSort.labelBn, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, color = SlateText)
-                    }
-                }
-                DropdownMenu(expanded = sortMenuOpen, onDismissRequest = { sortMenuOpen = false }) {
-                    BatchWithinStepSort.entries.forEach { opt ->
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    opt.labelBn,
-                                    fontWeight = if (opt == withinStepSort) FontWeight.Bold else FontWeight.Normal,
-                                    color = if (opt == withinStepSort) TealPrimary else SlateText
-                                )
-                            },
-                            onClick = {
-                                sortMenuOpen = false
-                                onSelectWithinStepSort(opt)
-                            }
-                        )
-                    }
-                }
+        Surface(
+            onClick = onRequestSaveArrangement,
+            color = EmeraldSoft,
+            border = BorderStroke(1.dp, EmeraldGrade.copy(alpha = 0.45f)),
+            shape = RoundedCornerShape(8.dp),
+            modifier = Modifier.height(30.dp).testTag("batch_save_arrangement_btn")
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Icon(Icons.Rounded.BookmarkAdd, contentDescription = null, tint = EmeraldGrade, modifier = Modifier.size(13.dp))
+                Text("সাজানো সেভ", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = EmeraldGrade)
             }
+        }
 
-            if (stepTargetClass == null && availableClasses.size > 1) {
-                Surface(
-                    onClick = onToggleMultiClassGrouping,
-                    color = TealSoft,
-                    border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.35f)),
-                    shape = RoundedCornerShape(8.dp),
-                    modifier = Modifier.height(30.dp).testTag("batch_multiclass_group_btn")
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Icon(Icons.Rounded.SwapHoriz, contentDescription = null, tint = TealDark, modifier = Modifier.size(13.dp))
-                        Text(multiClassGrouping.shortBn, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, color = TealDark)
-                    }
-                }
-            }
-
+        Box {
             Surface(
-                onClick = onOpenOrderPreview,
-                color = MaterialTheme.colorScheme.surface,
+                onClick = {
+                    sortMenuOpen = true
+                    onSortMenuOpenChanged(true)
+                },
+                color = SlateSurfaceVariant,
                 border = BorderStroke(1.dp, SlateOutline),
                 shape = RoundedCornerShape(8.dp),
-                modifier = Modifier.height(30.dp).testTag("batch_order_preview_btn")
+                modifier = Modifier.height(30.dp).testTag("batch_within_sort_btn")
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Icon(Icons.Rounded.FormatListNumbered, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(13.dp))
-                    Text("ক্রম দেখুন", fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, color = SlateText)
+                    Icon(Icons.Rounded.Sort, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(13.dp))
+                    Text(withinStepSort.labelBn, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, color = SlateText)
                 }
             }
-
-            Surface(
-                onClick = onResetPreset,
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, SlateOutline),
-                shape = RoundedCornerShape(8.dp),
-                modifier = Modifier.height(30.dp).testTag("batch_reset_steps_btn")
+            DropdownMenu(
+                expanded = sortMenuOpen,
+                onDismissRequest = {
+                    sortMenuOpen = false
+                    onSortMenuOpenChanged(false)
+                }
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(3.dp)
-                ) {
-                    Icon(Icons.Rounded.RestartAlt, contentDescription = "রিসেট", tint = SlateMuted, modifier = Modifier.size(13.dp))
-                    Text("রিসেট", fontSize = 10.sp, color = SlateMuted)
+                BatchWithinStepSort.entries.forEach { opt ->
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                opt.labelBn,
+                                fontWeight = if (opt == withinStepSort) FontWeight.Bold else FontWeight.Normal,
+                                color = if (opt == withinStepSort) TealPrimary else SlateText
+                            )
+                        },
+                        onClick = {
+                            sortMenuOpen = false
+                            onSortMenuOpenChanged(false)
+                            onSelectWithinStepSort(opt)
+                        }
+                    )
                 }
             }
         }
 
-        // Interactive Steps List
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 140.dp, max = 270.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            itemsIndexed(plan.groups, key = { _, g -> g.step.id }) { index, group ->
-                BatchStepRowCard(
-                    index = index,
-                    totalSteps = plan.groups.size,
-                    group = group,
-                    onToggleEnabled = { onToggleStepEnabled(group.step.id, it) },
-                    onMoveUp = { onMoveStep(index, index - 1) },
-                    onMoveDown = { onMoveStep(index, index + 1) },
-                    onPickColor = { onRequestColorPick(group.step) },
-                    onEditCustom = { onRequestEditCustomStep(group.step) },
-                    onDeleteCustom = { onDeleteCustomStep(group.step.id) },
-                    onPrintStep = { onPrintSingleStep(group) },
-                    onExportStepPdf = { onExportSingleStepPdf(group) }
-                )
-            }
-
-            if (plan.unmatchedStudents.isNotEmpty()) {
-                item(key = "unmatched_notice") {
-                    Surface(
-                        color = AmberBg,
-                        border = BorderStroke(1.dp, AmberBorder),
-                        shape = RoundedCornerShape(9.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = "সক্রিয় ধাপগুলোর বাইরে বাকি আছে ${bn(plan.unmatchedStudents.size.toString())} জন শিক্ষার্থী (প্রয়োজনে নিচের ধাপ চালু করুন বা কাস্টম ধাপ যোগ করুন)।",
-                            fontSize = 10.5.sp,
-                            color = AmberNotice,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
-                        )
-                    }
+        if (stepTargetClass == null && availableClasses.size > 1) {
+            Surface(
+                onClick = onToggleMultiClassGrouping,
+                color = TealSoft,
+                border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.35f)),
+                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier.height(30.dp).testTag("batch_multiclass_group_btn")
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(Icons.Rounded.SwapHoriz, contentDescription = null, tint = TealDark, modifier = Modifier.size(13.dp))
+                    Text(multiClassGrouping.shortBn, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, color = TealDark)
                 }
+            }
+        }
+
+        Surface(
+            onClick = onOpenOrderPreview,
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, SlateOutline),
+            shape = RoundedCornerShape(8.dp),
+            modifier = Modifier.height(30.dp).testTag("batch_order_preview_btn")
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Icon(Icons.Rounded.FormatListNumbered, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(13.dp))
+                Text("ক্রম দেখুন", fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, color = SlateText)
+            }
+        }
+
+        Surface(
+            onClick = onResetPreset,
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, SlateOutline),
+            shape = RoundedCornerShape(8.dp),
+            modifier = Modifier.height(30.dp).testTag("batch_reset_steps_btn")
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Icon(Icons.Rounded.RestartAlt, contentDescription = "রিসেট", tint = SlateMuted, modifier = Modifier.size(13.dp))
+                Text("রিসেট", fontSize = 10.sp, color = SlateMuted)
             }
         }
     }
@@ -363,7 +465,7 @@ private fun BatchStepRowCard(
             width = 1.dp,
             color = if (hasStudents) step.paperColor.borderColor() else SlateOutline
         ),
-        shape = RoundedCornerShape(11.dp),
+        shape = RoundedCornerShape(12.dp),
         modifier = Modifier
             .fillMaxWidth()
             .testTag("batch_step_card_${step.id}")
@@ -385,14 +487,14 @@ private fun BatchStepRowCard(
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                    .padding(horizontal = 9.dp, vertical = 7.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 // Row 1: Checkbox, step order, title, live student/page count
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Checkbox(
                         checked = active,
@@ -413,7 +515,7 @@ private fun BatchStepRowCard(
                     }
                     Text(
                         text = step.titleBn,
-                        fontSize = 12.sp,
+                        fontSize = 12.5.sp,
                         fontWeight = FontWeight.Bold,
                         color = if (active) SlateText else SlateMuted,
                         maxLines = 1,
@@ -440,18 +542,18 @@ private fun BatchStepRowCard(
                 // Row 2: Rule description
                 Text(
                     text = step.displaySubtitle(),
-                    fontSize = 10.sp,
+                    fontSize = 10.5.sp,
                     color = SlateMuted,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(start = 29.dp)
+                    modifier = Modifier.padding(start = 30.dp)
                 )
 
                 // Row 3: Paper color picker chip + Move Up/Down + Single-step Print/PDF + Custom Edit/Delete
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 29.dp),
+                        .padding(start = 30.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
@@ -460,10 +562,10 @@ private fun BatchStepRowCard(
                         color = step.paperColor.softBg(),
                         border = BorderStroke(1.dp, step.paperColor.borderColor()),
                         shape = RoundedCornerShape(6.dp),
-                        modifier = Modifier.height(24.dp).testTag("batch_step_color_btn_${step.id}")
+                        modifier = Modifier.height(25.dp).testTag("batch_step_color_btn_${step.id}")
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 6.dp),
+                            modifier = Modifier.padding(horizontal = 7.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
@@ -474,11 +576,12 @@ private fun BatchStepRowCard(
                                     .background(step.paperColor.swatchColor())
                             )
                             Text(
-                                text = if (step.paperColor == BatchPaperColor.NONE) "কাগজের রঙ" else "${step.paperColor.labelBn} কাগজ",
-                                fontSize = 9.5.sp,
+                                text = step.colorDisplayLabelBn(),
+                                fontSize = 10.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = step.paperColor.fgColor(),
-                                maxLines = 1
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -489,7 +592,7 @@ private fun BatchStepRowCard(
                             color = SlateBg,
                             border = BorderStroke(1.dp, SlateOutline),
                             shape = RoundedCornerShape(6.dp),
-                            modifier = Modifier.size(24.dp)
+                            modifier = Modifier.size(25.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(Icons.Rounded.Edit, contentDescription = "সম্পাদনা", tint = TealPrimary, modifier = Modifier.size(13.dp))
@@ -500,7 +603,7 @@ private fun BatchStepRowCard(
                             color = SlateBg,
                             border = BorderStroke(1.dp, SlateOutline),
                             shape = RoundedCornerShape(6.dp),
-                            modifier = Modifier.size(24.dp)
+                            modifier = Modifier.size(25.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(Icons.Rounded.DeleteOutline, contentDescription = "মুছুন", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(13.dp))
@@ -510,14 +613,13 @@ private fun BatchStepRowCard(
 
                     Spacer(Modifier.weight(1f))
 
-                    // Single-step Print & PDF
                     if (hasStudents) {
                         Surface(
                             onClick = onPrintStep,
                             color = TealSoft,
                             border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.3f)),
                             shape = RoundedCornerShape(6.dp),
-                            modifier = Modifier.height(24.dp).testTag("batch_step_print_${step.id}")
+                            modifier = Modifier.height(25.dp).testTag("batch_step_print_${step.id}")
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 6.dp),
@@ -533,7 +635,7 @@ private fun BatchStepRowCard(
                             color = TealSoft,
                             border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.3f)),
                             shape = RoundedCornerShape(6.dp),
-                            modifier = Modifier.height(24.dp).testTag("batch_step_pdf_${step.id}")
+                            modifier = Modifier.height(25.dp).testTag("batch_step_pdf_${step.id}")
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 6.dp),
@@ -546,14 +648,13 @@ private fun BatchStepRowCard(
                         }
                     }
 
-                    // Reorder Up / Down
                     Surface(
                         onClick = onMoveUp,
                         enabled = index > 0,
                         color = SlateBg,
                         border = BorderStroke(1.dp, SlateOutline),
                         shape = RoundedCornerShape(6.dp),
-                        modifier = Modifier.size(24.dp).testTag("batch_step_up_${step.id}")
+                        modifier = Modifier.size(25.dp).testTag("batch_step_up_${step.id}")
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
@@ -570,7 +671,7 @@ private fun BatchStepRowCard(
                         color = SlateBg,
                         border = BorderStroke(1.dp, SlateOutline),
                         shape = RoundedCornerShape(6.dp),
-                        modifier = Modifier.size(24.dp).testTag("batch_step_down_${step.id}")
+                        modifier = Modifier.size(25.dp).testTag("batch_step_down_${step.id}")
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
