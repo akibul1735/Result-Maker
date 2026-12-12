@@ -394,4 +394,130 @@ class MonthlyReturnPlannerTest {
         )
         assertFalse(MonthlyReturnLocalStore.isSubstantivelyEmptyDraft(withStudents))
     }
+
+    @Test
+    fun casualLeaveCountsPage1AndPage2CyclesIndependently() {
+        val octReport = MonthlyReturnReport(
+            year = 2026,
+            month = 10,
+            teachers = listOf(
+                MonthlyReturnTeacher(
+                    id = "t1",
+                    nameAndMobile = "শাহনাজ পারভীন",
+                    priorCasualLeaveOffset = 2,
+                    personalLeaveDates = setOf(
+                        "2026-10-04", // Sun: Oct 1..10 -> Page 1 ONLY
+                        "2026-10-14", // Wed: Oct 11..31 -> Page 1 AND Page 2
+                        "2026-11-03"  // Tue: Nov 1..10 -> Page 2 ONLY
+                    )
+                )
+            )
+        )
+        val resolved = MonthlyReturnPlanner.resolve(octReport)
+        val summary = resolved.teacherSummaries.first()
+        assertEquals(2, summary.casualLeaveCurrentMonth) // Oct 4 + Oct 14
+        assertEquals(4, summary.casualLeaveYtd) // 2 + 2
+        assertEquals(2, summary.casualLeaveAttendanceCycleCount) // Oct 14 + Nov 3
+    }
+
+    @Test
+    fun createMonthFromExistingCarriesOverNext1To10LeavesAndHolidaysOnly() {
+        val octReport = MonthlyReturnReport(
+            year = 2026,
+            month = 10,
+            govtHolidays = listOf(
+                MonthlyReturnGovtHoliday("2026-10-18", "অক্টোবরের ছুটি"),
+                MonthlyReturnGovtHoliday("2026-11-05", "নভেম্বরের ছুটি")
+            ),
+            teachers = listOf(
+                MonthlyReturnTeacher(
+                    id = "t1",
+                    nameAndMobile = "শাহনাজ পারভীন",
+                    personalLeaveDates = setOf("2026-10-14", "2026-11-03"),
+                    attendanceOverrides = mapOf(
+                        "2026-10-19" to MonthlyReturnTeacherDayOverride(status = AttendanceDayStatus.OTHER_LEAVE),
+                        "2026-11-04" to MonthlyReturnTeacherDayOverride(status = AttendanceDayStatus.OTHER_LEAVE)
+                    )
+                )
+            )
+        )
+
+        val novReport = MonthlyReturnLocalStore.createMonthFromExisting(
+            targetYear = 2026,
+            targetMonth = 11,
+            source = octReport
+        )
+
+        assertEquals(listOf("2026-11-05"), novReport.govtHolidays.map { it.dateIso })
+        assertEquals(setOf("2026-11-03"), novReport.teachers.first().personalLeaveDates)
+        assertEquals(
+            setOf("2026-11-04"),
+            novReport.teachers.first().attendanceOverrides.keys
+        )
+    }
+
+    @Test
+    fun propagateAdjacentMonthPersonalLeavesSyncsDeltasBidirectionally() {
+        val octBefore = MonthlyReturnReport(
+            year = 2026,
+            month = 10,
+            teachers = listOf(
+                MonthlyReturnTeacher(
+                    id = "t1",
+                    nameAndMobile = "শাহনাজ পারভীন",
+                    personalLeaveDates = setOf("2026-10-14", "2026-11-02")
+                )
+            )
+        )
+        // User removes 2026-11-02 and adds 2026-11-03 in Oct's CL calendar
+        val octAfter = octBefore.copy(
+            teachers = listOf(
+                octBefore.teachers.first().copy(
+                    personalLeaveDates = setOf("2026-10-14", "2026-11-03")
+                )
+            )
+        )
+        val novExisting = MonthlyReturnReport(
+            year = 2026,
+            month = 11,
+            teachers = listOf(
+                MonthlyReturnTeacher(
+                    id = "t1",
+                    nameAndMobile = "শাহনাজ পারভীন",
+                    personalLeaveDates = setOf("2026-11-02", "2026-11-18")
+                )
+            )
+        )
+
+        val novSynced = MonthlyReturnLocalStore.propagateAdjacentMonthPersonalLeaves(
+            previousReportState = octBefore,
+            updatedReportState = octAfter,
+            adjacentReport = novExisting
+        )!!
+        assertEquals(setOf("2026-11-03", "2026-11-18"), novSynced.teachers.first().personalLeaveDates)
+
+        // Reverse direction: user edits 2026-11-04 in Nov -> syncs back into Oct's Page 2
+        val novAfter = novSynced.copy(
+            teachers = listOf(
+                novSynced.teachers.first().copy(
+                    personalLeaveDates = setOf("2026-11-03", "2026-11-04", "2026-11-18")
+                )
+            )
+        )
+        val octSynced = MonthlyReturnLocalStore.propagateAdjacentMonthPersonalLeaves(
+            previousReportState = novSynced,
+            updatedReportState = novAfter,
+            adjacentReport = octAfter
+        )!!
+        assertEquals(
+            setOf("2026-10-14", "2026-11-03", "2026-11-04"),
+            octSynced.teachers.first().personalLeaveDates
+        )
+
+        // No leave change in overlap returns null
+        assertEquals(
+            null,
+            MonthlyReturnLocalStore.propagateAdjacentMonthPersonalLeaves(octAfter, octAfter, novSynced)
+        )
+    }
 }

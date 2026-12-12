@@ -301,10 +301,10 @@ fun HolidayLeaveGroupEditor(
             }
         }
 
-        // Personal CL Section (1..31 affects Page 1 CL & 11..10 affects Page 2 attendance)
+        // Personal CL Section (1..31 affects Page 1 CL & 11..next 10 affects Page 2 attendance)
         ReturnSectionCard(
             title = "ব্যক্তিগত / নৈমিত্তিক ছুটি (CL)",
-            subtitle = "১–৩১ তারিখের ছুটি ১ম পাতার 'চলতি/এ পর্যন্ত' ঘরে ও ১১–১০ তারিখের ছুটি ২য় পাতার হাজিরায় বসবে"
+            subtitle = "১–৩১ (১ম পাতা) ও ১১–১০ (২য় পাতা) একসাথে সমন্বয় ও পাশের মাসে অটো-সিঙ্ক"
         ) {
             if (r.teachers.isEmpty()) {
                 Text(
@@ -330,36 +330,92 @@ fun HolidayLeaveGroupEditor(
 
                 val selectedTeacher = r.teachers.firstOrNull { it.id == selectedTeacherIdForCl } ?: r.teachers.first()
                 val summary = resolved.teacherSummaries.firstOrNull { it.teacher.id == selectedTeacher.id }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                val nextMonthCycleDays = remember(resolved.attendanceCycleDays, nextY, nextM) {
+                    resolved.attendanceCycleDays.filter { it.year == nextY && it.month == nextM }
+                }
+
+                fun isEffectiveCl(teacher: MonthlyReturnTeacher, dateIso: String): Boolean {
+                    val ov = teacher.attendanceOverrides[dateIso]
+                    return ov?.status == AttendanceDayStatus.PERSONAL_LEAVE ||
+                        (ov == null && dateIso in teacher.personalLeaveDates)
+                }
+
+                fun toggleClDate(teacher: MonthlyReturnTeacher, d: ReturnCalendarDay) {
+                    if (d.isHoliday) return
+                    val currentlyCl = isEffectiveCl(teacher, d.dateIso)
+                    val nextSet = if (currentlyCl) {
+                        teacher.personalLeaveDates - d.dateIso
+                    } else {
+                        teacher.personalLeaveDates + d.dateIso
+                    }
+                    val nextOverrides = teacher.attendanceOverrides - d.dateIso
+                    onUpdateReport(
+                        r.copy(
+                            teachers = r.teachers.map { t ->
+                                if (t.id == teacher.id) {
+                                    t.copy(
+                                        personalLeaveDates = nextSet,
+                                        attendanceOverrides = nextOverrides
+                                    )
+                                } else t
+                            }
+                        )
+                    )
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     ReturnSummaryStatPill(
-                        label = "চলতি মাস (১–৩১)",
+                        label = "১ম পাতা (১–৩১)",
                         value = "${pad2Bn(summary?.casualLeaveCurrentMonth ?: 0)} দিন",
                         tint = TealPrimary,
                         modifier = Modifier.weight(1f)
                     )
                     ReturnSummaryStatPill(
-                        label = "এ পর্যন্ত (মোট)",
+                        label = "১ম পাতা (এ পর্যন্ত)",
                         value = "${pad2Bn(summary?.casualLeaveYtd ?: 0)} দিন",
                         tint = AmberNotice,
                         modifier = Modifier.weight(1f)
                     )
+                    ReturnSummaryStatPill(
+                        label = "২য় পাতা (১১–১০)",
+                        value = "${pad2Bn(summary?.casualLeaveAttendanceCycleCount ?: 0)} দিন",
+                        tint = EmeraldGrade,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                Surface(
+                    color = SlateBg,
+                    shape = RoundedCornerShape(8.dp),
+                    border = BorderStroke(1.dp, SlateOutline.copy(alpha = 0.7f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "১–১০: শুধু ১ম পাতা (আগের মাসে সিঙ্ক) · ১১–৩১: ১ম+২য় পাতা · পরের ১–১০: ২য় পাতা (পরের মাসে সিঙ্ক)",
+                        fontSize = 9.5.sp,
+                        lineHeight = 13.sp,
+                        color = SlateMuted,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                    )
                 }
 
                 Text(
-                    "${returnMonthNameBn(r.month)} মাসের ব্যক্তিগত ছুটির তারিখ ট্যাপ করুন:",
+                    "${returnMonthNameBn(r.month)} (১–${bn(resolved.monthDays.size.toString())} তারিখ — ১ম পাতা ও ১১ থেকে ২য় পাতা):",
                     fontSize = 11.sp,
-                    color = SlateMuted
+                    fontWeight = FontWeight.SemiBold,
+                    color = SlateText
                 )
                 ReturnSevenDayCalendarGrid(
                     days = resolved.monthDays,
-                    isDaySelected = { d -> d.dateIso in selectedTeacher.personalLeaveDates },
+                    isDaySelected = { d -> isEffectiveCl(selectedTeacher, d.dateIso) },
                     isDayDisabled = { d -> d.isHoliday },
                     cellSubLabel = { d ->
-                        val isCl = d.dateIso in selectedTeacher.personalLeaveDates
+                        val isCl = isEffectiveCl(selectedTeacher, d.dateIso)
                         when {
                             d.isGovtHoliday -> "সর."
                             d.isWeeklyHoliday -> dayShortBn(d.dayOfWeek)
-                            isCl -> "CL"
+                            isCl && d.day <= 10 -> "১ম"
+                            isCl -> "১ম+২য়"
                             else -> ""
                         }
                     },
@@ -369,24 +425,39 @@ fun HolidayLeaveGroupEditor(
                     weeklyBg = SlateBg,
                     weeklyBorder = SlateOutline.copy(alpha = 0.55f),
                     weeklyTextColor = SlateMuted.copy(alpha = 0.55f),
-                    onDayClick = { d ->
-                        if (!d.isHoliday) {
-                            val isCl = d.dateIso in selectedTeacher.personalLeaveDates
-                            val nextSet = if (isCl) {
-                                selectedTeacher.personalLeaveDates - d.dateIso
-                            } else {
-                                selectedTeacher.personalLeaveDates + d.dateIso
-                            }
-                            onUpdateReport(
-                                r.copy(
-                                    teachers = r.teachers.map { t ->
-                                        if (t.id == selectedTeacher.id) t.copy(personalLeaveDates = nextSet) else t
-                                    }
-                                )
-                            )
-                        }
-                    }
+                    onDayClick = { d -> toggleClDate(selectedTeacher, d) }
                 )
+
+                if (nextMonthCycleDays.isNotEmpty()) {
+                    HorizontalDivider(color = SlateOutline.copy(alpha = 0.6f))
+                    Text(
+                        "পরের মাস: ${returnMonthNameBn(nextM)} ১–১০ তারিখ (২য় পাতার হাজিরা + পরের মাসে অটো-সিঙ্ক):",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = EmeraldGrade
+                    )
+                    ReturnSevenDayCalendarGrid(
+                        days = nextMonthCycleDays,
+                        isDaySelected = { d -> isEffectiveCl(selectedTeacher, d.dateIso) },
+                        isDayDisabled = { d -> d.isHoliday },
+                        cellSubLabel = { d ->
+                            val isCl = isEffectiveCl(selectedTeacher, d.dateIso)
+                            when {
+                                d.isGovtHoliday -> "সর."
+                                d.isWeeklyHoliday -> dayShortBn(d.dayOfWeek)
+                                isCl -> "২য়"
+                                else -> ""
+                            }
+                        },
+                        selectedBg = EmeraldGrade.copy(alpha = 0.14f),
+                        selectedBorder = EmeraldGrade,
+                        selectedTextColor = EmeraldGrade,
+                        weeklyBg = SlateBg,
+                        weeklyBorder = SlateOutline.copy(alpha = 0.55f),
+                        weeklyTextColor = SlateMuted.copy(alpha = 0.55f),
+                        onDayClick = { d -> toggleClDate(selectedTeacher, d) }
+                    )
+                }
             }
         }
     }
@@ -694,13 +765,11 @@ fun TeacherAttendance11To10GroupEditor(
                             inTime = if (statusDraft == AttendanceDayStatus.PRESENT) inDraft else "",
                             outTime = if (statusDraft == AttendanceDayStatus.PRESENT) outDraft else ""
                         )
-                        // ব্যক্তিগত ছুটি হলে ১-৩১ তালিকাতেও সিঙ্ক করি যদি নির্বাচিত মাসের দিন হয়
+                        // ব্যক্তিগত ছুটি হলে সিঙ্ক করি; অন্য যেকোনো স্ট্যাটাস হলে তালিকা থেকে বাদ দেই
                         val nextLeaves = if (statusDraft == AttendanceDayStatus.PERSONAL_LEAVE) {
                             teacher.personalLeaveDates + day.dateIso
-                        } else if (statusDraft == AttendanceDayStatus.PRESENT) {
-                            teacher.personalLeaveDates - day.dateIso
                         } else {
-                            teacher.personalLeaveDates
+                            teacher.personalLeaveDates - day.dateIso
                         }
                         onUpdateReport(
                             r.copy(

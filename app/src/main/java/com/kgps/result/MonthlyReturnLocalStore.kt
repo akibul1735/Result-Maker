@@ -333,9 +333,13 @@ object MonthlyReturnLocalStore {
 
         if (existing != null) return existing
 
+        val prevYm = MonthlyReturnPlanner.previousMonthYear(year, month)
+        val nextYm = MonthlyReturnPlanner.nextMonthYear(year, month)
+        val prevSaved = loadOrNull(ctx, prevYm.first, prevYm.second)
+        val nextSaved = loadOrNull(ctx, nextYm.first, nextYm.second)
         val saved = listSavedMonths(ctx)
-        val templateSource = saved.firstOrNull()?.let { loadOrNull(ctx, it.year, it.month) }
-        val fresh = if (templateSource != null) {
+        val templateSource = prevSaved ?: saved.firstOrNull()?.let { loadOrNull(ctx, it.year, it.month) }
+        val baseFresh = if (templateSource != null) {
             createMonthFromExisting(
                 targetYear = year,
                 targetMonth = month,
@@ -354,6 +358,9 @@ object MonthlyReturnLocalStore {
                     enFontId = "arimo"
                 )
             )
+        }
+        val fresh = listOfNotNull(prevSaved, nextSaved).fold(baseFresh) { acc, neighbor ->
+            mergeAdjacentNeighborIntoTargetMonth(target = acc, neighbor = neighbor)
         }
         saveMonth(ctx, fresh)
         return fresh
@@ -389,18 +396,78 @@ object MonthlyReturnLocalStore {
         return blank
     }
 
+    fun isIsoInYearMonth(
+        dateIso: String,
+        year: Int,
+        month: Int,
+        dayRange: IntRange? = null
+    ): Boolean {
+        val prefix = "%04d-%02d-".format(year, month)
+        if (!dateIso.startsWith(prefix)) return false
+        if (dayRange == null) return true
+        val day = dateIso.removePrefix(prefix).toIntOrNull() ?: return false
+        return day in dayRange
+    }
+
+    private fun isIsoInMonthOrNextCycle(
+        dateIso: String,
+        targetYear: Int,
+        targetMonth: Int
+    ): Boolean {
+        val (nextY, nextM) = MonthlyReturnPlanner.nextMonthYear(targetYear, targetMonth)
+        return isIsoInYearMonth(dateIso, targetYear, targetMonth, dayRange = null) ||
+            isIsoInYearMonth(dateIso, nextY, nextM, dayRange = 1..10)
+    }
+
+    private fun normalizeTeacherKeyName(t: MonthlyReturnTeacher): String =
+        t.splitLinesNameAndMobile().first.trim().lowercase().replace(Regex("\\s+"), " ")
+
+    private fun findMatchingTeacher(
+        target: MonthlyReturnTeacher,
+        candidates: List<MonthlyReturnTeacher>
+    ): MonthlyReturnTeacher? {
+        candidates.firstOrNull { it.id == target.id }?.let { return it }
+        val targetName = normalizeTeacherKeyName(target)
+        if (targetName.isEmpty()) return null
+        return candidates.firstOrNull { normalizeTeacherKeyName(it) == targetName }
+    }
+
+    private fun effectiveLeavesInWindow(
+        teacher: MonthlyReturnTeacher?,
+        year: Int,
+        month: Int,
+        dayRange: IntRange
+    ): Set<String> {
+        if (teacher == null) return emptySet()
+        val candidateDates = teacher.personalLeaveDates + teacher.attendanceOverrides.keys
+        return candidateDates.filterTo(mutableSetOf()) { iso ->
+            if (!isIsoInYearMonth(iso, year, month, dayRange)) return@filterTo false
+            val ov = teacher.attendanceOverrides[iso]
+            ov?.status == AttendanceDayStatus.PERSONAL_LEAVE ||
+                (ov == null && iso in teacher.personalLeaveDates)
+        }
+    }
+
+    /**
+     * নতুন মাসে যাওয়ার সময় সোর্স রিটার্নের স্থায়ী তথ্য রাখে এবং
+     * নতুন মাসের ১–৩১ ও পরের মাসের ১–১০ সীমায় থাকা পূর্বনির্ধারিত ছুটি/হাজিরা ওভাররাইড স্বয়ংক্রিয়ভাবে ধরে রাখে।
+     */
     fun createMonthFromExisting(
         targetYear: Int,
         targetMonth: Int,
         source: MonthlyReturnReport,
         keepMonthlyCounts: Boolean = true
     ): MonthlyReturnReport {
-        // পূর্বের মাসের স্থায়ী স্কুল/শিক্ষক/জরিপ/বেসলাইন রাখা হয়;
-        // ছুটির দিন ও ১১-১০ হাজিরা নতুন মাসের ক্যালেন্ডার অনুযায়ী নতুনভাবে শুরু হয়।
+        val carriedHolidays = source.govtHolidays
+            .filter { isIsoInMonthOrNextCycle(it.dateIso, targetYear, targetMonth) }
+            .distinctBy { it.dateIso }
         val cleanTeachers = source.teachers.map { t ->
             t.copy(
-                personalLeaveDates = emptySet(),
-                attendanceOverrides = emptyMap()
+                personalLeaveDates = t.personalLeaveDates
+                    .filter { isIsoInMonthOrNextCycle(it, targetYear, targetMonth) }
+                    .toSet(),
+                attendanceOverrides = t.attendanceOverrides
+                    .filterKeys { isIsoInMonthOrNextCycle(it, targetYear, targetMonth) }
             )
         }
         val nextStudents = if (keepMonthlyCounts) {
@@ -420,11 +487,161 @@ object MonthlyReturnLocalStore {
             month = targetMonth,
             manualWorkingDays = null,
             manualTeachingDays = null,
-            govtHolidays = emptyList(),
+            govtHolidays = carriedHolidays,
             teachers = cleanTeachers,
             studentRows = nextStudents,
             updatedAtMs = System.currentTimeMillis()
         )
+    }
+
+    /**
+     * সদ্য তৈরি হওয়া কোনো মাসের সাথে সংরক্ষিত ঠিক আগের বা পরের মাসের ১–১০ তারিখের
+     * ওভারল্যাপ (ব্যক্তিগত ছুটি, ওভাররাইড, সরকারি ছুটি) একীভূত করে।
+     */
+    fun mergeAdjacentNeighborIntoTargetMonth(
+        target: MonthlyReturnReport,
+        neighbor: MonthlyReturnReport
+    ): MonthlyReturnReport {
+        val prevYm = MonthlyReturnPlanner.previousMonthYear(target.year, target.month)
+        val nextYm = MonthlyReturnPlanner.nextMonthYear(target.year, target.month)
+        val overlapYm = when {
+            neighbor.year == prevYm.first && neighbor.month == prevYm.second -> target.year to target.month
+            neighbor.year == nextYm.first && neighbor.month == nextYm.second -> nextYm
+            else -> return target
+        }
+
+        val existingHolidayIsos = target.govtHolidays.map { it.dateIso }.toSet()
+        val extraHolidays = neighbor.govtHolidays.filter {
+            isIsoInYearMonth(it.dateIso, overlapYm.first, overlapYm.second, 1..10) &&
+                it.dateIso !in existingHolidayIsos
+        }
+        val mergedHolidays = target.govtHolidays + extraHolidays
+
+        val mergedTeachers = target.teachers.map { t ->
+            val nTeacher = findMatchingTeacher(t, neighbor.teachers) ?: return@map t
+            val nLeaves = effectiveLeavesInWindow(nTeacher, overlapYm.first, overlapYm.second, 1..10)
+            val nOverrides = nTeacher.attendanceOverrides.filterKeys {
+                isIsoInYearMonth(it, overlapYm.first, overlapYm.second, 1..10)
+            }
+            val nextLeaves = t.personalLeaveDates + nLeaves
+            val nextOverrides = nOverrides + t.attendanceOverrides
+            if (nextLeaves == t.personalLeaveDates && nextOverrides == t.attendanceOverrides) {
+                t
+            } else {
+                t.copy(personalLeaveDates = nextLeaves, attendanceOverrides = nextOverrides)
+            }
+        }
+        return if (mergedHolidays == target.govtHolidays && mergedTeachers == target.teachers) {
+            target
+        } else {
+            target.copy(govtHolidays = mergedHolidays, teachers = mergedTeachers)
+        }
+    }
+
+    /**
+     * পূর্ববর্তী/পরবর্তী সংরক্ষিত মাসের সাথে ১–১০ এবং পরের ১–১০ তারিখের ব্যক্তিগত ছুটি পরিবর্তন
+     * ডেল্টা অনুযায়ী স্বয়ংক্রিয়ভাবে সিঙ্ক করে। কোনো পরিবর্তন না থাকলে null ফেরত দেয়।
+     */
+    fun propagateAdjacentMonthPersonalLeaves(
+        previousReportState: MonthlyReturnReport,
+        updatedReportState: MonthlyReturnReport,
+        adjacentReport: MonthlyReturnReport
+    ): MonthlyReturnReport? {
+        if (previousReportState.year != updatedReportState.year ||
+            previousReportState.month != updatedReportState.month
+        ) {
+            return null
+        }
+        val prevYm = MonthlyReturnPlanner.previousMonthYear(updatedReportState.year, updatedReportState.month)
+        val nextYm = MonthlyReturnPlanner.nextMonthYear(updatedReportState.year, updatedReportState.month)
+        val overlapYm = when {
+            adjacentReport.year == prevYm.first && adjacentReport.month == prevYm.second ->
+                updatedReportState.year to updatedReportState.month
+            adjacentReport.year == nextYm.first && adjacentReport.month == nextYm.second ->
+                nextYm
+            else -> return null
+        }
+
+        var anyChanged = false
+        val updatedAdjacentTeachers = adjacentReport.teachers.map { adjTeacher ->
+            val updT = findMatchingTeacher(adjTeacher, updatedReportState.teachers)
+                ?: return@map adjTeacher
+            val prevT = findMatchingTeacher(adjTeacher, previousReportState.teachers)
+
+            val oldSet = effectiveLeavesInWindow(prevT, overlapYm.first, overlapYm.second, 1..10)
+            val newSet = effectiveLeavesInWindow(updT, overlapYm.first, overlapYm.second, 1..10)
+            val added = newSet - oldSet
+            val removed = oldSet - newSet
+            if (added.isEmpty() && removed.isEmpty()) {
+                adjTeacher
+            } else {
+                val nextLeaves = (adjTeacher.personalLeaveDates + added) - removed
+                val nextOverrides = adjTeacher.attendanceOverrides.toMutableMap()
+                added.forEach { d ->
+                    if (nextOverrides[d]?.status != AttendanceDayStatus.PERSONAL_LEAVE) {
+                        nextOverrides.remove(d)
+                    }
+                }
+                removed.forEach { d ->
+                    if (nextOverrides[d]?.status == AttendanceDayStatus.PERSONAL_LEAVE) {
+                        nextOverrides.remove(d)
+                    }
+                }
+                if (nextLeaves != adjTeacher.personalLeaveDates || nextOverrides != adjTeacher.attendanceOverrides) {
+                    anyChanged = true
+                    adjTeacher.copy(
+                        personalLeaveDates = nextLeaves,
+                        attendanceOverrides = nextOverrides
+                    )
+                } else {
+                    adjTeacher
+                }
+            }
+        }
+
+        return if (anyChanged) {
+            adjacentReport.copy(
+                teachers = updatedAdjacentTeachers,
+                updatedAtMs = System.currentTimeMillis()
+            )
+        } else {
+            null
+        }
+    }
+
+    fun syncCrossMonthPersonalLeaves(
+        ctx: Context,
+        previousReportState: MonthlyReturnReport,
+        updatedReportState: MonthlyReturnReport
+    ) {
+        val prevYm = MonthlyReturnPlanner.previousMonthYear(updatedReportState.year, updatedReportState.month)
+        val nextYm = MonthlyReturnPlanner.nextMonthYear(updatedReportState.year, updatedReportState.month)
+        listOf(prevYm, nextYm).forEach { (adjY, adjM) ->
+            val adjReport = loadOrNull(ctx, adjY, adjM) ?: return@forEach
+            val synced = propagateAdjacentMonthPersonalLeaves(
+                previousReportState = previousReportState,
+                updatedReportState = updatedReportState,
+                adjacentReport = adjReport
+            )
+            if (synced != null) {
+                saveMonthInternal(ctx, synced, emitSignal = false)
+            }
+        }
+    }
+
+    fun seedNewMonthWithSavedNeighbors(
+        ctx: Context,
+        newReport: MonthlyReturnReport
+    ): MonthlyReturnReport {
+        val prevYm = MonthlyReturnPlanner.previousMonthYear(newReport.year, newReport.month)
+        val nextYm = MonthlyReturnPlanner.nextMonthYear(newReport.year, newReport.month)
+        val neighbors = listOfNotNull(
+            loadOrNull(ctx, prevYm.first, prevYm.second),
+            loadOrNull(ctx, nextYm.first, nextYm.second)
+        )
+        return neighbors.fold(newReport) { acc, neighbor ->
+            mergeAdjacentNeighborIntoTargetMonth(target = acc, neighbor = neighbor)
+        }
     }
 
     fun saveMonth(ctx: Context, report: MonthlyReturnReport) {

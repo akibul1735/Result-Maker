@@ -38,7 +38,8 @@ data class ResolvedTeacherCell(
 data class ResolvedTeacherSummary(
     val teacher: MonthlyReturnTeacher,
     val casualLeaveCurrentMonth: Int, // selected month 1..lastDay
-    val casualLeaveYtd: Int // Jan..selected month or priorOffset + currentMonth
+    val casualLeaveYtd: Int, // Jan..selected month or priorOffset + currentMonth
+    val casualLeaveAttendanceCycleCount: Int = 0 // 11th..next 10th Page 2 cycle count
 )
 
 data class ResolvedStudentRowStats(
@@ -105,6 +106,10 @@ object MonthlyReturnPlanner {
 
     fun nextMonthYear(year: Int, month: Int): Pair<Int, Int> {
         return if (month >= 12) (year + 1) to 1 else year to (month + 1)
+    }
+
+    fun previousMonthYear(year: Int, month: Int): Pair<Int, Int> {
+        return if (month <= 1) (year - 1) to 12 else year to (month - 1)
     }
 
     fun buildMonthCalendarDays(
@@ -304,6 +309,12 @@ object MonthlyReturnPlanner {
             maxOf(report.meta.minTeacherSlots.coerceAtLeast(1), report.teachers.size)
         }
 
+        val enrichedTeacherSummaries = teacherSummaries.map { summary ->
+            val cells = teacherGrid[summary.teacher.id].orEmpty()
+            val cycleClCount = cells.values.count { it.status == AttendanceDayStatus.PERSONAL_LEAVE }
+            summary.copy(casualLeaveAttendanceCycleCount = cycleClCount)
+        }
+
         val teachingDaysFallback = workingStats.effectiveTeachingDays.coerceAtLeast(0)
         val studentStats = report.studentRows.map { row ->
             val days = (row.classTeachingDaysOverride ?: teachingDaysFallback).coerceAtLeast(0)
@@ -390,7 +401,7 @@ object MonthlyReturnPlanner {
             monthDays = monthDays,
             attendanceCycleDays = cycleDays,
             workingDayStats = workingStats,
-            teacherSummaries = teacherSummaries,
+            teacherSummaries = enrichedTeacherSummaries,
             teacherGrid = teacherGrid,
             displayTeacherSlots = slots,
             studentStats = studentStats,

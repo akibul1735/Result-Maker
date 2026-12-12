@@ -199,9 +199,11 @@ fun MonthlyReturnScreen(
     }
 
     fun updateReport(next: MonthlyReturnReport) {
+        val prev = report
         val stamped = next.copy(updatedAtMs = System.currentTimeMillis())
         report = stamped
         MonthlyReturnLocalStore.saveMonth(ctx, stamped)
+        MonthlyReturnLocalStore.syncCrossMonthPersonalLeaves(ctx, prev, stamped)
         savedMonths = MonthlyReturnLocalStore.listSavedMonths(ctx)
     }
 
@@ -217,11 +219,14 @@ fun MonthlyReturnScreen(
         activeYm = targetYear to targetMonth
         val loaded = MonthlyReturnLocalStore.loadOrNull(ctx, targetYear, targetMonth)
             ?: if (copyCurrentBaseline) {
-                MonthlyReturnLocalStore.createMonthFromExisting(
-                    targetYear = targetYear,
-                    targetMonth = targetMonth,
-                    source = report,
-                    keepMonthlyCounts = true
+                MonthlyReturnLocalStore.seedNewMonthWithSavedNeighbors(
+                    ctx,
+                    MonthlyReturnLocalStore.createMonthFromExisting(
+                        targetYear = targetYear,
+                        targetMonth = targetMonth,
+                        source = report,
+                        keepMonthlyCounts = true
+                    )
                 ).also { MonthlyReturnLocalStore.saveMonth(ctx, it) }
             } else {
                 MonthlyReturnLocalStore.loadOrInitializeMonth(ctx, targetYear, targetMonth, settings)
