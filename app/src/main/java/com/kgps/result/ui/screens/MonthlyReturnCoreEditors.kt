@@ -8,7 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -27,13 +28,11 @@ import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.ExpandLess
-import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -56,22 +55,19 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kgps.result.AttendanceDayStatus
+import com.kgps.result.MonthlyReturnClassStudentRow
 import com.kgps.result.MonthlyReturnGovtHoliday
 import com.kgps.result.MonthlyReturnPlanner
 import com.kgps.result.MonthlyReturnReport
 import com.kgps.result.MonthlyReturnTeacher
 import com.kgps.result.MonthlyReturnTeacherDayOverride
-import com.kgps.result.RETURN_MONTH_NAMES_BN
 import com.kgps.result.ResolvedMonthlyReturn
 import com.kgps.result.ReturnCalendarDay
 import com.kgps.result.bn
-import com.kgps.result.daysInGregorianMonth
-import com.kgps.result.fromBn
 import com.kgps.result.pad2Bn
+import com.kgps.result.returnMonthNameBn
 import com.kgps.result.ui.components.BiometricDeleteConfirmDialog
 import com.kgps.result.ui.components.CompactOptionDropdown
-import com.kgps.result.returnIsoDateKey
-import com.kgps.result.returnMonthNameBn
 import com.kgps.result.ui.theme.AmberBg
 import com.kgps.result.ui.theme.AmberBorder
 import com.kgps.result.ui.theme.AmberNotice
@@ -95,45 +91,43 @@ fun ThisMonthGroupEditor(
     resolved: ResolvedMonthlyReturn,
     onUpdateReport: (MonthlyReturnReport) -> Unit
 ) {
+    val isEditMode = LocalReturnEditMode.current
+    val onLockedAttempt = LocalOnLockedEditAttempt.current
     val r = resolved.report
     val ws = resolved.workingDayStats
     val m = r.meta
 
-    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            ReturnSummaryStatPill(
+                label = "মোট দিন ও সাপ্তাহিক",
+                value = "${pad2Bn(ws.totalDaysInMonth)} দিন · ছুটি ${pad2Bn(ws.weeklyHolidayDays)}",
+                tint = SlateText,
+                modifier = Modifier.weight(1f)
+            )
+            ReturnSummaryStatPill(
+                label = "কার্য / পাঠদিবস",
+                value = "${pad2Bn(ws.effectiveWorkingDays)} / ${pad2Bn(ws.effectiveTeachingDays)} দিন",
+                tint = TealPrimary,
+                modifier = Modifier.weight(1f)
+            )
+        }
+
         ReturnSectionCard(
             title = "কার্যদিবস ও পাঠদিবস হিসাব (${r.monthTitleBn})",
-            subtitle = "প্রথম পাতায় ১ থেকে ${bn(ws.totalDaysInMonth.toString())} তারিখের হিসাব প্রদর্শিত হবে"
+            subtitle = "১–${bn(ws.totalDaysInMonth.toString())} তারিখ · অটো ${pad2Bn(ws.autoWorkingDays)} দিন",
+            collapsible = true,
+            defaultExpanded = false
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                ReturnSummaryStatPill(
-                    label = "মোট দিন",
-                    value = "${pad2Bn(ws.totalDaysInMonth)} দিন",
-                    tint = SlateText,
-                    modifier = Modifier.weight(1f)
-                )
-                ReturnSummaryStatPill(
-                    label = "সাপ্তাহিক (শুক্র-শনি)",
-                    value = "${pad2Bn(ws.weeklyHolidayDays)} দিন",
-                    tint = AmberNotice,
-                    modifier = Modifier.weight(1f)
-                )
-                ReturnSummaryStatPill(
-                    label = "অটো কার্যদিবস",
-                    value = "${pad2Bn(ws.autoWorkingDays)} দিন",
-                    tint = TealPrimary,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 ReturnIntField(
-                    label = "কার্য দিবস (ফাঁকা = অটো ${pad2Bn(ws.autoWorkingDays)})",
+                    label = "কার্য দিবস (অটো ${pad2Bn(ws.autoWorkingDays)})",
                     value = r.manualWorkingDays ?: 0,
                     onValueChange = { v ->
                         onUpdateReport(r.copy(manualWorkingDays = if (v == 0) null else v))
@@ -141,7 +135,7 @@ fun ThisMonthGroupEditor(
                     modifier = Modifier.weight(1f)
                 )
                 ReturnIntField(
-                    label = "পাঠ দিবস (ফাঁকা = ${pad2Bn(ws.effectiveWorkingDays)})",
+                    label = "পাঠ দিবস (${pad2Bn(ws.effectiveWorkingDays)})",
                     value = r.manualTeachingDays ?: 0,
                     onValueChange = { v ->
                         onUpdateReport(r.copy(manualTeachingDays = if (v == 0) null else v))
@@ -151,19 +145,27 @@ fun ThisMonthGroupEditor(
             }
             if (r.manualWorkingDays != null || r.manualTeachingDays != null) {
                 TextButton(
-                    onClick = { onUpdateReport(r.copy(manualWorkingDays = null, manualTeachingDays = null)) },
-                    modifier = Modifier.defaultMinSize(minHeight = 40.dp)
+                    onClick = {
+                        if (isEditMode) {
+                            onUpdateReport(r.copy(manualWorkingDays = null, manualTeachingDays = null))
+                        } else {
+                            onLockedAttempt?.invoke()
+                        }
+                    },
+                    modifier = Modifier.defaultMinSize(minHeight = 44.dp)
                 ) {
-                    Icon(Icons.Rounded.RestartAlt, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("অটো কার্য/পাঠদিবসে ফিরিয়ে নিন", fontSize = 12.sp)
+                    Icon(Icons.Rounded.RestartAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(5.dp))
+                    Text("অটো কার্য/পাঠদিবসে ফিরিয়ে নিন", fontSize = 13.sp)
                 }
             }
         }
 
         ReturnSectionCard(
             title = "শিরোনামের দ্রুত তথ্য",
-            subtitle = "মাসিক রিটার্নের উপরের ডান দিকের বাক্স"
+            subtitle = "নং: ${m.schoolNumber.ifBlank { "—" }} · দূরত্ব: ${m.distanceFromUpazila.ifBlank { "—" }}",
+            collapsible = true,
+            defaultExpanded = false
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -180,7 +182,7 @@ fun ThisMonthGroupEditor(
                     value = m.distanceFromUpazila,
                     placeholder = "যেমন: ০৩ কি. মি.",
                     onValueChange = { onUpdateReport(r.copy(meta = m.copy(distanceFromUpazila = it))) },
-                    modifier = Modifier.weight(1.3f)
+                    modifier = Modifier.weight(1.2f)
                 )
             }
         }
@@ -193,7 +195,10 @@ fun HolidayLeaveGroupEditor(
     resolved: ResolvedMonthlyReturn,
     onUpdateReport: (MonthlyReturnReport) -> Unit
 ) {
+    val isEditMode = LocalReturnEditMode.current
+    val onLockedAttempt = LocalOnLockedEditAttempt.current
     val r = resolved.report
+    val ws = resolved.workingDayStats
     val (nextY, nextM) = MonthlyReturnPlanner.nextMonthYear(r.year, r.month)
     var showNextMonthDates by remember { mutableStateOf(false) }
     var editingHolidayDay by remember { mutableStateOf<ReturnCalendarDay?>(null) }
@@ -213,23 +218,26 @@ fun HolidayLeaveGroupEditor(
         )
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         ReturnSectionCard(
             title = "সাপ্তাহিক (শুক্র-শনি) ও সরকারি ছুটি",
-            subtitle = "কর্মদিবসে ট্যাপ করে সরকারি ছুটি দিন/বাতিল করুন (১–১০ পরের মাস ২য় পাতার হাজিরার জন্য)"
+            subtitle = "সাপ্তাহিক ${pad2Bn(ws.weeklyHolidayDays)} দিন · সরকারি ${pad2Bn(ws.totalGovtHolidayDays)} দিন (ট্যাপ করে ছুটি দিন/বাতিল করুন)",
+            collapsible = true,
+            defaultExpanded = false,
+            accentTint = AmberNotice
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(
                     selected = !showNextMonthDates,
                     onClick = { showNextMonthDates = false },
-                    label = { Text("${returnMonthNameBn(r.month)} (${bn(r.year.toString())})", fontSize = 11.sp) },
-                    modifier = Modifier.defaultMinSize(minHeight = 36.dp)
+                    label = { Text("${returnMonthNameBn(r.month)} (${bn(r.year.toString())})", fontSize = 12.5.sp) },
+                    modifier = Modifier.defaultMinSize(minHeight = 40.dp)
                 )
                 FilterChip(
                     selected = showNextMonthDates,
                     onClick = { showNextMonthDates = true },
-                    label = { Text("${returnMonthNameBn(nextM)} ১–১০ (হাজিরা)", fontSize = 11.sp) },
-                    modifier = Modifier.defaultMinSize(minHeight = 36.dp)
+                    label = { Text("${returnMonthNameBn(nextM)} ১–১০ (হাজিরা)", fontSize = 12.5.sp) },
+                    modifier = Modifier.defaultMinSize(minHeight = 40.dp)
                 )
             }
 
@@ -253,71 +261,100 @@ fun HolidayLeaveGroupEditor(
                 weeklyTextColor = AmberNotice,
                 onDayClick = { d ->
                     if (!d.isWeeklyHoliday) {
-                        editingHolidayDay = d
-                        holidayTitleDraft = govtMap[d.dateIso]?.title ?: "সরকারি ছুটি"
+                        if (isEditMode) {
+                            editingHolidayDay = d
+                            holidayTitleDraft = govtMap[d.dateIso]?.title ?: "সরকারি ছুটি"
+                        } else {
+                            onLockedAttempt?.invoke()
+                        }
                     }
                 }
             )
 
             if (r.govtHolidays.isNotEmpty()) {
                 HorizontalDivider(color = SlateOutline.copy(alpha = 0.7f))
-                Text("নির্বাচিত সরকারি ছুটিসমূহ:", fontWeight = FontWeight.SemiBold, fontSize = 11.sp, color = SlateText)
-                r.govtHolidays.sortedBy { it.dateIso }.forEach { gh ->
-                    Surface(
-                        color = RoseBg.copy(alpha = 0.7f),
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.fillMaxWidth()
+                Text("নির্বাচিত সরকারি ছুটিসমূহ:", fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp, color = SlateText)
+                r.govtHolidays.sortedBy { it.dateIso }.chunked(2).forEach { pair ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = "${formatIsoDisplayBn(gh.dateIso)} — ${gh.title}",
-                                fontSize = 11.sp,
-                                color = SlateText,
+                        pair.forEach { gh ->
+                            Surface(
+                                color = RoseBg.copy(alpha = 0.7f),
+                                shape = RoundedCornerShape(9.dp),
                                 modifier = Modifier.weight(1f)
-                            )
-                            IconButton(
-                                onClick = {
-                                    onUpdateReport(
-                                        r.copy(govtHolidays = r.govtHolidays.filterNot { it.dateIso == gh.dateIso })
-                                    )
-                                },
-                                modifier = Modifier.size(32.dp)
                             ) {
-                                Icon(Icons.Rounded.Close, contentDescription = "বাদ দিন", tint = RoseDanger, modifier = Modifier.size(15.dp))
+                                Row(
+                                    modifier = Modifier.padding(start = 9.dp, end = 3.dp, top = 4.dp, bottom = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            text = formatIsoDisplayBn(gh.dateIso),
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = RoseDanger
+                                        )
+                                        Text(
+                                            text = gh.title,
+                                            fontSize = 11.5.sp,
+                                            color = SlateText,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = {
+                                            if (isEditMode) {
+                                                onUpdateReport(
+                                                    r.copy(govtHolidays = r.govtHolidays.filterNot { it.dateIso == gh.dateIso })
+                                                )
+                                            } else {
+                                                onLockedAttempt?.invoke()
+                                            }
+                                        },
+                                        modifier = Modifier.size(34.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.Close, contentDescription = "বাদ দিন", tint = RoseDanger, modifier = Modifier.size(16.dp))
+                                    }
+                                }
                             }
                         }
+                        if (pair.size == 1) Spacer(Modifier.weight(1f))
                     }
                 }
             }
         }
 
-        // Personal CL Section (1..31 affects Page 1 CL & 11..next 10 affects Page 2 attendance)
+        // Personal CL Section
+        val totalMonthlyCl = resolved.teacherSummaries.sumOf { it.casualLeaveCurrentMonth }
         ReturnSectionCard(
             title = "ব্যক্তিগত / নৈমিত্তিক ছুটি (CL)",
-            subtitle = "১–৩১ (১ম পাতা) ও ১১–১০ (২য় পাতা) একসাথে সমন্বয় ও পাশের মাসে অটো-সিঙ্ক"
+            subtitle = "চলতি মাসে মোট CL ${pad2Bn(totalMonthlyCl)} দিন · ১–৩১ (১ম পাতা) ও ১১–১০ (২য় পাতা)",
+            collapsible = true,
+            defaultExpanded = false,
+            accentTint = TealPrimary
         ) {
             if (r.teachers.isEmpty()) {
                 Text(
                     "এখনো কোনো শিক্ষক যোগ করা হয়নি। 'শিক্ষকের তথ্য' থেকে শিক্ষক যোগ করুন অথবা অ্যাপ থেকে আনুন।",
-                    fontSize = 11.5.sp,
+                    fontSize = 13.sp,
                     color = SlateMuted
                 )
             } else {
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     r.teachers.forEachIndexed { idx, t ->
                         val name = t.splitLinesNameAndMobile().first.ifBlank { "শিক্ষক ${bn((idx + 1).toString())}" }
                         FilterChip(
                             selected = selectedTeacherIdForCl == t.id,
                             onClick = { selectedTeacherIdForCl = t.id },
-                            label = { Text("${bn((idx + 1).toString())}. $name", fontSize = 11.sp) },
-                            modifier = Modifier.defaultMinSize(minHeight = 36.dp)
+                            label = { Text("${bn((idx + 1).toString())}. $name", fontSize = 12.5.sp) },
+                            modifier = Modifier.defaultMinSize(minHeight = 40.dp)
                         )
                     }
                 }
@@ -336,6 +373,10 @@ fun HolidayLeaveGroupEditor(
 
                 fun toggleClDate(teacher: MonthlyReturnTeacher, d: ReturnCalendarDay) {
                     if (d.isHoliday) return
+                    if (!isEditMode) {
+                        onLockedAttempt?.invoke()
+                        return
+                    }
                     val currentlyCl = isEffectiveCl(teacher, d.dateIso)
                     val nextSet = if (currentlyCl) {
                         teacher.personalLeaveDates - d.dateIso
@@ -357,7 +398,7 @@ fun HolidayLeaveGroupEditor(
                     )
                 }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ReturnSummaryStatPill(
                         label = "১ম পাতা (১–৩১)",
                         value = "${pad2Bn(summary?.casualLeaveCurrentMonth ?: 0)} দিন",
@@ -365,37 +406,37 @@ fun HolidayLeaveGroupEditor(
                         modifier = Modifier.weight(1f)
                     )
                     ReturnSummaryStatPill(
-                        label = "১ম পাতা (এ পর্যন্ত)",
+                        label = "এ পর্যন্ত (মোট)",
                         value = "${pad2Bn(summary?.casualLeaveYtd ?: 0)} দিন",
                         tint = AmberNotice,
                         modifier = Modifier.weight(1f)
                     )
-                    ReturnSummaryStatPill(
-                        label = "২য় পাতা (১১–১০)",
-                        value = "${pad2Bn(summary?.casualLeaveAttendanceCycleCount ?: 0)} দিন",
-                        tint = EmeraldGrade,
-                        modifier = Modifier.weight(1f)
-                    )
                 }
+                ReturnSummaryStatPill(
+                    label = "২য় পাতা হাজিরা চক্র (১১–১০)",
+                    value = "${pad2Bn(summary?.casualLeaveAttendanceCycleCount ?: 0)} দিন",
+                    tint = EmeraldGrade,
+                    modifier = Modifier.fillMaxWidth()
+                )
 
                 Surface(
                     color = SlateBg,
-                    shape = RoundedCornerShape(8.dp),
+                    shape = RoundedCornerShape(9.dp),
                     border = BorderStroke(1.dp, SlateOutline.copy(alpha = 0.7f)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
                         text = "১–১০: শুধু ১ম পাতা (আগের মাসে সিঙ্ক) · ১১–৩১: ১ম+২য় পাতা · পরের ১–১০: ২য় পাতা (পরের মাসে সিঙ্ক)",
-                        fontSize = 9.5.sp,
-                        lineHeight = 13.sp,
+                        fontSize = 11.5.sp,
+                        lineHeight = 16.sp,
                         color = SlateMuted,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
                     )
                 }
 
                 Text(
-                    "${returnMonthNameBn(r.month)} (১–${bn(resolved.monthDays.size.toString())} তারিখ — ১ম পাতা ও ১১ থেকে ২য় পাতা):",
-                    fontSize = 11.sp,
+                    "${returnMonthNameBn(r.month)} (১–${bn(resolved.monthDays.size.toString())} তারিখ):",
+                    fontSize = 12.5.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = SlateText
                 )
@@ -425,8 +466,8 @@ fun HolidayLeaveGroupEditor(
                 if (nextMonthCycleDays.isNotEmpty()) {
                     HorizontalDivider(color = SlateOutline.copy(alpha = 0.6f))
                     Text(
-                        "পরের মাস: ${returnMonthNameBn(nextM)} ১–১০ তারিখ (২য় পাতার হাজিরা + পরের মাসে অটো-সিঙ্ক):",
-                        fontSize = 11.sp,
+                        "পরের মাস: ${returnMonthNameBn(nextM)} ১–১০ তারিখ (২য় পাতা ও পরের মাসে সিঙ্ক):",
+                        fontSize = 12.5.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = EmeraldGrade
                     )
@@ -461,12 +502,13 @@ fun HolidayLeaveGroupEditor(
         val exists = govtMap.containsKey(targetDay.dateIso)
         AlertDialog(
             onDismissRequest = { editingHolidayDay = null },
-            title = { Text("সরকারি ছুটি: ${formatIsoDisplayBn(targetDay.dateIso)}", fontSize = 16.sp, fontWeight = FontWeight.Bold) },
+            title = { Text("সরকারি ছুটি: ${formatIsoDisplayBn(targetDay.dateIso)}", fontSize = 17.sp, fontWeight = FontWeight.Bold) },
             text = {
                 ReturnTextField(
                     label = "ছুটির কারণ/নাম",
                     value = holidayTitleDraft,
                     onValueChange = { holidayTitleDraft = it },
+                    enabled = true,
                     suggestions = mergeMinSuggestions(
                         listOf(holidayTitleDraft),
                         listOf(
@@ -489,7 +531,7 @@ fun HolidayLeaveGroupEditor(
                         editingHolidayDay = null
                     }
                 ) {
-                    Text(if (exists) "আপডেট করুন" else "ছুটি যোগ করুন")
+                    Text(if (exists) "আপডেট করুন" else "ছুটি যোগ করুন", fontSize = 13.5.sp)
                 }
             },
             dismissButton = {
@@ -503,11 +545,11 @@ fun HolidayLeaveGroupEditor(
                                 editingHolidayDay = null
                             }
                         ) {
-                            Text("ছুটি বাতিল", color = RoseDanger)
+                            Text("ছুটি বাতিল", color = RoseDanger, fontSize = 13.5.sp)
                         }
                     }
                     TextButton(onClick = { editingHolidayDay = null }) {
-                        Text("বন্ধ")
+                        Text("বন্ধ", fontSize = 13.5.sp)
                     }
                 }
             }
@@ -521,6 +563,8 @@ fun TeacherAttendance11To10GroupEditor(
     resolved: ResolvedMonthlyReturn,
     onUpdateReport: (MonthlyReturnReport) -> Unit
 ) {
+    val isEditMode = LocalReturnEditMode.current
+    val onLockedAttempt = LocalOnLockedEditAttempt.current
     val r = resolved.report
     val m = r.meta
     var selectedTeacherId by remember(r.teachers) {
@@ -528,21 +572,18 @@ fun TeacherAttendance11To10GroupEditor(
     }
     var editingCellPair by remember { mutableStateOf<Pair<MonthlyReturnTeacher, ReturnCalendarDay>?>(null) }
 
-    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         ReturnSectionCard(
             title = "সময়সূচি ও কলাম সেটিংস",
-            subtitle = "${resolved.cycleStartDateBn} হতে ${resolved.cycleEndDateBn} পর্যন্ত"
+            subtitle = "আগমন ${bn(m.defaultInTime)} · প্রস্থান ${bn(m.defaultOutTime)} · কোড ${m.scheduleCode}",
+            collapsible = true,
+            defaultExpanded = false,
+            accentTint = EmeraldGrade
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                ReturnTextField(
-                    label = "কলাম কোড",
-                    value = m.scheduleCode,
-                    onValueChange = { onUpdateReport(r.copy(meta = m.copy(scheduleCode = it))) },
-                    modifier = Modifier.weight(0.8f)
-                )
                 ReturnTextField(
                     label = "ডিফল্ট আগমন",
                     value = m.defaultInTime,
@@ -565,6 +606,12 @@ fun TeacherAttendance11To10GroupEditor(
                 )
             }
 
+            ReturnTextField(
+                label = "কলাম কোড",
+                value = m.scheduleCode,
+                onValueChange = { onUpdateReport(r.copy(meta = m.copy(scheduleCode = it))) }
+            )
+
             Surface(
                 color = SlateBg,
                 shape = RoundedCornerShape(10.dp),
@@ -577,16 +624,22 @@ fun TeacherAttendance11To10GroupEditor(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text("ফাঁকা শিক্ষক কলাম/সারি বাদ দিন", fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp, color = SlateText)
+                        Text("ফাঁকা শিক্ষক কলাম/সারি বাদ দিন", fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp, color = SlateText)
                         Text(
                             if (m.trimEmptyTeacherSlots) "শুধু কর্মরত শিক্ষকদের কলাম দেখাবে" else "কমপক্ষে ${bn(m.minTeacherSlots.toString())}টি কলাম/সারি (ফাঁকা জায়গাসহ) রাখবে",
-                            fontSize = 11.sp,
+                            fontSize = 12.sp,
                             color = SlateMuted
                         )
                     }
                     Switch(
                         checked = m.trimEmptyTeacherSlots,
-                        onCheckedChange = { onUpdateReport(r.copy(meta = m.copy(trimEmptyTeacherSlots = it))) }
+                        onCheckedChange = { checked ->
+                            if (isEditMode) {
+                                onUpdateReport(r.copy(meta = m.copy(trimEmptyTeacherSlots = checked)))
+                            } else {
+                                onLockedAttempt?.invoke()
+                            }
+                        }
                     )
                 }
             }
@@ -594,28 +647,36 @@ fun TeacherAttendance11To10GroupEditor(
 
         ReturnSectionCard(
             title = "১১–১০ তারিখ দৈনিক হাজিরা",
-            subtitle = "যে কোনো তারিখে ট্যাপ করে উপস্থিতি বা ছুটি পরিবর্তন করুন",
+            subtitle = "${resolved.cycleStartDateBn} হতে ${resolved.cycleEndDateBn} (${bn(resolved.attendanceCycleDays.size.toString())} দিন)",
+            collapsible = true,
+            defaultExpanded = false,
+            accentTint = EmeraldGrade,
             trailing = {
                 if (r.teachers.isNotEmpty()) {
                     OutlinedButton(
                         onClick = {
-                            onUpdateReport(
-                                r.copy(
-                                    teachers = r.teachers.map { it.copy(attendanceOverrides = emptyMap()) }
+                            if (isEditMode) {
+                                onUpdateReport(
+                                    r.copy(
+                                        teachers = r.teachers.map { it.copy(attendanceOverrides = emptyMap()) }
+                                    )
                                 )
-                            )
+                            } else {
+                                onLockedAttempt?.invoke()
+                            }
                         },
-                        modifier = Modifier.defaultMinSize(minHeight = 40.dp)
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier.defaultMinSize(minHeight = 36.dp)
                     ) {
-                        Icon(Icons.Rounded.AutoFixHigh, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Icon(Icons.Rounded.AutoFixHigh, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("অটো রিসেট", fontSize = 11.5.sp)
+                        Text("অটো", fontSize = 12.sp)
                     }
                 }
             }
         ) {
             if (r.teachers.isEmpty()) {
-                Text("হাজিরা সম্পাদনার জন্য প্রথমে কমপক্ষে একজন শিক্ষক যোগ করুন।", fontSize = 12.sp, color = SlateMuted)
+                Text("হাজিরা সম্পাদনার জন্য প্রথমে কমপক্ষে একজন শিক্ষক যোগ করুন।", fontSize = 13.sp, color = SlateMuted)
             } else {
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
@@ -626,7 +687,7 @@ fun TeacherAttendance11To10GroupEditor(
                         FilterChip(
                             selected = selectedTeacherId == t.id,
                             onClick = { selectedTeacherId = t.id },
-                            label = { Text("${bn((idx + 1).toString())}. $label", fontSize = 11.5.sp) },
+                            label = { Text("${bn((idx + 1).toString())}. $label", fontSize = 12.5.sp) },
                             modifier = Modifier.defaultMinSize(minHeight = 40.dp)
                         )
                     }
@@ -635,56 +696,68 @@ fun TeacherAttendance11To10GroupEditor(
                 val activeTeacher = r.teachers.firstOrNull { it.id == selectedTeacherId } ?: r.teachers.first()
                 val cells = resolved.teacherGrid[activeTeacher.id].orEmpty()
 
-                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    resolved.attendanceCycleDays.forEach { day ->
-                        val cell = cells[day.dateIso]
-                        val status = cell?.status ?: AttendanceDayStatus.PRESENT
-                        val isHoliday = status != AttendanceDayStatus.PRESENT
-                        Surface(
-                            onClick = { editingCellPair = activeTeacher to day },
-                            color = when (status) {
-                                AttendanceDayStatus.PRESENT -> Color.White
-                                AttendanceDayStatus.WEEKLY_HOLIDAY -> AmberBg
-                                AttendanceDayStatus.GOVT_HOLIDAY -> RoseBg
-                                AttendanceDayStatus.PERSONAL_LEAVE, AttendanceDayStatus.OTHER_LEAVE -> TealSoft
-                            },
-                            border = BorderStroke(1.dp, SlateOutline),
-                            shape = RoundedCornerShape(9.dp),
-                            modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 44.dp)
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    resolved.attendanceCycleDays.chunked(2).forEach { pair ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Column(Modifier.weight(1f)) {
-                                    Text(
-                                        "${pad2Bn(day.day)} ${returnMonthNameBn(day.month)} (${dayShortBn(day.dayOfWeek)})",
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = 12.sp,
-                                        color = SlateText
-                                    )
-                                    Text(
-                                        text = when {
-                                            !cell?.note.isNullOrBlank() -> cell!!.note
-                                            status == AttendanceDayStatus.GOVT_HOLIDAY -> day.govtHolidayTitle ?: status.labelBn
-                                            else -> status.labelBn
-                                        },
-                                        fontSize = 10.sp,
-                                        color = if (isHoliday) AmberNotice else EmeraldGrade
-                                    )
-                                }
-                                Text(
-                                    text = if (status == AttendanceDayStatus.PRESENT) {
-                                        "আগমন ${bn(cell?.inTime.orEmpty())} · প্রস্থান ${bn(cell?.outTime.orEmpty())}"
-                                    } else {
-                                        "—"
+                            pair.forEach { day ->
+                                val cell = cells[day.dateIso]
+                                val status = cell?.status ?: AttendanceDayStatus.PRESENT
+                                val isHoliday = status != AttendanceDayStatus.PRESENT
+                                Surface(
+                                    onClick = {
+                                        if (isEditMode) {
+                                            editingCellPair = activeTeacher to day
+                                        } else {
+                                            onLockedAttempt?.invoke()
+                                        }
                                     },
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 11.5.sp,
-                                    color = if (status == AttendanceDayStatus.PRESENT) TealDark else SlateMuted
-                                )
+                                    color = when (status) {
+                                        AttendanceDayStatus.PRESENT -> Color.White
+                                        AttendanceDayStatus.WEEKLY_HOLIDAY -> AmberBg
+                                        AttendanceDayStatus.GOVT_HOLIDAY -> RoseBg
+                                        AttendanceDayStatus.PERSONAL_LEAVE, AttendanceDayStatus.OTHER_LEAVE -> TealSoft
+                                    },
+                                    border = BorderStroke(1.dp, SlateOutline),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .defaultMinSize(minHeight = 56.dp)
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp),
+                                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                                    ) {
+                                        Text(
+                                            "${pad2Bn(day.day)} ${returnMonthNameBn(day.month)} (${dayShortBn(day.dayOfWeek)})",
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 12.5.sp,
+                                            color = SlateText,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = if (status == AttendanceDayStatus.PRESENT) {
+                                                "${bn(cell?.inTime.orEmpty())} – ${bn(cell?.outTime.orEmpty())}"
+                                            } else {
+                                                when {
+                                                    !cell?.note.isNullOrBlank() -> cell!!.note
+                                                    status == AttendanceDayStatus.GOVT_HOLIDAY -> day.govtHolidayTitle ?: status.labelBn
+                                                    else -> status.labelBn
+                                                }
+                                            },
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 11.5.sp,
+                                            color = if (isHoliday) AmberNotice else EmeraldGrade,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
                             }
+                            if (pair.size == 1) Spacer(Modifier.weight(1f))
                         }
                     }
                 }
@@ -705,7 +778,7 @@ fun TeacherAttendance11To10GroupEditor(
             title = {
                 Text(
                     "${pad2Bn(day.day)} ${returnMonthNameBn(day.month)} — ${teacher.splitLinesNameAndMobile().first}",
-                    fontSize = 15.sp,
+                    fontSize = 16.sp,
                     fontWeight = FontWeight.Bold
                 )
             },
@@ -726,6 +799,7 @@ fun TeacherAttendance11To10GroupEditor(
                                 label = "আগমন",
                                 value = inDraft,
                                 onValueChange = { inDraft = it },
+                                enabled = true,
                                 modifier = Modifier.weight(1f),
                                 suggestions = mergeMinSuggestions(
                                     listOf(m.defaultInTime),
@@ -736,6 +810,7 @@ fun TeacherAttendance11To10GroupEditor(
                                 label = "প্রস্থান",
                                 value = outDraft,
                                 onValueChange = { outDraft = it },
+                                enabled = true,
                                 modifier = Modifier.weight(1f),
                                 suggestions = mergeMinSuggestions(
                                     listOf(m.defaultOutTime),
@@ -755,7 +830,6 @@ fun TeacherAttendance11To10GroupEditor(
                             inTime = if (statusDraft == AttendanceDayStatus.PRESENT) inDraft else "",
                             outTime = if (statusDraft == AttendanceDayStatus.PRESENT) outDraft else ""
                         )
-                        // ব্যক্তিগত ছুটি হলে সিঙ্ক করি; অন্য যেকোনো স্ট্যাটাস হলে তালিকা থেকে বাদ দেই
                         val nextLeaves = if (statusDraft == AttendanceDayStatus.PERSONAL_LEAVE) {
                             teacher.personalLeaveDates + day.dateIso
                         } else {
@@ -772,7 +846,7 @@ fun TeacherAttendance11To10GroupEditor(
                         )
                         editingCellPair = null
                     }
-                ) { Text("সংরক্ষণ") }
+                ) { Text("সংরক্ষণ", fontSize = 13.5.sp) }
             },
             dismissButton = {
                 Row {
@@ -789,8 +863,8 @@ fun TeacherAttendance11To10GroupEditor(
                             )
                             editingCellPair = null
                         }
-                    ) { Text("অটো") }
-                    TextButton(onClick = { editingCellPair = null }) { Text("বাতিল") }
+                    ) { Text("অটো", fontSize = 13.5.sp) }
+                    TextButton(onClick = { editingCellPair = null }) { Text("বাতিল", fontSize = 13.5.sp) }
                 }
             }
         )
@@ -803,15 +877,20 @@ fun TeachersInfoGroupEditor(
     resolved: ResolvedMonthlyReturn,
     onUpdateReport: (MonthlyReturnReport) -> Unit
 ) {
+    val isEditMode = LocalReturnEditMode.current
+    val onLockedAttempt = LocalOnLockedEditAttempt.current
     val r = resolved.report
     val m = r.meta
     var editingTeacher by remember { mutableStateOf<MonthlyReturnTeacher?>(null) }
     var pendingDeleteTeacher by remember { mutableStateOf<MonthlyReturnTeacher?>(null) }
 
-    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         ReturnSectionCard(
             title = "পদসংখ্যা ও শূন্যপদ",
-            subtitle = "কর্মরত: ${pad2Bn(r.teachers.size)} জন (স্বয়ংক্রিয়)"
+            subtitle = "অনুমোদিত ${pad2Bn(m.sanctionedTeacherPosts)} · কর্মরত ${pad2Bn(r.teachers.size)} · শূন্যপদ ${pad2Bn(m.vacantHeadTeacher + m.vacantAssistantTeacher)} জন",
+            collapsible = true,
+            defaultExpanded = false,
+            accentTint = Color(0xFF0369A1)
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ReturnIntField(
@@ -828,11 +907,19 @@ fun TeachersInfoGroupEditor(
                     allowEmptyZero = false,
                     modifier = Modifier.weight(1f)
                 )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ReturnIntField(
                     label = "শূন্যপদ (সহ. শি.)",
                     value = m.vacantAssistantTeacher,
                     onValueChange = { onUpdateReport(r.copy(meta = m.copy(vacantAssistantTeacher = it))) },
                     allowEmptyZero = false,
+                    modifier = Modifier.weight(1f)
+                )
+                ReturnSummaryStatPill(
+                    label = "কর্মরত শিক্ষক (স্বয়ংক্রিয়)",
+                    value = "${pad2Bn(r.teachers.size)} জন",
+                    tint = Color(0xFF0369A1),
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -841,27 +928,34 @@ fun TeachersInfoGroupEditor(
         ReturnSectionCard(
             title = "শিক্ষক তালিকা (${bn(r.teachers.size.toString())} জন)",
             subtitle = "প্রথম পাতার ১৬ কলামের তথ্য ও নৈমিত্তিক ছুটির জের",
+            collapsible = true,
+            defaultExpanded = false,
+            accentTint = Color(0xFF0369A1),
             trailing = {
                 Button(
                     onClick = {
-                        editingTeacher = MonthlyReturnTeacher(
-                            id = UUID.randomUUID().toString(),
-                            designation = if (r.teachers.isEmpty()) "প্র. শি." else "সহ. শি."
-                        )
+                        if (isEditMode) {
+                            editingTeacher = MonthlyReturnTeacher(
+                                id = UUID.randomUUID().toString(),
+                                designation = if (r.teachers.isEmpty()) "প্র. শি." else "সহ. শি."
+                            )
+                        } else {
+                            onLockedAttempt?.invoke()
+                        }
                     },
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                    modifier = Modifier.defaultMinSize(minHeight = 42.dp)
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier.defaultMinSize(minHeight = 40.dp)
                 ) {
                     Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("নতুন শিক্ষক", fontSize = 12.sp)
+                    Text("নতুন শিক্ষক", fontSize = 12.5.sp)
                 }
             }
         ) {
             if (r.teachers.isEmpty()) {
                 Text(
                     "এখনো কোনো শিক্ষক যুক্ত নেই। '+ নতুন শিক্ষক' চাপুন বা উপরের 'অ্যাপ থেকে আনুন' ব্যবহার করুন।",
-                    fontSize = 12.sp,
+                    fontSize = 13.sp,
                     color = SlateMuted
                 )
             } else {
@@ -874,7 +968,7 @@ fun TeachersInfoGroupEditor(
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Column(modifier = Modifier.padding(7.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -884,7 +978,7 @@ fun TeachersInfoGroupEditor(
                                     Text(
                                         "${pad2Bn(idx + 1)}. ${tName.ifBlank { "নামহীন শিক্ষক" }} (${t.designation})",
                                         fontWeight = FontWeight.Bold,
-                                        fontSize = 13.sp,
+                                        fontSize = 14.sp,
                                         color = SlateText
                                     )
                                     Text(
@@ -892,7 +986,7 @@ fun TeachersInfoGroupEditor(
                                             if (tMob.isNotBlank()) append("মোবাইল: ${bn(tMob)} · ")
                                             append("CL চলতি: ${pad2Bn(summary?.casualLeaveCurrentMonth ?: 0)} · এ পর্যন্ত: ${pad2Bn(summary?.casualLeaveYtd ?: 0)}")
                                         },
-                                        fontSize = 11.sp,
+                                        fontSize = 12.sp,
                                         color = TealDark
                                     )
                                 }
@@ -900,33 +994,45 @@ fun TeachersInfoGroupEditor(
                                     if (idx > 0) {
                                         IconButton(
                                             onClick = {
-                                                val mut = r.teachers.toMutableList()
-                                                val item = mut.removeAt(idx)
-                                                mut.add(idx - 1, item)
-                                                onUpdateReport(r.copy(teachers = mut))
+                                                if (isEditMode) {
+                                                    val mut = r.teachers.toMutableList()
+                                                    val item = mut.removeAt(idx)
+                                                    mut.add(idx - 1, item)
+                                                    onUpdateReport(r.copy(teachers = mut))
+                                                } else {
+                                                    onLockedAttempt?.invoke()
+                                                }
                                             },
-                                            modifier = Modifier.size(36.dp)
-                                        ) { Icon(Icons.Rounded.ArrowUpward, "উপরে তুলুন", modifier = Modifier.size(16.dp)) }
+                                            modifier = Modifier.size(38.dp)
+                                        ) { Icon(Icons.Rounded.ArrowUpward, "উপরে তুলুন", modifier = Modifier.size(18.dp)) }
                                     }
                                     if (idx < r.teachers.lastIndex) {
                                         IconButton(
                                             onClick = {
-                                                val mut = r.teachers.toMutableList()
-                                                val item = mut.removeAt(idx)
-                                                mut.add(idx + 1, item)
-                                                onUpdateReport(r.copy(teachers = mut))
+                                                if (isEditMode) {
+                                                    val mut = r.teachers.toMutableList()
+                                                    val item = mut.removeAt(idx)
+                                                    mut.add(idx + 1, item)
+                                                    onUpdateReport(r.copy(teachers = mut))
+                                                } else {
+                                                    onLockedAttempt?.invoke()
+                                                }
                                             },
-                                            modifier = Modifier.size(36.dp)
-                                        ) { Icon(Icons.Rounded.ArrowDownward, "নিচে নামান", modifier = Modifier.size(16.dp)) }
+                                            modifier = Modifier.size(38.dp)
+                                        ) { Icon(Icons.Rounded.ArrowDownward, "নিচে নামান", modifier = Modifier.size(18.dp)) }
                                     }
                                     IconButton(
-                                        onClick = { editingTeacher = t },
-                                        modifier = Modifier.size(36.dp)
-                                    ) { Icon(Icons.Rounded.Edit, "সম্পাদনা", tint = TealPrimary, modifier = Modifier.size(17.dp)) }
+                                        onClick = {
+                                            if (isEditMode) editingTeacher = t else onLockedAttempt?.invoke()
+                                        },
+                                        modifier = Modifier.size(38.dp)
+                                    ) { Icon(Icons.Rounded.Edit, "সম্পাদনা", tint = TealPrimary, modifier = Modifier.size(19.dp)) }
                                     IconButton(
-                                        onClick = { pendingDeleteTeacher = t },
-                                        modifier = Modifier.size(36.dp)
-                                    ) { Icon(Icons.Rounded.DeleteOutline, "মুছুন", tint = RoseDanger, modifier = Modifier.size(17.dp)) }
+                                        onClick = {
+                                            if (isEditMode) pendingDeleteTeacher = t else onLockedAttempt?.invoke()
+                                        },
+                                        modifier = Modifier.size(38.dp)
+                                    ) { Icon(Icons.Rounded.DeleteOutline, "মুছুন", tint = RoseDanger, modifier = Modifier.size(19.dp)) }
                                 }
                             }
                         }
@@ -967,42 +1073,51 @@ fun TeachersInfoGroupEditor(
 
         AlertDialog(
             onDismissRequest = { editingTeacher = null },
-            title = { Text("শিক্ষকের তথ্য", fontWeight = FontWeight.Bold, fontSize = 16.sp) },
+            title = { Text("শিক্ষকের তথ্য", fontWeight = FontWeight.Bold, fontSize = 17.sp) },
             text = {
-                Column(
-                    modifier = Modifier.fillMaxWidth().height(420.dp).let { mod ->
-                        // verticalScroll inside dialog body
-                        mod
-                    }
-                ) {
+                Column(modifier = Modifier.fillMaxWidth().height(430.dp)) {
                     val reusableTrainings = remember {
                         listOf("ICT", "গণিত", "বাংলা", "বিজ্ঞান", "ইংরেজি", "বাওবি", "TMTE", "সংগীত")
                     }
 
-                    androidx.compose.foundation.lazy.LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         item {
                             ReturnTextField(
                                 label = "নাম ও মোবাইল (২য় লাইনে মোবাইল)",
                                 value = nameMob,
                                 onValueChange = { nameMob = it },
                                 singleLine = false,
+                                enabled = true,
                                 placeholder = "শাহনাজ পারভীন\n০১৭১৮২৯০৮৭৮"
                             )
                         }
                         item {
-                            ReturnTextField(
-                                label = "পদবী",
-                                value = desig,
-                                onValueChange = { desig = it },
-                                placeholder = "প্র. শি. / সহ. শি.",
-                                suggestions = listOf("প্র. শি.", "সহ. শি.", "চ. দা. প্র. শি.")
-                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                ReturnTextField(
+                                    label = "পদবী",
+                                    value = desig,
+                                    onValueChange = { desig = it },
+                                    enabled = true,
+                                    placeholder = "প্র. শি. / সহ. শি.",
+                                    suggestions = listOf("প্র. শি.", "সহ. শি.", "চ. দা. প্র. শি."),
+                                    modifier = Modifier.weight(1f)
+                                )
+                                ReturnTextField(
+                                    label = "মূল বেতন",
+                                    value = pay,
+                                    onValueChange = { pay = it },
+                                    enabled = true,
+                                    placeholder = "২৪,৮৭০/-",
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
                         }
                         item {
                             ReturnTextField(
                                 label = "ব্যাংক হিসাব নম্বর",
                                 value = bank,
-                                onValueChange = { bank = it }
+                                onValueChange = { bank = it },
+                                enabled = true
                             )
                         }
                         item {
@@ -1010,53 +1125,65 @@ fun TeachersInfoGroupEditor(
                                 label = "সর্বোচ্চ শিক্ষাগত যোগ্যতা ও প্রশিক্ষণ",
                                 value = qual,
                                 onValueChange = { qual = it },
-                                singleLine = false
+                                singleLine = false,
+                                enabled = true
                             )
                         }
                         item {
-                            ReturnTextField(
-                                label = "জন্মতারিখ",
-                                value = dob,
-                                onValueChange = { dob = it },
-                                placeholder = "২৫/০৭/১৯৮১"
-                            )
-                        }
-                        item { ReturnIntField("পূর্বের নৈমিত্তিক ছুটির জের (যদি পূর্বের মাস না থাকে)", priorCl, { priorCl = it }, allowEmptyZero = false) }
-                        item {
-                            ReturnTextField(
-                                label = "চাকুরীতে প্রথম যোগদান",
-                                value = firstJoin,
-                                onValueChange = { firstJoin = it }
-                            )
-                        }
-                        item {
-                            ReturnTextField(
-                                label = "সরকারী চাকুরীতে প্রথম যোগদান",
-                                value = govtJoin,
-                                onValueChange = { govtJoin = it }
-                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                ReturnTextField(
+                                    label = "জন্মতারিখ",
+                                    value = dob,
+                                    onValueChange = { dob = it },
+                                    enabled = true,
+                                    placeholder = "২৫/০৭/১৯৮১",
+                                    modifier = Modifier.weight(1f)
+                                )
+                                ReturnIntField(
+                                    label = "পূর্বের CL জের",
+                                    value = priorCl,
+                                    onValueChange = { priorCl = it },
+                                    allowEmptyZero = false,
+                                    enabled = true,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
                         }
                         item {
-                            ReturnTextField(
-                                label = "এ বিদ্যালয়ে যোগদান",
-                                value = schoolJoin,
-                                onValueChange = { schoolJoin = it }
-                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                ReturnTextField(
+                                    label = "চাকুরীতে প্রথম যোগদান",
+                                    value = firstJoin,
+                                    onValueChange = { firstJoin = it },
+                                    enabled = true,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                ReturnTextField(
+                                    label = "সরকারী চাকুরীতে যোগদান",
+                                    value = govtJoin,
+                                    onValueChange = { govtJoin = it },
+                                    enabled = true,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
                         }
                         item {
-                            ReturnTextField(
-                                label = "বর্তমান পদে যোগদান",
-                                value = postJoin,
-                                onValueChange = { postJoin = it }
-                            )
-                        }
-                        item {
-                            ReturnTextField(
-                                label = "মূল বেতন",
-                                value = pay,
-                                onValueChange = { pay = it },
-                                placeholder = "২৪,৮৭০/-"
-                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                ReturnTextField(
+                                    label = "এ বিদ্যালয়ে যোগদান",
+                                    value = schoolJoin,
+                                    onValueChange = { schoolJoin = it },
+                                    enabled = true,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                ReturnTextField(
+                                    label = "বর্তমান পদে যোগদান",
+                                    value = postJoin,
+                                    onValueChange = { postJoin = it },
+                                    enabled = true,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
                         }
                         item {
                             ReturnTextField(
@@ -1064,6 +1191,7 @@ fun TeachersInfoGroupEditor(
                                 value = train,
                                 onValueChange = { train = it },
                                 singleLine = false,
+                                enabled = true,
                                 suggestions = reusableTrainings,
                                 appendCommaOnSuggestion = true
                             )
@@ -1097,41 +1225,53 @@ fun TeachersInfoGroupEditor(
                         onUpdateReport(r.copy(teachers = nextList))
                         editingTeacher = null
                     }
-                ) { Text("সংরক্ষণ") }
+                ) { Text("সংরক্ষণ", fontSize = 13.5.sp) }
             },
             dismissButton = {
-                TextButton(onClick = { editingTeacher = null }) { Text("বাতিল") }
+                TextButton(onClick = { editingTeacher = null }) { Text("বাতিল", fontSize = 13.5.sp) }
             }
         )
     }
 }
 
-// 5. ছাত্র-ছাত্রীর তথ্য ও গড় উপস্থিতি
+// 5A. শিক্ষার্থীর সংখ্যা
 @Composable
-fun StudentsAndAttendanceGroupEditor(
+fun StudentsCountGroupEditor(
     resolved: ResolvedMonthlyReturn,
     onUpdateReport: (MonthlyReturnReport) -> Unit
 ) {
     val r = resolved.report
     val g = resolved.studentGrandTotal
-    val teachingDaysDefault = resolved.workingDayStats.effectiveTeachingDays
+    val hinduTotal = r.studentRows.sumOf { it.hinduBoys + it.hinduGirls }
+    val specialTotal = r.studentRows.sumOf { it.specialBoys + it.specialGirls }
 
-    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-        ReturnSectionCard(
-            title = "সারাংশ (স্বয়ংক্রিয় মোট)",
-            subtitle = "মাসিক হাজিরা বসালে পাঠদিবস (${pad2Bn(teachingDaysDefault)} দিন) দিয়ে গড় ও হার অটো হিসাব হবে"
-        ) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ReturnSummaryStatPill(
                     label = "মোট শিক্ষার্থী",
-                    value = "${bn(g.total.toString())} (ছাত্র ${bn(g.boys.toString())} · ছাত্রী ${bn(g.girls.toString())})",
-                    tint = TealPrimary,
-                    modifier = Modifier.weight(1.2f)
+                    value = "${bn(g.total.toString())} জন",
+                    tint = TealDark,
+                    modifier = Modifier.weight(1f)
                 )
                 ReturnSummaryStatPill(
-                    label = "গড় উপস্থিতি",
-                    value = "${bn(g.avgTotal.toString())} (${g.rateTotalPct?.let { "${bn(it.toString())}%" } ?: "—"})",
-                    tint = EmeraldGrade,
+                    label = "ছাত্র ও ছাত্রী",
+                    value = "${bn(g.boys.toString())} + ${bn(g.girls.toString())} জন",
+                    tint = TealPrimary,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ReturnSummaryStatPill(
+                    label = "হিন্দু শিক্ষার্থী",
+                    value = "${bn(hinduTotal.toString())} জন",
+                    tint = Color(0xFF0369A1),
+                    modifier = Modifier.weight(1f)
+                )
+                ReturnSummaryStatPill(
+                    label = "বিশেষ চাহিদাসম্পন্ন",
+                    value = "${bn(specialTotal.toString())} জন",
+                    tint = AmberNotice,
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -1139,84 +1279,135 @@ fun StudentsAndAttendanceGroupEditor(
 
         resolved.studentStats.forEachIndexed { idx, st ->
             val row = st.row
-            var expanded by remember(row.classId) { mutableStateOf(idx in 1..6) }
+            fun updateRow(transform: (MonthlyReturnClassStudentRow) -> MonthlyReturnClassStudentRow) {
+                val next = r.studentRows.mapIndexed { i, cur -> if (i == idx) transform(cur) else cur }
+                onUpdateReport(r.copy(studentRows = next))
+            }
+
             ReturnSectionCard(
                 title = "${row.classLabel} শ্রেণি — মোট ${bn(st.totalStudents.toString())} জন",
-                subtitle = "গড় উপস্থিতি: ${bn(st.avgTotal.toString())} জন (${st.rateTotalPct?.let { "${bn(it.toString())}%" } ?: "—"})",
-                trailing = {
-                    IconButton(onClick = { expanded = !expanded }, modifier = Modifier.size(40.dp)) {
-                        Icon(if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, "বিস্তারিত")
+                subtitle = "ছাত্র ${bn(row.boys.toString())} · ছাত্রী ${bn(row.girls.toString())} · হিন্দু ${bn((row.hinduBoys + row.hinduGirls).toString())} · বিশেষ ${bn((row.specialBoys + row.specialGirls).toString())}",
+                collapsible = true,
+                defaultExpanded = false,
+                accentTint = TealDark
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ReturnIntField("ছাত্র", row.boys, { v -> updateRow { it.copy(boys = v) } }, Modifier.weight(1f))
+                    ReturnIntField("ছাত্রী", row.girls, { v -> updateRow { it.copy(girls = v) } }, Modifier.weight(1f))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ReturnIntField("হিন্দু (ছাত্র)", row.hinduBoys, { v -> updateRow { it.copy(hinduBoys = v) } }, Modifier.weight(1f))
+                    ReturnIntField("হিন্দু (ছাত্রী)", row.hinduGirls, { v -> updateRow { it.copy(hinduGirls = v) } }, Modifier.weight(1f))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ReturnIntField("বিশেষ চাহিদা (ছাত্র)", row.specialBoys, { v -> updateRow { it.copy(specialBoys = v) } }, Modifier.weight(1f))
+                    ReturnIntField("বিশেষ চাহিদা (ছাত্রী)", row.specialGirls, { v -> updateRow { it.copy(specialGirls = v) } }, Modifier.weight(1f))
+                }
+            }
+        }
+    }
+}
+
+// 5B. শিক্ষার্থীর উপস্থিতি
+@Composable
+fun StudentsAttendanceGroupEditor(
+    resolved: ResolvedMonthlyReturn,
+    onUpdateReport: (MonthlyReturnReport) -> Unit
+) {
+    val isEditMode = LocalReturnEditMode.current
+    val onLockedAttempt = LocalOnLockedEditAttempt.current
+    val r = resolved.report
+    val g = resolved.studentGrandTotal
+    val teachingDaysDefault = resolved.workingDayStats.effectiveTeachingDays
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ReturnSummaryStatPill(
+                label = "গড় উপস্থিতি (মোট)",
+                value = "${bn(g.avgTotal.toString())} জন (${bn(g.avgBoys.toString())}+${bn(g.avgGirls.toString())})",
+                tint = EmeraldGrade,
+                modifier = Modifier.weight(1.1f)
+            )
+            ReturnSummaryStatPill(
+                label = "গড় হার · পাঠদিবস ${pad2Bn(teachingDaysDefault)}",
+                value = g.rateTotalPct?.let { "${bn(it.toString())}%" } ?: "—",
+                tint = TealPrimary,
+                modifier = Modifier.weight(0.9f)
+            )
+        }
+
+        resolved.studentStats.forEachIndexed { idx, st ->
+            val row = st.row
+            fun updateRow(transform: (MonthlyReturnClassStudentRow) -> MonthlyReturnClassStudentRow) {
+                val next = r.studentRows.mapIndexed { i, cur -> if (i == idx) transform(cur) else cur }
+                onUpdateReport(r.copy(studentRows = next))
+            }
+
+            ReturnSectionCard(
+                title = "${row.classLabel} শ্রেণি — গড় ${bn(st.avgTotal.toString())} জন",
+                subtitle = "ভর্তি ${bn(st.totalStudents.toString())} · হার ${st.rateTotalPct?.let { "${bn(it.toString())}%" } ?: "—"} · ${if (row.useManualAverage) "সরাসরি গড়" else "মাসিক মোট"}",
+                collapsible = true,
+                defaultExpanded = false,
+                accentTint = EmeraldGrade
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        if (row.useManualAverage) "সরাসরি গড় এন্ট্রি" else "মাসিক হাজিরা (পাঠদিবস ${pad2Bn(st.teachingDaysUsed)})",
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = TealDark
+                    )
+                    FilterChip(
+                        selected = row.useManualAverage,
+                        onClick = {
+                            if (isEditMode) {
+                                updateRow { it.copy(useManualAverage = !it.useManualAverage) }
+                            } else {
+                                onLockedAttempt?.invoke()
+                            }
+                        },
+                        label = {
+                            Text(
+                                if (row.useManualAverage) "মাসিক মোট দিন" else "সরাসরি গড় দিন",
+                                fontSize = 11.5.sp
+                            )
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = TealContainer,
+                            selectedLabelColor = TealDark
+                        )
+                    )
+                }
+
+                if (row.useManualAverage) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ReturnIntField("গড় ছাত্র", row.manualAvgBoys, { v -> updateRow { it.copy(manualAvgBoys = v) } }, Modifier.weight(1f))
+                        ReturnIntField("গড় ছাত্রী", row.manualAvgGirls, { v -> updateRow { it.copy(manualAvgGirls = v) } }, Modifier.weight(1f))
+                    }
+                } else {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ReturnIntField("মাসিক হাজিরা (ছাত্র)", row.monthlyPresentBoysSum, { v -> updateRow { it.copy(monthlyPresentBoysSum = v) } }, Modifier.weight(1f))
+                        ReturnIntField("মাসিক হাজিরা (ছাত্রী)", row.monthlyPresentGirlsSum, { v -> updateRow { it.copy(monthlyPresentGirlsSum = v) } }, Modifier.weight(1f))
                     }
                 }
-            ) {
-                if (expanded) {
-                    fun updateRow(transform: (com.kgps.result.MonthlyReturnClassStudentRow) -> com.kgps.result.MonthlyReturnClassStudentRow) {
-                        val next = r.studentRows.mapIndexed { i, cur -> if (i == idx) transform(cur) else cur }
-                        onUpdateReport(r.copy(studentRows = next))
-                    }
 
-                    Text("মোট ছাত্র-ছাত্রী", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = SlateText)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ReturnIntField("ছাত্র", row.boys, { v -> updateRow { it.copy(boys = v) } }, Modifier.weight(1f))
-                        ReturnIntField("ছাত্রী", row.girls, { v -> updateRow { it.copy(girls = v) } }, Modifier.weight(1f))
-                        ReturnSummaryStatPill("মোট", bn(st.totalStudents.toString()), TealDark, Modifier.weight(0.75f))
-                    }
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ReturnIntField("হিন্দু (ছাত্র)", row.hinduBoys, { v -> updateRow { it.copy(hinduBoys = v) } }, Modifier.weight(1f))
-                        ReturnIntField("হিন্দু (ছাত্রী)", row.hinduGirls, { v -> updateRow { it.copy(hinduGirls = v) } }, Modifier.weight(1f))
-                    }
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ReturnIntField("বিশেষ চাহিদা (ছাত্র)", row.specialBoys, { v -> updateRow { it.copy(specialBoys = v) } }, Modifier.weight(1f))
-                        ReturnIntField("বিশেষ চাহিদা (ছাত্রী)", row.specialGirls, { v -> updateRow { it.copy(specialGirls = v) } }, Modifier.weight(1f))
-                    }
-
-                    HorizontalDivider(color = SlateOutline.copy(alpha = 0.6f))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            if (row.useManualAverage) "সরাসরি গড় উপস্থিতি এন্ট্রি" else "মাসিক মোট হাজিরা (পাঠদিবস: ${pad2Bn(st.teachingDaysUsed)})",
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = TealDark
-                        )
-                        FilterChip(
-                            selected = row.useManualAverage,
-                            onClick = { updateRow { it.copy(useManualAverage = !it.useManualAverage) } },
-                            label = { Text(if (row.useManualAverage) "মাসিক মোট এন্ট্রি করুন" else "সরাসরি গড় দিন", fontSize = 10.5.sp) }
-                        )
-                    }
-
-                    if (row.useManualAverage) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            ReturnIntField("গড় ছাত্র", row.manualAvgBoys, { v -> updateRow { it.copy(manualAvgBoys = v) } }, Modifier.weight(1f))
-                            ReturnIntField("গড় ছাত্রী", row.manualAvgGirls, { v -> updateRow { it.copy(manualAvgGirls = v) } }, Modifier.weight(1f))
-                        }
-                    } else {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            ReturnIntField("মাসিক হাজিরা (ছাত্র)", row.monthlyPresentBoysSum, { v -> updateRow { it.copy(monthlyPresentBoysSum = v) } }, Modifier.weight(1f))
-                            ReturnIntField("মাসিক হাজিরা (ছাত্রী)", row.monthlyPresentGirlsSum, { v -> updateRow { it.copy(monthlyPresentGirlsSum = v) } }, Modifier.weight(1f))
-                        }
-                    }
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ReturnSummaryStatPill(
-                            "অটো গড়",
-                            "${bn(st.avgBoys.toString())} + ${bn(st.avgGirls.toString())} = ${bn(st.avgTotal.toString())}",
-                            EmeraldGrade,
-                            Modifier.weight(1f)
-                        )
-                        ReturnSummaryStatPill(
-                            "অটো হার",
-                            "${st.rateBoysPct?.let { "${bn(it.toString())}%" } ?: "—"} / ${st.rateGirlsPct?.let { "${bn(it.toString())}%" } ?: "—"} · ${st.rateTotalPct?.let { "${bn(it.toString())}%" } ?: "—"}",
-                            TealPrimary,
-                            Modifier.weight(1f)
-                        )
-                    }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ReturnSummaryStatPill(
+                        "অটো গড়",
+                        "${bn(st.avgBoys.toString())} + ${bn(st.avgGirls.toString())} = ${bn(st.avgTotal.toString())}",
+                        EmeraldGrade,
+                        Modifier.weight(1f)
+                    )
+                    ReturnSummaryStatPill(
+                        "অটো হার (ছাত্র/ছাত্রী/মোট)",
+                        "${st.rateBoysPct?.let { "${bn(it.toString())}%" } ?: "—"} / ${st.rateGirlsPct?.let { "${bn(it.toString())}%" } ?: "—"} · ${st.rateTotalPct?.let { "${bn(it.toString())}%" } ?: "—"}",
+                        TealPrimary,
+                        Modifier.weight(1f)
+                    )
                 }
             }
         }
@@ -1254,7 +1445,7 @@ private fun ReturnSevenDayCalendarGrid(
         raw
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -1263,7 +1454,7 @@ private fun ReturnSevenDayCalendarGrid(
                 val isWeekend = idx == 5 || idx == 6
                 Text(
                     text = label,
-                    fontSize = 10.sp,
+                    fontSize = 11.5.sp,
                     fontWeight = FontWeight.Bold,
                     color = if (isWeekend) AmberNotice else SlateMuted,
                     textAlign = TextAlign.Center,
@@ -1282,7 +1473,7 @@ private fun ReturnSevenDayCalendarGrid(
                         Spacer(
                             modifier = Modifier
                                 .weight(1f)
-                                .height(34.dp)
+                                .height(42.dp)
                         )
                     } else {
                         val selected = isDaySelected(d)
@@ -1308,30 +1499,30 @@ private fun ReturnSevenDayCalendarGrid(
                             onClick = { if (!disabled) onDayClick(d) },
                             color = bg,
                             border = BorderStroke(1.dp, border),
-                            shape = RoundedCornerShape(7.dp),
+                            shape = RoundedCornerShape(8.dp),
                             modifier = Modifier
                                 .weight(1f)
-                                .defaultMinSize(minHeight = 34.dp)
+                                .defaultMinSize(minHeight = 42.dp)
                         ) {
                             Box(
                                 contentAlignment = Alignment.Center,
-                                modifier = Modifier.padding(vertical = 2.dp, horizontal = 2.dp)
+                                modifier = Modifier.padding(vertical = 3.dp, horizontal = 2.dp)
                             ) {
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                     Text(
                                         text = pad2Bn(d.day),
                                         fontWeight = FontWeight.Bold,
-                                        fontSize = 11.sp,
+                                        fontSize = 13.sp,
                                         color = txtColor,
-                                        lineHeight = 12.sp
+                                        lineHeight = 14.sp
                                     )
                                     if (sub.isNotBlank()) {
                                         Text(
                                             text = sub,
-                                            fontSize = 7.5.sp,
+                                            fontSize = 9.sp,
                                             color = txtColor,
                                             maxLines = 1,
-                                            lineHeight = 8.5.sp
+                                            lineHeight = 10.sp
                                         )
                                     }
                                 }

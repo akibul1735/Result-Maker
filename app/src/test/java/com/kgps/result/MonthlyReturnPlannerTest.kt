@@ -541,4 +541,45 @@ class MonthlyReturnPlannerTest {
         val blankOther = blankMonthlyReturnReport(2026, 5)
         assertEquals(null, MonthlyReturnLocalStore.restoreShahnazIntoReportIfMissing(blankOther, nowMs = 1000000L))
     }
+
+    @Test
+    fun fontSizeStepperFollowsDecimalZeroTwoFiveSevenTenCycle() {
+        var pt = 1.0f
+        val expectedUp = listOf(1.2f, 1.5f, 1.7f, 2.0f, 2.2f, 2.5f, 2.7f, 3.0f)
+        for (target in expectedUp) {
+            pt = com.kgps.result.ui.screens.stepMonthlyReturnFontSize(pt, +1, minPt = 1.0f, maxPt = 10.0f)
+            assertEquals(target, pt, 0.001f)
+        }
+
+        val expectedDown = listOf(2.7f, 2.5f, 2.2f, 2.0f, 1.7f, 1.5f, 1.2f, 1.0f)
+        for (target in expectedDown) {
+            pt = com.kgps.result.ui.screens.stepMonthlyReturnFontSize(pt, -1, minPt = 1.0f, maxPt = 10.0f)
+            assertEquals(target, pt, 0.001f)
+        }
+
+        // Arbitrary existing decimal (e.g. 8.9f) snaps cleanly to next/previous valid step
+        assertEquals(9.0f, com.kgps.result.ui.screens.stepMonthlyReturnFontSize(8.9f, +1, minPt = 4.5f, maxPt = 16.0f), 0.001f)
+        assertEquals(8.7f, com.kgps.result.ui.screens.stepMonthlyReturnFontSize(8.9f, -1, minPt = 4.5f, maxPt = 16.0f), 0.001f)
+        // Clamps cleanly at bounds
+        assertEquals(1.0f, com.kgps.result.ui.screens.stepMonthlyReturnFontSize(1.0f, -1, minPt = 1.0f, maxPt = 5.0f), 0.001f)
+        assertEquals(5.0f, com.kgps.result.ui.screens.stepMonthlyReturnFontSize(5.0f, +1, minPt = 1.0f, maxPt = 5.0f), 0.001f)
+    }
+
+    @Test
+    fun studentCountAndAttendanceGroupsAreSeparatedWithDistinctSummaries() {
+        val sample = samplePrefilledMonthlyReturn(2026, 10)
+        val resolved = MonthlyReturnPlanner.resolve(sample)
+
+        val countSummary = com.kgps.result.ui.screens.MonthlyReturnGroupId.STUDENTS_COUNT.liveSummaryBn(resolved)
+        val attendanceSummary = com.kgps.result.ui.screens.MonthlyReturnGroupId.STUDENTS_ATTENDANCE.liveSummaryBn(resolved)
+
+        assertTrue(countSummary.contains("মোট"))
+        assertTrue(countSummary.contains("ছাত্র"))
+        assertTrue(countSummary.contains("ছাত্রী"))
+        assertFalse(countSummary.contains("গড় উপস্থিতি"))
+
+        assertTrue(attendanceSummary.contains("গড় উপস্থিতি"))
+        assertTrue(attendanceSummary.contains("%"))
+    }
 }
+

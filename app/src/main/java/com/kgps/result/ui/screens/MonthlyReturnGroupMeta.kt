@@ -2,9 +2,15 @@
 
 package com.kgps.result.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,10 +35,14 @@ import androidx.compose.material.icons.rounded.Assessment
 import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.EventAvailable
 import androidx.compose.material.icons.rounded.EventBusy
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.FactCheck
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.HowToReg
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Park
 import androidx.compose.material.icons.rounded.PersonOff
@@ -51,6 +61,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -62,6 +73,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -84,6 +96,13 @@ import com.kgps.result.ui.theme.TealContainer
 import com.kgps.result.ui.theme.TealDark
 import com.kgps.result.ui.theme.TealPrimary
 import com.kgps.result.ui.theme.TealSoft
+
+/**
+ * Universal edit mode state for Monthly Return panels.
+ * When false, data fields and controls are locked until the user taps the floating Edit button.
+ */
+val LocalReturnEditMode = compositionLocalOf { true }
+val LocalOnLockedEditAttempt = compositionLocalOf<(() -> Unit)?> { null }
 
 enum class MonthlyReturnGroupId(
     val titleBn: String,
@@ -120,12 +139,19 @@ enum class MonthlyReturnGroupId(
         tint = Color(0xFF0369A1),
         keywords = "শিক্ষক নাম পদবী মোবাইল ব্যাংক জন্ম যোগদান বেতন প্রশিক্ষণ শূন্যপদ অনুমোদিত"
     ),
-    STUDENTS_ATTENDANCE(
-        titleBn = "ছাত্র-ছাত্রীর তথ্য ও গড় উপস্থিতি",
-        subtitleHint = "শ্রেণিভিত্তিক শিক্ষার্থী, হিন্দু/বিশেষ ও স্বয়ংক্রিয় গড় উপস্থিতি",
+    STUDENTS_COUNT(
+        titleBn = "শিক্ষার্থীর সংখ্যা",
+        subtitleHint = "শ্রেণিভিত্তিক ছাত্র, ছাত্রী, হিন্দু ও বিশেষ চাহিদাসম্পন্ন সংখ্যা",
         icon = Icons.Rounded.Groups,
         tint = TealDark,
-        keywords = "ছাত্র ছাত্রী শিক্ষার্থী হিন্দু বিশেষ চাহিদা গড় উপস্থিতি হার শ্রেণি"
+        keywords = "ছাত্র ছাত্রী শিক্ষার্থী সংখ্যা হিন্দু বিশেষ চাহিদা শ্রেণি"
+    ),
+    STUDENTS_ATTENDANCE(
+        titleBn = "শিক্ষার্থীর উপস্থিতি",
+        subtitleHint = "শ্রেণিভিত্তিক মাসিক হাজিরা, গড় উপস্থিতি ও শতকরা হার",
+        icon = Icons.Rounded.EventAvailable,
+        tint = EmeraldGrade,
+        keywords = "ছাত্র ছাত্রী শিক্ষার্থী উপস্থিতি গড় হাজিরা হার শতাংশ পাঠদিবস"
     ),
     SCHOOL_PROFILE(
         titleBn = "বিদ্যালয়ের পরিচয় ও ব্যাংক",
@@ -206,7 +232,8 @@ enum class MonthlyReturnGroupId(
             HOLIDAY_LEAVE -> "শুক্র-শনি ${pad2Bn(resolved.workingDayStats.weeklyHolidayDays)} দিন · সরকারি ছুটি ${pad2Bn(resolved.workingDayStats.totalGovtHolidayDays)} দিন"
             TEACHER_ATTENDANCE_11_10 -> "${resolved.cycleStartDateBn} – ${resolved.cycleEndDateBn} (${bn(resolved.displayTeacherSlots.toString())} স্লট)"
             TEACHERS_INFO -> "কর্মরত ${pad2Bn(r.teachers.size)}/${pad2Bn(m.sanctionedTeacherPosts)} জন · মোট CL ${pad2Bn(resolved.teacherSummaries.sumOf { it.casualLeaveCurrentMonth })} দিন"
-            STUDENTS_ATTENDANCE -> "মোট ${bn(resolved.studentGrandTotal.total.toString())} জন · গড় উপস্থিতি ${bn(resolved.studentGrandTotal.avgTotal.toString())} (${resolved.studentGrandTotal.rateTotalPct?.let { "${bn(it.toString())}%" } ?: "—"})"
+            STUDENTS_COUNT -> "মোট ${bn(resolved.studentGrandTotal.total.toString())} জন (ছাত্র ${bn(resolved.studentGrandTotal.boys.toString())} · ছাত্রী ${bn(resolved.studentGrandTotal.girls.toString())})"
+            STUDENTS_ATTENDANCE -> "গড় উপস্থিতি ${bn(resolved.studentGrandTotal.avgTotal.toString())} জন (${resolved.studentGrandTotal.rateTotalPct?.let { "${bn(it.toString())}%" } ?: "—"})"
             SCHOOL_PROFILE -> m.schoolName.ifBlank { "বিদ্যালয়ের নাম দিন" }
             OFFICERS_INSPECTION -> if (m.uapeoName.isNotBlank()) "UAPEO: ${m.uapeoName}" else "পরিদর্শন ও সভার তথ্য"
             SCHOOL_FACILITIES -> {
@@ -216,7 +243,7 @@ enum class MonthlyReturnGroupId(
             LAND_TREE_TUBEWELL -> "জমি ${m.landAmount.ifBlank { "—" }} · বৃক্ষ ${bn((m.treesFruit + m.treesTimber + m.treesMedicinal + m.treesOrnamental).toString())} · নলকূপ ${bn((m.tubewellWorking + m.tubewellBroken + m.tubewellDeepSafe + m.tubewellSubmersible).toString())}"
             SURVEY_INFO -> "মোট জরিপকৃত শিশু: ${bn(r.surveyRows.sumOf { it.surveyedBoys + it.surveyedGirls }.toString())} জন"
             DROPOUT_INFO -> "১ম শ্রেণিতে ৫ বছর আগে: ${bn((r.dropoutSummary.enrolled5YearsAgoBoys + r.dropoutSummary.enrolled5YearsAgoGirls).toString())} জন"
-            READING_FLUENCY -> "মোট মূল্যায়িত: ${bn(r.readingRows.sumOf { it.studentCount }.toString())} জন"
+            READING_FLUENCY -> "মোট মূল্যায়িত: ${bn(r.readingRows.sumOf { it.studentCount }.toString())} জন"
             LAST_FINAL_EXAM -> "উত্তীর্ণ: ${bn(r.lastExamRows.sumOf { it.passedTotal }.toString())} / অংশগ্রহণ ${bn(r.lastExamRows.sumOf { it.appearedTotal }.toString())}"
             BASELINE_SURVEY -> "৩য়–৫ম শ্রেণি (${bn(r.baselineRows.sumOf { it.admittedCount }.toString())} জন)"
             MISC_SETTINGS -> if (m.trimEmptyTeacherSlots) "ফাঁকা শিক্ষক স্লট লুকানো" else "ন্যূনতম ${bn(m.minTeacherSlots.toString())} শিক্ষক স্লট"
@@ -229,47 +256,98 @@ fun ReturnSectionCard(
     title: String,
     subtitle: String? = null,
     modifier: Modifier = Modifier,
+    collapsible: Boolean = false,
+    defaultExpanded: Boolean = false,
+    forceExpanded: Boolean = false,
+    accentTint: Color = TealPrimary,
     trailing: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    var expandedState by remember { mutableStateOf(defaultExpanded) }
+    val isExpanded = if (!collapsible) true else (forceExpanded || expandedState)
+
     Card(
         modifier = modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, SlateOutline),
-        shape = RoundedCornerShape(12.dp),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.5.dp)
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (collapsible && isExpanded) accentTint.copy(alpha = 0.45f) else SlateOutline
+        ),
+        shape = RoundedCornerShape(14.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = if (isExpanded) 1.5.dp else 0.5.dp)
     ) {
-        Column(
-            modifier = Modifier.padding(7.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            val headerMod = if (collapsible) {
+                Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 48.dp)
+                    .clickable { expandedState = !expandedState }
+                    .padding(horizontal = 12.dp, vertical = 9.dp)
+            } else {
+                Modifier
+                    .fillMaxWidth()
+                    .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 4.dp)
+            }
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = headerMod,
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Column(Modifier.weight(1f)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
                         text = title,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 12.sp,
-                        color = SlateText
+                        fontSize = 14.sp,
+                        color = if (collapsible && isExpanded) TealDark else SlateText
                     )
                     if (!subtitle.isNullOrBlank()) {
                         Text(
                             text = subtitle,
-                            fontSize = 9.sp,
-                            color = SlateMuted,
-                            modifier = Modifier.padding(top = 0.5.dp)
+                            fontSize = 11.5.sp,
+                            lineHeight = 15.sp,
+                            color = SlateMuted
                         )
                     }
                 }
-                if (trailing != null) {
-                    Spacer(Modifier.width(6.dp))
-                    trailing()
+                if (trailing != null || collapsible) {
+                    Spacer(Modifier.width(8.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        if (trailing != null) {
+                            trailing()
+                        }
+                        if (collapsible) {
+                            Surface(
+                                color = if (isExpanded) accentTint.copy(alpha = 0.12f) else SlateBg,
+                                shape = RoundedCornerShape(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (isExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                    contentDescription = if (isExpanded) "সংকুচিত করুন" else "বিস্তারিত দেখুন",
+                                    tint = if (isExpanded) accentTint else SlateMuted,
+                                    modifier = Modifier.padding(4.dp).size(20.dp)
+                                )
+                            }
+                        }
+                    }
                 }
             }
-            content()
+
+            AnimatedVisibility(
+                visible = isExpanded,
+                enter = expandVertically() + fadeIn(),
+                exit = shrinkVertically() + fadeOut()
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    content = content
+                )
+            }
         }
     }
 }
@@ -321,42 +399,64 @@ fun ReturnTextField(
     placeholder: String? = null,
     keyboardType: KeyboardType = KeyboardType.Text,
     suggestions: List<String> = emptyList(),
-    appendCommaOnSuggestion: Boolean = false
+    appendCommaOnSuggestion: Boolean = false,
+    enabled: Boolean = LocalReturnEditMode.current
 ) {
+    val onLockedAttempt = LocalOnLockedEditAttempt.current
     var focused by remember { mutableStateOf(false) }
     var wasFocused by remember { mutableStateOf(false) }
     var suggestionsExpanded by remember { mutableStateOf(false) }
     val cleanSuggestions = remember(suggestions) {
         suggestions.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
     }
+    val isActive = enabled && (focused || suggestionsExpanded)
+
     Box(modifier = modifier.fillMaxWidth()) {
         Surface(
-            color = if (focused || suggestionsExpanded) MaterialTheme.colorScheme.surface else SlateBg.copy(alpha = 0.65f),
+            color = when {
+                !enabled -> SlateBg.copy(alpha = 0.55f)
+                isActive -> MaterialTheme.colorScheme.surface
+                else -> SlateBg.copy(alpha = 0.78f)
+            },
             border = BorderStroke(
-                if (focused || suggestionsExpanded) 1.3.dp else 1.dp,
-                if (focused || suggestionsExpanded) TealPrimary else SlateOutline
+                width = if (isActive) 1.5.dp else 1.dp,
+                color = when {
+                    !enabled -> SlateOutline.copy(alpha = 0.75f)
+                    isActive -> TealPrimary
+                    else -> SlateOutline
+                }
             ),
-            shape = RoundedCornerShape(7.dp),
+            shape = RoundedCornerShape(10.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .defaultMinSize(minHeight = if (singleLine) 40.dp else 62.dp)
+                .defaultMinSize(minHeight = if (singleLine) 48.dp else 72.dp)
+                .let { mod ->
+                    if (!enabled && onLockedAttempt != null) {
+                        mod.clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) { onLockedAttempt() }
+                    } else {
+                        mod
+                    }
+                }
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 Column(
                     modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(1.dp)
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     Text(
                         text = label,
-                        fontSize = 9.5.sp,
+                        fontSize = 11.5.sp,
                         fontWeight = FontWeight.Medium,
-                        color = if (focused || suggestionsExpanded) TealDark else SlateMuted,
+                        color = if (isActive) TealDark else SlateMuted,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -364,8 +464,8 @@ fun ReturnTextField(
                         if (value.isEmpty() && !placeholder.isNullOrBlank()) {
                             Text(
                                 text = placeholder,
-                                fontSize = 12.sp,
-                                color = SlateMuted.copy(alpha = 0.6f),
+                                fontSize = 13.5.sp,
+                                color = SlateMuted.copy(alpha = 0.55f),
                                 maxLines = if (singleLine) 1 else 2,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -373,22 +473,26 @@ fun ReturnTextField(
                         BasicTextField(
                             value = value,
                             onValueChange = { next ->
-                                suggestionsExpanded = false
-                                onValueChange(next)
+                                if (enabled) {
+                                    suggestionsExpanded = false
+                                    onValueChange(next)
+                                }
                             },
+                            enabled = enabled,
+                            readOnly = !enabled,
                             singleLine = singleLine,
                             keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
                             textStyle = TextStyle(
-                                fontSize = 12.5.sp,
-                                color = SlateText,
-                                fontWeight = FontWeight.Normal
+                                fontSize = 14.sp,
+                                color = if (enabled) SlateText else SlateText.copy(alpha = 0.88f),
+                                fontWeight = FontWeight.Medium
                             ),
                             cursorBrush = SolidColor(TealPrimary),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .onFocusChanged { focusState ->
                                     focused = focusState.isFocused
-                                    if (focusState.isFocused && !wasFocused && cleanSuggestions.isNotEmpty()) {
+                                    if (enabled && focusState.isFocused && !wasFocused && cleanSuggestions.isNotEmpty()) {
                                         suggestionsExpanded = true
                                     } else if (!focusState.isFocused) {
                                         suggestionsExpanded = false
@@ -398,11 +502,18 @@ fun ReturnTextField(
                         )
                     }
                 }
-                if (cleanSuggestions.isNotEmpty()) {
+                if (!enabled) {
+                    Icon(
+                        imageVector = Icons.Rounded.Lock,
+                        contentDescription = "লক করা",
+                        tint = SlateMuted.copy(alpha = 0.45f),
+                        modifier = Modifier.size(14.dp)
+                    )
+                } else if (cleanSuggestions.isNotEmpty()) {
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .size(30.dp)
+                            .size(34.dp)
                             .clickable { suggestionsExpanded = !suggestionsExpanded }
                     ) {
                         Icon(
@@ -410,19 +521,19 @@ fun ReturnTextField(
                             contentDescription = "প্রস্তাবনা দেখুন",
                             tint = if (suggestionsExpanded) TealPrimary else SlateMuted,
                             modifier = Modifier
-                                .size(20.dp)
+                                .size(22.dp)
                                 .rotate(if (suggestionsExpanded) 180f else 0f)
                         )
                     }
                 }
             }
         }
-        if (cleanSuggestions.isNotEmpty()) {
+        if (enabled && cleanSuggestions.isNotEmpty()) {
             DropdownMenu(
                 expanded = suggestionsExpanded,
                 onDismissRequest = { suggestionsExpanded = false },
                 properties = PopupProperties(focusable = false),
-                modifier = Modifier.widthIn(min = 180.dp, max = 320.dp)
+                modifier = Modifier.widthIn(min = 190.dp, max = 320.dp)
             ) {
                 cleanSuggestions.forEach { sug ->
                     val isSel = if (appendCommaOnSuggestion) {
@@ -439,7 +550,7 @@ fun ReturnTextField(
                             ) {
                                 Text(
                                     text = sug.replace("\n", " · "),
-                                    fontSize = 12.5.sp,
+                                    fontSize = 13.5.sp,
                                     fontWeight = if (isSel) FontWeight.Bold else FontWeight.Normal,
                                     color = if (isSel) TealDark else SlateText,
                                     maxLines = 2,
@@ -453,7 +564,7 @@ fun ReturnTextField(
                                         tint = TealPrimary,
                                         modifier = Modifier
                                             .padding(start = 8.dp)
-                                            .size(16.dp)
+                                            .size(17.dp)
                                     )
                                 }
                             }
@@ -482,54 +593,100 @@ fun ReturnIntField(
     value: Int,
     onValueChange: (Int) -> Unit,
     modifier: Modifier = Modifier,
-    allowEmptyZero: Boolean = true
+    allowEmptyZero: Boolean = true,
+    enabled: Boolean = LocalReturnEditMode.current
 ) {
+    val onLockedAttempt = LocalOnLockedEditAttempt.current
     val display = if (value == 0 && allowEmptyZero) "" else value.toString()
     var focused by remember { mutableStateOf(false) }
+    val isActive = enabled && focused
+
     Surface(
-        color = if (focused) MaterialTheme.colorScheme.surface else SlateBg.copy(alpha = 0.65f),
-        border = BorderStroke(if (focused) 1.3.dp else 1.dp, if (focused) TealPrimary else SlateOutline),
-        shape = RoundedCornerShape(7.dp),
-        modifier = modifier.defaultMinSize(minHeight = 40.dp)
+        color = when {
+            !enabled -> SlateBg.copy(alpha = 0.55f)
+            isActive -> MaterialTheme.colorScheme.surface
+            else -> SlateBg.copy(alpha = 0.78f)
+        },
+        border = BorderStroke(
+            width = if (isActive) 1.5.dp else 1.dp,
+            color = when {
+                !enabled -> SlateOutline.copy(alpha = 0.75f)
+                isActive -> TealPrimary
+                else -> SlateOutline
+            }
+        ),
+        shape = RoundedCornerShape(10.dp),
+        modifier = modifier
+            .defaultMinSize(minHeight = 48.dp)
+            .let { mod ->
+                if (!enabled && onLockedAttempt != null) {
+                    mod.clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) { onLockedAttempt() }
+                } else {
+                    mod
+                }
+            }
     ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-            verticalArrangement = Arrangement.spacedBy(1.dp)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            Text(
-                text = label,
-                fontSize = 9.5.sp,
-                fontWeight = FontWeight.Medium,
-                color = if (focused) TealDark else SlateMuted,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Box(modifier = Modifier.fillMaxWidth()) {
-                if (display.isEmpty()) {
-                    Text(
-                        text = "০",
-                        fontSize = 12.sp,
-                        color = SlateMuted.copy(alpha = 0.6f),
-                        maxLines = 1
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = label,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = if (isActive) TealDark else SlateMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    if (display.isEmpty()) {
+                        Text(
+                            text = "০",
+                            fontSize = 13.5.sp,
+                            color = SlateMuted.copy(alpha = 0.55f),
+                            maxLines = 1
+                        )
+                    }
+                    BasicTextField(
+                        value = display,
+                        onValueChange = { raw ->
+                            if (enabled) {
+                                val ascii = fromBn(raw).filter { it.isDigit() }
+                                onValueChange(ascii.toIntOrNull()?.coerceAtLeast(0) ?: 0)
+                            }
+                        },
+                        enabled = enabled,
+                        readOnly = !enabled,
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        textStyle = TextStyle(
+                            fontSize = 14.sp,
+                            color = if (enabled) SlateText else SlateText.copy(alpha = 0.88f),
+                            fontWeight = FontWeight.Medium
+                        ),
+                        cursorBrush = SolidColor(TealPrimary),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .onFocusChanged { focused = it.isFocused }
                     )
                 }
-                BasicTextField(
-                    value = display,
-                    onValueChange = { raw ->
-                        val ascii = fromBn(raw).filter { it.isDigit() }
-                        onValueChange(ascii.toIntOrNull()?.coerceAtLeast(0) ?: 0)
-                    },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    textStyle = TextStyle(
-                        fontSize = 12.5.sp,
-                        color = SlateText,
-                        fontWeight = FontWeight.Normal
-                    ),
-                    cursorBrush = SolidColor(TealPrimary),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .onFocusChanged { focused = it.isFocused }
+            }
+            if (!enabled) {
+                Icon(
+                    imageVector = Icons.Rounded.Lock,
+                    contentDescription = "লক করা",
+                    tint = SlateMuted.copy(alpha = 0.45f),
+                    modifier = Modifier.size(13.dp)
                 )
             }
         }
@@ -542,25 +699,29 @@ fun ReturnQuickChipSelector(
     value: String,
     options: List<String>,
     onSelect: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    enabled: Boolean = LocalReturnEditMode.current
 ) {
-    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        Text(label, fontSize = 10.5.sp, fontWeight = FontWeight.Medium, color = SlateMuted)
+    val onLockedAttempt = LocalOnLockedEditAttempt.current
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(label, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = SlateMuted)
         FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-            verticalArrangement = Arrangement.spacedBy(3.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             options.forEach { opt ->
                 val sel = value.trim() == opt
                 FilterChip(
                     selected = sel,
-                    onClick = { onSelect(opt) },
-                    label = { Text(opt, fontSize = 11.sp) },
+                    onClick = {
+                        if (enabled) onSelect(opt) else onLockedAttempt?.invoke()
+                    },
+                    label = { Text(opt, fontSize = 12.5.sp) },
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = TealContainer,
                         selectedLabelColor = TealDark
                     ),
-                    modifier = Modifier.defaultMinSize(minHeight = 32.dp)
+                    modifier = Modifier.defaultMinSize(minHeight = 36.dp)
                 )
             }
         }
@@ -577,15 +738,15 @@ fun ReturnSummaryStatPill(
     Surface(
         color = tint.copy(alpha = 0.09f),
         border = BorderStroke(1.dp, tint.copy(alpha = 0.25f)),
-        shape = RoundedCornerShape(8.dp),
+        shape = RoundedCornerShape(10.dp),
         modifier = modifier
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
-            verticalArrangement = Arrangement.spacedBy(1.dp)
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
-            Text(label, fontSize = 9.sp, color = SlateMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(value, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = tint, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(label, fontSize = 11.sp, color = SlateMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(value, fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = tint, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -601,35 +762,36 @@ fun ReturnGroupCompactGridTile(
         onClick = onClick,
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, SlateOutline),
-        shape = RoundedCornerShape(10.dp),
-        shadowElevation = 0.5.dp,
+        shape = RoundedCornerShape(12.dp),
+        shadowElevation = 0.8.dp,
         modifier = modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = 46.dp)
+            .defaultMinSize(minHeight = 58.dp)
+            .testTag("monthly_return_group_tile_${group.name.lowercase()}")
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                horizontalArrangement = Arrangement.spacedBy(7.dp)
             ) {
                 Surface(
-                    color = group.tint.copy(alpha = 0.12f),
-                    shape = RoundedCornerShape(6.dp)
+                    color = group.tint.copy(alpha = 0.13f),
+                    shape = RoundedCornerShape(8.dp)
                 ) {
                     Icon(
                         imageVector = group.icon,
                         contentDescription = group.titleBn,
                         tint = group.tint,
-                        modifier = Modifier.padding(3.5.dp).size(14.dp)
+                        modifier = Modifier.padding(5.dp).size(17.dp)
                     )
                 }
                 Text(
                     text = group.titleBn,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 11.sp,
+                    fontSize = 13.sp,
                     color = SlateText,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -638,7 +800,7 @@ fun ReturnGroupCompactGridTile(
             }
             Text(
                 text = group.liveSummaryBn(resolved),
-                fontSize = 9.sp,
+                fontSize = 11.sp,
                 color = group.tint,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
@@ -659,40 +821,40 @@ fun ReturnGroupTileCard(
         onClick = onClick,
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, SlateOutline),
-        shape = RoundedCornerShape(12.dp),
-        shadowElevation = 0.5.dp,
+        shape = RoundedCornerShape(13.dp),
+        shadowElevation = 0.8.dp,
         modifier = modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = 54.dp)
+            .defaultMinSize(minHeight = 60.dp)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(9.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Surface(
-                color = group.tint.copy(alpha = 0.12f),
-                shape = RoundedCornerShape(9.dp)
+                color = group.tint.copy(alpha = 0.13f),
+                shape = RoundedCornerShape(10.dp)
             ) {
                 Icon(
                     imageVector = group.icon,
                     contentDescription = group.titleBn,
                     tint = group.tint,
-                    modifier = Modifier.padding(7.dp).size(18.dp)
+                    modifier = Modifier.padding(8.dp).size(20.dp)
                 )
             }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     text = group.titleBn,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 12.5.sp,
+                    fontSize = 14.sp,
                     color = SlateText,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = group.liveSummaryBn(resolved),
-                    fontSize = 10.5.sp,
+                    fontSize = 12.sp,
                     color = group.tint,
                     fontWeight = FontWeight.Medium,
                     maxLines = 1,
