@@ -16,7 +16,10 @@ import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -29,6 +32,9 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -43,6 +49,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -120,6 +127,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -131,16 +139,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -214,6 +227,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -669,7 +684,6 @@ private fun AuthenticatedWorkspaceHost(
                         onSelectAppFont = onSelectAppFont,
                         onSelectAppEnglishFont = onSelectAppEnglishFont,
                         onSelectAppThemeMode = onSelectAppThemeMode,
-                        snackbarHostState = snackbarHostState,
                         onOpenSchoolHub = vm::openSchoolHub,
                         onSignOut = onSignOut
                     )
@@ -677,17 +691,16 @@ private fun AuthenticatedWorkspaceHost(
             }
         }
 
-        // Global snackbar overlay for Auth/SchoolHub when workspace Scaffold isn't mounted
-        if (inSchoolHub || activeSchool == null) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .navigationBarsPadding()
-                    .padding(bottom = 12.dp),
-                contentAlignment = Alignment.BottomCenter
-            ) {
-                ResultMakerSnackbarHost(snackbarHostState)
-            }
+        // Global top confirmation banner overlay across all screens, dismissible by left/right swipe
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .padding(top = 64.dp, start = 12.dp, end = 12.dp)
+                .zIndex(20f),
+            contentAlignment = Alignment.TopCenter
+        ) {
+            ResultMakerSnackbarHost(snackbarHostState)
         }
 
         startupDriveRestorePrompt?.let { prompt ->
@@ -800,20 +813,73 @@ private fun AuthenticatedWorkspaceHost(
 
 @Composable
 private fun ResultMakerSnackbarHost(snackbarHostState: SnackbarHostState) {
+    val scope = rememberCoroutineScope()
     SnackbarHost(hostState = snackbarHostState) { data ->
+        val offsetX = remember(data) { Animatable(0f) }
+        var cardWidthPx by remember(data) { mutableFloatStateOf(0f) }
+        val fadeDistance = (cardWidthPx.coerceAtLeast(320f) * 0.75f).coerceAtLeast(1f)
+        val swipeAlpha = (1f - (abs(offsetX.value) / fadeDistance)).coerceIn(0f, 1f)
+
         Snackbar(
             snackbarData = data,
             containerColor = TealSoft,
             contentColor = SlateText,
             actionColor = TealPrimary,
             dismissActionContentColor = SlateMuted,
-            shape = RoundedCornerShape(12.dp),
+            shape = RoundedCornerShape(14.dp),
             modifier = Modifier
-                .padding(horizontal = 12.dp, vertical = 4.dp)
+                .widthIn(max = 560.dp)
+                .testTag("app_confirmation_snackbar")
+                .onSizeChanged { cardWidthPx = it.width.toFloat() }
+                .draggable(
+                    orientation = Orientation.Horizontal,
+                    state = rememberDraggableState { delta ->
+                        scope.launch {
+                            offsetX.snapTo(offsetX.value + delta)
+                        }
+                    },
+                    onDragStopped = { velocity ->
+                        scope.launch {
+                            val dismissThreshold = (cardWidthPx * 0.24f).coerceAtLeast(100f)
+                            val cur = offsetX.value
+                            val sameDirectionFling =
+                                abs(velocity) > 500f && (cur == 0f || cur * velocity >= 0f)
+                            if (abs(cur) >= dismissThreshold || sameDirectionFling) {
+                                val direction = when {
+                                    cur > 0f -> 1f
+                                    cur < 0f -> -1f
+                                    velocity >= 0f -> 1f
+                                    else -> -1f
+                                }
+                                val target = direction * (cardWidthPx.coerceAtLeast(320f) * 1.15f)
+                                offsetX.animateTo(
+                                    targetValue = target,
+                                    animationSpec = tween(durationMillis = 150)
+                                )
+                                data.dismiss()
+                            } else {
+                                offsetX.animateTo(
+                                    targetValue = 0f,
+                                    animationSpec = spring(
+                                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                                        stiffness = Spring.StiffnessMedium
+                                    )
+                                )
+                            }
+                        }
+                    }
+                )
+                .offset { IntOffset(offsetX.value.roundToInt(), 0) }
+                .graphicsLayer { alpha = swipeAlpha }
+                .shadow(
+                    elevation = 6.dp,
+                    shape = RoundedCornerShape(14.dp),
+                    clip = false
+                )
                 .border(
                     width = 1.dp,
-                    color = TealPrimary.copy(alpha = 0.35f),
-                    shape = RoundedCornerShape(12.dp)
+                    color = TealPrimary.copy(alpha = 0.40f),
+                    shape = RoundedCornerShape(14.dp)
                 )
         )
     }
@@ -829,7 +895,6 @@ fun ResultMakerWorkspace(
     onSelectAppFont: (String) -> Unit,
     onSelectAppEnglishFont: (String) -> Unit,
     onSelectAppThemeMode: (AppThemeMode) -> Unit,
-    snackbarHostState: SnackbarHostState,
     onOpenSchoolHub: () -> Unit,
     onSignOut: () -> Unit
 ) {
@@ -1226,7 +1291,6 @@ fun ResultMakerWorkspace(
 
         Scaffold(
             containerColor = SlateBg,
-            snackbarHost = { ResultMakerSnackbarHost(snackbarHostState) },
             topBar = {
                 if (!isEditing && !isSettings) {
                     ResultMakerTopBar(
