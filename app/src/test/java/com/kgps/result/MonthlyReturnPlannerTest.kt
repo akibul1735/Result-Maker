@@ -256,6 +256,22 @@ class MonthlyReturnPlannerTest {
         )
         assertEquals("noto_serif", decodedV4.meta.bnFontId)
         assertEquals("times_new_roman", decodedV4.meta.enFontId)
+
+        // Unmodified v4/v5 default presets migrate onto Base-aligned v6 defaults
+        val unmodifiedV4 = """
+            {"schemaVersion":4,"year":2026,"month":11,"meta":{"bnFontId":"sutonny_mj","enFontId":"arimo","fontSizes":{"topHeaderTitlePt":13.6,"topSchoolNamePt":17.2,"addressStripPt":9.8,"teacherTable":{"h":8.2,"b":8.4}}}}
+        """.trimIndent()
+        val migratedV4 = MonthlyReturnLocalStore.decodeReportJson(unmodifiedV4)
+        assertEquals(MonthlyReturnFontSizeSettings().topHeaderTitlePt, migratedV4.meta.fontSizes.topHeaderTitlePt, 0.01f)
+        assertEquals(MonthlyReturnFontSizeSettings().topSchoolNamePt, migratedV4.meta.fontSizes.topSchoolNamePt, 0.01f)
+
+        val unmodifiedV5 = """
+            {"schemaVersion":5,"year":2026,"month":11,"meta":{"bnFontId":"sutonny_mj","enFontId":"arimo","fontSizes":{"topHeaderTitlePt":9.2,"topSchoolNamePt":10.6,"addressStripPt":7.4,"teacherTable":{"h":7.1,"b":7.2},"footerAndAttestationPt":7.3}}}
+        """.trimIndent()
+        val migratedV5 = MonthlyReturnLocalStore.decodeReportJson(unmodifiedV5)
+        assertEquals(MonthlyReturnFontSizeSettings().topSchoolNamePt, migratedV5.meta.fontSizes.topSchoolNamePt, 0.01f)
+        assertEquals(MonthlyReturnFontSizeSettings().teacherTable.headerPt, migratedV5.meta.fontSizes.teacherTable.headerPt, 0.01f)
+        assertEquals(MonthlyReturnFontSizeSettings().footerAndAttestationPt, migratedV5.meta.fontSizes.footerAndAttestationPt, 0.01f)
     }
 
     @Test
@@ -312,7 +328,9 @@ class MonthlyReturnPlannerTest {
         val surveyTotal = sample.surveyRows.sumOf { it.surveyedBoys + it.surveyedGirls }
         assertEquals(294, surveyTotal)
 
-        // 39 facility items and reading / last exam / baseline counts
+        // 39 facility items, tubewell defaults matching base sheet, and reading / last exam / baseline counts
+        assertEquals(0, sample.meta.tubewellDeepSafe)
+        assertEquals(2, sample.meta.tubewellSubmersible)
         assertEquals(39, sample.meta.schoolInfoItems.size)
         assertEquals(135, sample.readingRows.sumOf { it.studentCount })
         assertEquals(151, sample.lastExamRows.sumOf { it.admittedTotal })

@@ -454,7 +454,7 @@ object MonthlyReturnLocalStore {
     }
 
     fun encodeReportJson(r: MonthlyReturnReport): JSONObject = JSONObject().apply {
-        put("schemaVersion", 4)
+        put("schemaVersion", 6)
         put("year", r.year)
         put("month", r.month)
         put("manualWorkingDays", r.manualWorkingDays ?: JSONObject.NULL)
@@ -789,7 +789,7 @@ object MonthlyReturnLocalStore {
             showEnglishMonthInAttendanceCorner = mo.optBoolean("showEnglishMonthInAttendanceCorner", false),
             bnFontId = resolvedBnFont,
             enFontId = resolvedEnFont,
-            fontSizes = decodeFontSizes(mo.optJSONObject("fontSizes"), upgradeLegacySizes = schemaVersion < 4)
+            fontSizes = decodeFontSizes(mo.optJSONObject("fontSizes"), schemaVersion = schemaVersion)
         )
 
         val teachers = buildList {
@@ -1032,24 +1032,19 @@ object MonthlyReturnLocalStore {
 
     private fun decodeFontSizes(
         obj: JSONObject?,
-        upgradeLegacySizes: Boolean = false
+        schemaVersion: Int = 6
     ): MonthlyReturnFontSizeSettings {
         val def = MonthlyReturnFontSizeSettings()
-        if (obj == null) return def
-        fun floatOf(key: String, fallback: Float): Float {
-            val v = obj.optDouble(key, fallback.toDouble()).toFloat().coerceIn(4.5f, 24.0f)
-            return if (upgradeLegacySizes && v < fallback) fallback else v
-        }
+        if (obj == null || schemaVersion < 4) return def
+        fun floatOf(key: String, fallback: Float): Float =
+            obj.optDouble(key, fallback.toDouble()).toFloat().coerceIn(4.5f, 24.0f)
         fun cfgOf(key: String, fallback: ReturnTableFontConfig): ReturnTableFontConfig {
             val sub = obj.optJSONObject(key) ?: return fallback
             val hRaw = sub.optDouble("h", fallback.headerPt.toDouble()).toFloat().coerceIn(4.5f, 16.0f)
             val bRaw = sub.optDouble("b", fallback.bodyPt.toDouble()).toFloat().coerceIn(4.5f, 16.0f)
-            return ReturnTableFontConfig(
-                headerPt = if (upgradeLegacySizes && hRaw < fallback.headerPt) fallback.headerPt else hRaw,
-                bodyPt = if (upgradeLegacySizes && bRaw < fallback.bodyPt) fallback.bodyPt else bRaw
-            )
+            return ReturnTableFontConfig(headerPt = hRaw, bodyPt = bRaw)
         }
-        return MonthlyReturnFontSizeSettings(
+        val parsed = MonthlyReturnFontSizeSettings(
             topHeaderTitlePt = floatOf("topHeaderTitlePt", def.topHeaderTitlePt),
             topSchoolNamePt = floatOf("topSchoolNamePt", def.topSchoolNamePt),
             addressStripPt = floatOf("addressStripPt", def.addressStripPt),
@@ -1066,5 +1061,21 @@ object MonthlyReturnLocalStore {
             baselineTable = cfgOf("baselineTable", def.baselineTable),
             footerAndAttestationPt = floatOf("footerAndAttestationPt", def.footerAndAttestationPt)
         )
+        // Migrate unmodified v4/v5 default presets onto the exact base-aligned v6 defaults
+        val isUnmodifiedV4 = schemaVersion == 4 &&
+            kotlin.math.abs(parsed.topHeaderTitlePt - 13.6f) < 0.05f &&
+            kotlin.math.abs(parsed.topSchoolNamePt - 17.2f) < 0.05f &&
+            kotlin.math.abs(parsed.addressStripPt - 9.8f) < 0.05f &&
+            kotlin.math.abs(parsed.teacherTable.headerPt - 8.2f) < 0.05f
+        val isUnmodifiedV5 = schemaVersion == 5 &&
+            kotlin.math.abs(parsed.topHeaderTitlePt - 9.2f) < 0.05f &&
+            kotlin.math.abs(parsed.topSchoolNamePt - 10.6f) < 0.05f &&
+            kotlin.math.abs(parsed.addressStripPt - 7.4f) < 0.05f &&
+            kotlin.math.abs(parsed.teacherTable.headerPt - 7.1f) < 0.05f &&
+            kotlin.math.abs(parsed.footerAndAttestationPt - 7.3f) < 0.05f
+        if (isUnmodifiedV4 || isUnmodifiedV5) {
+            return def
+        }
+        return parsed
     }
 }
