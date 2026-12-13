@@ -143,6 +143,16 @@ private fun shortTermLabelBn(term: Int): String = when (term) {
     else -> "৩য় প্রা."
 }
 
+internal fun formatSheetClassPillLabel(cls: Int, settings: Settings): String {
+    if (cls <= 0) return classShortBn(cls, settings)
+    val shortLabel = classShortBn(cls, settings).trim()
+    return when {
+        shortLabel.isBlank() -> "শ্রেণি"
+        shortLabel.endsWith("শ্রেণি") || shortLabel.endsWith("শ্রেণী") -> shortLabel
+        else -> "$shortLabel শ্রেণি"
+    }
+}
+
 @Composable
 internal fun BulkSheetSingleRowBottomBar(
     mode: String,
@@ -184,7 +194,7 @@ internal fun BulkSheetSingleRowBottomBar(
         "info" -> "তথ্য"
         else -> shortTermLabelBn(term)
     }
-    val classPillText = if (activeCls > 0) classShortBn(activeCls, settings) else classShortBn(activeCls, settings)
+    val classPillText = formatSheetClassPillLabel(activeCls, settings)
     val subjectPillText = when {
         activePreset.isAllSubjects -> "সব বিষয়"
         activeSub != null -> shortSubjectLabelBn(activeSub)
@@ -209,7 +219,7 @@ internal fun BulkSheetSingleRowBottomBar(
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             // ১. শ্রেণি (বামে)
-            Box(modifier = Modifier.weight(if (showSubjectPill) 0.74f else 0.92f)) {
+            Box(modifier = Modifier.weight(if (showSubjectPill) 0.95f else 1.05f)) {
                 Surface(
                     onClick = { onClassMenuChange(true) },
                     shape = RoundedCornerShape(10.dp),
@@ -268,7 +278,7 @@ internal fun BulkSheetSingleRowBottomBar(
             }
 
             // ২. প্রান্তিক
-            Box(modifier = Modifier.weight(if (showSubjectPill) 0.84f else 1f)) {
+            Box(modifier = Modifier.weight(if (showSubjectPill) 0.78f else 0.95f)) {
                 Surface(
                     onClick = { onTermMenuChange(true) },
                     shape = RoundedCornerShape(10.dp),
@@ -394,7 +404,7 @@ internal fun BulkSheetSingleRowBottomBar(
 
             // ৩. বিষয় (সব বিষয়সহ)
             if (showSubjectPill) {
-                Box(modifier = Modifier.weight(0.98f)) {
+                Box(modifier = Modifier.weight(0.90f)) {
                     Surface(
                         onClick = { onSubjectMenuChange(true) },
                         shape = RoundedCornerShape(10.dp),
@@ -481,7 +491,7 @@ internal fun BulkSheetSingleRowBottomBar(
             }
 
             // ৪. সব প্রিসেট (এক মেনুতে গ্রুপ করে সাজানো)
-            Box(modifier = Modifier.weight(if (showSubjectPill) 1.12f else 1.25f)) {
+            Box(modifier = Modifier.weight(if (showSubjectPill) 1.07f else 1.20f)) {
                 Surface(
                     onClick = { onPresetMenuChange(true) },
                     shape = RoundedCornerShape(10.dp),

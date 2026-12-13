@@ -220,4 +220,20 @@ class BulkSheetDisplayAndFilterTest {
         assertTrue(matchesSheetRowFilter(partialInfo, SheetRowFilter.DEFECTIVE, "info", 1, "BAN", emptySet(), listOf(1), DEFAULT_SETTINGS))
         assertTrue(matchesSheetRowFilter(empty, SheetRowFilter.DEFECTIVE, "info", 1, "BAN", emptySet(), listOf(1), DEFAULT_SETTINGS))
     }
+
+    @Test
+    fun classPillLabel_formatsWithClassSuffix() {
+        assertEquals("১ম শ্রেণি", formatSheetClassPillLabel(1, DEFAULT_SETTINGS))
+        assertEquals("২য় শ্রেণি", formatSheetClassPillLabel(2, DEFAULT_SETTINGS))
+        assertEquals("৫ম শ্রেণি", formatSheetClassPillLabel(5, DEFAULT_SETTINGS))
+        assertEquals("প্রাক শ্রেণি", formatSheetClassPillLabel(com.kgps.result.PRE_PRIMARY_CLASS_ID, DEFAULT_SETTINGS))
+        assertEquals("অনির্ধারিত", formatSheetClassPillLabel(0, DEFAULT_SETTINGS))
+
+        val customSettings = Settings(
+            customClasses = listOf(
+                com.kgps.result.CustomClassDef(id = 7, nameBn = "ষষ্ঠ শ্রেণি", shortBn = "৬ষ্ঠ শ্রেণি")
+            )
+        )
+        assertEquals("৬ষ্ঠ শ্রেণি", formatSheetClassPillLabel(7, customSettings))
+    }
 }

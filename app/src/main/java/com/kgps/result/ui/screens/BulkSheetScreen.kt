@@ -2636,9 +2636,7 @@ fun BulkSheetScreen(
                                                     }
                                                 }
                                                 Box(Modifier.width(1.dp).fillMaxHeight().background(SlateOutline))
-                                                return@forEachIndexed
-                                            }
-
+                                            } else {
                                             val effTerm = col.markTerm ?: term
                                             val cellAbsComp = if (col.markCompKey == "WR") "WR" else "CONT"
                                             val cellIsAbsent = col.isMark && col.markSubKey != null && col.markCompKey != null &&
@@ -3009,6 +3007,7 @@ fun BulkSheetScreen(
                                                     bold = hasTermSub,
                                                     width = 76.dp
                                                 )
+                                            }
                                             }
                                             }
                                         }
