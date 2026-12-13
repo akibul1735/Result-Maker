@@ -66,6 +66,9 @@ import com.kgps.result.SurveyCandidateSourceKind
 import com.kgps.result.SurveyCrossSessionCandidate
 import com.kgps.result.bn
 import com.kgps.result.fromBn
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.SelectableChipColors
+import com.kgps.result.ui.theme.AppThemeState
 import com.kgps.result.ui.theme.AmberBg
 import com.kgps.result.ui.theme.AmberNotice
 import com.kgps.result.ui.theme.EmeraldGrade
@@ -75,12 +78,58 @@ import com.kgps.result.ui.theme.IndigoSoft
 import com.kgps.result.ui.theme.SlateMuted
 import com.kgps.result.ui.theme.SlateOutline
 import com.kgps.result.ui.theme.SlateText
+import com.kgps.result.ui.theme.TealContainer
 import com.kgps.result.ui.theme.TealDark
 import com.kgps.result.ui.theme.TealPrimary
 import com.kgps.result.ui.theme.TealSoft
-import com.kgps.result.ui.theme.appFilterChipBorder
-import com.kgps.result.ui.theme.appFilterChipColors
 import java.util.Locale
+
+@Composable
+internal fun surveySelectedFillColor(accent: Color = TealPrimary): Color = when {
+    AppThemeState.isDark -> accent
+    accent == TealPrimary -> Color(0xFF0A4D48)
+    accent == IndigoOffice -> Color(0xFF1E3A8A)
+    accent == EmeraldGrade -> Color(0xFF065F46)
+    else -> accent
+}
+
+@Composable
+internal fun surveyFilterChipColors(accent: Color = TealPrimary): SelectableChipColors {
+    val selectedBg = surveySelectedFillColor(accent)
+    return FilterChipDefaults.filterChipColors(
+        containerColor = MaterialTheme.colorScheme.surface,
+        labelColor = SlateText,
+        iconColor = SlateMuted,
+        selectedContainerColor = selectedBg,
+        selectedLabelColor = Color.White,
+        selectedLeadingIconColor = Color.White,
+        selectedTrailingIconColor = Color.White,
+        disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+        disabledLabelColor = SlateMuted,
+        disabledLeadingIconColor = SlateMuted,
+        disabledTrailingIconColor = SlateMuted,
+        disabledSelectedContainerColor = TealContainer
+    )
+}
+
+@Composable
+internal fun surveyFilterChipBorder(
+    selected: Boolean,
+    accent: Color = TealPrimary,
+    enabled: Boolean = true
+): BorderStroke {
+    val selectedBorder = surveySelectedFillColor(accent)
+    return FilterChipDefaults.filterChipBorder(
+        enabled = enabled,
+        selected = selected,
+        borderColor = SlateOutline,
+        selectedBorderColor = selectedBorder,
+        disabledBorderColor = SlateOutline,
+        disabledSelectedBorderColor = selectedBorder.copy(alpha = 0.6f),
+        borderWidth = 1.dp,
+        selectedBorderWidth = 1.5.dp
+    )
+}
 
 @Composable
 private fun sourceKindColors(kind: SurveyCandidateSourceKind): Pair<Color, Color> = when (kind) {
@@ -498,15 +547,21 @@ fun SurveyFieldSuggestionChips(
         else {
             val qLow = cleanCur.lowercase(Locale.ROOT)
             val qAscii = fromBn(qLow)
-            suggestions.filter { item ->
-                if (item.equals(cleanCur, ignoreCase = true)) return@filter false
-                if (qLow.isEmpty()) true
-                else {
+            val exact = suggestions.firstOrNull { it.equals(cleanCur, ignoreCase = true) }
+            val matches = if (qLow.isEmpty() || exact != null) {
+                suggestions
+            } else {
+                suggestions.filter { item ->
                     val iLow = item.lowercase(Locale.ROOT)
                     val iAscii = fromBn(iLow)
                     iLow.contains(qLow) || (qAscii.isNotBlank() && iAscii.contains(qAscii))
                 }
-            }.take(8)
+            }
+            if (exact != null) {
+                (listOf(exact) + matches.filterNot { it.equals(exact, ignoreCase = true) }).take(10)
+            } else {
+                matches.take(10)
+            }
         }
     }
     if (filtered.isEmpty()) return
@@ -519,13 +574,25 @@ fun SurveyFieldSuggestionChips(
         verticalAlignment = Alignment.CenterVertically
     ) {
         filtered.forEach { item ->
+            val isSelected = cleanCur.isNotEmpty() && item.equals(cleanCur, ignoreCase = true)
             FilterChip(
-                selected = false,
+                selected = isSelected,
                 onClick = { onSelect(item) },
-                label = { Text(item, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                colors = appFilterChipColors(),
-                border = appFilterChipBorder(false),
-                modifier = Modifier.heightIn(min = 32.dp)
+                leadingIcon = if (isSelected) {
+                    { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(14.dp)) }
+                } else null,
+                label = {
+                    Text(
+                        item,
+                        fontSize = 11.sp,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
+                colors = surveyFilterChipColors(),
+                border = surveyFilterChipBorder(isSelected),
+                modifier = Modifier.heightIn(min = 34.dp)
             )
         }
     }

@@ -228,4 +228,36 @@ class ChildSurveySmartAssistTest {
         assertEquals("পলশা", decoded.union)
         assertEquals("রাজবাড়ী", decoded.birthPlace)
     }
+
+    @Test
+    fun resolveSurveyAgeFieldState_handlesAutoFromDobAndManualFallback() {
+        val autoState = com.kgps.result.ui.screens.resolveSurveyAgeFieldState(
+            dobRaw = "15/06/2018",
+            manualAgeText = "99",
+            cutoffDateRaw = "31/12/2025",
+            surveyYear = 2026
+        )
+        assertEquals(7, autoState.computedAgeYears)
+        assertTrue(autoState.isAutoFromDob)
+        assertEquals(bn("7"), autoState.fieldValueText)
+
+        val banglaDobState = com.kgps.result.ui.screens.resolveSurveyAgeFieldState(
+            dobRaw = "১৫/০৬/২০১৮",
+            manualAgeText = "",
+            cutoffDateRaw = "31/12/2025",
+            surveyYear = 2026
+        )
+        assertEquals(7, banglaDobState.computedAgeYears)
+        assertTrue(banglaDobState.isAutoFromDob)
+
+        val manualState = com.kgps.result.ui.screens.resolveSurveyAgeFieldState(
+            dobRaw = "",
+            manualAgeText = "8",
+            cutoffDateRaw = "31/12/2025",
+            surveyYear = 2026
+        )
+        assertNull(manualState.computedAgeYears)
+        assertTrue(!manualState.isAutoFromDob)
+        assertEquals("8", manualState.fieldValueText)
+    }
 }
