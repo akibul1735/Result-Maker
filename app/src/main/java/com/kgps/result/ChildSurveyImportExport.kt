@@ -104,7 +104,11 @@ object ChildSurveyImportExport {
         val idxGender = colIdx("লিঙ্গ", "gender", fallback = 13)
         val idxSpecial = colIdx("বিশেষ চাহিদা", "special", fallback = 14)
         val idxStatus = colIdx("শিক্ষা অবস্থা", "অবস্থা", "status", fallback = null)
-        val idxInstitution = colIdx("প্রতিষ্ঠান", "বিদ্যালয়", "institution", "school", fallback = null)
+        val idxInstitution = colIdx("প্রতিষ্ঠান", "বিদ্যালয়", "বিদ্যালয়", "institution", "school", fallback = null)
+        val idxAttends = colIdx("নিয়মিত", "নিয়মিত", "regular", "attends", fallback = null)
+        val idxDropoutReason = colIdx("ছেড়ে", "ছেড়ে", "কারণ", "dropout", "reason", fallback = null)
+        val idxEntryDate = colIdx("এন্ট্রি তারিখ", "entry date", "entrydate", fallback = null)
+        val idxRemarks = colIdx("মন্তব্য", "remark", "note", fallback = null)
 
         // Detect M/d/yyyy vs d/M/yyyy across the whole import batch
         val preferMonthFirst = dataRows.any { r ->
@@ -150,6 +154,10 @@ object ChildSurveyImportExport {
             val special = SurveySpecialNeedsType.fromIdOrLabel(cell(idxSpecial))
             val rawStatus = cell(idxStatus)
             val rawInstitution = cell(idxInstitution)
+            val rawAttends = cell(idxAttends)
+            val rawDropoutReason = cell(idxDropoutReason)
+            val rawEntryDate = cell(idxEntryDate)
+            val rawRemarks = cell(idxRemarks)
 
             val resolvedStatus = when {
                 rawStatus.contains("অন্য") -> SurveyEducationStatus.OTHER_SCHOOL
@@ -213,6 +221,10 @@ object ChildSurveyImportExport {
 
             val snapKey = "${rowYear}_$childId"
             val existingSnap = snapshotsByKey[snapKey]
+            val parsedEntryDate = ChildSurveyEngine.parseSurveyDate(rawEntryDate, preferMonthFirst = preferMonthFirst)?.toAsciiDdMmYyyy()
+                ?: rawEntryDate
+            val resolvedEntryDate = parsedEntryDate.ifBlank { existingSnap?.entryDate.orEmpty() }
+                .ifBlank { ChildSurveyEngine.todayEntryDateStr() }
             snapshotsByKey[snapKey] = SurveyYearSnapshot(
                 snapshotId = existingSnap?.snapshotId ?: snapKey,
                 childId = childId,
@@ -224,7 +236,10 @@ object ChildSurveyImportExport {
                 rollNo = roll,
                 enrollmentSource = existingSnap?.enrollmentSource ?: SurveyEnrollmentSource.IN_CATCHMENT_SURVEY,
                 isRepeater = existingSnap?.isRepeater ?: false,
-                remarks = existingSnap?.remarks.orEmpty(),
+                attendsRegularly = rawAttends.ifBlank { existingSnap?.attendsRegularly.orEmpty() },
+                dropoutReason = rawDropoutReason.ifBlank { existingSnap?.dropoutReason.orEmpty() },
+                entryDate = resolvedEntryDate,
+                remarks = rawRemarks.ifBlank { existingSnap?.remarks.orEmpty() },
                 confirmedAtMs = System.currentTimeMillis()
             )
         }
@@ -259,7 +274,8 @@ object ChildSurveyImportExport {
         val headers = listOf(
             "Unique ID", "শ্রেণি", "রোল নম্বর", "নাম", "পিতার নাম", "মাতার নাম",
             "জন্মতারিখ", "বয়স", "মোবাইল নম্বর", "গ্রাম", "শিক্ষাবর্ষ", "ঠিকানা",
-            "জন্মনিবন্ধন নম্বর", "লিঙ্গ", "বিশেষ চাহিদা সম্পন্ন কিনা?", "শিক্ষা অবস্থা", "প্রতিষ্ঠান", "খানা ও সদস্য"
+            "জন্মনিবন্ধন নম্বর", "লিঙ্গ", "বিশেষ চাহিদা সম্পন্ন কিনা?", "শিক্ষা অবস্থা",
+            "প্রতিষ্ঠান", "বিদ্যালয়ে নিয়মিত আসে কিনা", "লেখাপড়া ছেড়ে দেওয়ার কারণ", "এন্ট্রি তারিখ", "মন্তব্য", "খানা ও সদস্য"
         )
         return buildString {
             appendLine(headers.joinToString(",") { esc(it) })
@@ -285,6 +301,10 @@ object ChildSurveyImportExport {
                     c.specialNeeds.shortBn,
                     s.educationStatus.labelBn,
                     s.institutionName,
+                    s.attendsRegularly,
+                    s.dropoutReason,
+                    ChildSurveyEngine.resolveSnapshotEntryDate(s),
+                    s.remarks,
                     hhText
                 )
                 appendLine(cells.joinToString(",") { esc(it) })

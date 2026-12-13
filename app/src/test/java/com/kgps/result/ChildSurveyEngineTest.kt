@@ -209,4 +209,49 @@ class ChildSurveyEngineTest {
         assertEquals(1, roundTripped.households.size)
         assertEquals(2, roundTripped.snapshots.size)
     }
+
+    @Test
+    fun registerFormFields_roundTripJsonAndPageCount() {
+        val snap = SurveyYearSnapshot(
+            snapshotId = "2026_c99",
+            childId = "c99",
+            surveyYear = 2026,
+            educationStatus = SurveyEducationStatus.DROPOUT,
+            attendsRegularly = "না",
+            dropoutReason = "স্থানান্তর",
+            entryDate = "12/05/2026",
+            remarks = "বাড়ি বদল"
+        )
+        val parsed = SurveyYearSnapshot.fromJsonObject(snap.toJsonObject())
+        assertNotNull(parsed)
+        assertEquals("না", parsed!!.attendsRegularly)
+        assertEquals("স্থানান্তর", parsed.dropoutReason)
+        assertEquals("12/05/2026", parsed.entryDate)
+        assertEquals("12/05/2026", ChildSurveyEngine.resolveSnapshotEntryDate(parsed))
+
+        val child = SurveyChildRecord(
+            id = "c99",
+            name = "রাশেদ",
+            gender = SurveyGender.BOY,
+            specialNeeds = SurveySpecialNeedsType.NONE
+        )
+        val sampleItems = (1..17).map { idx ->
+            SurveyResolvedItem(
+                child = child.copy(id = "c$idx", name = "শিশু $idx"),
+                snapshot = parsed.copy(childId = "c$idx", entryDate = if (idx <= 3) "12/05/2026" else "11/05/2026"),
+                household = null,
+                resolvedAgeYears = 7,
+                ageBucketLabel = "7+"
+            )
+        }
+        val dates = ChildSurveyEngine.distinctEntryDates(sampleItems)
+        assertEquals(listOf("12/05/2026", "11/05/2026"), dates)
+
+        val emptyPayload = ChildSurveyRegisterPdfPayload(2026, emptyList(), DEFAULT_SETTINGS)
+        assertEquals(1, ChildSurveyRegisterPdfGen.pageCount(emptyPayload))
+
+        val multiPayload = ChildSurveyRegisterPdfPayload(2026, sampleItems, DEFAULT_SETTINGS)
+        assertEquals(2, ChildSurveyRegisterPdfGen.pageCount(multiPayload))
+        assertEquals("হ্যাঁ (সহনশীল)", ChildSurveyRegisterPdfGen.registerSpecialNeedsLabel(SurveySpecialNeedsType.MILD_ELIGIBLE))
+    }
 }

@@ -76,6 +76,8 @@ import com.kgps.result.ChildSurveyDatabase
 import com.kgps.result.ChildSurveyEngine
 import com.kgps.result.ChildSurveyPdfGen
 import com.kgps.result.ChildSurveyPdfPayload
+import com.kgps.result.ChildSurveyRegisterPdfGen
+import com.kgps.result.ChildSurveyRegisterPdfPayload
 import com.kgps.result.DEFAULT_DISTRICT
 import com.kgps.result.DEFAULT_UPAZILA
 import com.kgps.result.Settings
@@ -85,6 +87,7 @@ import com.kgps.result.SurveyEducationStatus
 import com.kgps.result.SurveyEnrollmentSource
 import com.kgps.result.SurveyGender
 import com.kgps.result.SurveyHousehold
+import com.kgps.result.SurveyResolvedItem
 import com.kgps.result.SurveySpecialNeedsType
 import com.kgps.result.SurveyStudentMatchSuggestion
 import com.kgps.result.SurveyYearConfig
@@ -143,6 +146,20 @@ fun ChildSurveyEditChildDialog(
         mutableStateOf(initialSnapshot?.enrollmentSource ?: SurveyEnrollmentSource.IN_CATCHMENT_SURVEY)
     }
     var isRepeater by remember { mutableStateOf(initialSnapshot?.isRepeater ?: false) }
+    val todayEntryStr = remember { ChildSurveyEngine.todayEntryDateStr() }
+    var attendsRegularly by remember {
+        mutableStateOf(
+            initialSnapshot?.attendsRegularly?.takeIf { it.isNotBlank() }
+                ?: if (initialSnapshot == null && (status == SurveyEducationStatus.OWN_SCHOOL || status == SurveyEducationStatus.OTHER_SCHOOL)) "হ্যাঁ" else ""
+        )
+    }
+    var dropoutReason by remember { mutableStateOf(initialSnapshot?.dropoutReason.orEmpty()) }
+    var entryDate by remember {
+        mutableStateOf(
+            initialSnapshot?.let { ChildSurveyEngine.resolveSnapshotEntryDate(it) }?.ifBlank { todayEntryStr }
+                ?: todayEntryStr
+        )
+    }
     var remarks by remember { mutableStateOf(initialSnapshot?.remarks.orEmpty()) }
 
     val startHhId = presetHouseholdId ?: initialChild?.householdId.orEmpty()
@@ -152,6 +169,8 @@ fun ChildSurveyEditChildDialog(
     var householdNoText by remember { mutableStateOf(startHh?.houseNo.orEmpty()) }
 
     val classQuickOptions = listOf("প্রাক-প্রাথমিক", "১ম", "২য়", "৩য়", "৪র্থ", "৫ম", "৬ষ্ঠ", "৭ম", "৮ম", "Hold")
+    val attendanceOptions = listOf("হ্যাঁ", "না", "প্রযোজ্য নয়")
+    val dropoutReasonSuggestions = listOf("আর্থিক অসচ্ছলতা", "স্থানান্তর", "কাজে যোগদান", "অনাগ্রহ", "অসুস্থতা")
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -333,6 +352,57 @@ fun ChildSurveyEditChildDialog(
                     Switch(checked = isRepeater, onCheckedChange = { isRepeater = it })
                 }
 
+                Text("বিদ্যালয়ে নিয়মিত আসে কিনা?", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = SlateText)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    attendanceOptions.forEach { opt ->
+                        FilterChip(
+                            selected = attendsRegularly == opt,
+                            onClick = { attendsRegularly = if (attendsRegularly == opt) "" else opt },
+                            label = { Text(opt, fontSize = 12.sp) }
+                        )
+                    }
+                }
+
+                if (status == SurveyEducationStatus.DROPOUT || status == SurveyEducationStatus.NOT_ENROLLED || dropoutReason.isNotBlank()) {
+                    Text("লেখাপড়া ছেড়ে দেওয়ার কারণ (যদি থাকে)", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = SlateText)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        dropoutReasonSuggestions.forEach { suggestion ->
+                            FilterChip(
+                                selected = dropoutReason == suggestion,
+                                onClick = { dropoutReason = if (dropoutReason == suggestion) "" else suggestion },
+                                label = { Text(suggestion, fontSize = 11.sp) }
+                            )
+                        }
+                    }
+                    OutlinedTextField(
+                        value = dropoutReason,
+                        onValueChange = { dropoutReason = it },
+                        label = { Text("কারণ লিখুন") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = entryDate,
+                        onValueChange = { entryDate = it },
+                        label = { Text("এন্ট্রি তারিখ (dd/MM/yyyy)") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (entryDate.trim() != todayEntryStr) {
+                        FilterChip(
+                            selected = false,
+                            onClick = { entryDate = todayEntryStr },
+                            label = { Text("আজ", fontSize = 12.sp) }
+                        )
+                    }
+                }
+
                 HorizontalDivider()
                 Text("খানা ও পরিবারের সদস্য তথ্য", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = IndigoOffice)
                 if (households.isNotEmpty()) {
@@ -448,6 +518,9 @@ fun ChildSurveyEditChildDialog(
                         rollNo = rollNo.trim(),
                         enrollmentSource = enrollmentSource,
                         isRepeater = isRepeater,
+                        attendsRegularly = attendsRegularly.trim(),
+                        dropoutReason = dropoutReason.trim(),
+                        entryDate = entryDate.trim().ifBlank { todayEntryStr },
                         remarks = remarks.trim(),
                         confirmedAtMs = System.currentTimeMillis()
                     )
@@ -1115,6 +1188,351 @@ fun ChildSurveyPdfPreviewDialog(
                         Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
                         Text("PDF তৈরি ও সেভ")
+                    }
+                    OutlinedButton(
+                        onClick = { if (currentPage < totalPages - 1) currentPage++ },
+                        enabled = currentPage < totalPages - 1
+                    ) {
+                        Text("পরের পৃষ্ঠা")
+                        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null)
+                    }
+                }
+            }
+        }
+    }
+}
+
+private enum class SurveyRegisterScopeMode(val labelBn: String) {
+    TODAY("আজকের এন্ট্রি"),
+    SPECIFIC_DATE("নির্দিষ্ট তারিখ"),
+    ALL("সকল এন্ট্রি"),
+    CONFIRMED("শুধু নিশ্চিতকৃত")
+}
+
+@Composable
+fun ChildSurveyRegisterPdfOptionsDialog(
+    surveyYear: Int,
+    items: List<SurveyResolvedItem>,
+    settings: Settings,
+    canExportPdf: Boolean,
+    onDismiss: () -> Unit,
+    onPreview: (ChildSurveyRegisterPdfPayload, String) -> Unit,
+    onExportPdf: (ChildSurveyRegisterPdfPayload, String) -> Unit,
+    onPrintPdf: (ChildSurveyRegisterPdfPayload, String) -> Unit
+) {
+    val todayStr = remember { ChildSurveyEngine.todayEntryDateStr() }
+    val availableDates = remember(items) { ChildSurveyEngine.distinctEntryDates(items) }
+    val todayCount = remember(items, todayStr) {
+        items.count { ChildSurveyEngine.resolveSnapshotEntryDate(it.snapshot) == todayStr }
+    }
+    var scopeMode by remember(todayCount) {
+        mutableStateOf(if (todayCount > 0) SurveyRegisterScopeMode.TODAY else SurveyRegisterScopeMode.ALL)
+    }
+    var selectedDate by remember(availableDates) { mutableStateOf(availableDates.firstOrNull().orEmpty()) }
+    val villages = remember(items) {
+        items.mapNotNull { it.child.village.trim().takeIf { v -> v.isNotEmpty() } }.distinct().sorted()
+    }
+    var selectedVillage by remember { mutableStateOf("") }
+    var includeSubtitle by remember { mutableStateOf(true) }
+    var padFullPage by remember { mutableStateOf(true) }
+
+    val filteredItems = remember(items, scopeMode, selectedDate, selectedVillage, todayStr) {
+        items.filter { item ->
+            val okScope = when (scopeMode) {
+                SurveyRegisterScopeMode.TODAY -> ChildSurveyEngine.resolveSnapshotEntryDate(item.snapshot) == todayStr
+                SurveyRegisterScopeMode.SPECIFIC_DATE -> selectedDate.isBlank() ||
+                    ChildSurveyEngine.resolveSnapshotEntryDate(item.snapshot) == selectedDate
+                SurveyRegisterScopeMode.ALL -> true
+                SurveyRegisterScopeMode.CONFIRMED -> item.snapshot.confirmedAtMs > 0L
+            }
+            val okVillage = selectedVillage.isBlank() || item.child.village.trim().equals(selectedVillage, ignoreCase = true)
+            okScope && okVillage
+        }
+    }
+
+    val payload = remember(filteredItems, surveyYear, settings, includeSubtitle, padFullPage, scopeMode, selectedDate, selectedVillage, todayStr) {
+        val subtitle = if (!includeSubtitle) {
+            ""
+        } else {
+            buildList {
+                settings.school.trim().takeIf { it.isNotBlank() }?.let { add(it) }
+                when (scopeMode) {
+                    SurveyRegisterScopeMode.TODAY -> add("এন্ট্রি তারিখ: ${bn(todayStr)}")
+                    SurveyRegisterScopeMode.SPECIFIC_DATE -> if (selectedDate.isNotBlank()) add("এন্ট্রি তারিখ: ${bn(selectedDate)}")
+                    SurveyRegisterScopeMode.CONFIRMED -> add("শুধু নিশ্চিতকৃত শিশু")
+                    SurveyRegisterScopeMode.ALL -> add("পূর্ণ জরিপ তালিকা")
+                }
+                if (selectedVillage.isNotBlank()) add("গ্রাম: $selectedVillage")
+            }.joinToString("  |  ")
+        }
+        ChildSurveyRegisterPdfPayload(
+            surveyYear = surveyYear,
+            items = filteredItems,
+            settings = settings,
+            subtitleNote = subtitle,
+            rowsPerPage = 16,
+            padEmptyRowsToFullPage = padFullPage
+        )
+    }
+
+    val suggestedFileName = remember(surveyYear, scopeMode, selectedDate, todayStr) {
+        val tag = when (scopeMode) {
+            SurveyRegisterScopeMode.TODAY -> todayStr.replace("/", "-")
+            SurveyRegisterScopeMode.SPECIFIC_DATE -> selectedDate.ifBlank { todayStr }.replace("/", "-")
+            SurveyRegisterScopeMode.CONFIRMED -> "confirmed"
+            SurveyRegisterScopeMode.ALL -> "all"
+        }
+        "shishu-jorip-$surveyYear-$tag.pdf"
+    }
+
+    val totalPages = remember(payload) { ChildSurveyRegisterPdfGen.pageCount(payload) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("শিশু জরিপ ফর্ম PDF ($surveyYear)", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 460.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    "প্রতিদিনের এন্ট্রি বা সম্পূর্ণ জরিপ ১৩ কলামের নির্ধারিত রেজিস্টার ফর্মে ডাউনলোড ও প্রিন্ট করুন।",
+                    fontSize = 12.sp,
+                    color = SlateMuted
+                )
+
+                Text("তথ্যের পরিসর", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = SlateText)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    SurveyRegisterScopeMode.entries.forEach { mode ->
+                        val label = when (mode) {
+                            SurveyRegisterScopeMode.TODAY -> "${mode.labelBn} (${bn(todayCount.toString())})"
+                            SurveyRegisterScopeMode.ALL -> "${mode.labelBn} (${bn(items.size.toString())})"
+                            else -> mode.labelBn
+                        }
+                        FilterChip(
+                            selected = scopeMode == mode,
+                            onClick = { scopeMode = mode },
+                            label = { Text(label, fontSize = 12.sp) },
+                            modifier = Modifier.testTag("survey_register_scope_${mode.name.lowercase()}")
+                        )
+                    }
+                }
+
+                if (scopeMode == SurveyRegisterScopeMode.SPECIFIC_DATE) {
+                    if (availableDates.isEmpty()) {
+                        Text("এখনো কোনো নির্দিষ্ট এন্ট্রি তারিখ পাওয়া যায়নি।", fontSize = 12.sp, color = SlateMuted)
+                    } else {
+                        Text("তারিখ বাছুন", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = SlateText)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            availableDates.forEach { dt ->
+                                FilterChip(
+                                    selected = selectedDate == dt,
+                                    onClick = { selectedDate = dt },
+                                    label = { Text(bn(dt), fontSize = 12.sp) }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (villages.isNotEmpty()) {
+                    Text("গ্রাম ফিল্টার (ঐচ্ছিক)", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = SlateText)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilterChip(
+                            selected = selectedVillage.isBlank(),
+                            onClick = { selectedVillage = "" },
+                            label = { Text("সব গ্রাম", fontSize = 11.sp) }
+                        )
+                        villages.forEach { v ->
+                            FilterChip(
+                                selected = selectedVillage == v,
+                                onClick = { selectedVillage = if (selectedVillage == v) "" else v },
+                                label = { Text(v, fontSize = 11.sp) }
+                            )
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("শিরোনামে স্কুল ও তারিখ দেখান", fontSize = 12.sp, color = SlateText, modifier = Modifier.weight(1f))
+                    Switch(checked = includeSubtitle, onCheckedChange = { includeSubtitle = it })
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("পৃষ্ঠায় ১৬ সারি পূর্ণ রাখতে ফাঁকা ঘর রাখুন", fontSize = 12.sp, color = SlateText, modifier = Modifier.weight(1f))
+                    Switch(checked = padFullPage, onCheckedChange = { padFullPage = it })
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = TealSoft,
+                    border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.25f))
+                ) {
+                    Text(
+                        if (filteredItems.isEmpty()) {
+                            "নির্বাচিত ফিল্টারে কোনো শিশু নেই — ১৬ সারির ফাঁকা জরিপ ফর্ম (১ পৃষ্ঠা) তৈরি হবে।"
+                        } else {
+                            "তালিকাবদ্ধ শিশু: ${bn(filteredItems.size.toString())} জন • মোট পৃষ্ঠা: ${bn(totalPages.toString())}টি (A4 Landscape)"
+                        },
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = TealPrimary,
+                        modifier = Modifier.fillMaxWidth().padding(10.dp)
+                    )
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(
+                        onClick = { onPreview(payload, suggestedFileName) },
+                        modifier = Modifier.weight(1f).testTag("survey_register_preview_btn")
+                    ) {
+                        Text("প্রিভিউ", fontSize = 12.sp)
+                    }
+                    OutlinedButton(
+                        onClick = { onPrintPdf(payload, suggestedFileName) },
+                        enabled = canExportPdf,
+                        modifier = Modifier.weight(1f).testTag("survey_register_print_btn")
+                    ) {
+                        Icon(Icons.Rounded.Print, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("প্রিন্ট", fontSize = 12.sp)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onExportPdf(payload, suggestedFileName) },
+                enabled = canExportPdf,
+                modifier = Modifier.testTag("survey_register_download_btn")
+            ) {
+                Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("PDF ডাউনলোড")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("বন্ধ করুন") }
+        }
+    )
+}
+
+@Composable
+fun ChildSurveyRegisterPreviewDialog(
+    payload: ChildSurveyRegisterPdfPayload,
+    onDismiss: () -> Unit,
+    onExportPdf: () -> Unit,
+    onPrintPdf: () -> Unit
+) {
+    val ctx = LocalContext.current
+    val totalPages = remember(payload) { ChildSurveyRegisterPdfGen.pageCount(payload) }
+    var currentPage by remember { mutableIntStateOf(0) }
+    val isDark = AppThemeState.isDark
+
+    val pageBitmap by produceState<android.graphics.Bitmap?>(
+        initialValue = null,
+        key1 = payload,
+        key2 = currentPage,
+        key3 = isDark
+    ) {
+        value = withContext(Dispatchers.Default) {
+            ChildSurveyRegisterPdfGen.renderPageBitmap(
+                ctx = ctx,
+                payload = payload,
+                pageIndex = currentPage,
+                scale = 2.0f,
+                darkPreview = isDark
+            )
+        }
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = MaterialTheme.colorScheme.background
+        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "জরিপ ফর্ম প্রিভিউ (পৃষ্ঠা ${bn((currentPage + 1).toString())}/${bn(totalPages.toString())})",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        IconButton(onClick = onExportPdf, modifier = Modifier.testTag("survey_register_preview_export_btn")) {
+                            Icon(Icons.Rounded.Download, contentDescription = "PDF ডাউনলোড", tint = TealPrimary)
+                        }
+                        IconButton(onClick = onPrintPdf, modifier = Modifier.testTag("survey_register_preview_print_btn")) {
+                            Icon(Icons.Rounded.Print, contentDescription = "প্রিন্ট", tint = IndigoOffice)
+                        }
+                        IconButton(onClick = onDismiss) {
+                            Icon(Icons.Rounded.Close, contentDescription = "বন্ধ করুন")
+                        }
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .background(SlateBg)
+                        .padding(10.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    val bmp = pageBitmap
+                    if (bmp != null) {
+                        Image(
+                            bitmap = bmp.asImageBitmap(),
+                            contentDescription = "শিশু জরিপ ফর্ম পৃষ্ঠা ${currentPage + 1}",
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        Text("প্রিভিউ তৈরি হচ্ছে...", color = SlateMuted)
+                    }
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedButton(
+                        onClick = { if (currentPage > 0) currentPage-- },
+                        enabled = currentPage > 0
+                    ) {
+                        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, contentDescription = null)
+                        Text("পূর্বের পৃষ্ঠা")
+                    }
+                    Button(
+                        onClick = onExportPdf,
+                        colors = ButtonDefaults.buttonColors(containerColor = TealPrimary)
+                    ) {
+                        Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("PDF ডাউনলোড")
                     }
                     OutlinedButton(
                         onClick = { if (currentPage < totalPages - 1) currentPage++ },

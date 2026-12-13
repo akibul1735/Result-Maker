@@ -214,6 +214,9 @@ data class SurveyYearSnapshot(
     val rollNo: String = "",
     val enrollmentSource: SurveyEnrollmentSource = SurveyEnrollmentSource.IN_CATCHMENT_SURVEY,
     val isRepeater: Boolean = false,
+    val attendsRegularly: String = "", // "হ্যাঁ" / "না" / "প্রযোজ্য নয়" / ""
+    val dropoutReason: String = "",    // লেখাপড়া ছেড়ে দেওয়ার কারণ
+    val entryDate: String = "",        // দৈনিক এন্ট্রির তারিখ (dd/MM/yyyy)
     val remarks: String = "",
     val confirmedAtMs: Long = 0L,
     val updatedAtMs: Long = System.currentTimeMillis()
@@ -229,6 +232,9 @@ data class SurveyYearSnapshot(
         put("rollNo", rollNo)
         put("enrollmentSource", enrollmentSource.id)
         put("isRepeater", isRepeater)
+        put("attendsRegularly", attendsRegularly)
+        put("dropoutReason", dropoutReason)
+        put("entryDate", entryDate)
         put("remarks", remarks)
         put("confirmedAtMs", confirmedAtMs)
         put("updatedAtMs", updatedAtMs)
@@ -255,6 +261,9 @@ data class SurveyYearSnapshot(
                 rollNo = obj.optString("rollNo").trim(),
                 enrollmentSource = SurveyEnrollmentSource.fromId(obj.optString("enrollmentSource")),
                 isRepeater = obj.optBoolean("isRepeater", false),
+                attendsRegularly = obj.optString("attendsRegularly").trim(),
+                dropoutReason = obj.optString("dropoutReason").trim(),
+                entryDate = obj.optString("entryDate").trim(),
                 remarks = obj.optString("remarks").trim(),
                 confirmedAtMs = obj.optLong("confirmedAtMs", 0L).coerceAtLeast(0L),
                 updatedAtMs = obj.optLong("updatedAtMs", 0L).coerceAtLeast(0L)

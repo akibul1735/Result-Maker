@@ -134,6 +134,31 @@ data class SurveyRolloverResult(
 
 object ChildSurveyEngine {
 
+    fun todayEntryDateStr(): String =
+        StudentProfileHelper.todayLocalDate().toAsciiDdMmYyyy()
+
+    fun resolveSnapshotEntryDate(snapshot: SurveyYearSnapshot): String {
+        val raw = snapshot.entryDate.trim()
+        if (raw.isNotEmpty()) {
+            return parseSurveyDate(raw)?.toAsciiDdMmYyyy() ?: raw
+        }
+        return if (snapshot.updatedAtMs > 0L) {
+            StudentProfileHelper.todayLocalDate(snapshot.updatedAtMs).toAsciiDdMmYyyy()
+        } else {
+            ""
+        }
+    }
+
+    fun distinctEntryDates(items: List<SurveyResolvedItem>): List<String> {
+        return items.mapNotNull { item ->
+            val d = resolveSnapshotEntryDate(item.snapshot).trim()
+            if (d.isEmpty()) null else Pair(d, parseSurveyDate(d))
+        }
+            .distinctBy { it.first }
+            .sortedByDescending { it.second }
+            .map { it.first }
+    }
+
     private val MONTH_ABBR_MAP = mapOf(
         "jan" to 1, "feb" to 2, "mar" to 3, "apr" to 4,
         "may" to 5, "jun" to 6, "jul" to 7, "aug" to 8,
@@ -483,6 +508,7 @@ object ChildSurveyEngine {
         val existingSnap = db.snapshots.firstOrNull {
             it.childId == nextChild.id && it.surveyYear == surveyYear
         }
+        val resolvedEntryDate = existingSnap?.entryDate?.takeIf { it.isNotBlank() } ?: todayEntryDateStr()
         val nextSnap = if (updateClassAndRoll) {
             (existingSnap ?: SurveyYearSnapshot(
                 snapshotId = "${surveyYear}_${nextChild.id}",
@@ -494,6 +520,8 @@ object ChildSurveyEngine {
                 institutionName = schoolName,
                 classLabel = suggestion.studentClassLabel,
                 rollNo = if (st.roll > 0) st.roll.toString() else existingSnap?.rollNo.orEmpty(),
+                attendsRegularly = existingSnap?.attendsRegularly?.takeIf { it.isNotBlank() } ?: "হ্যাঁ",
+                entryDate = resolvedEntryDate,
                 confirmedAtMs = System.currentTimeMillis(),
                 updatedAtMs = System.currentTimeMillis()
             )
@@ -504,6 +532,7 @@ object ChildSurveyEngine {
                 surveyYear = surveyYear
             )).copy(
                 ageYearsOverride = if (updateAgeFromStudentDob) suggestion.studentAgeYears else existingSnap?.ageYearsOverride,
+                entryDate = resolvedEntryDate,
                 confirmedAtMs = System.currentTimeMillis(),
                 updatedAtMs = System.currentTimeMillis()
             )
@@ -586,6 +615,8 @@ object ChildSurveyEngine {
             classLabel = surveyClassLabelForStudent(student.cls, settings),
             rollNo = if (student.roll > 0) student.roll.toString() else "",
             enrollmentSource = enrollmentSource,
+            attendsRegularly = "হ্যাঁ",
+            entryDate = todayEntryDateStr(),
             confirmedAtMs = System.currentTimeMillis()
         )
         return db.copy(
@@ -648,6 +679,9 @@ object ChildSurveyEngine {
                 classLabel = suggestedClass,
                 rollNo = if (suggestedStatus == SurveyEducationStatus.HOLD_OR_COMPLETED) src.rollNo else "",
                 isRepeater = false,
+                attendsRegularly = "",
+                dropoutReason = "",
+                entryDate = "",
                 confirmedAtMs = 0L,
                 updatedAtMs = System.currentTimeMillis()
             )

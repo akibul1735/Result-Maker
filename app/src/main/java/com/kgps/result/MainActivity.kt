@@ -1153,6 +1153,30 @@ fun ResultMakerWorkspace(
             }
         }
     }
+    var pendingChildSurveyRegisterPdf by remember { mutableStateOf<ChildSurveyRegisterPdfPayload?>(null) }
+    val childSurveyRegisterPdfLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
+        val payload = pendingChildSurveyRegisterPdf
+        if (uri != null && payload != null) {
+            workspaceScope.launch {
+                val result = runCatching {
+                    withContext(Dispatchers.IO) {
+                        ctx.contentResolver.openOutputStream(uri)?.use { out ->
+                            ChildSurveyRegisterPdfGen.write(
+                                ctx = ctx,
+                                payload = payload,
+                                out = out
+                            )
+                        }
+                    }
+                }
+                result.onSuccess {
+                    vm.showMessage("শিশু জরিপ তালিকা ফর্ম PDF সংরক্ষিত হয়েছে (${bn(ChildSurveyRegisterPdfGen.pageCount(payload).toString())} পৃষ্ঠা)")
+                }.onFailure { e ->
+                    vm.showMessage("PDF তৈরি করা যায়নি: ${e.message ?: "ত্রুটি"}")
+                }
+            }
+        }
+    }
     var pendingChildSurveyCsv by remember { mutableStateOf<String?>(null) }
     val childSurveyCsvLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
         val csvContent = pendingChildSurveyCsv
@@ -1821,6 +1845,10 @@ fun ResultMakerWorkspace(
                                     onLaunchChildSurveyPdf = { payload ->
                                         pendingChildSurveyPdf = payload
                                         childSurveyPdfLauncher.launch("Child_Survey_${payload.tables.surveyYear}.pdf")
+                                    },
+                                    onLaunchChildSurveyRegisterPdf = { payload, fileName ->
+                                        pendingChildSurveyRegisterPdf = payload
+                                        childSurveyRegisterPdfLauncher.launch(fileName)
                                     },
                                     onLaunchChildSurveyCsv = { fileName, csv ->
                                         pendingChildSurveyCsv = csv
@@ -2952,6 +2980,7 @@ private fun WorkspaceSecondaryToolSection(
     onLaunchMonthlyReturnPdf: (ResolvedMonthlyReturn, String) -> Unit,
     academicSessions: List<AcademicYearSession> = emptyList(),
     onLaunchChildSurveyPdf: (ChildSurveyPdfPayload) -> Unit = {},
+    onLaunchChildSurveyRegisterPdf: (ChildSurveyRegisterPdfPayload, String) -> Unit = { _, _ -> },
     onLaunchChildSurveyCsv: (String, String) -> Unit = { _, _ -> }
 ) {
     when (section) {
@@ -3362,6 +3391,13 @@ private fun WorkspaceSecondaryToolSection(
                             vm.showMessage("PDF তৈরি করার অনুমতি আপনার নেই")
                         } else {
                             onLaunchChildSurveyPdf(payload)
+                        }
+                    },
+                    onExportRegisterPdf = { payload, fileName ->
+                        if (!permissions.canExportPdf) {
+                            vm.showMessage("PDF তৈরি করার অনুমতি আপনার নেই")
+                        } else {
+                            onLaunchChildSurveyRegisterPdf(payload, fileName)
                         }
                     },
                     onExportCsv = onLaunchChildSurveyCsv

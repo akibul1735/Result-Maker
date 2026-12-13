@@ -32,6 +32,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ExpandLess
@@ -93,6 +94,8 @@ import com.kgps.result.ChildSurveyImportExport
 import com.kgps.result.ChildSurveyLocalStore
 import com.kgps.result.ChildSurveyPdfGen
 import com.kgps.result.ChildSurveyPdfPayload
+import com.kgps.result.ChildSurveyRegisterPdfGen
+import com.kgps.result.ChildSurveyRegisterPdfPayload
 import com.kgps.result.Settings
 import com.kgps.result.Student
 import com.kgps.result.SurveyBgCount
@@ -129,6 +132,7 @@ fun ChildSurveyScreen(
     academicSessions: List<AcademicYearSession> = emptyList(),
     canExportPdf: Boolean = true,
     onExportPdf: (ChildSurveyPdfPayload) -> Unit,
+    onExportRegisterPdf: (ChildSurveyRegisterPdfPayload, suggestedFileName: String) -> Unit = { _, _ -> },
     onExportCsv: (fileName: String, csvContent: String) -> Unit
 ) {
     val ctx = LocalContext.current
@@ -149,6 +153,8 @@ fun ChildSurveyScreen(
     var showRolloverDialog by remember { mutableStateOf(false) }
     var showYearConfigDialog by remember { mutableStateOf(false) }
     var showPdfPreview by remember { mutableStateOf(false) }
+    var showRegisterPdfOptions by remember { mutableStateOf(false) }
+    var registerPreviewPair by remember { mutableStateOf<Pair<ChildSurveyRegisterPdfPayload, String>?>(null) }
 
     fun persistDb(next: ChildSurveyDatabase, message: String? = null) {
         db = ChildSurveyLocalStore.save(ctx, next)
@@ -411,7 +417,8 @@ fun ChildSurveyScreen(
                     },
                     onDeleteItem = { item -> deleteConfirmChild = item.child },
                     onOpenImport = { showImportDialog = true },
-                    onOpenMatch = { showMatchDialog = true }
+                    onOpenMatch = { showMatchDialog = true },
+                    onOpenRegisterPdf = { showRegisterPdfOptions = true }
                 )
 
                 1 -> SurveyHouseholdsTab(
@@ -448,6 +455,7 @@ fun ChildSurveyScreen(
                     onPrintPdf = {
                         ChildSurveyPdfGen.print(ctx, pdfPayload, "Child_Survey_$selectedYear")
                     },
+                    onOpenRegisterPdf = { showRegisterPdfOptions = true },
                     onExportCsv = {
                         val csv = ChildSurveyImportExport.exportCsvForYear(db, selectedYear, students, settings)
                         onExportCsv("Child_Survey_${selectedYear}.csv", csv)
@@ -634,6 +642,42 @@ fun ChildSurveyScreen(
             }
         )
     }
+
+    if (showRegisterPdfOptions) {
+        ChildSurveyRegisterPdfOptionsDialog(
+            surveyYear = selectedYear,
+            items = resolvedItems,
+            settings = settings,
+            canExportPdf = canExportPdf,
+            onDismiss = { showRegisterPdfOptions = false },
+            onPreview = { payload, fileName ->
+                showRegisterPdfOptions = false
+                registerPreviewPair = payload to fileName
+            },
+            onExportPdf = { payload, fileName ->
+                showRegisterPdfOptions = false
+                onExportRegisterPdf(payload, fileName)
+            },
+            onPrintPdf = { payload, fileName ->
+                showRegisterPdfOptions = false
+                ChildSurveyRegisterPdfGen.print(ctx, payload, fileName.removeSuffix(".pdf"))
+            }
+        )
+    }
+
+    registerPreviewPair?.let { (payload, fileName) ->
+        ChildSurveyRegisterPreviewDialog(
+            payload = payload,
+            onDismiss = { registerPreviewPair = null },
+            onExportPdf = {
+                registerPreviewPair = null
+                onExportRegisterPdf(payload, fileName)
+            },
+            onPrintPdf = {
+                ChildSurveyRegisterPdfGen.print(ctx, payload, fileName.removeSuffix(".pdf"))
+            }
+        )
+    }
 }
 
 @Composable
@@ -669,7 +713,8 @@ private fun SurveyChildrenTab(
     onToggleConfirm: (SurveyResolvedItem) -> Unit,
     onDeleteItem: (SurveyResolvedItem) -> Unit,
     onOpenImport: () -> Unit,
-    onOpenMatch: () -> Unit
+    onOpenMatch: () -> Unit,
+    onOpenRegisterPdf: () -> Unit
 ) {
     val filtered = remember(items, searchQuery, statusFilter) {
         val q = searchQuery.trim().lowercase()
@@ -685,6 +730,10 @@ private fun SurveyChildrenTab(
             okStatus && okQuery
         }
     }
+    val todayEntryStr = remember { ChildSurveyEngine.todayEntryDateStr() }
+    val todayEntryCount = remember(items, todayEntryStr) {
+        items.count { ChildSurveyEngine.resolveSnapshotEntryDate(it.snapshot) == todayEntryStr }
+    }
 
     Column(modifier = Modifier.fillMaxSize()) {
         Column(
@@ -693,14 +742,34 @@ private fun SurveyChildrenTab(
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = onSearchChange,
-                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                placeholder = { Text("নাম, ID, পিতা, গ্রাম, মোবাইল বা স্কুল খুঁজুন...") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth().testTag("survey_search_input")
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = onSearchChange,
+                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                    placeholder = { Text("নাম, ID, পিতা, গ্রাম বা স্কুল...") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f).testTag("survey_search_input")
+                )
+                OutlinedButton(
+                    onClick = onOpenRegisterPdf,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                    modifier = Modifier.height(52.dp).testTag("survey_open_register_form_btn")
+                ) {
+                    Icon(Icons.Rounded.Description, contentDescription = null, modifier = Modifier.size(18.dp), tint = TealPrimary)
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        if (todayEntryCount > 0) "ফর্ম (${bn(todayEntryCount.toString())})" else "ফর্ম PDF",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = TealPrimary
+                    )
+                }
+            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -827,10 +896,13 @@ private fun SurveyChildrenTab(
                                 Text(parentLine, fontSize = 12.sp, color = SlateMuted)
                             }
 
+                            val entryDateStr = ChildSurveyEngine.resolveSnapshotEntryDate(item.snapshot)
                             val schoolLine = buildList {
                                 if (item.snapshot.institutionName.isNotBlank()) add(item.snapshot.institutionName)
                                 if (item.snapshot.classLabel.isNotBlank()) add("শ্রেণি: ${item.snapshot.classLabel}")
                                 if (item.snapshot.rollNo.isNotBlank()) add("রোল: ${item.snapshot.rollNo}")
+                                if (item.snapshot.attendsRegularly.isNotBlank()) add("নিয়মিত: ${item.snapshot.attendsRegularly}")
+                                if (entryDateStr.isNotBlank()) add("এন্ট্রি: ${bn(entryDateStr)}")
                                 item.household?.let { add("খানা সদস্য: ${bn(it.totalFamilyMembers.toString())} জন") }
                             }.joinToString(" • ")
                             if (schoolLine.isNotBlank()) {
@@ -1229,6 +1301,7 @@ private fun SurveyTablesAndPdfTab(
     onPreviewPdf: () -> Unit,
     onExportPdf: () -> Unit,
     onPrintPdf: () -> Unit,
+    onOpenRegisterPdf: () -> Unit,
     onExportCsv: () -> Unit
 ) {
     var enrolledB by remember(config) { mutableStateOf(config.dropoutCohort.enrolled5YearsAgoBoys?.toString().orEmpty()) }
@@ -1247,6 +1320,37 @@ private fun SurveyTablesAndPdfTab(
         contentPadding = PaddingValues(12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        item {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.35f)),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Rounded.Description, contentDescription = null, tint = TealPrimary)
+                        Column {
+                            Text("দৈনিক ও পূর্ণ শিশু জরিপ ফর্ম (১৩ কলাম PDF)", fontWeight = FontWeight.Bold, color = SlateText)
+                            Text(
+                                "প্রতিদিনের এন্ট্রি, নির্দিষ্ট তারিখ বা পূর্ণ তালিকা অফিসিয়াল ১৩ কলাম ফর্মে ডাউনলোড ও প্রিন্ট করুন।",
+                                fontSize = 12.sp,
+                                color = SlateMuted
+                            )
+                        }
+                    }
+                    Button(
+                        onClick = onOpenRegisterPdf,
+                        colors = ButtonDefaults.buttonColors(containerColor = TealPrimary),
+                        modifier = Modifier.fillMaxWidth().testTag("survey_tab_register_form_btn")
+                    ) {
+                        Icon(Icons.Rounded.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("দৈনিক / তালিকা ফর্ম PDF তৈরি করুন", fontSize = 13.sp)
+                    }
+                }
+            }
+        }
+
         item {
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
