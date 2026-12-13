@@ -124,4 +124,93 @@ class BatchReportPlannerTest {
         assertEquals(listOf("s2"), plan.unmatchedStudents.map { it.student.id })
         assertTrue(plan.groups.any { !it.step.enabled && it.students.isEmpty() })
     }
+
+    @Test
+    fun colorInitialsAreDistinctAndHandleCustomColorNames() {
+        val nonEmptyPresetInitials = BatchPaperColor.entries
+            .filter { it != BatchPaperColor.NONE }
+            .map { it.englishInitial() }
+        assertEquals(nonEmptyPresetInitials.size, nonEmptyPresetInitials.toSet().size)
+        assertEquals("Y", BatchPaperColor.YELLOW.englishInitial())
+        assertEquals("G", BatchPaperColor.GREEN.englishInitial())
+        assertEquals("S", BatchPaperColor.SKY.englishInitial())
+        assertEquals("B", BatchPaperColor.BLUE.englishInitial())
+
+        val customEnglishStep = BatchPrintStep(
+            id = "c1",
+            titleBn = "কাস্টম",
+            paperColor = BatchPaperColor.NONE,
+            customColorName = "Red"
+        )
+        assertEquals("R", customEnglishStep.pdfInitialCode())
+
+        val customBengaliStep = BatchPrintStep(
+            id = "c2",
+            titleBn = "কাস্টম",
+            paperColor = BatchPaperColor.NONE,
+            customColorName = "হলুদ"
+        )
+        assertEquals("Y", customBengaliStep.pdfInitialCode())
+    }
+
+    @Test
+    fun pdfStepOptionsPreserveDuplexParityAndMapStudentInitials() {
+        val c1r1 = sampleStudent("c1r1", cls = 1, roll = 1, name = "রহিম", pctScore = 92)
+        val c2r1 = sampleStudent("c2r1", cls = 2, roll = 1, name = "রাজু", pctScore = 88)
+        val c2r2 = sampleStudent("c2r2", cls = 2, roll = 2, name = "মিনা", pctScore = 50)
+        val pool = listOf(c1r1, c2r1, c2r2)
+
+        val steps = listOf(
+            BatchPrintStep(
+                id = "top",
+                titleBn = "মেধা",
+                paperColor = BatchPaperColor.YELLOW,
+                condition = BatchStepCondition(passFilter = BatchPassFilter.PROMOTED_ANY, minPct = 80.0)
+            ),
+            BatchPrintStep(
+                id = "other",
+                titleBn = "অন্যান্য",
+                paperColor = BatchPaperColor.GREEN,
+                condition = BatchStepCondition(passFilter = BatchPassFilter.ANY)
+            )
+        )
+
+        val plan = BatchReportPlanner.buildPlan(
+            pool = pool,
+            allSchoolStudents = pool,
+            settings = Settings(),
+            steps = steps,
+            withinStepSort = BatchWithinStepSort.ROLL_ASC,
+            multiClassGrouping = BatchMultiClassGrouping.STEP_FIRST,
+            reportDesign = ReportCardDesign.BOOKLET_4PAGE,
+            singleTerm = 1
+        )
+        val ordered = plan.orderedStudents.map { it.student }
+
+        val initialOpts = BatchReportPlanner.buildPdfStepOptions(
+            plan = plan,
+            markerMode = BatchPdfStepMarkerMode.COLOR_INITIAL,
+            settings = Settings(),
+            multiClassGrouping = BatchMultiClassGrouping.STEP_FIRST
+        )
+        assertEquals("Y", initialOpts.initialFor("c1r1"))
+        assertEquals("Y", initialOpts.initialFor("c2r1"))
+        assertEquals("G", initialOpts.initialFor("c2r2"))
+        assertEquals(6, initialOpts.bookletPageCount(ordered))
+
+        val separatorOpts = BatchReportPlanner.buildPdfStepOptions(
+            plan = plan,
+            markerMode = BatchPdfStepMarkerMode.SEPARATOR_PAGE,
+            settings = Settings(),
+            multiClassGrouping = BatchMultiClassGrouping.STEP_FIRST
+        )
+        // ২টি সক্রিয় ধাপ -> প্রতিটি ধাপে ২ পৃষ্ঠার ডুপ্লেক্স বিভাজক (২ * ২ = ৪) + ৩ শিক্ষার্থী * ২ = ১০ (জোড়)
+        assertEquals(2, separatorOpts.activeSeparatorGroups(ordered).size)
+        assertEquals(10, separatorOpts.bookletPageCount(ordered))
+        assertEquals(0, separatorOpts.bookletPageCount(ordered) % 2)
+        // একক প্রান্তিক এ ১টি করে বিভাজক পাতা -> ৩ + ২ = ৫ পৃষ্ঠা
+        assertEquals(5, separatorOpts.singleTermPageCount(ordered))
+        // বিভাজক মোডে রঙের অক্ষর প্রিন্ট হবে না
+        assertEquals("", separatorOpts.initialFor("c1r1"))
+    }
 }

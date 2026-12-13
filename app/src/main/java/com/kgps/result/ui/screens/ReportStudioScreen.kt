@@ -290,8 +290,8 @@ fun ReportStudioScreen(
     onOpenSignatureHub: (Int) -> Unit = {},
     onPrintStudent: (Student) -> Unit,
     onExportPdf: (Student) -> Unit,
-    onPrintBatch: (List<Student>, String) -> Unit = { list, _ -> list.firstOrNull()?.let(onPrintStudent) },
-    onExportBatchPdf: (List<Student>, String) -> Unit = { list, _ -> list.firstOrNull()?.let(onExportPdf) },
+    onPrintBatch: (List<Student>, String, com.kgps.result.BatchPdfStepOptions) -> Unit = { list, _, _ -> list.firstOrNull()?.let(onPrintStudent) },
+    onExportBatchPdf: (List<Student>, String, com.kgps.result.BatchPdfStepOptions) -> Unit = { list, _, _ -> list.firstOrNull()?.let(onExportPdf) },
     statusMessage: String? = null,
     onBack: () -> Unit
 ) {

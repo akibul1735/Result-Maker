@@ -84,6 +84,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.zIndex
+import com.kgps.result.BatchPdfStepMarkerMode
+import com.kgps.result.BatchPdfStepOptions
 import com.kgps.result.ReportCardDesign
 import com.kgps.result.ReportSummaryColumn
 import com.kgps.result.Settings
@@ -132,8 +134,8 @@ fun BatchReportDialog(
     summaryColumns: List<ReportSummaryColumn> = ReportSummaryColumn.DEFAULT_SELECTED,
     onToggleSummaryTable: (Boolean) -> Unit = {},
     onUpdateSummaryColumns: (List<ReportSummaryColumn>) -> Unit = {},
-    onPrintBatch: (students: List<Student>, jobName: String) -> Unit,
-    onExportBatchPdf: (students: List<Student>, fileName: String) -> Unit,
+    onPrintBatch: (students: List<Student>, jobName: String, stepOptions: BatchPdfStepOptions) -> Unit,
+    onExportBatchPdf: (students: List<Student>, fileName: String, stepOptions: BatchPdfStepOptions) -> Unit,
     statusMessage: String? = null,
     onDismiss: () -> Unit
 ) {
@@ -198,8 +200,9 @@ fun BatchReportDialog(
     var steps by remember { mutableStateOf(initialStepState.steps) }
     var withinStepSort by remember { mutableStateOf(initialStepState.withinStepSort) }
     var multiClassGrouping by remember { mutableStateOf(initialStepState.multiClassGrouping) }
+    var pdfMarkerMode by remember { mutableStateOf(initialStepState.pdfMarkerMode) }
 
-    LaunchedEffect(activePreset, activeSavedArrangementId, steps, withinStepSort, multiClassGrouping) {
+    LaunchedEffect(activePreset, activeSavedArrangementId, steps, withinStepSort, multiClassGrouping, pdfMarkerMode) {
         BatchPrintConfigStore.save(
             context,
             SavedBatchPrintState(
@@ -207,7 +210,8 @@ fun BatchReportDialog(
                 activeSavedArrangementId = activeSavedArrangementId,
                 steps = steps,
                 withinStepSort = withinStepSort,
-                multiClassGrouping = multiClassGrouping
+                multiClassGrouping = multiClassGrouping,
+                pdfMarkerMode = pdfMarkerMode
             )
         )
     }
@@ -272,6 +276,19 @@ fun BatchReportDialog(
         when (mode) {
             BatchReportMode.NORMAL -> normalTargetStudents
             BatchReportMode.STEPS -> stepPlan.orderedStudents.map { it.student }
+        }
+    }
+
+    val currentStepOptions = remember(mode, stepPlan, pdfMarkerMode, settings, multiClassGrouping) {
+        if (mode == BatchReportMode.STEPS) {
+            BatchReportPlanner.buildPdfStepOptions(
+                plan = stepPlan,
+                markerMode = pdfMarkerMode,
+                settings = settings,
+                multiClassGrouping = multiClassGrouping
+            )
+        } else {
+            BatchPdfStepOptions()
         }
     }
 
@@ -618,6 +635,7 @@ fun BatchReportDialog(
                                         savedArrangements = savedArrangements,
                                         withinStepSort = withinStepSort,
                                         multiClassGrouping = multiClassGrouping,
+                                        pdfMarkerMode = pdfMarkerMode,
                                         onSelectPreset = { preset ->
                                             activePreset = preset
                                             activeSavedArrangementId = null
@@ -679,14 +697,24 @@ fun BatchReportDialog(
                                         onPrintSingleStep = { group ->
                                             val list = group.students.map { it.student }
                                             if (list.isNotEmpty()) {
-                                                onPrintBatch(list, "ধাপ_${group.step.titleBn}_${list.size}জন")
+                                                val singleStepOpts = BatchReportPlanner.buildSingleGroupPdfStepOptions(
+                                                    group = group,
+                                                    markerMode = pdfMarkerMode,
+                                                    settings = settings
+                                                )
+                                                onPrintBatch(list, "ধাপ_${group.step.titleBn}_${list.size}জন", singleStepOpts)
                                             }
                                         },
                                         onExportSingleStepPdf = { group ->
                                             val list = group.students.map { it.student }
                                             if (list.isNotEmpty()) {
                                                 val cleanTitle = group.step.titleBn.replace(" ", "-")
-                                                onExportBatchPdf(list, "$cleanTitle-${list.size}জন.pdf")
+                                                val singleStepOpts = BatchReportPlanner.buildSingleGroupPdfStepOptions(
+                                                    group = group,
+                                                    markerMode = pdfMarkerMode,
+                                                    settings = settings
+                                                )
+                                                onExportBatchPdf(list, "$cleanTitle-${list.size}জন.pdf", singleStepOpts)
                                             }
                                         }
                                     )
@@ -794,6 +822,44 @@ fun BatchReportDialog(
                                     }
                                 }
 
+                                if (mode == BatchReportMode.STEPS) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "PDF চিহ্ন:",
+                                            fontSize = 10.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = SlateMuted
+                                        )
+                                        BatchPdfStepMarkerMode.entries.forEach { markerOpt ->
+                                            val isSel = pdfMarkerMode == markerOpt
+                                            Surface(
+                                                color = if (isSel) TealSoft else SlateBg,
+                                                border = BorderStroke(1.dp, if (isSel) TealPrimary else SlateOutline),
+                                                shape = RoundedCornerShape(7.dp),
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .clickable { pdfMarkerMode = markerOpt }
+                                                    .testTag("batch_pdf_marker_${markerOpt.id}")
+                                            ) {
+                                                Text(
+                                                    text = markerOpt.shortBn,
+                                                    fontSize = 10.sp,
+                                                    fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
+                                                    color = if (isSel) TealDark else SlateText,
+                                                    textAlign = TextAlign.Center,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 5.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+
                                 // Summary & Quick Order Preview Link
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -811,15 +877,28 @@ fun BatchReportDialog(
                                             tint = if (targetStudents.isNotEmpty()) TealPrimary else SlateMuted,
                                             modifier = Modifier.size(15.dp)
                                         )
+                                        val totalPageCount = if (mode == BatchReportMode.STEPS) {
+                                            if (reportDesign == ReportCardDesign.SINGLE_TERM_PORTRAIT) {
+                                                currentStepOptions.singleTermPageCount(targetStudents)
+                                            } else {
+                                                currentStepOptions.bookletPageCount(targetStudents)
+                                            }
+                                        } else {
+                                            targetStudents.size * pagesPerStudent
+                                        }
                                         val activeStepText = if (mode == BatchReportMode.STEPS) {
                                             val activeStepCount = stepPlan.groups.count { it.step.enabled && it.studentCount > 0 }
-                                            " · ${bn(activeStepCount.toString())} ধাপ"
+                                            val sepCount = if (pdfMarkerMode == BatchPdfStepMarkerMode.SEPARATOR_PAGE) {
+                                                currentStepOptions.activeSeparatorGroups(targetStudents).size
+                                            } else 0
+                                            val sepTag = if (sepCount > 0) " · ${bn(sepCount.toString())} বিভাজক" else ""
+                                            " · ${bn(activeStepCount.toString())} ধাপ$sepTag"
                                         } else {
                                             ""
                                         }
                                         Text(
                                             text = if (targetStudents.isEmpty()) "কোনো শিক্ষার্থী নির্বাচিত নেই"
-                                            else "নির্বাচিত: ${bn(targetStudents.size.toString())} জন (${bn((targetStudents.size * pagesPerStudent).toString())} পৃষ্ঠা)$activeStepText",
+                                            else "নির্বাচিত: ${bn(targetStudents.size.toString())} জন (${bn(totalPageCount.toString())} পৃষ্ঠা)$activeStepText",
                                             fontSize = 11.5.sp,
                                             fontWeight = FontWeight.SemiBold,
                                             color = if (targetStudents.isNotEmpty()) TealDark else SlateMuted,
@@ -862,7 +941,7 @@ fun BatchReportDialog(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     OutlinedButton(
-                                        onClick = { onPrintBatch(targetStudents, printJobName) },
+                                        onClick = { onPrintBatch(targetStudents, printJobName, currentStepOptions) },
                                         enabled = targetStudents.isNotEmpty(),
                                         shape = RoundedCornerShape(10.dp),
                                         border = BorderStroke(1.dp, if (targetStudents.isNotEmpty()) TealPrimary else SlateOutline),
@@ -882,7 +961,7 @@ fun BatchReportDialog(
                                         )
                                     }
                                     Button(
-                                        onClick = { onExportBatchPdf(targetStudents, pdfFileName) },
+                                        onClick = { onExportBatchPdf(targetStudents, pdfFileName, currentStepOptions) },
                                         enabled = targetStudents.isNotEmpty(),
                                         shape = RoundedCornerShape(10.dp),
                                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),

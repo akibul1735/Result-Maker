@@ -59,6 +59,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.kgps.result.BatchPdfStepMarkerMode
 import com.kgps.result.Settings
 import com.kgps.result.bn
 import com.kgps.result.classNameBn
@@ -88,6 +89,7 @@ internal fun BatchStepModeSection(
     savedArrangements: List<SavedBatchArrangement>,
     withinStepSort: BatchWithinStepSort,
     multiClassGrouping: BatchMultiClassGrouping,
+    pdfMarkerMode: BatchPdfStepMarkerMode = BatchPdfStepMarkerMode.NONE,
     onSelectPreset: (BatchStepPreset) -> Unit,
     onSelectSavedArrangement: (SavedBatchArrangement) -> Unit,
     onDeleteSavedArrangement: (String) -> Unit,
@@ -154,6 +156,7 @@ internal fun BatchStepModeSection(
                     group = group,
                     settings = settings,
                     showClassBreakdown = selectedClassCount > 1,
+                    pdfMarkerMode = pdfMarkerMode,
                     onToggleEnabled = { onToggleStepEnabled(group.step.id, it) },
                     onMoveUp = { onMoveStep(index, index - 1) },
                     onMoveDown = { onMoveStep(index, index + 1) },
@@ -451,6 +454,7 @@ private fun BatchStepRowCard(
     group: EvaluatedBatchStepGroup,
     settings: Settings,
     showClassBreakdown: Boolean,
+    pdfMarkerMode: BatchPdfStepMarkerMode = BatchPdfStepMarkerMode.NONE,
     onToggleEnabled: (Boolean) -> Unit,
     onMoveUp: () -> Unit,
     onMoveDown: () -> Unit,
@@ -603,8 +607,14 @@ private fun BatchStepRowCard(
                                     .clip(CircleShape)
                                     .background(step.paperColor.swatchColor())
                             )
+                            val colorCode = step.pdfInitialCode()
+                            val chipLabel = if (pdfMarkerMode == BatchPdfStepMarkerMode.COLOR_INITIAL && colorCode.isNotEmpty()) {
+                                "${step.colorDisplayLabelBn()} · $colorCode"
+                            } else {
+                                step.colorDisplayLabelBn()
+                            }
                             Text(
-                                text = step.colorDisplayLabelBn(),
+                                text = chipLabel,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = step.paperColor.fgColor(),

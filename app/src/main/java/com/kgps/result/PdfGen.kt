@@ -617,14 +617,15 @@ object PdfGen {
         summaryColumns: List<ReportSummaryColumn> = ReportSummaryColumn.DEFAULT_SELECTED,
         showCoverAddress: Boolean = true,
         showHeadmasterSignature: Boolean = false,
-        showClassTeacherSignature: Boolean = false
+        showClassTeacherSignature: Boolean = false,
+        stepOptions: BatchPdfStepOptions = BatchPdfStepOptions()
     ) {
         val hmBmp = if (showHeadmasterSignature) AdmitCardLocalStore.loadSignatureBitmap(ctx) else null
         val ctSigCache = mutableMapOf<Int, Bitmap?>()
         val doc = PdfDocument()
         try {
             var n = 1
-            students.forEach { s ->
+            fun writeStudentBooklet(s: Student) {
                 val ctBmp = if (showClassTeacherSignature) {
                     ctSigCache.getOrPut(s.cls) {
                         SignatureHubStore.loadClassTeacherSignatureBitmap(ctx, s.cls)
@@ -632,6 +633,7 @@ object PdfGen {
                 } else {
                     null
                 }
+                val stepInitial = stepOptions.initialFor(s.id)
                 val p1 = doc.startPage(PdfDocument.PageInfo.Builder(W, H, n++).create())
                 p1.canvas.drawColor(Color.WHITE)
                 cover(
@@ -645,7 +647,8 @@ object PdfGen {
                     showClassTeacherSignature = showClassTeacherSignature,
                     headmasterSignatureBitmap = hmBmp,
                     classTeacherSignatureBitmap = ctBmp,
-                    darkPreview = false
+                    darkPreview = false,
+                    stepColorInitial = stepInitial
                 )
                 doc.finishPage(p1)
 
@@ -665,6 +668,28 @@ object PdfGen {
                 )
                 doc.finishPage(p2)
             }
+
+            val sepGroups = stepOptions.activeSeparatorGroups(students)
+            if (sepGroups.isNotEmpty()) {
+                sepGroups.forEach { (groupInfo, groupStudents) ->
+                    val pSep = doc.startPage(PdfDocument.PageInfo.Builder(W, H, n++).create())
+                    pSep.canvas.drawColor(Color.WHITE)
+                    drawBookletSeparatorPage(ctx, pSep.canvas, groupInfo, groupStudents, st)
+                    doc.finishPage(pSep)
+
+                    // ডুপ্লেক্স প্রিন্টে পরের শিক্ষার্থীর কভার যেন এই বিভাজকের পেছনে না চলে যায়,
+                    // সেজন্য বিভাজকের পেছনের পাতাটি খালি রেখে শীটের জোড় ঠিক রাখা হয়েছে।
+                    val pBlank = doc.startPage(PdfDocument.PageInfo.Builder(W, H, n++).create())
+                    pBlank.canvas.drawColor(Color.WHITE)
+                    drawBookletDuplexBlankPage(ctx, pBlank.canvas, st)
+                    doc.finishPage(pBlank)
+
+                    groupStudents.forEach { writeStudentBooklet(it) }
+                }
+                stepOptions.remainingStudentsWithoutGroup(students).forEach { writeStudentBooklet(it) }
+            } else {
+                students.forEach { writeStudentBooklet(it) }
+            }
             doc.writeTo(out)
         } finally {
             doc.close()
@@ -682,9 +707,11 @@ object PdfGen {
         summaryColumns: List<ReportSummaryColumn> = ReportSummaryColumn.DEFAULT_SELECTED,
         showCoverAddress: Boolean = true,
         showHeadmasterSignature: Boolean = false,
-        showClassTeacherSignature: Boolean = false
+        showClassTeacherSignature: Boolean = false,
+        stepOptions: BatchPdfStepOptions = BatchPdfStepOptions()
     ) {
         if (students.isEmpty()) return
+        val totalPageCount = stepOptions.bookletPageCount(students)
         val printManager = ctx.getSystemService(Context.PRINT_SERVICE) as? PrintManager ?: return
         val adapter = object : PrintDocumentAdapter() {
             override fun onLayout(
@@ -700,7 +727,7 @@ object PdfGen {
                 }
                 val info = PrintDocumentInfo.Builder(jobName)
                     .setContentType(PrintDocumentInfo.CONTENT_TYPE_DOCUMENT)
-                    .setPageCount(students.size * 2)
+                    .setPageCount(totalPageCount)
                     .build()
                 callback.onLayoutFinished(info, true)
             }
@@ -728,7 +755,8 @@ object PdfGen {
                             summaryColumns = summaryColumns,
                             showCoverAddress = showCoverAddress,
                             showHeadmasterSignature = showHeadmasterSignature,
-                            showClassTeacherSignature = showClassTeacherSignature
+                            showClassTeacherSignature = showClassTeacherSignature,
+                            stepOptions = stepOptions
                         )
                     }
                     callback.onWriteFinished(arrayOf(PageRange.ALL_PAGES))
@@ -744,6 +772,123 @@ object PdfGen {
         printManager.print(jobName, adapter, attrs)
     }
 
+    private fun drawBookletSeparatorPage(
+        ctx: Context?,
+        c: Canvas,
+        group: BatchPdfStepGroupInfo,
+        groupStudents: List<Student>,
+        st: Settings
+    ) {
+        val f = st.pdfFont
+        val fe = st.pdfEnglishFont
+        val cx = W / 2f
+        val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFF94A3B8.toInt()
+            style = Paint.Style.STROKE
+            strokeWidth = 1.2f
+            pathEffect = DashPathEffect(floatArrayOf(6f, 4f), 0f)
+        }
+        c.drawRoundRect(RectF(28f, 28f, W - 28f, H - 28f), 14f, 14f, borderPaint)
+
+        val schoolTitle = st.school.trim().ifBlank { "বিদ্যালয়" }
+        val yearBn = bn(st.year.trim().ifBlank { "২০২৬" })
+        center(ctx, c, "$schoolTitle · শিক্ষাবর্ষ $yearBn", cx, 78f, 12f, false, 680f, f, 0xFF475569.toInt(), fe)
+        center(
+            ctx,
+            c,
+            "ব্যাচ রিপোর্ট কার্ড · ধাপ বিভাজক পাতা (ডুপ্লেক্স)",
+            cx,
+            106f,
+            15f,
+            true,
+            680f,
+            f,
+            0xFF0F172A.toInt(),
+            fe
+        )
+
+        val badgeR = 46f
+        val badgeCy = 194f
+        val badgeStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFF0F172A.toInt()
+            style = Paint.Style.STROKE
+            strokeWidth = 2.2f
+        }
+        c.drawCircle(cx, badgeCy, badgeR, badgeStroke)
+        val badgeText = group.colorInitial.ifBlank { bn(group.stepNumber.toString()) }
+        center(ctx, c, badgeText, cx, badgeCy + 14f, 38f, true, 80f, f, 0xFF0F172A.toInt(), fe)
+
+        center(
+            ctx,
+            c,
+            "ধাপ ${bn(group.stepNumber.toString())} / ${bn(group.totalSteps.toString())} · ${group.colorLabelBn}",
+            cx,
+            274f,
+            20f,
+            true,
+            700f,
+            f,
+            0xFF0F172A.toInt(),
+            fe
+        )
+        center(ctx, c, group.stepTitleBn, cx, 310f, 16f, true, 700f, f, 0xFF1E293B.toInt(), fe)
+        if (group.conditionSummaryBn.isNotBlank()) {
+            center(ctx, c, group.conditionSummaryBn, cx, 340f, 12.5f, false, 700f, f, 0xFF475569.toInt(), fe)
+        }
+
+        val countLine = "শিক্ষার্থী: ${bn(groupStudents.size.toString())} জন · শীট: ${bn(groupStudents.size.toString())}টি (${bn((groupStudents.size * 2).toString())} পৃষ্ঠা)"
+        center(ctx, c, countLine, cx, 392f, 13.5f, true, 700f, f, 0xFF0F172A.toInt(), fe)
+
+        if (group.classBreakdownBn.isNotBlank()) {
+            center(ctx, c, group.classBreakdownBn, cx, 422f, 11.5f, false, 700f, f, 0xFF334155.toInt(), fe)
+        }
+
+        val first = groupStudents.firstOrNull()
+        val last = groupStudents.lastOrNull()
+        if (first != null && last != null) {
+            val rangeText = if (groupStudents.size == 1) {
+                "প্রথম/একমাত্র: ${first.name} (রোল ${bn(first.roll.toString())})"
+            } else {
+                "শুরু: ${first.name} (রোল ${bn(first.roll.toString())})  →  শেষ: ${last.name} (রোল ${bn(last.roll.toString())})"
+            }
+            center(ctx, c, rangeText, cx, 456f, 11f, false, 720f, f, 0xFF475569.toInt(), fe)
+        }
+
+        center(
+            ctx,
+            c,
+            "পরের পাতাটি ডুপ্লেক্স প্রিন্টের জোড় ঠিক রাখতে খালি রাখা হয়েছে — তার পরের শীট থেকে এই ধাপের রিপোর্ট কার্ড শুরু হবে।",
+            cx,
+            536f,
+            10f,
+            false,
+            740f,
+            f,
+            0xFF64748B.toInt(),
+            fe
+        )
+    }
+
+    private fun drawBookletDuplexBlankPage(
+        ctx: Context?,
+        c: Canvas,
+        st: Settings
+    ) {
+        center(
+            ctx,
+            c,
+            "ডুপ্লেক্স প্রিন্টের জোড় ঠিক রাখতে এই পৃষ্ঠাটি খালি রাখা হয়েছে",
+            W / 2f,
+            H / 2f,
+            8.5f,
+            false,
+            520f,
+            st.pdfFont,
+            0xFF94A3B8.toInt(),
+            st.pdfEnglishFont
+        )
+    }
+
     // ================= পাতা-১: বাইরের পাশ (বাম = ব্যাক কভার, ডান = ফ্রন্ট কভার) =================
     private fun cover(
         ctx: Context?,
@@ -756,7 +901,8 @@ object PdfGen {
         showClassTeacherSignature: Boolean = false,
         headmasterSignatureBitmap: Bitmap? = null,
         classTeacherSignatureBitmap: Bitmap? = null,
-        darkPreview: Boolean = false
+        darkPreview: Boolean = false,
+        stepColorInitial: String = ""
     ) {
         val style = bookletStyle(darkPreview)
         val pal = style.pal
@@ -858,6 +1004,16 @@ object PdfGen {
         center(ctx, c, schoolName, backCx, 496f, 12.5f, true, 350f, f, pal.inkPrimary, fe)
         if (schoolAddr.isNotBlank()) {
             center(ctx, c, schoolAddr, backCx, 518f, 10f, false, 350f, f, pal.inkPrimary, fe)
+        }
+        val cleanStepInitial = stepColorInitial.trim()
+        if (cleanStepInitial.isNotEmpty()) {
+            val markColor = if (darkPreview) {
+                Color.argb(145, Color.red(pal.inkMuted), Color.green(pal.inkMuted), Color.blue(pal.inkMuted))
+            } else {
+                Color.argb(135, 100, 116, 139)
+            }
+            val markPaint = dualPaint(ctx, 7.5f, true, f, fe, markColor)
+            drawMixedText(c, cleanStepInitial, 396f, 564f, markPaint, Paint.Align.RIGHT)
         }
 
         // ---- ডান অর্ধেক (x: 433..824): ফ্রন্ট কভার ----

@@ -115,8 +115,8 @@ fun OfficeHubScreen(
     onOpenBlankSheetPdf: () -> Unit,
     onOpenMonthlyReturnPdf: () -> Unit,
     onOpenTestimonialPdf: () -> Unit,
-    onPrintBatch: (List<Student>, String) -> Unit,
-    onExportBatchPdf: (List<Student>, String) -> Unit,
+    onPrintBatch: (List<Student>, String, com.kgps.result.BatchPdfStepOptions) -> Unit,
+    onExportBatchPdf: (List<Student>, String, com.kgps.result.BatchPdfStepOptions) -> Unit,
     onOpenSettings: () -> Unit,
     statusMessage: String? = null
 ) {

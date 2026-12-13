@@ -2,6 +2,9 @@ package com.kgps.result.ui.components
 
 import android.content.Context
 import androidx.compose.ui.graphics.Color
+import com.kgps.result.BatchPdfStepGroupInfo
+import com.kgps.result.BatchPdfStepMarkerMode
+import com.kgps.result.BatchPdfStepOptions
 import com.kgps.result.MarkPrecisionRegistry
 import com.kgps.result.RankedStudentResult
 import com.kgps.result.ReportCardDesign
@@ -10,8 +13,10 @@ import com.kgps.result.Settings
 import com.kgps.result.Student
 import com.kgps.result.StudentEvalSummary
 import com.kgps.result.bn
+import com.kgps.result.classNameBn
 import com.kgps.result.classSortOrder
 import com.kgps.result.fmt
+import com.kgps.result.sortClassIds
 import com.kgps.result.ui.theme.AmberBg
 import com.kgps.result.ui.theme.AmberBorder
 import com.kgps.result.ui.theme.AmberNotice
@@ -94,6 +99,18 @@ enum class BatchPaperColor(
         PINK -> RoseDanger.copy(alpha = 0.42f)
         VIOLET -> VioletAccent.copy(alpha = 0.42f)
         WHITE -> SlateOutline
+    }
+
+    fun englishInitial(): String = when (this) {
+        NONE -> ""
+        YELLOW -> "Y"
+        GREEN -> "G"
+        SKY -> "S"
+        BLUE -> "B"
+        ORANGE -> "O"
+        PINK -> "P"
+        VIOLET -> "V"
+        WHITE -> "W"
     }
 
     fun nextCycle(): BatchPaperColor {
@@ -305,6 +322,34 @@ data class BatchPrintStep(
         customColorName.isNotBlank() -> customColorName.trim()
         paperColor != BatchPaperColor.NONE -> "${paperColor.labelBn} কাগজ"
         else -> "কাগজের রঙ"
+    }
+
+    fun pdfInitialCode(): String {
+        val custom = customColorName.trim()
+        if (custom.isNotEmpty()) {
+            val asciiLetter = custom.firstOrNull { it in 'A'..'Z' || it in 'a'..'z' }
+            if (asciiLetter != null) return asciiLetter.uppercaseChar().toString()
+            val mappedBn = when {
+                custom.contains("লাল") -> "R"
+                custom.contains("হলুদ") || custom.contains("সোনালি") -> "Y"
+                custom.contains("সবুজ") -> "G"
+                custom.contains("আকাশি") -> "S"
+                custom.contains("নীল") -> "B"
+                custom.contains("কমলা") -> "O"
+                custom.contains("গোলাপি") -> "P"
+                custom.contains("বেগুনি") -> "V"
+                custom.contains("সাদা") -> "W"
+                custom.contains("কালো") -> "K"
+                custom.contains("ক্রিম") -> "C"
+                custom.contains("ধূসর") -> "G"
+                else -> ""
+            }
+            if (mappedBn.isNotEmpty()) return mappedBn
+            val fallbackPreset = paperColor.englishInitial()
+            if (fallbackPreset.isNotEmpty()) return fallbackPreset
+            return custom.first().toString()
+        }
+        return paperColor.englishInitial()
     }
 }
 
@@ -760,6 +805,123 @@ object BatchReportPlanner {
             }
         }
     }
+
+    fun buildPdfStepOptions(
+        plan: BatchPrintPlanResult,
+        markerMode: BatchPdfStepMarkerMode,
+        settings: Settings,
+        multiClassGrouping: BatchMultiClassGrouping
+    ): BatchPdfStepOptions {
+        if (markerMode == BatchPdfStepMarkerMode.NONE) return BatchPdfStepOptions()
+        val enabledGroups = plan.groups.filter { it.step.enabled && it.students.isNotEmpty() }
+        if (enabledGroups.isEmpty()) return BatchPdfStepOptions(markerMode = markerMode)
+
+        val initialMap = LinkedHashMap<String, String>()
+        enabledGroups.forEach { g ->
+            val code = g.step.pdfInitialCode()
+            if (code.isNotEmpty()) {
+                g.students.forEach { ranked ->
+                    initialMap[ranked.student.id] = code
+                }
+            }
+        }
+
+        val orderedIds = plan.orderedStudents.map { it.student.id }
+        val poolClasses = sortClassIds(plan.orderedStudents.map { it.student.cls }, settings)
+        val groupInfos = if (poolClasses.size > 1 && multiClassGrouping == BatchMultiClassGrouping.CLASS_FIRST) {
+            val rawBlocks = mutableListOf<BatchPdfStepGroupInfo>()
+            val totalStepCount = enabledGroups.size
+            val orderIndexById = orderedIds.withIndex().associate { (i, id) -> id to i }
+            poolClasses.forEach { clsId ->
+                enabledGroups.forEachIndexed { stepIdx, g ->
+                    val clsStudents = g.students
+                        .filter { it.student.cls == clsId }
+                        .sortedBy { orderIndexById[it.student.id] ?: Int.MAX_VALUE }
+                    if (clsStudents.isNotEmpty()) {
+                        rawBlocks.add(
+                            BatchPdfStepGroupInfo(
+                                stepNumber = stepIdx + 1,
+                                totalSteps = totalStepCount,
+                                stepTitleBn = "${classNameBn(clsId, settings)} · ${g.step.titleBn}",
+                                conditionSummaryBn = g.step.displaySubtitle(),
+                                colorLabelBn = if (g.step.hasColorTag()) g.step.colorDisplayLabelBn() else "রঙ নির্ধারিত নয়",
+                                colorInitial = g.step.pdfInitialCode(),
+                                studentIds = clsStudents.map { it.student.id },
+                                classBreakdownBn = ""
+                            )
+                        )
+                    }
+                }
+            }
+            rawBlocks
+        } else {
+            enabledGroups.mapIndexed { idx, g ->
+                val counts = g.students.groupingBy { it.student.cls }.eachCount()
+                val clsBreakdown = if (counts.size > 1) {
+                    sortClassIds(counts.keys, settings).joinToString(" · ") { c ->
+                        "${classNameBn(c, settings)}: ${bn((counts[c] ?: 0).toString())}"
+                    }
+                } else {
+                    ""
+                }
+                BatchPdfStepGroupInfo(
+                    stepNumber = idx + 1,
+                    totalSteps = enabledGroups.size,
+                    stepTitleBn = g.step.titleBn,
+                    conditionSummaryBn = g.step.displaySubtitle(),
+                    colorLabelBn = if (g.step.hasColorTag()) g.step.colorDisplayLabelBn() else "রঙ নির্ধারিত নয়",
+                    colorInitial = g.step.pdfInitialCode(),
+                    studentIds = g.students.map { it.student.id },
+                    classBreakdownBn = clsBreakdown
+                )
+            }
+        }
+
+        return BatchPdfStepOptions(
+            markerMode = markerMode,
+            groups = groupInfos,
+            studentInitialById = initialMap
+        )
+    }
+
+    fun buildSingleGroupPdfStepOptions(
+        group: EvaluatedBatchStepGroup,
+        markerMode: BatchPdfStepMarkerMode,
+        settings: Settings
+    ): BatchPdfStepOptions {
+        if (markerMode == BatchPdfStepMarkerMode.NONE || group.students.isEmpty()) {
+            return BatchPdfStepOptions()
+        }
+        val code = group.step.pdfInitialCode()
+        val initialMap = if (code.isNotEmpty()) {
+            group.students.associate { it.student.id to code }
+        } else {
+            emptyMap()
+        }
+        val counts = group.students.groupingBy { it.student.cls }.eachCount()
+        val clsBreakdown = if (counts.size > 1) {
+            sortClassIds(counts.keys, settings).joinToString(" · ") { c ->
+                "${classNameBn(c, settings)}: ${bn((counts[c] ?: 0).toString())}"
+            }
+        } else {
+            ""
+        }
+        val info = BatchPdfStepGroupInfo(
+            stepNumber = 1,
+            totalSteps = 1,
+            stepTitleBn = group.step.titleBn,
+            conditionSummaryBn = group.step.displaySubtitle(),
+            colorLabelBn = if (group.step.hasColorTag()) group.step.colorDisplayLabelBn() else "রঙ নির্ধারিত নয়",
+            colorInitial = code,
+            studentIds = group.students.map { it.student.id },
+            classBreakdownBn = clsBreakdown
+        )
+        return BatchPdfStepOptions(
+            markerMode = markerMode,
+            groups = listOf(info),
+            studentInitialById = initialMap
+        )
+    }
 }
 
 data class SavedBatchPrintState(
@@ -767,7 +929,8 @@ data class SavedBatchPrintState(
     val activeSavedArrangementId: String? = null,
     val steps: List<BatchPrintStep> = BatchReportPlanner.defaultStepsFor(BatchStepPreset.RESULT_RAINBOW),
     val withinStepSort: BatchWithinStepSort = BatchWithinStepSort.ROLL_ASC,
-    val multiClassGrouping: BatchMultiClassGrouping = BatchMultiClassGrouping.STEP_FIRST
+    val multiClassGrouping: BatchMultiClassGrouping = BatchMultiClassGrouping.STEP_FIRST,
+    val pdfMarkerMode: BatchPdfStepMarkerMode = BatchPdfStepMarkerMode.NONE
 )
 
 data class SavedBatchArrangement(
@@ -796,6 +959,7 @@ object BatchPrintConfigStore {
             val savedArrId = obj.optString("activeSavedArrangementId").trim().ifEmpty { null }
             val withinSort = BatchWithinStepSort.fromId(obj.optString("withinSort"))
             val grouping = BatchMultiClassGrouping.fromId(obj.optString("grouping"))
+            val markerMode = BatchPdfStepMarkerMode.fromId(obj.optString("pdfMarkerMode"))
             val arr = obj.optJSONArray("steps")
             val parsedSteps = if (arr != null && arr.length() > 0) {
                 (0 until arr.length()).mapNotNull { idx ->
@@ -809,7 +973,8 @@ object BatchPrintConfigStore {
                 activeSavedArrangementId = savedArrId,
                 steps = parsedSteps.ifEmpty { BatchReportPlanner.defaultStepsFor(preset) },
                 withinStepSort = withinSort,
-                multiClassGrouping = grouping
+                multiClassGrouping = grouping,
+                pdfMarkerMode = markerMode
             )
         }.getOrElse { SavedBatchPrintState() }
     }
@@ -823,6 +988,7 @@ object BatchPrintConfigStore {
                 }
                 put("withinSort", state.withinStepSort.id)
                 put("grouping", state.multiClassGrouping.id)
+                put("pdfMarkerMode", state.pdfMarkerMode.id)
                 put("steps", JSONArray().apply {
                     state.steps.forEach { put(serializeStep(it)) }
                 })

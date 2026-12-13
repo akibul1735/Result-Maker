@@ -305,13 +305,15 @@ object SingleTermReportPdfGen {
         watermarkConfig: SingleTermWatermarkConfig = SingleTermWatermarkConfig(),
         customWatermarkBitmap: Bitmap? = SignatureHubStore.loadSingleTermWatermarkBitmap(ctx),
         showClassTeacherSignature: Boolean = true,
-        fontConfig: SingleTermFontConfig = SingleTermFontConfig()
+        fontConfig: SingleTermFontConfig = SingleTermFontConfig(),
+        stepOptions: BatchPdfStepOptions = BatchPdfStepOptions()
     ) {
         if (students.isEmpty()) return
         val classSigCache = mutableMapOf<Int, Bitmap?>()
         val doc = PdfDocument()
         try {
-            students.forEachIndexed { idx, s ->
+            var pageNo = 1
+            fun writeStudentPage(s: Student) {
                 val ctSigBmp = if (showClassTeacherSignature) {
                     classSigCache.getOrPut(s.cls) {
                         SignatureHubStore.loadClassTeacherSignatureBitmap(ctx, s.cls)
@@ -319,7 +321,7 @@ object SingleTermReportPdfGen {
                 } else {
                     null
                 }
-                val page = doc.startPage(PdfDocument.PageInfo.Builder(W, H, idx + 1).create())
+                val page = doc.startPage(PdfDocument.PageInfo.Builder(W, H, pageNo++).create())
                 page.canvas.drawColor(Color.WHITE)
                 drawSingleTermPage(
                     ctx = ctx,
@@ -336,9 +338,25 @@ object SingleTermReportPdfGen {
                     showClassTeacherSignature = showClassTeacherSignature,
                     classTeacherSignatureBitmap = ctSigBmp,
                     fontConfig = fontConfig,
-                    darkPreview = false
+                    darkPreview = false,
+                    stepColorInitial = stepOptions.initialFor(s.id)
                 )
                 doc.finishPage(page)
+            }
+
+            val sepGroups = stepOptions.activeSeparatorGroups(students)
+            if (sepGroups.isNotEmpty()) {
+                sepGroups.forEach { (groupInfo, groupStudents) ->
+                    val sepPage = doc.startPage(PdfDocument.PageInfo.Builder(W, H, pageNo++).create())
+                    sepPage.canvas.drawColor(Color.WHITE)
+                    drawSingleTermSeparatorPage(ctx, sepPage.canvas, groupInfo, groupStudents, st, term)
+                    doc.finishPage(sepPage)
+
+                    groupStudents.forEach { writeStudentPage(it) }
+                }
+                stepOptions.remainingStudentsWithoutGroup(students).forEach { writeStudentPage(it) }
+            } else {
+                students.forEach { writeStudentPage(it) }
             }
             doc.writeTo(out)
         } finally {
@@ -359,9 +377,11 @@ object SingleTermReportPdfGen {
         watermarkConfig: SingleTermWatermarkConfig = SingleTermWatermarkConfig(),
         customWatermarkBitmap: Bitmap? = SignatureHubStore.loadSingleTermWatermarkBitmap(ctx),
         showClassTeacherSignature: Boolean = true,
-        fontConfig: SingleTermFontConfig = SingleTermFontConfig()
+        fontConfig: SingleTermFontConfig = SingleTermFontConfig(),
+        stepOptions: BatchPdfStepOptions = BatchPdfStepOptions()
     ) {
         if (students.isEmpty()) return
+        val totalPageCount = stepOptions.singleTermPageCount(students)
         val printManager = ctx.getSystemService(Context.PRINT_SERVICE) as? PrintManager ?: return
         val adapter = object : PrintDocumentAdapter() {
             override fun onLayout(
@@ -377,7 +397,7 @@ object SingleTermReportPdfGen {
                 }
                 val info = PrintDocumentInfo.Builder(jobName)
                     .setContentType(PrintDocumentInfo.CONTENT_TYPE_DOCUMENT)
-                    .setPageCount(students.size)
+                    .setPageCount(totalPageCount)
                     .build()
                 callback.onLayoutFinished(info, true)
             }
@@ -403,7 +423,8 @@ object SingleTermReportPdfGen {
                             watermarkConfig = watermarkConfig,
                             customWatermarkBitmap = customWatermarkBitmap,
                             showClassTeacherSignature = showClassTeacherSignature,
-                            fontConfig = fontConfig
+                            fontConfig = fontConfig,
+                            stepOptions = stepOptions
                         )
                     }
                     callback.onWriteFinished(arrayOf(PageRange.ALL_PAGES))
@@ -418,6 +439,119 @@ object SingleTermReportPdfGen {
             PrintAttributes.Builder()
                 .setMediaSize(PrintAttributes.MediaSize.ISO_A4.asPortrait())
                 .build()
+        )
+    }
+
+    private fun drawSingleTermSeparatorPage(
+        ctx: Context?,
+        c: Canvas,
+        group: BatchPdfStepGroupInfo,
+        groupStudents: List<Student>,
+        st: Settings,
+        term: Int
+    ) {
+        val f = st.pdfFont.ifBlank { "noto_serif" }
+        val fe = st.pdfEnglishFont.ifBlank { "times_new_roman" }
+        val cx = W / 2f
+        val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFF94A3B8.toInt()
+            style = Paint.Style.STROKE
+            strokeWidth = 1.2f
+            pathEffect = DashPathEffect(floatArrayOf(6f, 4f), 0f)
+        }
+        c.drawRoundRect(RectF(28f, 28f, W - 28f, H - 28f), 14f, 14f, borderPaint)
+
+        val schoolTitle = st.school.trim().ifBlank { "সরকারি প্রাথমিক বিদ্যালয়" }
+        val yearBn = bn(st.year.trim().ifBlank { "২০২৬" })
+        drawCenterText(ctx, c, schoolTitle, cx, 110f, 15f, true, 500f, f, fe, INK_DARK)
+        drawCenterText(
+            ctx,
+            c,
+            "${termNameBn(term.coerceIn(1, 3))} মূল্যায়ন · শিক্ষাবর্ষ $yearBn",
+            cx,
+            138f,
+            12f,
+            false,
+            480f,
+            f,
+            fe,
+            0xFF475569.toInt()
+        )
+        drawCenterText(
+            ctx,
+            c,
+            "ব্যাচ রিপোর্ট কার্ড · ধাপ বিভাজক পাতা",
+            cx,
+            174f,
+            15f,
+            true,
+            480f,
+            f,
+            fe,
+            INK_DARK
+        )
+
+        val badgeR = 52f
+        val badgeCy = 290f
+        val badgeStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = INK_DARK
+            style = Paint.Style.STROKE
+            strokeWidth = 2.2f
+        }
+        c.drawCircle(cx, badgeCy, badgeR, badgeStroke)
+        val badgeText = group.colorInitial.ifBlank { bn(group.stepNumber.toString()) }
+        drawCenterText(ctx, c, badgeText, cx, badgeCy + 15f, 42f, true, 90f, f, fe, INK_DARK)
+
+        drawCenterText(
+            ctx,
+            c,
+            "ধাপ ${bn(group.stepNumber.toString())} / ${bn(group.totalSteps.toString())} · ${group.colorLabelBn}",
+            cx,
+            390f,
+            21f,
+            true,
+            500f,
+            f,
+            fe,
+            INK_DARK
+        )
+        drawCenterText(ctx, c, group.stepTitleBn, cx, 434f, 16.5f, true, 500f, f, fe, 0xFF1E293B.toInt())
+        if (group.conditionSummaryBn.isNotBlank()) {
+            drawCenterText(ctx, c, group.conditionSummaryBn, cx, 468f, 12.5f, false, 500f, f, fe, 0xFF475569.toInt())
+        }
+
+        val countLine = "শিক্ষার্থী: ${bn(groupStudents.size.toString())} জন (${bn(groupStudents.size.toString())} পৃষ্ঠা)"
+        drawCenterText(ctx, c, countLine, cx, 530f, 14f, true, 500f, f, fe, INK_DARK)
+
+        if (group.classBreakdownBn.isNotBlank()) {
+            drawCenterText(ctx, c, group.classBreakdownBn, cx, 562f, 12f, false, 500f, f, fe, 0xFF334155.toInt())
+        }
+
+        val first = groupStudents.firstOrNull()
+        val last = groupStudents.lastOrNull()
+        if (first != null && last != null) {
+            val rangeText = if (groupStudents.size == 1) {
+                "প্রথম/একমাত্র: ${first.name} (রোল ${bn(first.roll.toString())})"
+            } else {
+                "শুরু: ${first.name} (রোল ${bn(first.roll.toString())})\nশেষ: ${last.name} (রোল ${bn(last.roll.toString())})"
+            }
+            rangeText.split("\n").forEachIndexed { lineIdx, line ->
+                drawCenterText(ctx, c, line, cx, 610f + lineIdx * 20f, 11.5f, false, 500f, f, fe, 0xFF475569.toInt())
+            }
+        }
+
+        drawCenterText(
+            ctx,
+            c,
+            "পরের পাতা থেকে উপরে উল্লিখিত রঙের কাগজে এই ধাপের প্রতিবেদন শুরু হবে।",
+            cx,
+            766f,
+            10.5f,
+            false,
+            510f,
+            f,
+            fe,
+            0xFF64748B.toInt()
         )
     }
 
@@ -436,7 +570,8 @@ object SingleTermReportPdfGen {
         showClassTeacherSignature: Boolean = true,
         classTeacherSignatureBitmap: Bitmap? = null,
         fontConfig: SingleTermFontConfig = SingleTermFontConfig(),
-        darkPreview: Boolean = false
+        darkPreview: Boolean = false,
+        stepColorInitial: String = ""
     ) {
         val pal = DocPreviewTheme.palette(darkPreview)
         val inkDark = if (darkPreview) pal.inkPrimary else INK_DARK
@@ -849,6 +984,16 @@ object SingleTermReportPdfGen {
             fe,
             inkDark
         )
+        val cleanStepInitial = stepColorInitial.trim()
+        if (cleanStepInitial.isNotEmpty()) {
+            val markColor = if (darkPreview) {
+                Color.argb(145, Color.red(pal.inkMuted), Color.green(pal.inkMuted), Color.blue(pal.inkMuted))
+            } else {
+                Color.argb(135, 100, 116, 139)
+            }
+            val markPaint = PdfGen.dualPaint(ctx, 7.5f, true, f, fe, markColor)
+            PdfGen.drawMixedText(c, cleanStepInitial, rightSigCx, sigLabelY + 14f, markPaint, Paint.Align.CENTER)
+        }
     }
 
     internal fun computeCenteredRowX(

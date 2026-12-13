@@ -967,6 +967,7 @@ fun ResultMakerWorkspace(
 
     var pendingPdfStudents by remember { mutableStateOf<List<Student>>(emptyList()) }
     var pendingPdfStudentIdsEncoded by rememberSaveable { mutableStateOf("") }
+    var pendingPdfStepOptions by remember { mutableStateOf(BatchPdfStepOptions()) }
     var pendingPdfOptionPrompt by remember { mutableStateOf<Pair<List<Student>, String>?>(null) }
     var pdfExportingCount by remember { mutableStateOf<Int?>(null) }
     var pendingBlankPdfPages by remember { mutableStateOf<List<BlankSheetPageSpec>>(emptyList()) }
@@ -1136,6 +1137,7 @@ fun ResultMakerWorkspace(
         } else {
             emptyList()
         }
+        val stepOptionsToWrite = pendingPdfStepOptions
         if (uri != null && listToWrite.isNotEmpty()) {
             pdfExportingCount = listToWrite.size
             workspaceScope.launch {
@@ -1154,7 +1156,8 @@ fun ResultMakerWorkspace(
                                     showHeadmasterSignature = singleTermShowHeadmasterSignature,
                                     watermarkConfig = singleTermWatermarkConfig,
                                     showClassTeacherSignature = singleTermShowClassTeacherSignature,
-                                    fontConfig = singleTermFontConfig
+                                    fontConfig = singleTermFontConfig,
+                                    stepOptions = stepOptionsToWrite
                                 )
                             } else {
                                 PdfGen.write(
@@ -1168,7 +1171,8 @@ fun ResultMakerWorkspace(
                                     summaryColumns = summaryColumns,
                                     showCoverAddress = showCoverAddress,
                                     showHeadmasterSignature = bookletShowHeadmasterSignature,
-                                    showClassTeacherSignature = bookletShowClassTeacherSignature
+                                    showClassTeacherSignature = bookletShowClassTeacherSignature,
+                                    stepOptions = stepOptionsToWrite
                                 )
                             }
                         }
@@ -1184,7 +1188,7 @@ fun ResultMakerWorkspace(
         }
     }
 
-    val printReportsByDesign: (List<Student>, String) -> Unit = { list, jobName ->
+    val printReportsByDesign: (List<Student>, String, BatchPdfStepOptions) -> Unit = { list, jobName, stepOptions ->
         if (reportDesign == ReportCardDesign.SINGLE_TERM_PORTRAIT) {
             SingleTermReportPdfGen.printStudents(
                 ctx = ctx,
@@ -1197,7 +1201,8 @@ fun ResultMakerWorkspace(
                 showHeadmasterSignature = singleTermShowHeadmasterSignature,
                 watermarkConfig = singleTermWatermarkConfig,
                 showClassTeacherSignature = singleTermShowClassTeacherSignature,
-                fontConfig = singleTermFontConfig
+                fontConfig = singleTermFontConfig,
+                stepOptions = stepOptions
             )
         } else {
             PdfGen.printStudents(
@@ -1211,12 +1216,13 @@ fun ResultMakerWorkspace(
                 summaryColumns = summaryColumns,
                 showCoverAddress = showCoverAddress,
                 showHeadmasterSignature = bookletShowHeadmasterSignature,
-                showClassTeacherSignature = bookletShowClassTeacherSignature
+                showClassTeacherSignature = bookletShowClassTeacherSignature,
+                stepOptions = stepOptions
             )
         }
     }
 
-    val makePdf: (List<Student>, String) -> Unit = { list, fileName ->
+    val makePdf: (List<Student>, String, BatchPdfStepOptions) -> Unit = { list, fileName, stepOptions ->
         if (!permissions.canExportPdf) {
             vm.showMessage("PDF তৈরি করার অনুমতি আপনার নেই")
         } else if (list.isEmpty()) {
@@ -1224,6 +1230,7 @@ fun ResultMakerWorkspace(
         } else {
             pendingPdfStudents = list
             pendingPdfStudentIdsEncoded = list.joinToString("\u001F") { it.id }
+            pendingPdfStepOptions = stepOptions
             val effectiveFileName = if (reportDesign == ReportCardDesign.SINGLE_TERM_PORTRAIT && !fileName.contains("প্রান্তিক")) {
                 val stem = fileName.removeSuffix(".pdf")
                 "$stem-${termNameBn(singleTermReportTerm)}.pdf"
@@ -1565,17 +1572,17 @@ fun ResultMakerWorkspace(
                                     onOpenAdmitCardPdf = vm::openAdmitCardPdf,
                                     onOpenTestimonialPdf = vm::openTestimonialPdf,
                                     onOpenMonthlyReturnPdf = vm::openMonthlyReturnPdf,
-                                    onPrintBatch = { batchList, jobName ->
+                                    onPrintBatch = { batchList, jobName, stepOptions ->
                                         if (!permissions.canExportPdf) {
                                             vm.showMessage("প্রিন্ট করার অনুমতি আপনার নেই")
                                         } else if (batchList.isEmpty()) {
                                             vm.showMessage("প্রিন্ট করার জন্য কোনো শিক্ষার্থী নির্বাচিত নেই")
                                         } else {
-                                            printReportsByDesign(batchList, jobName)
+                                            printReportsByDesign(batchList, jobName, stepOptions)
                                         }
                                     },
-                                    onExportBatchPdf = { batchList, fileName ->
-                                        makePdf(batchList, fileName)
+                                    onExportBatchPdf = { batchList, fileName, stepOptions ->
+                                        makePdf(batchList, fileName, stepOptions)
                                     },
                                     onBackupNowAll = vm::backupNowAll,
                                     onOpenStudent = { vm.openEditor(it, NavSection.DASHBOARD) },
@@ -1684,17 +1691,17 @@ fun ResultMakerWorkspace(
                                     onOpenBlankSheetPdf = vm::openBlankSheetPdf,
                                     onOpenMonthlyReturnPdf = vm::openMonthlyReturnPdf,
                                     onOpenTestimonialPdf = vm::openTestimonialPdf,
-                                    onPrintBatch = { batchList, jobName ->
+                                    onPrintBatch = { batchList, jobName, stepOptions ->
                                         if (!permissions.canExportPdf) {
                                             vm.showMessage("প্রিন্ট করার অনুমতি আপনার নেই")
                                         } else if (batchList.isEmpty()) {
                                             vm.showMessage("প্রিন্ট করার জন্য কোনো শিক্ষার্থী নির্বাচিত নেই")
                                         } else {
-                                            printReportsByDesign(batchList, jobName)
+                                            printReportsByDesign(batchList, jobName, stepOptions)
                                         }
                                     },
-                                    onExportBatchPdf = { batchList, fileName ->
-                                        makePdf(batchList, fileName)
+                                    onExportBatchPdf = { batchList, fileName, stepOptions ->
+                                        makePdf(batchList, fileName, stepOptions)
                                     },
                                     onOpenSettings = { vm.navigate(NavSection.SETTINGS) },
                                     statusMessage = snackbarMessage
@@ -2108,7 +2115,7 @@ fun ResultMakerWorkspace(
                 Button(
                     onClick = {
                         pendingPdfOptionPrompt = null
-                        makePdf(targetList, targetFileName)
+                        makePdf(targetList, targetFileName, BatchPdfStepOptions())
                     },
                     modifier = Modifier.testTag("pdf_prompt_confirm_btn")
                 ) {
@@ -2123,6 +2130,15 @@ fun ResultMakerWorkspace(
 
     pdfExportingCount?.let { count ->
         val pagesPerStudent = if (reportDesign == ReportCardDesign.SINGLE_TERM_PORTRAIT) 1 else 2
+        val totalPages = if (pendingPdfStudents.isNotEmpty()) {
+            if (reportDesign == ReportCardDesign.SINGLE_TERM_PORTRAIT) {
+                pendingPdfStepOptions.singleTermPageCount(pendingPdfStudents)
+            } else {
+                pendingPdfStepOptions.bookletPageCount(pendingPdfStudents)
+            }
+        } else {
+            count * pagesPerStudent
+        }
         AlertDialog(
             onDismissRequest = {},
             title = { Text("PDF তৈরি হচ্ছে...", fontWeight = FontWeight.Bold, fontSize = 16.sp) },
@@ -2133,7 +2149,7 @@ fun ResultMakerWorkspace(
                 ) {
                     CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.5.dp, color = TealPrimary)
                     Text(
-                        "${bn(count.toString())} জন শিক্ষার্থীর (${bn((count * pagesPerStudent).toString())} পৃষ্ঠা) প্রতিবেদন প্রস্তুত করা হচ্ছে...",
+                        "${bn(count.toString())} জন শিক্ষার্থীর (${bn(totalPages.toString())} পৃষ্ঠা) প্রতিবেদন প্রস্তুত করা হচ্ছে...",
                         fontSize = 13.sp,
                         color = SlateText
                     )
@@ -2865,8 +2881,8 @@ private fun WorkspaceSecondaryToolSection(
     bookletShowClassTeacherSignature: Boolean,
     tabulationLaunchOverride: TabulationLaunchOverride?,
     signatureVersion: Int,
-    onPrintReportsByDesign: (List<Student>, String) -> Unit,
-    onMakePdf: (List<Student>, String) -> Unit,
+    onPrintReportsByDesign: (List<Student>, String, BatchPdfStepOptions) -> Unit,
+    onMakePdf: (List<Student>, String, BatchPdfStepOptions) -> Unit,
     statusMessage: String? = null,
     onLaunchBlankPdf: (List<BlankSheetPageSpec>, BlankSheetOrientation, String) -> Unit,
     onLaunchSeatPlanPdf: (List<SeatPlanPageSpec>, String) -> Unit,
@@ -2924,21 +2940,21 @@ private fun WorkspaceSecondaryToolSection(
                 onUpdateSettings = vm::updateSettings,
                 onPrintStudent = { s ->
                     val termSuffix = if (reportDesign == ReportCardDesign.SINGLE_TERM_PORTRAIT) "_${termNameBn(singleTermReportTerm)}" else ""
-                    onPrintReportsByDesign(listOf(s), "${s.name.ifBlank { "Report" }}_${s.roll}$termSuffix")
+                    onPrintReportsByDesign(listOf(s), "${s.name.ifBlank { "Report" }}_${s.roll}$termSuffix", BatchPdfStepOptions())
                 },
                 onExportPdf = { s ->
                     val suffix = if (reportDesign == ReportCardDesign.SINGLE_TERM_PORTRAIT) "-${termNameBn(singleTermReportTerm)}.pdf" else "-report.pdf"
-                    onMakePdf(listOf(s), "${s.name.ifBlank { "student" }}$suffix")
+                    onMakePdf(listOf(s), "${s.name.ifBlank { "student" }}$suffix", BatchPdfStepOptions())
                 },
-                onPrintBatch = { batchList, jobName ->
+                onPrintBatch = { batchList, jobName, stepOptions ->
                     if (batchList.isEmpty()) {
                         vm.showMessage("প্রিন্ট করার জন্য কোনো শিক্ষার্থী নির্বাচিত নেই")
                     } else {
-                        onPrintReportsByDesign(batchList, jobName)
+                        onPrintReportsByDesign(batchList, jobName, stepOptions)
                     }
                 },
-                onExportBatchPdf = { batchList, fileName ->
-                    onMakePdf(batchList, fileName)
+                onExportBatchPdf = { batchList, fileName, stepOptions ->
+                    onMakePdf(batchList, fileName, stepOptions)
                 },
                 statusMessage = statusMessage,
                 onBack = { vm.navigateBackFromTool() }
