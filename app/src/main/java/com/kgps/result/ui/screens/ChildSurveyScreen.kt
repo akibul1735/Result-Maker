@@ -42,6 +42,7 @@ import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.People
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.Print
+import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
@@ -96,9 +97,11 @@ import com.kgps.result.ChildSurveyPdfGen
 import com.kgps.result.ChildSurveyPdfPayload
 import com.kgps.result.ChildSurveyRegisterPdfGen
 import com.kgps.result.ChildSurveyRegisterPdfPayload
+import com.kgps.result.ChildSurveySmartAssist
 import com.kgps.result.Settings
 import com.kgps.result.Student
 import com.kgps.result.SurveyBgCount
+import com.kgps.result.SurveyBirthCertPrefill
 import com.kgps.result.SurveyChildRecord
 import com.kgps.result.SurveyDropoutCohortOverride
 import com.kgps.result.SurveyEducationStatus
@@ -106,6 +109,7 @@ import com.kgps.result.SurveyEnrollmentSource
 import com.kgps.result.SurveyHousehold
 import com.kgps.result.SurveyResolvedItem
 import com.kgps.result.SurveyYearSnapshot
+import com.kgps.result.ai.ExtractedBirthCertificate
 import com.kgps.result.bn
 import com.kgps.result.fromBn
 import com.kgps.result.ui.theme.AmberBg
@@ -133,7 +137,8 @@ fun ChildSurveyScreen(
     canExportPdf: Boolean = true,
     onExportPdf: (ChildSurveyPdfPayload) -> Unit,
     onExportRegisterPdf: (ChildSurveyRegisterPdfPayload, suggestedFileName: String) -> Unit = { _, _ -> },
-    onExportCsv: (fileName: String, csvContent: String) -> Unit
+    onExportCsv: (fileName: String, csvContent: String) -> Unit,
+    onOpenBirthCertScanner: ((onExtracted: (ExtractedBirthCertificate, String, String, Student?) -> Unit) -> Unit)? = null
 ) {
     val ctx = LocalContext.current
     var db by remember { mutableStateOf(ChildSurveyLocalStore.load(ctx, settings)) }
@@ -145,6 +150,7 @@ fun ChildSurveyScreen(
     var includeBreakdownPage by remember { mutableStateOf(true) }
 
     var editingChildPair by remember { mutableStateOf<Pair<SurveyChildRecord?, SurveyYearSnapshot?>?>(null) }
+    var pendingBirthCertPrefill by remember { mutableStateOf<SurveyBirthCertPrefill?>(null) }
     var presetHouseholdForNewChild by remember { mutableStateOf<String?>(null) }
     var editingHousehold by remember { mutableStateOf<Pair<Boolean, SurveyHousehold?>?>(null) }
     var deleteConfirmChild by remember { mutableStateOf<SurveyChildRecord?>(null) }
@@ -228,6 +234,7 @@ fun ChildSurveyScreen(
                 FloatingActionButton(
                     onClick = {
                         presetHouseholdForNewChild = null
+                        pendingBirthCertPrefill = null
                         editingChildPair = Pair(null, null)
                     },
                     containerColor = TealPrimary,
@@ -291,6 +298,25 @@ fun ChildSurveyScreen(
                             }
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                            if (onOpenBirthCertScanner != null) {
+                                IconButton(
+                                    onClick = {
+                                        onOpenBirthCertScanner { cert, rel, mob, matchedStu ->
+                                            pendingBirthCertPrefill = ChildSurveySmartAssist.fromExtractedBirthCert(
+                                                cert = cert,
+                                                religion = rel,
+                                                mobile = mob,
+                                                matchedStudentId = matchedStu?.id
+                                            )
+                                            presetHouseholdForNewChild = null
+                                            editingChildPair = Pair(null, null)
+                                        }
+                                    },
+                                    modifier = Modifier.size(48.dp).testTag("survey_open_birth_cert_btn")
+                                ) {
+                                    Icon(Icons.Rounded.QrCodeScanner, contentDescription = "জন্ম নিবন্ধন থেকে এন্ট্রি", tint = TealPrimary)
+                                }
+                            }
                             IconButton(
                                 onClick = { showImportDialog = true },
                                 modifier = Modifier.size(48.dp).testTag("survey_open_import_btn")
@@ -418,6 +444,20 @@ fun ChildSurveyScreen(
                     onDeleteItem = { item -> deleteConfirmChild = item.child },
                     onOpenImport = { showImportDialog = true },
                     onOpenMatch = { showMatchDialog = true },
+                    onOpenBirthCert = if (onOpenBirthCertScanner != null) {
+                        {
+                            onOpenBirthCertScanner { cert, rel, mob, matchedStu ->
+                                pendingBirthCertPrefill = ChildSurveySmartAssist.fromExtractedBirthCert(
+                                    cert = cert,
+                                    religion = rel,
+                                    mobile = mob,
+                                    matchedStudentId = matchedStu?.id
+                                )
+                                presetHouseholdForNewChild = null
+                                editingChildPair = Pair(null, null)
+                            }
+                        }
+                    } else null,
                     onOpenRegisterPdf = { showRegisterPdfOptions = true }
                 )
 
@@ -474,9 +514,15 @@ fun ChildSurveyScreen(
             surveyYear = selectedYear,
             households = db.households,
             settings = settings,
+            surveyDb = db,
+            students = students,
+            academicSessions = academicSessions,
+            initialBirthCertPrefill = pendingBirthCertPrefill,
+            onOpenBirthCertScanner = onOpenBirthCertScanner,
             onDismiss = {
                 editingChildPair = null
                 presetHouseholdForNewChild = null
+                pendingBirthCertPrefill = null
             },
             onSave = { nextChild, nextSnap, hhObj ->
                 val nextHouseholds = if (hhObj != null) {
@@ -496,6 +542,7 @@ fun ChildSurveyScreen(
                 )
                 editingChildPair = null
                 presetHouseholdForNewChild = null
+                pendingBirthCertPrefill = null
             }
         )
     }
@@ -714,6 +761,7 @@ private fun SurveyChildrenTab(
     onDeleteItem: (SurveyResolvedItem) -> Unit,
     onOpenImport: () -> Unit,
     onOpenMatch: () -> Unit,
+    onOpenBirthCert: (() -> Unit)? = null,
     onOpenRegisterPdf: () -> Unit
 ) {
     val filtered = remember(items, searchQuery, statusFilter) {
@@ -805,7 +853,17 @@ private fun SurveyChildrenTab(
                         color = SlateText
                     )
                     if (items.isEmpty()) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            if (onOpenBirthCert != null) {
+                                OutlinedButton(onClick = onOpenBirthCert) {
+                                    Icon(Icons.Rounded.QrCodeScanner, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(5.dp))
+                                    Text("জন্ম নিবন্ধন স্ক্যান")
+                                }
+                            }
                             OutlinedButton(onClick = onOpenImport) {
                                 Text("Excel/CSV আমদানি")
                             }

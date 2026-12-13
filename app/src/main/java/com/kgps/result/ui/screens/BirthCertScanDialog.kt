@@ -180,7 +180,14 @@ fun BirthCertScanDialog(
         religion: String,
         mobile: String,
         updateExistingStudentId: String?
-    ) -> Unit
+    ) -> Unit,
+    surveyFillMode: Boolean = false,
+    onApplyToSurvey: ((
+        edited: ExtractedBirthCertificate,
+        religion: String,
+        mobile: String,
+        matchedStudent: Student?
+    ) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
@@ -316,7 +323,7 @@ fun BirthCertScanDialog(
     }
 
     val rollInt = fromBn(rollText).filter { it.isDigit() }.toIntOrNull()?.coerceIn(0, 9999) ?: 0
-    val classRollError = BirthCertPostProcessor.validateClassRollRule(selectedCls, rollInt)
+    val classRollError = if (surveyFillMode) null else BirthCertPostProcessor.validateClassRollRule(selectedCls, rollInt)
     val canSave = (nameBn.isNotBlank() || nameEn.isNotBlank()) &&
         classRollError == null &&
         !state.scanning &&
@@ -365,13 +372,14 @@ fun BirthCertScanDialog(
                         }
                         Column(Modifier.weight(1f)) {
                             Text(
-                                "জন্ম নিবন্ধন স্ক্যান",
+                                if (surveyFillMode) "জন্ম নিবন্ধন থেকে জরিপ পূরণ" else "জন্ম নিবন্ধন স্ক্যান",
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 14.sp,
                                 color = Color.White
                             )
                             Text(
-                                "BDRIS, জমনি ফরম-৩, পুরোনো সনদ ও everify",
+                                if (surveyFillMode) "শিশু জরিপ ফর্মের জন্য জন্ম নিবন্ধন স্ক্যান / পেস্ট"
+                                else "BDRIS, জমনি ফরম-৩, পুরোনো সনদ ও everify",
                                 fontSize = 10.sp,
                                 color = Color.White.copy(alpha = 0.85f),
                                 maxLines = 1,
@@ -936,8 +944,13 @@ fun BirthCertScanDialog(
                                         color = TealDark
                                     )
                                     Text(
-                                        if (updateMatchedExisting) "সংরক্ষণ করলে বিদ্যমান প্রোফাইলে তথ্য আপডেট হবে"
-                                        else "নতুন শিক্ষার্থী হিসেবে আলাদাভাবে যুক্ত হবে",
+                                        if (surveyFillMode) {
+                                            if (updateMatchedExisting) "জরিপ ফর্মে শিক্ষার্থীর সাথে লিঙ্ক হবে"
+                                            else "শুধু সনদের তথ্য জরিপ ফর্মে বসবে"
+                                        } else {
+                                            if (updateMatchedExisting) "সংরক্ষণ করলে বিদ্যমান প্রোফাইলে তথ্য আপডেট হবে"
+                                            else "নতুন শিক্ষার্থী হিসেবে আলাদাভাবে যুক্ত হবে"
+                                        },
                                         fontSize = 10.5.sp,
                                         color = SlateText
                                     )
@@ -1226,44 +1239,46 @@ fun BirthCertScanDialog(
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Text(
-                                    "শ্রেণি, রোল, ধর্ম ও মোবাইল",
+                                    if (surveyFillMode) "ধর্ম ও মোবাইল (শিশু জরিপ)" else "শ্রেণি, রোল, ধর্ম ও মোবাইল",
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 12.sp,
                                     color = SlateText
                                 )
                                 Text(
-                                    "সব ঐচ্ছিক · রোল ফাঁকা রাখা যাবে",
+                                    if (surveyFillMode) "ঐচ্ছিক · শ্রেণি জরিপ ফর্মে বসবে" else "সব ঐচ্ছিক · রোল ফাঁকা রাখা যাবে",
                                     fontSize = 9.5.sp,
                                     color = SlateMuted
                                 )
                             }
 
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                val noneSelected = selectedCls == 0
-                                FilterChip(
-                                    selected = noneSelected,
-                                    onClick = {
-                                        selectedCls = 0
-                                        rollText = "" // শুধু রোল দেওয়া যাবে না
-                                    },
-                                    label = { Text("শ্রেণি ছাড়া", fontSize = 10.5.sp) },
-                                    colors = appFilterChipColors(),
-                                    border = appFilterChipBorder(noneSelected),
-                                    modifier = Modifier.heightIn(min = 32.dp).testTag("birth_cert_cls_none_chip")
-                                )
-                                activeAllowedClasses.forEach { c ->
-                                    val isSel = selectedCls == c
+                            if (!surveyFillMode) {
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    val noneSelected = selectedCls == 0
                                     FilterChip(
-                                        selected = isSel,
-                                        onClick = { selectedCls = c },
-                                        label = { Text(classNameBn(c, settings), fontSize = 10.5.sp) },
+                                        selected = noneSelected,
+                                        onClick = {
+                                            selectedCls = 0
+                                            rollText = "" // শুধু রোল দেওয়া যাবে না
+                                        },
+                                        label = { Text("শ্রেণি ছাড়া", fontSize = 10.5.sp) },
                                         colors = appFilterChipColors(),
-                                        border = appFilterChipBorder(isSel),
-                                        modifier = Modifier.heightIn(min = 32.dp).testTag("birth_cert_cls_${c}_chip")
+                                        border = appFilterChipBorder(noneSelected),
+                                        modifier = Modifier.heightIn(min = 32.dp).testTag("birth_cert_cls_none_chip")
                                     )
+                                    activeAllowedClasses.forEach { c ->
+                                        val isSel = selectedCls == c
+                                        FilterChip(
+                                            selected = isSel,
+                                            onClick = { selectedCls = c },
+                                            label = { Text(classNameBn(c, settings), fontSize = 10.5.sp) },
+                                            colors = appFilterChipColors(),
+                                            border = appFilterChipBorder(isSel),
+                                            modifier = Modifier.heightIn(min = 32.dp).testTag("birth_cert_cls_${c}_chip")
+                                        )
+                                    }
                                 }
                             }
 
@@ -1271,29 +1286,31 @@ fun BirthCertScanDialog(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                OutlinedTextField(
-                                    value = if (selectedCls <= 0) "" else rollText,
-                                    onValueChange = { raw ->
-                                        if (selectedCls > 0) {
-                                            rollText = fromBn(raw).filter { it.isDigit() }.take(4)
-                                        }
-                                    },
-                                    enabled = selectedCls > 0,
-                                    label = {
-                                        Text(
-                                            when {
-                                                selectedCls <= 0 -> "রোল (আগে শ্রেণি দিন)"
-                                                else -> "রোল (ফাঁকা=রোলহীন)"
-                                            },
-                                            fontSize = 10.5.sp
-                                        )
-                                    },
-                                    placeholder = { Text("—", fontSize = 11.sp) },
-                                    textStyle = LocalTextStyle.current.copy(fontSize = 12.sp),
-                                    singleLine = true,
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                    modifier = Modifier.weight(1f).testTag("birth_cert_roll_input")
-                                )
+                                if (!surveyFillMode) {
+                                    OutlinedTextField(
+                                        value = if (selectedCls <= 0) "" else rollText,
+                                        onValueChange = { raw ->
+                                            if (selectedCls > 0) {
+                                                rollText = fromBn(raw).filter { it.isDigit() }.take(4)
+                                            }
+                                        },
+                                        enabled = selectedCls > 0,
+                                        label = {
+                                            Text(
+                                                when {
+                                                    selectedCls <= 0 -> "রোল (আগে শ্রেণি দিন)"
+                                                    else -> "রোল (ফাঁকা=রোলহীন)"
+                                                },
+                                                fontSize = 10.5.sp
+                                            )
+                                        },
+                                        placeholder = { Text("—", fontSize = 11.sp) },
+                                        textStyle = LocalTextStyle.current.copy(fontSize = 12.sp),
+                                        singleLine = true,
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                        modifier = Modifier.weight(1f).testTag("birth_cert_roll_input")
+                                    )
+                                }
                                 OutlinedTextField(
                                     value = mobileText,
                                     onValueChange = { mobileText = fromBn(it).filter { ch -> ch.isDigit() || ch == '+' || ch == '-' }.take(16) },
@@ -1350,14 +1367,23 @@ fun BirthCertScanDialog(
                     }
                     Button(
                         onClick = {
-                            onSaveStudent(
-                                currentEdited,
-                                selectedCls,
-                                rollInt,
-                                selectedReligion,
-                                mobileText,
-                                if (updateMatchedExisting) duplicateMatch?.id else null
-                            )
+                            if (surveyFillMode && onApplyToSurvey != null) {
+                                onApplyToSurvey(
+                                    currentEdited,
+                                    selectedReligion,
+                                    mobileText,
+                                    if (updateMatchedExisting) duplicateMatch else null
+                                )
+                            } else {
+                                onSaveStudent(
+                                    currentEdited,
+                                    selectedCls,
+                                    rollInt,
+                                    selectedReligion,
+                                    mobileText,
+                                    if (updateMatchedExisting) duplicateMatch?.id else null
+                                )
+                            }
                         },
                         enabled = canSave,
                         shape = RoundedCornerShape(10.dp),
@@ -1375,10 +1401,18 @@ fun BirthCertScanDialog(
                             Spacer(Modifier.width(5.dp))
                             Text("সংরক্ষণ হচ্ছে...", fontSize = 12.5.sp)
                         } else {
-                            Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Icon(
+                                if (surveyFillMode) Icons.Rounded.CheckCircle else Icons.Rounded.Save,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
                             Spacer(Modifier.width(5.dp))
                             Text(
-                                if (duplicateMatch != null && updateMatchedExisting) "আপডেট করুন" else "শিক্ষার্থী যোগ করুন",
+                                when {
+                                    surveyFillMode -> "জরিপ ফর্মে বসান"
+                                    duplicateMatch != null && updateMatchedExisting -> "আপডেট করুন"
+                                    else -> "শিক্ষার্থী যোগ করুন"
+                                },
                                 fontSize = 12.5.sp,
                                 fontWeight = FontWeight.Bold
                             )

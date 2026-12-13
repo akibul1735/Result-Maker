@@ -154,7 +154,15 @@ data class SurveyChildRecord(
     val addressNote: String = "",
     val linkedStudentId: String = "", // নিজ বিদ্যালয়ের Student.id এর সাথে ঐচ্ছিক সংযোগ
     val createdYear: Int = 2026,
-    val updatedAtMs: Long = System.currentTimeMillis()
+    val updatedAtMs: Long = System.currentTimeMillis(),
+    val nameEn: String = "",
+    val fatherEn: String = "",
+    val motherEn: String = "",
+    val post: String = "",
+    val union: String = "",
+    val upazila: String = "",
+    val district: String = "",
+    val birthPlace: String = ""
 ) {
     fun toJsonObject(): JSONObject = JSONObject().apply {
         put("id", id)
@@ -173,6 +181,14 @@ data class SurveyChildRecord(
         put("linkedStudentId", linkedStudentId)
         put("createdYear", createdYear)
         put("updatedAtMs", updatedAtMs)
+        if (nameEn.isNotBlank()) put("nameEn", nameEn)
+        if (fatherEn.isNotBlank()) put("fatherEn", fatherEn)
+        if (motherEn.isNotBlank()) put("motherEn", motherEn)
+        if (post.isNotBlank()) put("post", post)
+        if (union.isNotBlank()) put("union", union)
+        if (upazila.isNotBlank()) put("upazila", upazila)
+        if (district.isNotBlank()) put("district", district)
+        if (birthPlace.isNotBlank()) put("birthPlace", birthPlace)
     }
 
     companion object {
@@ -197,7 +213,15 @@ data class SurveyChildRecord(
                 addressNote = obj.optString("addressNote").trim(),
                 linkedStudentId = obj.optString("linkedStudentId").trim(),
                 createdYear = obj.optInt("createdYear", 2026).coerceIn(2010, 2100),
-                updatedAtMs = obj.optLong("updatedAtMs", 0L).coerceAtLeast(0L)
+                updatedAtMs = obj.optLong("updatedAtMs", 0L).coerceAtLeast(0L),
+                nameEn = obj.optString("nameEn").trim(),
+                fatherEn = obj.optString("fatherEn").trim(),
+                motherEn = obj.optString("motherEn").trim(),
+                post = obj.optString("post").trim(),
+                union = obj.optString("union").trim(),
+                upazila = obj.optString("upazila").trim(),
+                district = obj.optString("district").trim(),
+                birthPlace = obj.optString("birthPlace").trim()
             )
         }
     }

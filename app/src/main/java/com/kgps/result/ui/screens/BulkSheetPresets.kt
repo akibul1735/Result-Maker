@@ -208,7 +208,66 @@ internal fun BulkSheetSingleRowBottomBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            // ১. প্রান্তিক
+            // ১. শ্রেণি (বামে)
+            Box(modifier = Modifier.weight(if (showSubjectPill) 0.74f else 0.92f)) {
+                Surface(
+                    onClick = { onClassMenuChange(true) },
+                    shape = RoundedCornerShape(10.dp),
+                    color = TealSoft,
+                    border = BorderStroke(1.dp, TealContainer),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 38.dp)
+                        .testTag("sheet_class_dropdown")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(start = 5.dp, end = 2.dp, top = 5.dp, bottom = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        Text(
+                            text = classPillText,
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = TealDark,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Icon(
+                            Icons.Rounded.ArrowDropDown,
+                            contentDescription = "শ্রেণি বাছাই",
+                            modifier = Modifier.size(14.dp),
+                            tint = TealDark
+                        )
+                    }
+                }
+                DropdownMenu(expanded = classMenuOpen, onDismissRequest = { onClassMenuChange(false) }) {
+                    allowedClasses.forEach { c ->
+                        val count = studentCountByClass[c] ?: 0
+                        val isSelected = c == activeCls
+                        DropdownMenuItem(
+                            modifier = Modifier.background(if (isSelected) TealContainer else Color.Transparent),
+                            text = {
+                                Text(
+                                    "${classNameBn(c, settings)} (${formatDigits(count.toString())} জন)",
+                                    fontSize = 13.sp,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                    color = if (isSelected) TealDark else SlateText
+                                )
+                            },
+                            trailingIcon = if (isSelected) {
+                                { Icon(Icons.Rounded.Check, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(16.dp)) }
+                            } else null,
+                            onClick = { onSelectClass(c); onClassMenuChange(false) }
+                        )
+                    }
+                }
+            }
+
+            // ২. প্রান্তিক
             Box(modifier = Modifier.weight(if (showSubjectPill) 0.84f else 1f)) {
                 Surface(
                     onClick = { onTermMenuChange(true) },
@@ -328,65 +387,6 @@ internal fun BulkSheetSingleRowBottomBar(
                                 { Icon(Icons.Rounded.Check, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(16.dp)) }
                             } else null,
                             onClick = { onSelectMode("final_view"); onTermMenuChange(false) }
-                        )
-                    }
-                }
-            }
-
-            // ২. শ্রেণি
-            Box(modifier = Modifier.weight(if (showSubjectPill) 0.72f else 0.9f)) {
-                Surface(
-                    onClick = { onClassMenuChange(true) },
-                    shape = RoundedCornerShape(10.dp),
-                    color = TealSoft,
-                    border = BorderStroke(1.dp, TealContainer),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 38.dp)
-                        .testTag("sheet_class_dropdown")
-                ) {
-                    Row(
-                        modifier = Modifier.padding(start = 5.dp, end = 2.dp, top = 5.dp, bottom = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center
-                    ) {
-                        Text(
-                            text = classPillText,
-                            fontSize = 10.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = TealDark,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Icon(
-                            Icons.Rounded.ArrowDropDown,
-                            contentDescription = "শ্রেণি বাছাই",
-                            modifier = Modifier.size(14.dp),
-                            tint = TealDark
-                        )
-                    }
-                }
-                DropdownMenu(expanded = classMenuOpen, onDismissRequest = { onClassMenuChange(false) }) {
-                    allowedClasses.forEach { c ->
-                        val count = studentCountByClass[c] ?: 0
-                        val isSelected = c == activeCls
-                        DropdownMenuItem(
-                            modifier = Modifier.background(if (isSelected) TealContainer else Color.Transparent),
-                            text = {
-                                Text(
-                                    "${classNameBn(c, settings)} (${formatDigits(count.toString())} জন)",
-                                    fontSize = 13.sp,
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                    color = if (isSelected) TealDark else SlateText
-                                )
-                            },
-                            trailingIcon = if (isSelected) {
-                                { Icon(Icons.Rounded.Check, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(16.dp)) }
-                            } else null,
-                            onClick = { onSelectClass(c); onClassMenuChange(false) }
                         )
                     }
                 }

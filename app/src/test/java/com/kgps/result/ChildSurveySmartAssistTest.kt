@@ -1,0 +1,231 @@
+package com.kgps.result
+
+import com.kgps.result.ai.ExtractedBirthCertificate
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ChildSurveySmartAssistTest {
+
+    @Test
+    fun searchCandidates_matchesAnyField_andFormatsAppSheetLine() {
+        val currentStu = Student(
+            id = "stu_cur_1",
+            cls = 5,
+            roll = 3,
+            name = "খাদিজা ইসলাম ইলমা",
+            guardian = "মোঃ ইমরান গাজি",
+            village = "কটুরাকান্দি",
+            mobile = "01711002233",
+            x = mapOf(
+                "MOTHER" to "মোসাঃ চায়না খানম",
+                "DOB" to "15/06/2016",
+                "BRN" to "20162614210001234"
+            )
+        )
+        val pastStu = Student(
+            id = "stu_past_1",
+            cls = 3,
+            roll = 12,
+            name = "মোঃ শারাফাত শেখ",
+            guardian = "মোঃ রহিম শেখ",
+            village = "বিলমান্দলা",
+            mobile = "01812345678",
+            x = mapOf("MOTHER" to "মোছাঃ আসমা বেগম", "DOB" to "10/01/2017")
+        )
+        val alumniStu = Student(
+            id = "stu_alumni_1",
+            cls = 5,
+            roll = 1,
+            name = "উম্মে হাসি",
+            guardian = "মোঃ মোশারফ মোল্যা",
+            village = "হেলেঞ্চাহাটি",
+            x = mapOf("MOTHER" to "মোছাঃ ডলি বেগম", "DOB" to "02/03/2014")
+        )
+        val sessions = listOf(
+            AcademicYearSession(
+                year = "2025",
+                students = listOf(pastStu),
+                settings = DEFAULT_SETTINGS.copy(year = "2025"),
+                archivedLeavers = listOf(
+                    ArchivedStudentRecord(
+                        student = alumniStu,
+                        category = LeaverCategory.ALUMNI,
+                        sourceCls = 5,
+                        finalRoll = 1,
+                        exitYear = "2025"
+                    )
+                )
+            )
+        )
+
+        val candidates = ChildSurveySmartAssist.buildCrossSessionCandidates(
+            db = ChildSurveyDatabase(activeYear = 2026),
+            targetSurveyYear = 2026,
+            currentStudents = listOf(currentStu),
+            currentSettings = DEFAULT_SETTINGS.copy(year = "2026"),
+            academicSessions = sessions
+        )
+
+        assertEquals(3, candidates.size)
+
+        // Search by father name, village, mobile, BRN, and session year
+        assertEquals("খাদিজা ইসলাম ইলমা", ChildSurveySmartAssist.searchCandidates(candidates, "ইমরান গাজি").first().name)
+        assertEquals("খাদিজা ইসলাম ইলমা", ChildSurveySmartAssist.searchCandidates(candidates, "20162614210001234").first().name)
+        assertEquals("মোঃ শারাফাত শেখ", ChildSurveySmartAssist.searchCandidates(candidates, "বিলমান্দলা").first().name)
+        assertEquals("মোঃ শারাফাত শেখ", ChildSurveySmartAssist.searchCandidates(candidates, "01812345678").first().name)
+        assertEquals("উম্মে হাসি", ChildSurveySmartAssist.searchCandidates(candidates, "প্রাক্তন").first().name)
+
+        val formatted = ChildSurveySmartAssist.searchCandidates(candidates, "খাদিজা").first().formatSuggestionLine()
+        assertTrue(formatted.contains("খাদিজা ইসলাম ইলমা"))
+        assertTrue(formatted.contains("পিতা: মোঃ ইমরান গাজি"))
+        assertTrue(formatted.contains("মাতা: মোসাঃ চায়না খানম"))
+        assertTrue(formatted.contains("গ্রাম: কটুরাকান্দি"))
+        assertTrue(formatted.contains("বয়স: 9"))
+        assertTrue(formatted.contains("[৫ম : 2026]"))
+    }
+
+    @Test
+    fun buildAutoFillPlan_excludesPastRollAndKeepsCleanName() {
+        val pastCandidate = SurveyCrossSessionCandidate(
+            key = "PAST_2025_stu_2",
+            name = "মোছাঃ সামিয়া",
+            fatherName = "মোঃ দিপান মল্লিক",
+            motherName = "মোছাঃ পান্না বেগম",
+            dob = "01/05/2016",
+            village = "কটুরাকান্দি",
+            classLabel = "৪র্থ",
+            rollNo = "19",
+            sessionYearLabel = "2025",
+            sessionYearInt = 2025,
+            sourceKind = SurveyCandidateSourceKind.PAST_SESSION_STUDENT
+        )
+        val plan = ChildSurveySmartAssist.buildAutoFillPlan(
+            candidate = pastCandidate,
+            targetSurveyYear = 2026,
+            ownSchoolName = "কেজিপিএস",
+            currentClassLabel = "",
+            currentRollNo = "",
+            currentStatus = SurveyEducationStatus.OWN_SCHOOL,
+            currentInstitutionName = "",
+            currentAttendsRegularly = "হ্যাঁ"
+        )
+
+        // Only clean name saved, next year class suggested, old roll NOT copied
+        assertEquals("মোছাঃ সামিয়া", plan.name)
+        assertEquals("৫ম", plan.classLabel)
+        assertEquals("", plan.rollNo)
+        assertNull(plan.ageYearsOverride) // DOB present -> calculated dynamically
+        assertEquals(SurveyEducationStatus.OWN_SCHOOL, plan.educationStatus)
+
+        val alumniCandidate = pastCandidate.copy(
+            classLabel = "৫ম",
+            leaverCategory = LeaverCategory.ALUMNI,
+            sourceKind = SurveyCandidateSourceKind.ARCHIVED_LEAVER
+        )
+        val alumniPlan = ChildSurveySmartAssist.buildAutoFillPlan(
+            candidate = alumniCandidate,
+            targetSurveyYear = 2026,
+            ownSchoolName = "কেজিপিএস",
+            currentClassLabel = "",
+            currentRollNo = "",
+            currentStatus = SurveyEducationStatus.OWN_SCHOOL,
+            currentInstitutionName = "",
+            currentAttendsRegularly = "হ্যাঁ"
+        )
+        assertEquals(SurveyEducationStatus.HOLD_OR_COMPLETED, alumniPlan.educationStatus)
+        assertEquals("Hold", alumniPlan.classLabel)
+        assertEquals("", alumniPlan.rollNo)
+    }
+
+    @Test
+    fun fieldSuggestionsAndBirthCertPrefill_workProperly() {
+        val db = ChildSurveyDatabase(
+            activeYear = 2026,
+            households = listOf(
+                SurveyHousehold(id = "hh1", headName = "মোঃ রহিম শেখ", village = "কটুরাকান্দি", union = "পলশা"),
+                SurveyHousehold(id = "hh2", headName = "মোঃ করিম", village = "বিলমান্দলা", union = "পলশা")
+            ),
+            children = listOf(
+                SurveyChildRecord(
+                    id = "c1",
+                    householdId = "hh1",
+                    name = "আরিফ",
+                    village = "কটুরাকান্দি",
+                    post = "কটুরাকান্দি",
+                    union = "পলশা"
+                )
+            ),
+            snapshots = listOf(
+                SurveyYearSnapshot(
+                    snapshotId = "2026_c1",
+                    childId = "c1",
+                    surveyYear = 2026,
+                    educationStatus = SurveyEducationStatus.OTHER_SCHOOL,
+                    institutionName = "নূরানী মাদ্রাসা",
+                    dropoutReason = "আর্থিক সমস্যা",
+                    remarks = "তথ্য যাচাইকৃত"
+                )
+            )
+        )
+
+        val sug = ChildSurveySmartAssist.buildFieldSuggestions(
+            db = db,
+            surveyYear = 2026,
+            currentStudents = emptyList(),
+            currentSettings = DEFAULT_SETTINGS,
+            academicSessions = emptyList()
+        )
+        assertTrue(sug.villages.contains("কটুরাকান্দি"))
+        assertTrue(sug.unions.contains("পলশা"))
+        assertTrue(sug.posts.contains("কটুরাকান্দি"))
+        assertTrue(sug.institutions.contains("নূরানী মাদ্রাসা"))
+        assertTrue(sug.dropoutReasons.contains("আর্থিক সমস্যা"))
+        assertTrue(sug.remarks.contains("তথ্য যাচাইকৃত"))
+        assertTrue(sug.householdHeads.contains("মোঃ রহিম শেখ"))
+
+        val cert = ExtractedBirthCertificate(
+            birthRegNo = "20192614210009999",
+            dob = "20/04/2019",
+            sex = "পুরুষ",
+            nameBn = "আয়ান আহমেদ",
+            nameEn = "Ayan Ahmed",
+            fatherBn = "তারেক আহমেদ",
+            fatherEn = "Tarek Ahmed",
+            motherBn = "নুসরাত জাহান",
+            motherEn = "Nusrat Jahan",
+            village = "কটুরাকান্দি",
+            post = "কটুরাকান্দি",
+            union = "পলশা",
+            upazila = "বালিয়াকান্দি",
+            district = "রাজবাড়ী"
+        )
+        val prefill = ChildSurveySmartAssist.fromExtractedBirthCert(cert, "ইসলাম", "01700112233", "stu_9")
+        assertEquals("আয়ান আহমেদ", prefill.name)
+        assertEquals("Ayan Ahmed", prefill.nameEn)
+        assertEquals(SurveyGender.BOY, prefill.gender)
+        assertEquals("20192614210009999", prefill.birthRegNo)
+        assertEquals("stu_9", prefill.matchedStudentId)
+
+        val record = SurveyChildRecord(
+            id = "c_round",
+            householdId = "hh1",
+            name = prefill.name,
+            nameEn = prefill.nameEn,
+            fatherEn = prefill.fatherEn,
+            motherEn = prefill.motherEn,
+            post = prefill.post,
+            union = prefill.union,
+            upazila = prefill.upazila,
+            district = prefill.district,
+            birthPlace = "রাজবাড়ী"
+        )
+        val decoded = SurveyChildRecord.fromJsonObject(record.toJsonObject())
+        assertNotNull(decoded)
+        assertEquals("Ayan Ahmed", decoded!!.nameEn)
+        assertEquals("পলশা", decoded.union)
+        assertEquals("রাজবাড়ী", decoded.birthPlace)
+    }
+}

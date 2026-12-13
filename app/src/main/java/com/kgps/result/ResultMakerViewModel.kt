@@ -1136,6 +1136,8 @@ class ResultMakerViewModel(
 
     private val _birthCertScanState = MutableStateFlow(BirthCertScanModalState())
     val birthCertScanState: StateFlow<BirthCertScanModalState> = _birthCertScanState.asStateFlow()
+    private val _birthCertSurveyFillMode = MutableStateFlow(false)
+    val birthCertSurveyFillMode: StateFlow<Boolean> = _birthCertSurveyFillMode.asStateFlow()
     private var birthCertLoadJob: Job? = null
     private var birthCertScanJob: Job? = null
 
@@ -8033,6 +8035,14 @@ class ResultMakerViewModel(
         }
         birthCertOriginalBitmap = null
         birthCertMasterBitmap = null
+        _birthCertSurveyFillMode.value = false
+        _birthCertScanState.value = BirthCertScanModalState(isOpen = true)
+    }
+
+    fun openBirthCertScannerForSurvey() {
+        birthCertOriginalBitmap = null
+        birthCertMasterBitmap = null
+        _birthCertSurveyFillMode.value = true
         _birthCertScanState.value = BirthCertScanModalState(isOpen = true)
     }
 
@@ -8041,6 +8051,7 @@ class ResultMakerViewModel(
         birthCertScanJob?.cancel()
         birthCertOriginalBitmap = null
         birthCertMasterBitmap = null
+        _birthCertSurveyFillMode.value = false
         _birthCertScanState.value = BirthCertScanModalState()
     }
 

@@ -1,0 +1,808 @@
+package com.kgps.result
+
+import com.kgps.result.ai.ExtractedBirthCertificate
+import java.util.Locale
+
+enum class SurveyCandidateSourceKind(val labelBn: String) {
+    CURRENT_STUDENT("বর্তমান সেশন"),
+    PAST_SESSION_STUDENT("পূর্বের সেশন"),
+    ARCHIVED_LEAVER("প্রাক্তন/অন্যত্র"),
+    SURVEY_RECORD("পূর্বের জরিপ")
+}
+
+data class SurveyCrossSessionCandidate(
+    val key: String,
+    val name: String,
+    val nameEn: String = "",
+    val fatherName: String = "",
+    val fatherEn: String = "",
+    val motherName: String = "",
+    val motherEn: String = "",
+    val dob: String = "",
+    val resolvedAgeYears: Int? = null,
+    val birthRegNo: String = "",
+    val gender: SurveyGender = SurveyGender.UNKNOWN,
+    val specialNeeds: SurveySpecialNeedsType = SurveySpecialNeedsType.NONE,
+    val religion: String = "ইসলাম",
+    val village: String = "",
+    val post: String = "",
+    val union: String = "",
+    val upazila: String = "",
+    val district: String = "",
+    val birthPlace: String = "",
+    val mobile: String = "",
+    val addressNote: String = "",
+    val classLabel: String = "",
+    val rollNo: String = "",
+    val sessionYearLabel: String = "",
+    val sessionYearInt: Int? = null,
+    val isCurrentActiveSession: Boolean = false,
+    val isArchivedLeaver: Boolean = false,
+    val leaverCategory: LeaverCategory? = null,
+    val educationStatus: SurveyEducationStatus? = null,
+    val institutionName: String = "",
+    val householdId: String = "",
+    val householdNo: String = "",
+    val householdMembers: Int? = null,
+    val householdHeadName: String = "",
+    val linkedStudentId: String = "",
+    val sourceKind: SurveyCandidateSourceKind = SurveyCandidateSourceKind.CURRENT_STUDENT
+) {
+    val searchHaystack: String by lazy {
+        val rawParts = listOf(
+            name,
+            nameEn,
+            fatherName,
+            fatherEn,
+            motherName,
+            motherEn,
+            village,
+            post,
+            union,
+            upazila,
+            district,
+            birthPlace,
+            mobile,
+            birthRegNo,
+            dob,
+            classLabel,
+            rollNo,
+            sessionYearLabel,
+            institutionName,
+            householdNo,
+            householdHeadName,
+            religion,
+            addressNote,
+            linkedStudentId,
+            resolvedAgeYears?.toString().orEmpty(),
+            leaverCategory?.labelBn.orEmpty(),
+            sourceKind.labelBn
+        ).filter { it.isNotBlank() }
+
+        val joinedRaw = rawParts.joinToString(" ").lowercase(Locale.ROOT)
+        val joinedAscii = fromBn(joinedRaw).lowercase(Locale.ROOT)
+        val personTokens = listOf(name, fatherName, motherName, village)
+            .map { ChildSurveyEngine.normalizePersonToken(it) }
+            .filter { it.isNotBlank() }
+            .joinToString(" ")
+        "$joinedRaw $joinedAscii $personTokens"
+    }
+
+    fun formatSuggestionLine(): String {
+        val parts = mutableListOf<String>()
+        parts += name
+        if (fatherName.isNotBlank()) parts += "পিতা: $fatherName"
+        if (motherName.isNotBlank()) parts += "মাতা: $motherName"
+        if (village.isNotBlank()) parts += "গ্রাম: $village"
+        if (resolvedAgeYears != null) parts += "বয়স: ${fromBn(resolvedAgeYears.toString())}"
+        val bracketPieces = buildList {
+            if (classLabel.isNotBlank()) add(classLabel)
+            val yr = fromBn(sessionYearLabel).trim()
+            if (yr.isNotBlank()) add(yr)
+        }
+        if (bracketPieces.isNotEmpty()) {
+            val tag = bracketPieces.joinToString(" : ")
+            val suffix = when {
+                leaverCategory != null -> " (${leaverCategory.labelBn})"
+                else -> ""
+            }
+            parts += "[$tag$suffix]"
+        } else if (leaverCategory != null) {
+            parts += "[${leaverCategory.labelBn}]"
+        }
+        return parts.joinToString(" • ")
+    }
+
+    fun matchesQuery(rawQuery: String): Boolean {
+        val trimmed = rawQuery.trim()
+        if (trimmed.isEmpty()) return true
+        val tokens = trimmed.lowercase(Locale.ROOT)
+            .split(Regex("\\s+"))
+            .filter { it.isNotBlank() }
+        if (tokens.isEmpty()) return true
+        return tokens.all { tok ->
+            val asciiTok = fromBn(tok)
+            val normTok = ChildSurveyEngine.normalizePersonToken(tok)
+            searchHaystack.contains(tok) ||
+                (asciiTok.isNotBlank() && searchHaystack.contains(asciiTok)) ||
+                (normTok.length >= 2 && searchHaystack.contains(normTok))
+        }
+    }
+}
+
+data class SurveyFieldSuggestions(
+    val villages: List<String> = emptyList(),
+    val unions: List<String> = emptyList(),
+    val posts: List<String> = emptyList(),
+    val institutions: List<String> = emptyList(),
+    val dropoutReasons: List<String> = emptyList(),
+    val remarks: List<String> = emptyList(),
+    val householdHeads: List<String> = emptyList()
+)
+
+data class SurveyAutoFillPlan(
+    val name: String,
+    val nameEn: String,
+    val fatherName: String,
+    val fatherEn: String,
+    val motherName: String,
+    val motherEn: String,
+    val dob: String,
+    val ageYearsOverride: Int?,
+    val birthRegNo: String,
+    val gender: SurveyGender,
+    val specialNeeds: SurveySpecialNeedsType,
+    val religion: String,
+    val village: String,
+    val post: String,
+    val union: String,
+    val upazila: String,
+    val district: String,
+    val birthPlace: String,
+    val mobile: String,
+    val addressNote: String,
+    val linkedStudentId: String,
+    val educationStatus: SurveyEducationStatus,
+    val institutionName: String,
+    val classLabel: String,
+    val rollNo: String,
+    val attendsRegularly: String,
+    val householdId: String,
+    val householdNo: String,
+    val householdMembers: Int?,
+    val householdHeadName: String,
+    val sourceSummaryBn: String,
+    val excludedFieldsNoteBn: String
+)
+
+data class SurveyBirthCertPrefill(
+    val name: String = "",
+    val nameEn: String = "",
+    val fatherName: String = "",
+    val fatherEn: String = "",
+    val motherName: String = "",
+    val motherEn: String = "",
+    val dob: String = "",
+    val birthRegNo: String = "",
+    val gender: SurveyGender = SurveyGender.UNKNOWN,
+    val village: String = "",
+    val post: String = "",
+    val union: String = "",
+    val upazila: String = "",
+    val district: String = "",
+    val birthPlace: String = "",
+    val religion: String = "ইসলাম",
+    val mobile: String = "",
+    val matchedStudentId: String = ""
+)
+
+object ChildSurveySmartAssist {
+
+    private fun extractYearInt(rawYear: String?): Int? {
+        val digits = fromBn(rawYear.orEmpty()).filter { it.isDigit() }
+        return if (digits.length >= 4) digits.take(4).toIntOrNull()?.takeIf { it in 1990..2100 } else null
+    }
+
+    private fun resolveStudentCustomValue(
+        student: Student,
+        settings: Settings,
+        keywords: List<String>,
+        englishVariant: Boolean? = null
+    ): String {
+        val matchedKeys = settings.customFields.filter { cf ->
+            val combined = "${cf.label} ${cf.key}".lowercase(Locale.ROOT)
+            val isEn = combined.contains("ইংরেজি") || combined.contains("english") || combined.endsWith("_en")
+            val okVariant = when (englishVariant) {
+                true -> isEn
+                false -> !isEn
+                null -> true
+            }
+            okVariant && keywords.any { kw -> combined.contains(kw) }
+        }.map { it.key }
+        for (k in matchedKeys) {
+            val v = student.x[k]?.trim().orEmpty()
+            if (v.isNotEmpty()) return v
+        }
+        return student.x.entries.firstOrNull { (k, v) ->
+            if (v.isBlank()) return@firstOrNull false
+            val low = k.lowercase(Locale.ROOT)
+            val isEn = low.contains("ইংরেজি") || low.contains("english") || low.endsWith("_en")
+            val okVariant = when (englishVariant) {
+                true -> isEn
+                false -> !isEn
+                null -> true
+            }
+            okVariant && keywords.any { kw -> low.contains(kw) }
+        }?.value?.trim().orEmpty()
+    }
+
+    private fun studentToCandidate(
+        student: Student,
+        settings: Settings,
+        sessionYearLabel: String,
+        targetSurveyYear: Int,
+        cutoffDate: SimpleCalendarDate,
+        isCurrentActiveSession: Boolean,
+        leaverCategory: LeaverCategory? = null,
+        households: List<SurveyHousehold> = emptyList()
+    ): SurveyCrossSessionCandidate? {
+        val cleanName = student.name.trim()
+        if (cleanName.isEmpty()) return null
+        val father = StudentProfileHelper.resolveFatherName(student, settings)
+        val mother = StudentProfileHelper.resolveMotherName(student, settings)
+        val dob = StudentProfileHelper.resolveDob(student, settings)
+        val age = ChildSurveyEngine.parseSurveyDate(dob)?.let {
+            StudentProfileHelper.calculateStudentAge(it.toAsciiDdMmYyyy(), cutoffDate)?.years
+        }
+        val brn = ChildSurveyEngine.resolveStudentBirthRegNo(student, settings)
+        val clsLabel = ChildSurveyEngine.surveyClassLabelForStudent(student.cls, settings)
+        val yearInt = extractYearInt(sessionYearLabel)
+        val nameEn = resolveStudentCustomValue(student, settings, listOf("নাম", "name"), englishVariant = true)
+        val fatherEn = resolveStudentCustomValue(student, settings, listOf("পিতা", "father"), englishVariant = true)
+        val motherEn = resolveStudentCustomValue(student, settings, listOf("মাতা", "mother"), englishVariant = true)
+        val birthPlace = resolveStudentCustomValue(student, settings, listOf("জন্মস্থান", "birth place", "birthplace"), englishVariant = false)
+
+        val matchedHhId = ChildSurveyEngine.findOrCreateHouseholdId(
+            existing = households,
+            fatherName = father,
+            motherName = mother,
+            mobile = student.mobile,
+            village = student.village
+        )
+        val matchedHh = households.firstOrNull { it.id == matchedHhId }
+
+        val sourceKind = when {
+            leaverCategory != null -> SurveyCandidateSourceKind.ARCHIVED_LEAVER
+            isCurrentActiveSession -> SurveyCandidateSourceKind.CURRENT_STUDENT
+            else -> SurveyCandidateSourceKind.PAST_SESSION_STUDENT
+        }
+        val rollStr = if (student.roll > 0) student.roll.toString() else ""
+        val yrCanonical = AcademicYearEngine.canonicalYearKey(sessionYearLabel).ifBlank { targetSurveyYear.toString() }
+
+        return SurveyCrossSessionCandidate(
+            key = "${sourceKind.name}_${yrCanonical}_${student.id}",
+            name = cleanName,
+            nameEn = nameEn,
+            fatherName = father,
+            fatherEn = fatherEn,
+            motherName = mother,
+            motherEn = motherEn,
+            dob = dob,
+            resolvedAgeYears = age,
+            birthRegNo = brn,
+            gender = ChildSurveyEngine.resolveStudentGender(student),
+            specialNeeds = ChildSurveyEngine.resolveStudentSpecialNeeds(student),
+            religion = student.religion.ifBlank { "ইসলাম" },
+            village = student.village.trim(),
+            post = student.post.trim(),
+            union = student.union.trim(),
+            upazila = student.upazila.trim(),
+            district = student.district.trim(),
+            birthPlace = birthPlace,
+            mobile = student.mobile.trim(),
+            classLabel = clsLabel,
+            rollNo = rollStr,
+            sessionYearLabel = yrCanonical,
+            sessionYearInt = yearInt,
+            isCurrentActiveSession = isCurrentActiveSession,
+            isArchivedLeaver = leaverCategory != null,
+            leaverCategory = leaverCategory,
+            educationStatus = when (leaverCategory) {
+                LeaverCategory.ALUMNI -> SurveyEducationStatus.HOLD_OR_COMPLETED
+                LeaverCategory.TRANSFERRED -> SurveyEducationStatus.OTHER_SCHOOL
+                null -> SurveyEducationStatus.OWN_SCHOOL
+            },
+            institutionName = if (leaverCategory == LeaverCategory.TRANSFERRED) "" else settings.school.trim(),
+            householdId = matchedHh?.id.orEmpty(),
+            householdNo = matchedHh?.houseNo.orEmpty(),
+            householdMembers = matchedHh?.totalFamilyMembers,
+            householdHeadName = matchedHh?.headName.orEmpty(),
+            linkedStudentId = student.id,
+            sourceKind = sourceKind
+        )
+    }
+
+    fun buildCrossSessionCandidates(
+        db: ChildSurveyDatabase,
+        targetSurveyYear: Int,
+        currentStudents: List<Student>,
+        currentSettings: Settings,
+        academicSessions: List<AcademicYearSession>
+    ): List<SurveyCrossSessionCandidate> {
+        val cfg = db.configForYear(targetSurveyYear, currentSettings)
+        val cutoff = ChildSurveyEngine.parseSurveyDate(cfg.ageCutoffDate)
+            ?: SimpleCalendarDate(targetSurveyYear - 1, 12, 31)
+
+        val collected = mutableListOf<SurveyCrossSessionCandidate>()
+        val activeYearCanonical = AcademicYearEngine.canonicalYearKey(currentSettings.year)
+            .ifBlank { targetSurveyYear.toString() }
+
+        // 1. Current active session students
+        currentStudents.forEach { st ->
+            studentToCandidate(
+                student = st,
+                settings = currentSettings,
+                sessionYearLabel = activeYearCanonical,
+                targetSurveyYear = targetSurveyYear,
+                cutoffDate = cutoff,
+                isCurrentActiveSession = true,
+                households = db.households
+            )?.let { collected += it }
+        }
+
+        // 2. All academic sessions (other/past years + archived leavers)
+        academicSessions.sortedByDescending {
+            extractYearInt(it.year) ?: 0
+        }.forEach { session ->
+            val sessSettings = if (session.settings.school.isNotBlank() || session.settings.customFields.isNotEmpty()) {
+                session.settings
+            } else currentSettings
+            val isSameAsActive = AcademicYearEngine.isSameYear(session.year, currentSettings.year)
+            if (!isSameAsActive) {
+                session.students.forEach { st ->
+                    studentToCandidate(
+                        student = st,
+                        settings = sessSettings,
+                        sessionYearLabel = session.year,
+                        targetSurveyYear = targetSurveyYear,
+                        cutoffDate = cutoff,
+                        isCurrentActiveSession = false,
+                        households = db.households
+                    )?.let { collected += it }
+                }
+            }
+            session.archivedLeavers.forEach { leaver ->
+                val exitYr = leaver.exitYear.ifBlank { session.year }
+                studentToCandidate(
+                    student = leaver.student,
+                    settings = sessSettings,
+                    sessionYearLabel = exitYr,
+                    targetSurveyYear = targetSurveyYear,
+                    cutoffDate = cutoff,
+                    isCurrentActiveSession = false,
+                    leaverCategory = leaver.category,
+                    households = db.households
+                )?.let { collected += it }
+            }
+        }
+
+        // 3. All ChildSurveyDatabase records across all survey years (latest snapshot per child)
+        val hhById = db.households.associateBy { it.id }
+        val snapsByChild = db.snapshots.groupBy { it.childId }
+        db.children.forEach { child ->
+            val snaps = snapsByChild[child.id].orEmpty().sortedByDescending { it.surveyYear }
+            val preferredSnap = snaps.firstOrNull { it.surveyYear == targetSurveyYear } ?: snaps.firstOrNull()
+            val hh = child.householdId.takeIf { it.isNotBlank() }?.let { hhById[it] }
+            val snapYear = preferredSnap?.surveyYear ?: child.createdYear
+            val age = ChildSurveyEngine.resolveAgeYears(child, preferredSnap, cfg.ageCutoffDate, targetSurveyYear)
+            collected += SurveyCrossSessionCandidate(
+                key = "SURVEY_${snapYear}_${child.id}",
+                name = child.name.trim(),
+                nameEn = child.nameEn.trim(),
+                fatherName = child.fatherName.trim(),
+                fatherEn = child.fatherEn.trim(),
+                motherName = child.motherName.trim(),
+                motherEn = child.motherEn.trim(),
+                dob = child.dob.trim(),
+                resolvedAgeYears = age,
+                birthRegNo = child.birthRegNo.trim(),
+                gender = child.gender,
+                specialNeeds = child.specialNeeds,
+                religion = child.religion.ifBlank { "ইসলাম" },
+                village = child.village.ifBlank { hh?.village.orEmpty() }.trim(),
+                post = child.post.trim(),
+                union = child.union.ifBlank { hh?.union.orEmpty() }.trim(),
+                upazila = child.upazila.ifBlank { hh?.upazila.orEmpty() }.trim(),
+                district = child.district.ifBlank { hh?.district.orEmpty() }.trim(),
+                birthPlace = child.birthPlace.trim(),
+                mobile = child.mobile.ifBlank { hh?.mobile.orEmpty() }.trim(),
+                addressNote = child.addressNote.ifBlank { hh?.addressNote.orEmpty() }.trim(),
+                classLabel = preferredSnap?.classLabel.orEmpty(),
+                rollNo = preferredSnap?.rollNo.orEmpty(),
+                sessionYearLabel = snapYear.toString(),
+                sessionYearInt = snapYear,
+                isCurrentActiveSession = snapYear == targetSurveyYear,
+                isArchivedLeaver = false,
+                educationStatus = preferredSnap?.educationStatus,
+                institutionName = preferredSnap?.institutionName.orEmpty(),
+                householdId = hh?.id.orEmpty(),
+                householdNo = hh?.houseNo.orEmpty(),
+                householdMembers = hh?.totalFamilyMembers,
+                householdHeadName = hh?.headName.orEmpty(),
+                linkedStudentId = child.linkedStudentId,
+                sourceKind = SurveyCandidateSourceKind.SURVEY_RECORD
+            )
+        }
+
+        // Deduplicate smartly: keep most authoritative/recent entry per (studentId) or (normalized name+father+session)
+        val seenKeys = LinkedHashMap<String, SurveyCrossSessionCandidate>()
+        val sortedRaw = collected.sortedWith(
+            compareBy<SurveyCrossSessionCandidate> {
+                when (it.sourceKind) {
+                    SurveyCandidateSourceKind.CURRENT_STUDENT -> 0
+                    SurveyCandidateSourceKind.SURVEY_RECORD -> 1
+                    SurveyCandidateSourceKind.PAST_SESSION_STUDENT -> 2
+                    SurveyCandidateSourceKind.ARCHIVED_LEAVER -> 3
+                }
+            }.thenByDescending { it.sessionYearInt ?: 0 }
+                .thenBy { it.name }
+        )
+
+        sortedRaw.forEach { cand ->
+            val nTok = ChildSurveyEngine.normalizePersonToken(cand.name)
+            val fTok = ChildSurveyEngine.normalizePersonToken(cand.fatherName)
+            val dedupeKey = if (cand.linkedStudentId.isNotBlank()) {
+                "STU_${cand.linkedStudentId}"
+            } else if (nTok.isNotEmpty() && fTok.isNotEmpty()) {
+                "NF_${nTok}_$fTok"
+            } else {
+                cand.key
+            }
+            val existing = seenKeys[dedupeKey]
+            if (existing == null) {
+                seenKeys[dedupeKey] = cand
+            } else {
+                // Enrich missing personal fields from older/other records
+                seenKeys[dedupeKey] = existing.copy(
+                    nameEn = existing.nameEn.ifBlank { cand.nameEn },
+                    fatherName = existing.fatherName.ifBlank { cand.fatherName },
+                    fatherEn = existing.fatherEn.ifBlank { cand.fatherEn },
+                    motherName = existing.motherName.ifBlank { cand.motherName },
+                    motherEn = existing.motherEn.ifBlank { cand.motherEn },
+                    dob = existing.dob.ifBlank { cand.dob },
+                    resolvedAgeYears = existing.resolvedAgeYears ?: cand.resolvedAgeYears,
+                    birthRegNo = existing.birthRegNo.ifBlank { cand.birthRegNo },
+                    gender = if (existing.gender != SurveyGender.UNKNOWN) existing.gender else cand.gender,
+                    specialNeeds = if (existing.specialNeeds != SurveySpecialNeedsType.NONE) existing.specialNeeds else cand.specialNeeds,
+                    village = existing.village.ifBlank { cand.village },
+                    post = existing.post.ifBlank { cand.post },
+                    union = existing.union.ifBlank { cand.union },
+                    upazila = existing.upazila.ifBlank { cand.upazila },
+                    district = existing.district.ifBlank { cand.district },
+                    birthPlace = existing.birthPlace.ifBlank { cand.birthPlace },
+                    mobile = existing.mobile.ifBlank { cand.mobile },
+                    addressNote = existing.addressNote.ifBlank { cand.addressNote },
+                    householdId = existing.householdId.ifBlank { cand.householdId },
+                    householdNo = existing.householdNo.ifBlank { cand.householdNo },
+                    householdMembers = existing.householdMembers ?: cand.householdMembers,
+                    householdHeadName = existing.householdHeadName.ifBlank { cand.householdHeadName }
+                )
+            }
+        }
+        return seenKeys.values.toList()
+    }
+
+    fun searchCandidates(
+        candidates: List<SurveyCrossSessionCandidate>,
+        query: String,
+        limit: Int = 60
+    ): List<SurveyCrossSessionCandidate> {
+        val clean = query.trim()
+        if (clean.isEmpty()) return candidates.take(limit)
+        val qLower = clean.lowercase(Locale.ROOT)
+        val qNorm = ChildSurveyEngine.normalizePersonToken(clean)
+        return candidates
+            .filter { it.matchesQuery(clean) }
+            .sortedWith(
+                compareByDescending<SurveyCrossSessionCandidate> {
+                    val nLower = it.name.lowercase(Locale.ROOT)
+                    val nNorm = ChildSurveyEngine.normalizePersonToken(it.name)
+                    when {
+                        nLower == qLower || (qNorm.isNotEmpty() && nNorm == qNorm) -> 4
+                        nLower.startsWith(qLower) || (qNorm.isNotEmpty() && nNorm.startsWith(qNorm)) -> 3
+                        nLower.contains(qLower) -> 2
+                        else -> 1
+                    }
+                }.thenBy {
+                    when (it.sourceKind) {
+                        SurveyCandidateSourceKind.CURRENT_STUDENT -> 0
+                        SurveyCandidateSourceKind.SURVEY_RECORD -> 1
+                        SurveyCandidateSourceKind.PAST_SESSION_STUDENT -> 2
+                        SurveyCandidateSourceKind.ARCHIVED_LEAVER -> 3
+                    }
+                }.thenByDescending { it.sessionYearInt ?: 0 }
+                    .thenBy { it.name }
+            )
+            .take(limit)
+    }
+
+    fun findExactAutoMatch(
+        candidates: List<SurveyCrossSessionCandidate>,
+        name: String,
+        fatherName: String,
+        birthRegNo: String
+    ): SurveyCrossSessionCandidate? {
+        val brnDigits = fromBn(birthRegNo).filter { it.isDigit() }
+        if (brnDigits.length >= 10) {
+            val brnHit = candidates.firstOrNull { cand ->
+                val cDigits = fromBn(cand.birthRegNo).filter { it.isDigit() }
+                cDigits.length >= 10 && cDigits == brnDigits
+            }
+            if (brnHit != null) return brnHit
+        }
+        val nTok = ChildSurveyEngine.normalizePersonToken(name)
+        val fTok = ChildSurveyEngine.normalizePersonToken(fatherName)
+        if (nTok.length >= 3 && fTok.length >= 3) {
+            val matches = candidates.filter { cand ->
+                ChildSurveyEngine.normalizePersonToken(cand.name) == nTok &&
+                    ChildSurveyEngine.normalizePersonToken(cand.fatherName) == fTok
+            }
+            if (matches.size == 1) return matches.first()
+        }
+        return null
+    }
+
+    fun buildFieldSuggestions(
+        db: ChildSurveyDatabase,
+        surveyYear: Int,
+        currentStudents: List<Student>,
+        currentSettings: Settings,
+        academicSessions: List<AcademicYearSession>
+    ): SurveyFieldSuggestions {
+        val villageCounts = linkedMapOf<String, Int>()
+        val unionCounts = linkedMapOf<String, Int>()
+        val postCounts = linkedMapOf<String, Int>()
+        val instCounts = linkedMapOf<String, Int>()
+        val dropoutCounts = linkedMapOf<String, Int>()
+        val remarkCounts = linkedMapOf<String, Int>()
+        val hhHeadCounts = linkedMapOf<String, Int>()
+
+        fun bump(map: MutableMap<String, Int>, raw: String?, weight: Int = 1) {
+            val clean = raw?.trim().orEmpty()
+            if (clean.isNotEmpty()) {
+                map[clean] = (map[clean] ?: 0) + weight
+            }
+        }
+
+        db.configForYear(surveyYear, currentSettings).catchmentVillages.forEach { bump(villageCounts, it, 5) }
+        db.children.forEach { ch ->
+            bump(villageCounts, ch.village, 2)
+            bump(unionCounts, ch.union, 2)
+            bump(postCounts, ch.post, 2)
+        }
+        db.households.forEach { hh ->
+            bump(villageCounts, hh.village, 1)
+            bump(unionCounts, hh.union, 1)
+            bump(hhHeadCounts, hh.headName, 1)
+        }
+        val ownSchool = currentSettings.school.trim()
+        db.snapshots.forEach { sn ->
+            if (sn.institutionName.isNotBlank() && sn.institutionName.trim() != ownSchool) {
+                bump(instCounts, sn.institutionName, 2)
+            }
+            bump(dropoutCounts, sn.dropoutReason, 2)
+            bump(remarkCounts, sn.remarks, 2)
+        }
+        currentStudents.forEach { st ->
+            bump(villageCounts, st.village, 1)
+            bump(unionCounts, st.union, 1)
+            bump(postCounts, st.post, 1)
+        }
+        academicSessions.forEach { sess ->
+            sess.students.forEach { st ->
+                bump(villageCounts, st.village, 1)
+                bump(unionCounts, st.union, 1)
+                bump(postCounts, st.post, 1)
+            }
+        }
+
+        val defaultDropouts = listOf("আর্থিক অসচ্ছলতা", "স্থানান্তর", "কাজে যোগদান", "অনাগ্রহ", "অসুস্থতা")
+        defaultDropouts.forEach { bump(dropoutCounts, it, 1) }
+
+        val defaultRemarks = listOf("নতুন ভর্তি", "নিয়মিত", "জন্মসনদ জমা দিয়েছে", "স্থানান্তরিত", "উপবৃত্তিভুক্ত")
+        defaultRemarks.forEach { bump(remarkCounts, it, 1) }
+
+        fun topList(map: Map<String, Int>, limit: Int = 12): List<String> =
+            map.entries.sortedByDescending { it.value }.map { it.key }.take(limit)
+
+        return SurveyFieldSuggestions(
+            villages = topList(villageCounts, 16),
+            unions = topList(unionCounts, 12),
+            posts = topList(postCounts, 12),
+            institutions = topList(instCounts, 14),
+            dropoutReasons = topList(dropoutCounts, 12),
+            remarks = topList(remarkCounts, 12),
+            householdHeads = topList(hhHeadCounts, 12)
+        )
+    }
+
+    fun buildAutoFillPlan(
+        candidate: SurveyCrossSessionCandidate,
+        targetSurveyYear: Int,
+        ownSchoolName: String,
+        currentClassLabel: String,
+        currentRollNo: String,
+        currentStatus: SurveyEducationStatus,
+        currentInstitutionName: String,
+        currentAttendsRegularly: String
+    ): SurveyAutoFillPlan {
+        val sameYear = candidate.sessionYearInt == targetSurveyYear
+        val isPastYear = candidate.sessionYearInt != null && candidate.sessionYearInt < targetSurveyYear
+        val isFromCurrentActiveRoster = candidate.sourceKind == SurveyCandidateSourceKind.CURRENT_STUDENT && sameYear
+
+        val resolvedStatus: SurveyEducationStatus
+        val resolvedInstitution: String
+        val resolvedClass: String
+        val resolvedRoll: String
+        val resolvedAttends: String
+
+        when {
+            isFromCurrentActiveRoster -> {
+                resolvedStatus = SurveyEducationStatus.OWN_SCHOOL
+                resolvedInstitution = ownSchoolName
+                resolvedClass = candidate.classLabel.ifBlank { currentClassLabel }
+                resolvedRoll = candidate.rollNo
+                resolvedAttends = currentAttendsRegularly.ifBlank { "হ্যাঁ" }
+            }
+            candidate.leaverCategory == LeaverCategory.ALUMNI -> {
+                resolvedStatus = SurveyEducationStatus.HOLD_OR_COMPLETED
+                resolvedInstitution = ownSchoolName
+                resolvedClass = "Hold"
+                resolvedRoll = "" // পুরনো রোল অটো-ফিল বাদ
+                resolvedAttends = "প্রযোজ্য নয়"
+            }
+            candidate.leaverCategory == LeaverCategory.TRANSFERRED -> {
+                resolvedStatus = SurveyEducationStatus.OTHER_SCHOOL
+                resolvedInstitution = "" // নতুন বিদ্যালয় ব্যবহারকারী লিখবেন
+                resolvedClass = if (isPastYear) ChildSurveyEngine.nextYearSuggestedClass(candidate.classLabel) else candidate.classLabel
+                resolvedRoll = "" // পুরনো রোল অটো-ফিল বাদ
+                resolvedAttends = currentAttendsRegularly
+            }
+            candidate.sourceKind == SurveyCandidateSourceKind.PAST_SESSION_STUDENT -> {
+                val srcRank = ChildSurveyEngine.normalizeClassRank(candidate.classLabel)
+                val diffYears = ((targetSurveyYear - (candidate.sessionYearInt ?: targetSurveyYear)).coerceAtLeast(0))
+                if (srcRank == 5 && diffYears >= 1) {
+                    resolvedStatus = SurveyEducationStatus.HOLD_OR_COMPLETED
+                    resolvedInstitution = ownSchoolName
+                    resolvedClass = "Hold"
+                    resolvedRoll = ""
+                    resolvedAttends = "প্রযোজ্য নয়"
+                } else {
+                    resolvedStatus = SurveyEducationStatus.OWN_SCHOOL
+                    resolvedInstitution = ownSchoolName
+                    resolvedClass = if (diffYears == 1) {
+                        ChildSurveyEngine.nextYearSuggestedClass(candidate.classLabel)
+                    } else {
+                        currentClassLabel.ifBlank { candidate.classLabel }
+                    }
+                    resolvedRoll = "" // পূর্বের সেশনের রোল বর্তমান বছরে বসানো হয়নি
+                    resolvedAttends = currentAttendsRegularly.ifBlank { "হ্যাঁ" }
+                }
+            }
+            else -> {
+                // SURVEY_RECORD (same or different year)
+                val diffYears = ((targetSurveyYear - (candidate.sessionYearInt ?: targetSurveyYear)).coerceAtLeast(0))
+                resolvedStatus = candidate.educationStatus ?: currentStatus
+                resolvedInstitution = when (resolvedStatus) {
+                    SurveyEducationStatus.OWN_SCHOOL -> ownSchoolName
+                    SurveyEducationStatus.NOT_ENROLLED, SurveyEducationStatus.DROPOUT -> ""
+                    else -> candidate.institutionName.ifBlank { currentInstitutionName }
+                }
+                resolvedClass = when {
+                    sameYear -> candidate.classLabel.ifBlank { currentClassLabel }
+                    diffYears == 1 && (resolvedStatus == SurveyEducationStatus.OWN_SCHOOL || resolvedStatus == SurveyEducationStatus.OTHER_SCHOOL) ->
+                        ChildSurveyEngine.nextYearSuggestedClass(candidate.classLabel)
+                    else -> currentClassLabel.ifBlank { candidate.classLabel }
+                }
+                resolvedRoll = if (sameYear) candidate.rollNo else currentRollNo // পুরনো জরিপের রোল বাদ
+                resolvedAttends = currentAttendsRegularly
+            }
+        }
+
+        val resolvedAgeOverride: Int? = if (candidate.dob.isNotBlank()) {
+            null // জন্মতারিখ থাকলে এই বছরের কাটঅফ অনুযায়ী বয়স হিসাব হবে
+        } else if (candidate.resolvedAgeYears != null) {
+            val diff = ((targetSurveyYear - (candidate.sessionYearInt ?: targetSurveyYear)).coerceAtLeast(0))
+            (candidate.resolvedAgeYears + diff).takeIf { it in 0..25 }
+        } else null
+
+        val sourceLabel = buildList {
+            if (candidate.sessionYearLabel.isNotBlank()) add("${bn(candidate.sessionYearLabel)} সেশন")
+            if (candidate.classLabel.isNotBlank()) add("${candidate.classLabel} শ্রেণি")
+            add(candidate.sourceKind.labelBn)
+        }.joinToString(" • ")
+
+        val excludedNote = if (isFromCurrentActiveRoster) {
+            "শুধু নাম সংরক্ষিত হয়েছে; এন্ট্রি তারিখ ও মন্তব্য নতুন রাখা হয়েছে।"
+        } else {
+            "পূর্বের সেশনের রোল, পুরনো মন্তব্য, ঝরে পড়ার কারণ ও এন্ট্রি তারিখ অটো-ফিল করা হয়নি।"
+        }
+
+        return SurveyAutoFillPlan(
+            name = candidate.name,
+            nameEn = candidate.nameEn,
+            fatherName = candidate.fatherName,
+            fatherEn = candidate.fatherEn,
+            motherName = candidate.motherName,
+            motherEn = candidate.motherEn,
+            dob = candidate.dob,
+            ageYearsOverride = resolvedAgeOverride,
+            birthRegNo = candidate.birthRegNo,
+            gender = candidate.gender,
+            specialNeeds = candidate.specialNeeds,
+            religion = candidate.religion.ifBlank { "ইসলাম" },
+            village = candidate.village,
+            post = candidate.post,
+            union = candidate.union,
+            upazila = candidate.upazila,
+            district = candidate.district,
+            birthPlace = candidate.birthPlace,
+            mobile = candidate.mobile,
+            addressNote = candidate.addressNote,
+            linkedStudentId = candidate.linkedStudentId,
+            educationStatus = resolvedStatus,
+            institutionName = resolvedInstitution,
+            classLabel = resolvedClass,
+            rollNo = resolvedRoll,
+            attendsRegularly = resolvedAttends,
+            householdId = candidate.householdId,
+            householdNo = candidate.householdNo,
+            householdMembers = candidate.householdMembers,
+            householdHeadName = candidate.householdHeadName,
+            sourceSummaryBn = sourceLabel,
+            excludedFieldsNoteBn = excludedNote
+        )
+    }
+
+    fun fromExtractedBirthCert(
+        cert: ExtractedBirthCertificate,
+        religion: String,
+        mobile: String,
+        matchedStudentId: String? = null
+    ): SurveyBirthCertPrefill {
+        val mappedGender = when {
+            cert.sex.isNotBlank() -> SurveyGender.fromIdOrLabel(cert.sex)
+            else -> SurveyGender.UNKNOWN
+        }.let { g ->
+            if (g != SurveyGender.UNKNOWN) g
+            else {
+                val low = cert.sex.trim().lowercase(Locale.ROOT)
+                when {
+                    low.contains("পুরুষ") || low.contains("ছেলে") || low == "m" || low == "male" -> SurveyGender.BOY
+                    low.contains("নারী") || low.contains("মহিলা") || low.contains("মেয়ে") || low.contains("মেয়ে") || low == "f" || low == "female" -> SurveyGender.GIRL
+                    else -> SurveyGender.UNKNOWN
+                }
+            }
+        }
+        return SurveyBirthCertPrefill(
+            name = cert.nameBn.ifBlank { cert.nameEn }.trim(),
+            nameEn = cert.nameEn.trim(),
+            fatherName = cert.fatherBn.ifBlank { cert.fatherEn }.trim(),
+            fatherEn = cert.fatherEn.trim(),
+            motherName = cert.motherBn.ifBlank { cert.motherEn }.trim(),
+            motherEn = cert.motherEn.trim(),
+            dob = cert.dob.trim(),
+            birthRegNo = fromBn(cert.birthRegNo).filter { it.isDigit() }.take(17),
+            gender = mappedGender,
+            village = cert.village.trim(),
+            post = cert.post.trim(),
+            union = cert.union.trim(),
+            upazila = cert.upazila.trim(),
+            district = cert.district.trim(),
+            birthPlace = cert.birthPlaceBn.ifBlank { cert.birthPlaceEn }.trim(),
+            religion = religion.trim().ifBlank { "ইসলাম" },
+            mobile = mobile.trim(),
+            matchedStudentId = matchedStudentId.orEmpty()
+        )
+    }
+}

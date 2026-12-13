@@ -85,6 +85,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -123,12 +124,18 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kgps.result.BulkSheetUiState
+import com.kgps.result.MarkDecimalPrecision
 import com.kgps.result.RELIGIONS
+import com.kgps.result.Repo
 import com.kgps.result.ResultEvaluationRules
 import com.kgps.result.ResultRulesEngine
 import com.kgps.result.Settings
 import com.kgps.result.Student
+import com.kgps.result.StudentProfileHelper
+import com.kgps.result.Sub
 import com.kgps.result.TeacherRemarkEngine
+import com.kgps.result.X_KEY_FATHER
+import com.kgps.result.X_KEY_SPECIAL_NEEDS
 import com.kgps.result.absKey
 import com.kgps.result.activeClassIds
 import com.kgps.result.avg
@@ -145,14 +152,16 @@ import com.kgps.result.gradeLabelBn
 import com.kgps.result.gradeOf
 import com.kgps.result.hasSub
 import com.kgps.result.isAbsentToken
+import com.kgps.result.isAbsentXKey
 import com.kgps.result.isCompAbsent
+import com.kgps.result.isStudentProfileXKey
 import com.kgps.result.isSubFullyAbsent
+import com.kgps.result.isSystemAuditXKey
 import com.kgps.result.mk
 import com.kgps.result.ordinalBn
 import com.kgps.result.parseMarkNumberOrNull
 import com.kgps.result.roundMark
 import com.kgps.result.subjectsFor
-import com.kgps.result.subs
 import com.kgps.result.termNameBn
 import com.kgps.result.total
 import com.kgps.result.ui.components.StudentRemarkContextSummary
@@ -193,6 +202,78 @@ private data class SheetColDef(
     val isComputedSubTotal: Boolean = false,
     val isComputedSubAvg: Boolean = false
 )
+
+internal fun hasStudentSubjectContinuousData(student: Student, sub: Sub, term: Int): Boolean {
+    if (student.isCompAbsent(sub.key, term, "CONT")) return true
+    if (student.m.containsKey(mk(sub.key, term, "CONT"))) return true
+    if (sub.comps.any { student.m.containsKey(mk(sub.key, term, it.key)) }) return true
+    if ((sub.key == "ART" || sub.written == 0) && student.m.containsKey(mk(sub.key, term, "TOTAL"))) return true
+    return false
+}
+
+internal fun resolveContinuousRawTotalOrNull(student: Student, sub: Sub, term: Int): Double? {
+    if (student.isCompAbsent(sub.key, term, "CONT")) return null
+    val hasBreakdown = sub.comps.any { student.m.containsKey(mk(sub.key, term, it.key)) }
+    if (hasBreakdown) {
+        return sub.comps.sumOf { student.m[mk(sub.key, term, it.key)] ?: 0.0 }
+    }
+    student.m[mk(sub.key, term, "CONT")]?.let { return it }
+    if (sub.key == "ART" || sub.written == 0) {
+        student.m[mk(sub.key, term, "TOTAL")]?.let { return it }
+    }
+    return null
+}
+
+internal fun resolveSheetMarkCellDisplay(
+    student: Student,
+    subKey: String,
+    compKey: String,
+    term: Int,
+    settings: Settings,
+    isEditMode: Boolean,
+    useBnDigits: Boolean,
+    precision: MarkDecimalPrecision
+): String {
+    val cellAbsComp = if (compKey == "WR") "WR" else "CONT"
+    if (student.isCompAbsent(subKey, term, cellAbsComp)) return "A"
+
+    fun fmtVal(v: Double): String = if (isEditMode) {
+        if (useBnDigits) bn(fmtExactEn(v)) else fmtExactEn(v)
+    } else {
+        if (useBnDigits) fmt(v, precision) else fmtEn(v, precision)
+    }
+
+    val explicit = student.m[mk(subKey, term, compKey)]
+    if (explicit != null) return fmtVal(explicit)
+
+    if (compKey == "CONT") {
+        val subDef = subjectsFor(student.cls, student.religion, settings).find { it.key == subKey }
+        if (subDef != null) {
+            val derivedCont = resolveContinuousRawTotalOrNull(student, subDef, term)
+            if (derivedCont != null) return fmtVal(derivedCont)
+        }
+    }
+    return ""
+}
+
+internal fun resolveSheetInfoCellValue(
+    student: Student,
+    infoFieldKey: String,
+    settings: Settings
+): String = when (infoFieldKey) {
+    "guardian" -> StudentProfileHelper.resolveFatherName(student, settings)
+    "mother" -> StudentProfileHelper.resolveMotherName(student, settings)
+    "dob" -> StudentProfileHelper.resolveDob(student, settings)
+    "mobile" -> student.mobile
+    "email" -> StudentProfileHelper.resolveEmail(student, settings)
+    "village" -> student.village
+    "union" -> student.union.ifBlank { student.x["UNION"].orEmpty() }
+    "post" -> student.post
+    "upazila" -> student.upazila.ifBlank { com.kgps.result.DEFAULT_UPAZILA }
+    "district" -> student.district.ifBlank { com.kgps.result.DEFAULT_DISTRICT }
+    "religion" -> student.religion
+    else -> ""
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -370,7 +451,29 @@ fun BulkSheetScreen(
         }
     }
 
-    val cols: List<SheetColDef> = remember(mode, activeSub, term, visibleSubs, settings.customFields, useBnDigits) {
+    val registeredCustomKeySet = remember(settings.customFields) { settings.customFields.map { it.key }.toSet() }
+    val orphanInfoKeys = remember(classStudents, registeredCustomKeySet) {
+        val textKeySet = Repo.TEXT_KEYS.toSet()
+        classStudents
+            .flatMap { it.x.entries }
+            .asSequence()
+            .filter { (k, v) ->
+                v.isNotBlank() &&
+                    k !in registeredCustomKeySet &&
+                    k !in textKeySet &&
+                    k != X_KEY_SPECIAL_NEEDS &&
+                    k != "UNION" &&
+                    !isStudentProfileXKey(k) &&
+                    !isSystemAuditXKey(k) &&
+                    !isAbsentXKey(k)
+            }
+            .map { it.key }
+            .distinct()
+            .sorted()
+            .toList()
+    }
+
+    val cols: List<SheetColDef> = remember(mode, activeSub, term, visibleSubs, settings.customFields, orphanInfoKeys, useBnDigits) {
         when (mode) {
             "subject", "sub_cont_detail" -> if (activeSub == null) emptyList() else buildList {
                 activeSub.comps.forEach { c ->
@@ -661,15 +764,24 @@ fun BulkSheetScreen(
             )
             "remarks" -> emptyList()
             else -> buildList {
-                add(SheetColDef("info_guardian", "অভিভাবকের নাম", "তথ্য", width = 132.dp, infoFieldKey = "guardian", isNumeric = false))
+                add(SheetColDef("info_guardian", "পিতা / অভিভাবক", "তথ্য", width = 132.dp, infoFieldKey = "guardian", isNumeric = false))
+                add(SheetColDef("info_mother", "মাতার নাম", "তথ্য", width = 128.dp, infoFieldKey = "mother", isNumeric = false))
+                add(SheetColDef("info_dob", "জন্মতারিখ", "দিন/মাস/সাল", width = 104.dp, infoFieldKey = "dob", isNumeric = false))
                 add(SheetColDef("info_mobile", "মোবাইল", "নম্বর", width = 108.dp, infoFieldKey = "mobile", isNumeric = true))
+                add(SheetColDef("info_email", "ইমেইল", "ঐচ্ছিক", width = 136.dp, infoFieldKey = "email", isNumeric = false))
                 add(SheetColDef("info_village", "গ্রাম", "ঠিকানা", width = 104.dp, infoFieldKey = "village", isNumeric = false))
                 add(SheetColDef("info_union", "ইউনিয়ন", "ঐচ্ছিক", width = 100.dp, infoFieldKey = "union", isNumeric = false))
+                add(SheetColDef("info_post", "ডাকঘর", "ঐচ্ছিক", width = 100.dp, infoFieldKey = "post", isNumeric = false))
                 add(SheetColDef("info_upazila", "উপজেলা", "ডিফল্ট আলফাডাঙ্গা", width = 104.dp, infoFieldKey = "upazila", isNumeric = false))
                 add(SheetColDef("info_district", "জেলা", "ডিফল্ট ফরিদপুর", width = 96.dp, infoFieldKey = "district", isNumeric = false))
                 add(SheetColDef("info_religion", "ধর্ম", "ইসলাম/হিন্দু...", width = 84.dp, infoFieldKey = "religion", isNumeric = false))
-                settings.customFields.forEach { cf ->
-                    add(SheetColDef("cf_${cf.key}", cf.label, "কাস্টম", width = 110.dp, xKey = cf.key, isNumeric = false))
+                settings.customFields
+                    .filterNot { StudentProfileHelper.isHandledProfileCustomField(it) }
+                    .forEach { cf ->
+                        add(SheetColDef("cf_${cf.key}", cf.label, "কাস্টম", width = 114.dp, xKey = cf.key, isNumeric = false))
+                    }
+                orphanInfoKeys.forEach { k ->
+                    add(SheetColDef("x_$k", k, "অতিরিক্ত", width = 110.dp, xKey = k, isNumeric = false))
                 }
             }
         }
@@ -772,9 +884,13 @@ fun BulkSheetScreen(
                 } else if (col.infoFieldKey != null && trimmed.isNotEmpty()) {
                     nextStudent = when (col.infoFieldKey) {
                         "guardian" -> nextStudent.copy(guardian = trimmed)
+                        "mother" -> StudentProfileHelper.withMotherName(nextStudent, settings, trimmed)
+                        "dob" -> StudentProfileHelper.withDob(nextStudent, settings, trimmed)
+                        "email" -> StudentProfileHelper.withEmail(nextStudent, settings, trimmed)
                         "mobile" -> nextStudent.copy(mobile = trimmed)
                         "village" -> nextStudent.copy(village = trimmed)
                         "union" -> nextStudent.copy(union = trimmed)
+                        "post" -> nextStudent.copy(post = trimmed)
                         "upazila" -> nextStudent.copy(upazila = trimmed)
                         "district" -> nextStudent.copy(district = trimmed)
                         "religion" -> nextStudent.copy(religion = trimmed)
@@ -2227,12 +2343,18 @@ fun BulkSheetScreen(
                                         } else null
                                         var renderedContCell = false
                                         cols.forEachIndexed { cIdx, col ->
+                                            key(mode, col.key) {
                                             if (mode == "subject" && col.markCompKey == "WR" && !renderedContCell && subForStudent != null) {
                                                 renderedContCell = true
+                                                val hasCont = hasStudentSubjectContinuousData(s, subForStudent, term)
                                                 val cScore = s.cont(subForStudent, term, precision)
                                                 val contAbs = s.isCompAbsent(subForStudent.key, term, "CONT")
                                                 SheetComputedCell(
-                                                    text = if (contAbs) "A" else fmtSheetNum(cScore),
+                                                    text = when {
+                                                        !hasCont -> "—"
+                                                        contAbs -> "A"
+                                                        else -> fmtSheetNum(cScore)
+                                                    },
                                                     bg = if (contAbs) RoseBg else SlateBg,
                                                     fg = if (contAbs) RoseDanger else SlateMuted,
                                                     bold = contAbs
@@ -2312,7 +2434,7 @@ fun BulkSheetScreen(
                                                     width = col.width
                                                 )
                                             } else if (col.isTraitCycle && col.xKey != null) {
-                                                val currentVal = s.x[col.xKey] ?: ""
+                                                val currentVal = s.x[col.xKey]?.trim().orEmpty()
                                                 val badgeBg = when {
                                                     isTraitRowSelected -> TealContainer
                                                     currentVal == "ক" -> TealSoft
@@ -2522,45 +2644,53 @@ fun BulkSheetScreen(
                                             val cellIsAbsent = col.isMark && col.markSubKey != null && col.markCompKey != null &&
                                                 s.isCompAbsent(col.markSubKey, effTerm, cellAbsComp)
 
-                                            val initialVal = remember(s.id, s.m, s.x, s.guardian, s.mobile, s.village, s.union, s.upazila, s.district, s.religion, col.key, effTerm, useBnDigits, cellIsAbsent, isEditMode, precision) {
+                                            val initialVal = remember(
+                                                mode,
+                                                s.id,
+                                                s.m,
+                                                s.x,
+                                                s.guardian,
+                                                s.mobile,
+                                                s.village,
+                                                s.union,
+                                                s.post,
+                                                s.upazila,
+                                                s.district,
+                                                s.religion,
+                                                col.key,
+                                                effTerm,
+                                                useBnDigits,
+                                                cellIsAbsent,
+                                                isEditMode,
+                                                precision,
+                                                settings
+                                            ) {
                                                 when {
                                                     col.isMark && col.markSubKey != null && col.markCompKey != null -> {
-                                                        if (cellIsAbsent) {
-                                                            "A"
-                                                        } else {
-                                                            val explicit = s.m[mk(col.markSubKey, effTerm, col.markCompKey)]
-                                                            if (explicit != null) {
-                                                                if (isEditMode) fmtSheetExactNum(explicit) else fmtSheetNum(explicit)
-                                                            } else if (col.markCompKey == "CONT") {
-                                                                val subDef = allSubsForClass.find { it.key == col.markSubKey }
-                                                                if (subDef != null && s.hasSub(subDef, effTerm)) fmtSheetNum(s.cont(subDef, effTerm, precision)) else ""
-                                                            } else {
-                                                                ""
-                                                            }
-                                                        }
+                                                        resolveSheetMarkCellDisplay(
+                                                            student = s,
+                                                            subKey = col.markSubKey,
+                                                            compKey = col.markCompKey,
+                                                            term = effTerm,
+                                                            settings = settings,
+                                                            isEditMode = isEditMode,
+                                                            useBnDigits = useBnDigits,
+                                                            precision = precision
+                                                        )
                                                     }
                                                     col.xKey != null -> {
                                                         val rawX = s.x[col.xKey].orEmpty()
                                                         if (col.isNumeric && rawX.isNotBlank()) fmtSheetDigits(rawX) else rawX
                                                     }
-                                                    col.infoFieldKey != null -> when (col.infoFieldKey) {
-                                                        "guardian" -> s.guardian
-                                                        "mobile" -> s.mobile
-                                                        "village" -> s.village
-                                                        "union" -> s.union
-                                                        "upazila" -> s.upazila.ifBlank { com.kgps.result.DEFAULT_UPAZILA }
-                                                        "district" -> s.district.ifBlank { com.kgps.result.DEFAULT_DISTRICT }
-                                                        "religion" -> s.religion
-                                                        else -> ""
-                                                    }
+                                                    col.infoFieldKey != null -> resolveSheetInfoCellValue(s, col.infoFieldKey, settings)
                                                     else -> ""
                                                 }
                                             }
-                                            var draft by remember(s.id, col.key, effTerm) { mutableStateOf(initialVal) }
-                                            var isFocused by remember { mutableStateOf(false) }
+                                            var isFocused by remember(mode, s.id, col.key, effTerm) { mutableStateOf(false) }
+                                            var draft by remember(mode, s.id, col.key, effTerm) { mutableStateOf(initialVal) }
 
-                                            LaunchedEffect(initialVal, isFocused) {
-                                                if (!isFocused) {
+                                            LaunchedEffect(initialVal, isFocused, colEditable) {
+                                                if (!isFocused || !colEditable) {
                                                     draft = initialVal
                                                 }
                                             }
@@ -2599,7 +2729,7 @@ fun BulkSheetScreen(
                                                 if (col.isMark && col.markSubKey != null && col.markCompKey != null) {
                                                     val k = mk(col.markSubKey, effTerm, col.markCompKey)
                                                     val aKey = absKey(col.markSubKey, effTerm, cellAbsComp)
-                                                    val subDef = allSubsForClass.find { it.key == col.markSubKey }
+                                                    val subDef = subjectsFor(s.cls, s.religion, settings).find { it.key == col.markSubKey }
                                                     if (isAbsentToken(rawTrimmed)) {
                                                         if (!cellIsAbsent) {
                                                             onPatchStudentField(s.id, "x.$aKey", "1")
@@ -2635,7 +2765,9 @@ fun BulkSheetScreen(
                                                             if (cellIsAbsent) {
                                                                 onPatchStudentField(s.id, "x.$aKey", null)
                                                             }
-                                                            val currentShown = s.m[k] ?: if (col.markCompKey == "CONT" && subDef != null && s.hasSub(subDef, effTerm)) s.cont(subDef, effTerm, precision) else null
+                                                            val currentShown = s.m[k] ?: if (col.markCompKey == "CONT" && subDef != null) {
+                                                                resolveContinuousRawTotalOrNull(s, subDef, effTerm)
+                                                            } else null
                                                             val isChanged = currentShown == null || kotlin.math.abs(currentShown - parsed) > 1e-9
                                                             if (isChanged || cellIsAbsent) {
                                                                 onPatchStudentField(s.id, "m.$k", parsed)
@@ -2671,10 +2803,43 @@ fun BulkSheetScreen(
                                                 } else if (col.infoFieldKey != null) {
                                                     val v = text.trim()
                                                     when (col.infoFieldKey) {
-                                                        "guardian" -> if (v != s.guardian) onPatchStudentField(s.id, "guardian", v)
+                                                        "guardian" -> {
+                                                            val prevFather = StudentProfileHelper.resolveFatherName(s, settings)
+                                                            if (v != prevFather) {
+                                                                onPatchStudentField(s.id, "guardian", v)
+                                                                if (v.isEmpty() && s.x.containsKey(X_KEY_FATHER)) {
+                                                                    onPatchStudentField(s.id, "x.$X_KEY_FATHER", null)
+                                                                }
+                                                            }
+                                                        }
+                                                        "mother" -> {
+                                                            val prevMother = StudentProfileHelper.resolveMotherName(s, settings)
+                                                            if (v != prevMother) {
+                                                                val mKey = StudentProfileHelper.resolveMotherWriteKey(s, settings)
+                                                                onPatchStudentField(s.id, "x.$mKey", v.ifEmpty { null })
+                                                            }
+                                                        }
+                                                        "dob" -> {
+                                                            val prevDob = StudentProfileHelper.resolveDob(s, settings)
+                                                            if (v != prevDob) {
+                                                                val dKey = StudentProfileHelper.resolveDobWriteKey(s, settings)
+                                                                onPatchStudentField(s.id, "x.$dKey", v.ifEmpty { null })
+                                                            }
+                                                        }
+                                                        "email" -> {
+                                                            val prevEmail = StudentProfileHelper.resolveEmail(s, settings)
+                                                            if (v != prevEmail) {
+                                                                val eKey = StudentProfileHelper.resolveEmailWriteKey(s, settings)
+                                                                onPatchStudentField(s.id, "x.$eKey", v.ifEmpty { null })
+                                                            }
+                                                        }
                                                         "mobile" -> if (v != s.mobile) onPatchStudentField(s.id, "mobile", v)
                                                         "village" -> if (v != s.village) onPatchStudentField(s.id, "village", v)
-                                                        "union" -> if (v != s.union) onPatchStudentField(s.id, "union", v)
+                                                        "union" -> {
+                                                            val prevUnion = s.union.ifBlank { s.x["UNION"].orEmpty() }
+                                                            if (v != prevUnion) onPatchStudentField(s.id, "union", v)
+                                                        }
+                                                        "post" -> if (v != s.post) onPatchStudentField(s.id, "post", v)
                                                         "upazila" -> {
                                                             val safeUp = v.ifBlank { com.kgps.result.DEFAULT_UPAZILA }
                                                             if (safeUp != s.upazila) onPatchStudentField(s.id, "upazila", safeUp)
@@ -2723,6 +2888,22 @@ fun BulkSheetScreen(
                                                         fontWeight = if (cellIsAbsent) FontWeight.Bold else FontWeight.Medium,
                                                         color = if (cellIsAbsent) RoseDanger else if (draft.isEmpty()) SlateOutline else SlateText,
                                                         textAlign = TextAlign.Center
+                                                    )
+                                                } else if (!colEditable) {
+                                                    val displayText = initialVal.trim().ifEmpty { "—" }
+                                                    Text(
+                                                        text = displayText,
+                                                        fontSize = 12.5.sp,
+                                                        fontWeight = if (cellIsAbsent) FontWeight.Bold else FontWeight.Medium,
+                                                        color = when {
+                                                            cellIsAbsent -> RoseDanger
+                                                            initialVal.isBlank() -> SlateOutline
+                                                            else -> SlateText
+                                                        },
+                                                        textAlign = if (col.isNumeric) TextAlign.Center else TextAlign.Start,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        modifier = Modifier.fillMaxWidth()
                                                     )
                                                 } else {
                                                     BasicTextField(
@@ -2829,9 +3010,12 @@ fun BulkSheetScreen(
                                                     width = 76.dp
                                                 )
                                             }
+                                            }
                                         }
 
                                         if (mode == "subject" && subForStudent != null) {
+                                            val hasTermSub = s.hasSub(subForStudent, term)
+                                            val hasCont = hasStudentSubjectContinuousData(s, subForStudent, term)
                                             val showAbsAsFail = ResultRulesEngine.shouldShowAbsentAsFail(
                                                 cls = s.cls,
                                                 subKey = subForStudent.key,
@@ -2842,7 +3026,11 @@ fun BulkSheetScreen(
                                                 val cScore = s.cont(subForStudent, term, precision)
                                                 val contAbs = s.isCompAbsent(subForStudent.key, term, "CONT")
                                                 SheetComputedCell(
-                                                    text = if (contAbs) "A" else fmtSheetNum(cScore),
+                                                    text = when {
+                                                        !hasCont -> "—"
+                                                        contAbs -> "A"
+                                                        else -> fmtSheetNum(cScore)
+                                                    },
                                                     bg = if (contAbs && showAbsAsFail) RoseBg else SlateBg,
                                                     fg = if (contAbs && showAbsAsFail) RoseDanger else SlateMuted,
                                                     bold = contAbs && showAbsAsFail
@@ -2850,33 +3038,53 @@ fun BulkSheetScreen(
                                             }
                                             val tScore = s.total(subForStudent, term, precision)
                                             val subAbs = s.isSubFullyAbsent(subForStudent, term)
-                                            val subFailed = ResultRulesEngine.isSubjectTermDisplayFailed(
+                                            val subFailed = hasTermSub && ResultRulesEngine.isSubjectTermDisplayFailed(
                                                 student = s,
                                                 sub = subForStudent,
                                                 term = term,
                                                 rules = settings.resultRules,
                                                 settings = settings
                                             )
-                                            val rawTotText = if (subAbs) "A" else fmtSheetNum(tScore)
-                                            val displayTotText = ResultRulesEngine.formatTermTotalCell(
-                                                rawValueText = rawTotText,
-                                                failed = subFailed,
-                                                rules = settings.resultRules
-                                            )
-                                            val showFailHighlight = subFailed && settings.resultRules.showFailIndicator
-                                            val grade = gradeOf((tScore / subForStudent.max.toDouble()) * 100.0)
+                                            val rawTotText = when {
+                                                !hasTermSub -> "—"
+                                                subAbs -> "A"
+                                                else -> fmtSheetNum(tScore)
+                                            }
+                                            val displayTotText = if (!hasTermSub) {
+                                                "—"
+                                            } else {
+                                                ResultRulesEngine.formatTermTotalCell(
+                                                    rawValueText = rawTotText,
+                                                    failed = subFailed,
+                                                    rules = settings.resultRules
+                                                )
+                                            }
+                                            val showFailHighlight = hasTermSub && subFailed && settings.resultRules.showFailIndicator
+                                            val grade = if (!hasTermSub) "—" else gradeOf((tScore / subForStudent.max.toDouble()) * 100.0)
                                             SheetComputedCell(
                                                 text = displayTotText,
-                                                bg = if (showFailHighlight || (subAbs && showAbsAsFail)) RoseBg else TealContainer.copy(alpha = 0.25f),
-                                                fg = if (showFailHighlight || (subAbs && showAbsAsFail)) RoseDanger else TealPrimary,
-                                                bold = true
+                                                bg = when {
+                                                    !hasTermSub -> SlateBg
+                                                    showFailHighlight || (subAbs && showAbsAsFail) -> RoseBg
+                                                    else -> TealContainer.copy(alpha = 0.25f)
+                                                },
+                                                fg = when {
+                                                    !hasTermSub -> SlateMuted
+                                                    showFailHighlight || (subAbs && showAbsAsFail) -> RoseDanger
+                                                    else -> TealPrimary
+                                                },
+                                                bold = hasTermSub
                                             )
-                                            SheetComputedCell(grade, SlateBg, if (showFailHighlight) RoseDanger else TealPrimary, bold = true)
+                                            SheetComputedCell(
+                                                text = grade,
+                                                bg = SlateBg,
+                                                fg = if (!hasTermSub) SlateMuted else if (showFailHighlight) RoseDanger else TealPrimary,
+                                                bold = hasTermSub
+                                            )
                                         } else if (mode == "sub_cont_detail" && subForStudent != null) {
                                             val cScore = s.cont(subForStudent, term, precision)
                                             val contAbs = s.isCompAbsent(subForStudent.key, term, "CONT")
-                                            val hasCont = contAbs || s.m.containsKey(mk(subForStudent.key, term, "CONT")) ||
-                                                subForStudent.comps.any { s.m.containsKey(mk(subForStudent.key, term, it.key)) }
+                                            val hasCont = hasStudentSubjectContinuousData(s, subForStudent, term)
                                             SheetComputedCell(
                                                 text = when {
                                                     !hasCont -> "—"
@@ -3051,10 +3259,10 @@ fun BulkSheetScreen(
                 onClassMenuChange = { classMenuOpen = it },
                 onSubjectMenuChange = { subjectMenuOpen = it },
                 onPresetMenuChange = { modeMenuOpen = it },
-                onSelectTerm = onChangeTerm,
-                onSelectClass = onSelectClass,
-                onSelectSubKey = onChangeSubKey,
-                onSelectMode = onChangeMode
+                onSelectTerm = { t -> focusManager.clearFocus(force = true); onChangeTerm(t) },
+                onSelectClass = { c -> focusManager.clearFocus(force = true); onSelectClass(c) },
+                onSelectSubKey = { sk -> focusManager.clearFocus(force = true); onChangeSubKey(sk) },
+                onSelectMode = { m -> focusManager.clearFocus(force = true); onChangeMode(m) }
             )
         }
     }

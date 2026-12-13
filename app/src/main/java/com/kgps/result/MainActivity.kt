@@ -165,6 +165,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
+import com.kgps.result.ai.ExtractedBirthCertificate
 import com.kgps.result.backup.AutoBackupManager
 import com.kgps.result.backup.AutoBackupStatus
 import com.kgps.result.backup.TopSyncBadgeState
@@ -919,6 +920,8 @@ fun ResultMakerWorkspace(
     val rawImportDriveStatus by vm.rawImportDriveStatus.collectAsStateWithLifecycle()
     val basicStudentImportState by vm.basicStudentImportState.collectAsStateWithLifecycle()
     val birthCertScanState by vm.birthCertScanState.collectAsStateWithLifecycle()
+    val birthCertSurveyFillMode by vm.birthCertSurveyFillMode.collectAsStateWithLifecycle()
+    var surveyBirthCertCallback by remember { mutableStateOf<((ExtractedBirthCertificate, String, String, Student?) -> Unit)?>(null) }
     val batchEditOpen by vm.batchEditOpen.collectAsStateWithLifecycle()
     val batchEditInitialClass by vm.batchEditInitialClass.collectAsStateWithLifecycle()
     val aiState by vm.aiState.collectAsStateWithLifecycle()
@@ -1853,6 +1856,10 @@ fun ResultMakerWorkspace(
                                     onLaunchChildSurveyCsv = { fileName, csv ->
                                         pendingChildSurveyCsv = csv
                                         childSurveyCsvLauncher.launch(fileName)
+                                    },
+                                    onOpenChildSurveyBirthCertScanner = { onResult ->
+                                        surveyBirthCertCallback = onResult
+                                        vm.openBirthCertScannerForSurvey()
                                     }
                                 )
 
@@ -2021,7 +2028,10 @@ fun ResultMakerWorkspace(
                 settings = settings,
                 permissions = permissions,
                 isGeminiConfigured = isGeminiConfigured,
-                onDismiss = vm::closeBirthCertScanner,
+                onDismiss = {
+                    surveyBirthCertCallback = null
+                    vm.closeBirthCertScanner()
+                },
                 onOpenAiSettings = { vm.navigate(NavSection.SETTINGS) },
                 onPickImageUri = { uri ->
                     vm.loadBirthCertImage(uri, autoScanAfterLoad = false, fromDocumentScanner = false)
@@ -2048,6 +2058,13 @@ fun ResultMakerWorkspace(
                         mobile = targetMob,
                         updateExistingStudentId = existingId
                     )
+                },
+                surveyFillMode = birthCertSurveyFillMode,
+                onApplyToSurvey = { edited, targetRel, targetMob, matchedStu ->
+                    val cb = surveyBirthCertCallback
+                    surveyBirthCertCallback = null
+                    vm.closeBirthCertScanner()
+                    cb?.invoke(edited, targetRel, targetMob, matchedStu)
                 }
             )
         }
@@ -2981,7 +2998,8 @@ private fun WorkspaceSecondaryToolSection(
     academicSessions: List<AcademicYearSession> = emptyList(),
     onLaunchChildSurveyPdf: (ChildSurveyPdfPayload) -> Unit = {},
     onLaunchChildSurveyRegisterPdf: (ChildSurveyRegisterPdfPayload, String) -> Unit = { _, _ -> },
-    onLaunchChildSurveyCsv: (String, String) -> Unit = { _, _ -> }
+    onLaunchChildSurveyCsv: (String, String) -> Unit = { _, _ -> },
+    onOpenChildSurveyBirthCertScanner: (((ExtractedBirthCertificate, String, String, Student?) -> Unit) -> Unit)? = null
 ) {
     when (section) {
         NavSection.STUDIO -> if (!permissions.canExportPdf) {
@@ -3400,7 +3418,8 @@ private fun WorkspaceSecondaryToolSection(
                             onLaunchChildSurveyRegisterPdf(payload, fileName)
                         }
                     },
-                    onExportCsv = onLaunchChildSurveyCsv
+                    onExportCsv = onLaunchChildSurveyCsv,
+                    onOpenBirthCertScanner = onOpenChildSurveyBirthCertScanner
                 )
             }
         }

@@ -35,7 +35,7 @@ import com.kgps.result.gradeOf
 import com.kgps.result.hasSub
 import com.kgps.result.isSubTermAbsent
 import com.kgps.result.ordinalBn
-import com.kgps.result.subs
+import com.kgps.result.subjectsFor
 import com.kgps.result.ui.theme.AmberBg
 import com.kgps.result.ui.theme.AmberNotice
 import com.kgps.result.ui.theme.EmeraldGrade
@@ -196,7 +196,7 @@ internal fun FinalResultSheetRowCells(
         bold = eval?.attendancePct != null
     )
 
-    val studentSubs = student.subs()
+    val studentSubs = subjectsFor(student.cls, student.religion, settings)
     evalSubs.forEach { headerSub ->
         val sub = studentSubs.find { it.key == headerSub.key } ?: headerSub
         val effTerms = if (activeTerms.isNotEmpty()) activeTerms else (1..3).filter { student.hasSub(sub, it) }

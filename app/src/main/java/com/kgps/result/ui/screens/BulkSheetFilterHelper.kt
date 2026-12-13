@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.sp
 import com.kgps.result.ResultRulesEngine
 import com.kgps.result.Settings
 import com.kgps.result.Student
+import com.kgps.result.StudentProfileHelper
 import com.kgps.result.Sub
 import com.kgps.result.cont
 import com.kgps.result.fromBn
@@ -54,6 +55,7 @@ import kotlin.math.abs
 
 internal enum class SheetRowFilter(val key: String, val labelBn: String) {
     ALL("all", "সব"),
+    DEFECTIVE("defective", "ত্রুটিপূর্ণ"),
     FAIL("fail", "ফেইল"),
     PASS("pass", "পাস"),
     ZERO("zero", "০"),
@@ -68,6 +70,7 @@ internal fun availableFiltersForSheetMode(
 ): List<SheetRowFilter> = when (mode) {
     "subject", "sub_cont_detail" -> buildList {
         add(SheetRowFilter.ALL)
+        add(SheetRowFilter.DEFECTIVE)
         add(SheetRowFilter.FAIL)
         add(SheetRowFilter.PASS)
         add(SheetRowFilter.ZERO)
@@ -79,6 +82,7 @@ internal fun availableFiltersForSheetMode(
     }
     "term_summary", "sub_both" -> buildList {
         add(SheetRowFilter.ALL)
+        add(SheetRowFilter.DEFECTIVE)
         add(SheetRowFilter.FAIL)
         add(SheetRowFilter.PASS)
         add(SheetRowFilter.ZERO)
@@ -90,6 +94,7 @@ internal fun availableFiltersForSheetMode(
     }
     "sub_cont_only", "sub_wr_only" -> listOf(
         SheetRowFilter.ALL,
+        SheetRowFilter.DEFECTIVE,
         SheetRowFilter.FAIL,
         SheetRowFilter.PASS,
         SheetRowFilter.ZERO,
@@ -98,6 +103,7 @@ internal fun availableFiltersForSheetMode(
     )
     "three_term", "three_term_total", "all", "all_cont", "all_both", "all_total", "all_full_tab" -> listOf(
         SheetRowFilter.ALL,
+        SheetRowFilter.DEFECTIVE,
         SheetRowFilter.FAIL,
         SheetRowFilter.PASS,
         SheetRowFilter.ZERO,
@@ -107,6 +113,7 @@ internal fun availableFiltersForSheetMode(
     )
     "final_view" -> listOf(
         SheetRowFilter.ALL,
+        SheetRowFilter.DEFECTIVE,
         SheetRowFilter.FAIL,
         SheetRowFilter.PASS,
         SheetRowFilter.ZERO,
@@ -115,20 +122,23 @@ internal fun availableFiltersForSheetMode(
     )
     "attendance" -> listOf(
         SheetRowFilter.ALL,
+        SheetRowFilter.DEFECTIVE,
         SheetRowFilter.ZERO,
         SheetRowFilter.EMPTY,
         SheetRowFilter.PARTIAL
     )
     "traits", "info" -> listOf(
         SheetRowFilter.ALL,
+        SheetRowFilter.DEFECTIVE,
         SheetRowFilter.EMPTY,
         SheetRowFilter.PARTIAL
     )
     "remarks" -> listOf(
         SheetRowFilter.ALL,
+        SheetRowFilter.DEFECTIVE,
         SheetRowFilter.EMPTY
     )
-    else -> listOf(SheetRowFilter.ALL, SheetRowFilter.EMPTY)
+    else -> listOf(SheetRowFilter.ALL, SheetRowFilter.DEFECTIVE, SheetRowFilter.EMPTY)
 }
 
 private data class SubjectTermStatus(
@@ -157,10 +167,18 @@ private fun inspectSubjectTerm(
     val compValues = sub.comps.map { c -> student.m[mk(sub.key, term, c.key)] }
     val wrVal = if (sub.written > 0) student.m[mk(sub.key, term, "WR")] else null
 
-    val hasCont = contAbs || directCont != null || directTotal != null || compValues.any { it != null }
+    val hasCont = contAbs ||
+        directCont != null ||
+        compValues.any { it != null } ||
+        ((sub.key == "ART" || sub.written == 0) && directTotal != null)
     val hasWr = sub.written > 0 && (wrAbs || wrVal != null)
-    val hasAny = hasCont || hasWr
-    val hasAllSides = if (sub.written > 0) (hasCont && hasWr) else hasCont
+    val hasDirectTotalOnly = sub.written > 0 && directTotal != null && !hasCont && !hasWr
+    val hasAny = hasCont || hasWr || directTotal != null
+    val hasAllSides = when {
+        sub.written == 0 -> hasCont || directTotal != null
+        hasDirectTotalOnly -> true
+        else -> hasCont && hasWr
+    }
 
     val breakdownPartial = checkComponentBreakdown &&
         !contAbs &&
@@ -219,7 +237,7 @@ internal fun matchesSheetRowFilter(
 
     return when (mode) {
         "subject", "sub_cont_detail", "term_summary", "sub_cont_only", "sub_wr_only", "sub_both" -> {
-            val sub = activeStudentSub ?: return filter == SheetRowFilter.EMPTY
+            val sub = activeStudentSub ?: return filter == SheetRowFilter.EMPTY || filter == SheetRowFilter.DEFECTIVE
             val st = inspectSubjectTerm(
                 student = student,
                 sub = sub,
@@ -229,6 +247,7 @@ internal fun matchesSheetRowFilter(
             )
             when (filter) {
                 SheetRowFilter.ALL -> true
+                SheetRowFilter.DEFECTIVE -> st.isFail || st.hasZero || st.isAbsent || st.isPartial || !st.hasAny
                 SheetRowFilter.FAIL -> st.isFail
                 SheetRowFilter.PASS -> st.hasAny && !st.isFail
                 SheetRowFilter.ZERO -> st.hasZero
@@ -238,36 +257,48 @@ internal fun matchesSheetRowFilter(
             }
         }
         "three_term", "three_term_total" -> {
-            val sub = activeStudentSub ?: return filter == SheetRowFilter.EMPTY
+            val sub = activeStudentSub ?: return filter == SheetRowFilter.EMPTY || filter == SheetRowFilter.DEFECTIVE
             val statuses = (1..3).map { t ->
                 inspectSubjectTerm(student, sub, t, checkComponentBreakdown = false, settings = settings)
             }
             val anyData = statuses.any { it.hasAny }
+            val isEmpty = !anyData
+            val isPartial = anyData && (statuses.any { !it.hasAny } || statuses.any { it.isPartial })
+            val isFail = statuses.any { it.isFail }
+            val hasZero = statuses.any { it.hasZero }
+            val isAbsent = statuses.any { it.isAbsent }
             when (filter) {
                 SheetRowFilter.ALL -> true
-                SheetRowFilter.FAIL -> statuses.any { it.isFail }
+                SheetRowFilter.DEFECTIVE -> isFail || hasZero || isAbsent || isPartial || isEmpty
+                SheetRowFilter.FAIL -> isFail
                 SheetRowFilter.PASS -> anyData && statuses.none { it.isFail }
-                SheetRowFilter.ZERO -> statuses.any { it.hasZero }
-                SheetRowFilter.ABSENT -> statuses.any { it.isAbsent }
-                SheetRowFilter.EMPTY -> !anyData
-                SheetRowFilter.PARTIAL -> anyData && (statuses.any { !it.hasAny } || statuses.any { it.isPartial })
+                SheetRowFilter.ZERO -> hasZero
+                SheetRowFilter.ABSENT -> isAbsent
+                SheetRowFilter.EMPTY -> isEmpty
+                SheetRowFilter.PARTIAL -> isPartial
             }
         }
         "all", "all_cont", "all_both", "all_total", "all_full_tab" -> {
             val targetSubs = studentSubs.filter { visibleSubKeys.isEmpty() || it.key in visibleSubKeys }
-            if (targetSubs.isEmpty()) return filter == SheetRowFilter.EMPTY
+            if (targetSubs.isEmpty()) return filter == SheetRowFilter.EMPTY || filter == SheetRowFilter.DEFECTIVE
             val statuses = targetSubs.map { sub ->
                 inspectSubjectTerm(student, sub, term, checkComponentBreakdown = false, settings = settings)
             }
             val anyData = statuses.any { it.hasAny }
+            val isEmpty = !anyData
+            val isPartial = anyData && (statuses.any { !it.hasAny } || statuses.any { it.isPartial })
+            val isFail = statuses.any { it.isFail }
+            val hasZero = statuses.any { it.hasZero }
+            val isAbsent = statuses.any { it.isAbsent }
             when (filter) {
                 SheetRowFilter.ALL -> true
-                SheetRowFilter.FAIL -> statuses.any { it.isFail }
+                SheetRowFilter.DEFECTIVE -> isFail || hasZero || isAbsent || isPartial || isEmpty
+                SheetRowFilter.FAIL -> isFail
                 SheetRowFilter.PASS -> anyData && statuses.none { it.isFail }
-                SheetRowFilter.ZERO -> statuses.any { it.hasZero }
-                SheetRowFilter.ABSENT -> statuses.any { it.isAbsent }
-                SheetRowFilter.EMPTY -> !anyData
-                SheetRowFilter.PARTIAL -> anyData && (statuses.any { !it.hasAny } || statuses.any { it.isPartial })
+                SheetRowFilter.ZERO -> hasZero
+                SheetRowFilter.ABSENT -> isAbsent
+                SheetRowFilter.EMPTY -> isEmpty
+                SheetRowFilter.PARTIAL -> isPartial
             }
         }
         "final_view" -> {
@@ -279,42 +310,61 @@ internal fun matchesSheetRowFilter(
             )
             val termsToCheck = classActiveTerms.ifEmpty { listOf(1, 2, 3) }
             val targetSubs = studentSubs.filter { visibleSubKeys.isEmpty() || it.key in visibleSubKeys }
+            val isFail = eval.hasAnyData && !eval.isPromoted
+            val isEmpty = !eval.hasAnyData
+            fun hasAnyZero(): Boolean = termsToCheck.any { t ->
+                targetSubs.any { sub ->
+                    inspectSubjectTerm(student, sub, t, checkComponentBreakdown = false, settings = settings).hasZero
+                }
+            }
+            fun hasAnyAbsent(): Boolean = termsToCheck.any { t ->
+                targetSubs.any { sub ->
+                    inspectSubjectTerm(student, sub, t, checkComponentBreakdown = false, settings = settings).isAbsent
+                }
+            }
+            fun hasAnyPartial(): Boolean = eval.hasAnyData && termsToCheck.any { t ->
+                targetSubs.any { sub ->
+                    inspectSubjectTerm(student, sub, t, checkComponentBreakdown = false, settings = settings).let { st ->
+                        !st.hasAny || st.isPartial
+                    }
+                }
+            }
             when (filter) {
                 SheetRowFilter.ALL -> true
-                SheetRowFilter.FAIL -> eval.hasAnyData && !eval.isPromoted
+                SheetRowFilter.DEFECTIVE -> isEmpty || isFail || hasAnyZero() || hasAnyAbsent() || hasAnyPartial()
+                SheetRowFilter.FAIL -> isFail
                 SheetRowFilter.PASS -> eval.hasAnyData && eval.isPromoted
-                SheetRowFilter.ZERO -> termsToCheck.any { t ->
-                    targetSubs.any { sub ->
-                        inspectSubjectTerm(student, sub, t, checkComponentBreakdown = false, settings = settings).hasZero
-                    }
-                }
-                SheetRowFilter.ABSENT -> termsToCheck.any { t ->
-                    targetSubs.any { sub ->
-                        inspectSubjectTerm(student, sub, t, checkComponentBreakdown = false, settings = settings).isAbsent
-                    }
-                }
-                SheetRowFilter.EMPTY -> !eval.hasAnyData
+                SheetRowFilter.ZERO -> hasAnyZero()
+                SheetRowFilter.ABSENT -> hasAnyAbsent()
+                SheetRowFilter.EMPTY -> isEmpty
                 SheetRowFilter.PARTIAL -> false
             }
         }
         "attendance" -> {
             val days = student.x["DAYS_$term"]?.trim().orEmpty()
             val pres = student.x["PRES_$term"]?.trim().orEmpty()
+            val isEmpty = days.isEmpty() && pres.isEmpty()
+            val isPartial = days.isEmpty() != pres.isEmpty()
+            val hasZero = isZeroValue(fromBn(pres).toDoubleOrNull()) || isZeroValue(fromBn(days).toDoubleOrNull())
             when (filter) {
                 SheetRowFilter.ALL -> true
-                SheetRowFilter.EMPTY -> days.isEmpty() && pres.isEmpty()
-                SheetRowFilter.PARTIAL -> days.isEmpty() != pres.isEmpty()
-                SheetRowFilter.ZERO -> isZeroValue(fromBn(pres).toDoubleOrNull()) || isZeroValue(fromBn(days).toDoubleOrNull())
+                SheetRowFilter.DEFECTIVE -> isEmpty || isPartial || hasZero
+                SheetRowFilter.EMPTY -> isEmpty
+                SheetRowFilter.PARTIAL -> isPartial
+                SheetRowFilter.ZERO -> hasZero
                 else -> true
             }
         }
         "traits" -> {
             val vals = listOf("ACT_$term", "DISC_$term", "COND_$term").map { student.x[it]?.trim().orEmpty() }
             val filled = vals.count { it.isNotEmpty() }
+            val isEmpty = filled == 0
+            val isPartial = filled in 1 until vals.size
             when (filter) {
                 SheetRowFilter.ALL -> true
-                SheetRowFilter.EMPTY -> filled == 0
-                SheetRowFilter.PARTIAL -> filled in 1 until vals.size
+                SheetRowFilter.DEFECTIVE -> isEmpty || isPartial
+                SheetRowFilter.EMPTY -> isEmpty
+                SheetRowFilter.PARTIAL -> isPartial
                 else -> true
             }
         }
@@ -322,17 +372,25 @@ internal fun matchesSheetRowFilter(
             val rem = student.x["REM_$term"]?.trim().orEmpty()
             when (filter) {
                 SheetRowFilter.ALL -> true
+                SheetRowFilter.DEFECTIVE,
                 SheetRowFilter.EMPTY -> rem.isEmpty()
                 else -> true
             }
         }
         "info" -> {
-            val vals = listOf(student.guardian, student.mobile, student.village, student.religion).map { it.trim() }
+            val vals = listOf(
+                StudentProfileHelper.resolveFatherName(student, settings),
+                student.mobile.trim(),
+                student.village.trim()
+            )
             val filled = vals.count { it.isNotEmpty() }
+            val isEmpty = filled == 0
+            val isPartial = filled in 1 until vals.size
             when (filter) {
                 SheetRowFilter.ALL -> true
-                SheetRowFilter.EMPTY -> filled == 0
-                SheetRowFilter.PARTIAL -> filled in 1 until vals.size
+                SheetRowFilter.DEFECTIVE -> isEmpty || isPartial
+                SheetRowFilter.EMPTY -> isEmpty
+                SheetRowFilter.PARTIAL -> isPartial
                 else -> true
             }
         }
@@ -367,6 +425,7 @@ internal fun BulkSheetFilterBar(
             val selected = filter == activeFilter
             val count = counts[filter] ?: 0
             val (selectedBg, selectedFg, unselectedBorder) = when (filter) {
+                SheetRowFilter.DEFECTIVE,
                 SheetRowFilter.FAIL -> Triple(RoseDanger, Color.White, if (count > 0) RoseDanger.copy(alpha = 0.45f) else SlateOutline)
                 SheetRowFilter.PASS -> Triple(EmeraldGrade, Color.White, if (count > 0) EmeraldGrade.copy(alpha = 0.4f) else SlateOutline)
                 SheetRowFilter.ZERO,
@@ -377,6 +436,7 @@ internal fun BulkSheetFilterBar(
             }
             val unselectedBg = when {
                 count == 0 && filter != SheetRowFilter.ALL -> SlateBg.copy(alpha = 0.65f)
+                filter == SheetRowFilter.DEFECTIVE -> RoseBg.copy(alpha = 0.7f)
                 filter == SheetRowFilter.FAIL -> RoseBg.copy(alpha = 0.55f)
                 filter == SheetRowFilter.PASS -> EmeraldSoft.copy(alpha = 0.65f)
                 filter == SheetRowFilter.ZERO || filter == SheetRowFilter.ABSENT || filter == SheetRowFilter.PARTIAL -> AmberBg.copy(alpha = 0.55f)
@@ -385,7 +445,7 @@ internal fun BulkSheetFilterBar(
             }
             val unselectedFg = when {
                 count == 0 && filter != SheetRowFilter.ALL -> SlateMuted
-                filter == SheetRowFilter.FAIL -> RoseDanger
+                filter == SheetRowFilter.DEFECTIVE || filter == SheetRowFilter.FAIL -> RoseDanger
                 filter == SheetRowFilter.PASS -> EmeraldGrade
                 filter == SheetRowFilter.ZERO || filter == SheetRowFilter.ABSENT || filter == SheetRowFilter.PARTIAL -> AmberNotice
                 filter == SheetRowFilter.ALL -> TealDark
@@ -408,7 +468,7 @@ internal fun BulkSheetFilterBar(
                         text = "${filter.labelBn} (${formatDigits(count.toString())})",
                         fontSize = 10.sp,
                         lineHeight = 12.sp,
-                        fontWeight = if (selected || (count > 0 && filter == SheetRowFilter.FAIL)) FontWeight.Bold else FontWeight.Medium,
+                        fontWeight = if (selected || (count > 0 && (filter == SheetRowFilter.FAIL || filter == SheetRowFilter.DEFECTIVE))) FontWeight.Bold else FontWeight.Medium,
                         color = if (selected) selectedFg else unselectedFg,
                         maxLines = 1,
                         softWrap = false

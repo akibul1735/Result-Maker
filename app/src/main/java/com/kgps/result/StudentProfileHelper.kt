@@ -290,6 +290,35 @@ object StudentProfileHelper {
     fun resolveEmail(student: Student, settings: Settings): String =
         resolveCustomOrXByKeywords(student, settings, X_KEY_EMAIL, EMAIL_KEYWORDS)
 
+    private fun resolveCustomOrXWriteKey(
+        student: Student,
+        settings: Settings,
+        directKey: String,
+        keywords: List<String>,
+        excludePredicate: (String) -> Boolean = { false }
+    ): String {
+        if (!student.x[directKey].isNullOrBlank()) return directKey
+        val matchedCustom = findMatchingCustomFieldKey(settings, keywords, excludePredicate)
+        if (matchedCustom != null) return matchedCustom
+        val legacyXKey = student.x.entries.firstOrNull { (k, v) ->
+            val low = k.lowercase()
+            !isEnglishVariantLabelOrKey(low) &&
+                !excludePredicate(low) &&
+                keywords.any { kw -> low.contains(kw) } &&
+                v.trim().isNotEmpty()
+        }?.key
+        return legacyXKey ?: directKey
+    }
+
+    fun resolveMotherWriteKey(student: Student, settings: Settings): String =
+        resolveCustomOrXWriteKey(student, settings, X_KEY_MOTHER, MOTHER_KEYWORDS)
+
+    fun resolveDobWriteKey(student: Student, settings: Settings): String =
+        resolveCustomOrXWriteKey(student, settings, X_KEY_DOB, DOB_KEYWORDS, ::isNonDobBirthField)
+
+    fun resolveEmailWriteKey(student: Student, settings: Settings): String =
+        resolveCustomOrXWriteKey(student, settings, X_KEY_EMAIL, EMAIL_KEYWORDS)
+
     fun resolveProfile(student: Student, settings: Settings): StudentProfileDisplay {
         val fullAddress = listOfNotNull(
             student.village.trim().takeIf { it.isNotEmpty() }?.let { "গ্রাম: $it" },
