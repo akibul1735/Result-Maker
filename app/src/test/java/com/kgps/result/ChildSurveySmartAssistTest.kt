@@ -388,5 +388,52 @@ class ChildSurveySmartAssistTest {
         assertTrue(suggestions.upazilas.contains("আলফাডাঙ্গা"))
         assertTrue(suggestions.districts.contains("ফরিদপুর"))
         assertTrue(suggestions.birthPlaces.contains("ফরিদপুর"))
+
+        // 5. Village-specific address auto-fill across multiple villages
+        val multiVillageDb = ChildSurveyDatabase(
+            activeYear = 2026,
+            children = listOf(
+                SurveyChildRecord(
+                    id = "cv1",
+                    householdId = "hh1",
+                    name = "আরিফ",
+                    village = "কটুরাকান্দি",
+                    post = "কটুরাকান্দি",
+                    union = "গোপালপুর",
+                    upazila = "আলফাডাঙ্গা",
+                    district = "ফরিদপুর"
+                ),
+                SurveyChildRecord(
+                    id = "cv2",
+                    householdId = "hh2",
+                    name = "তাসনিম",
+                    village = "বিলমান্দলা",
+                    post = "বোয়ালমারী",
+                    union = "পলশা",
+                    upazila = "বোয়ালমারী",
+                    district = "ফরিদপুর"
+                )
+            )
+        )
+        val multiSuggestions = ChildSurveySmartAssist.buildFieldSuggestions(
+            db = multiVillageDb,
+            surveyYear = 2026,
+            currentStudents = emptyList(),
+            currentSettings = DEFAULT_SETTINGS,
+            academicSessions = emptyList()
+        )
+        val profileA = ChildSurveySmartAssist.resolveAddressForVillage("  কটুরাকান্দি ", multiSuggestions)
+        assertNotNull(profileA)
+        assertEquals("কটুরাকান্দি", profileA!!.post)
+        assertEquals("গোপালপুর", profileA.union)
+        assertEquals("আলফাডাঙ্গা", profileA.upazila)
+        assertEquals("ফরিদপুর", profileA.district)
+
+        val profileB = ChildSurveySmartAssist.resolveAddressForVillage("বিলমান্দলা", multiSuggestions)
+        assertNotNull(profileB)
+        assertEquals("বোয়ালমারী", profileB!!.post)
+        assertEquals("পলশা", profileB.union)
+        assertEquals("বোয়ালমারী", profileB.upazila)
+        assertEquals("ফরিদপুর", profileB.district)
     }
 }

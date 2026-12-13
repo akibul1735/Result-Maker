@@ -194,25 +194,43 @@ fun ChildSurveyEditChildDialog(
     var dob by remember { mutableStateOf(initialChild?.dob.orEmpty()) }
     var ageOverrideText by remember { mutableStateOf(initialSnapshot?.ageYearsOverride?.toString().orEmpty()) }
     var birthRegNo by remember { mutableStateOf(initialChild?.birthRegNo.orEmpty()) }
+    val initialVillageProfile = remember(initialChild?.village, fieldSuggestions) {
+        initialChild?.village?.let { ChildSurveySmartAssist.resolveAddressForVillage(it, fieldSuggestions) }
+    }
     var village by remember { mutableStateOf(initialChild?.village.orEmpty()) }
     var post by remember {
         mutableStateOf(
-            initialChild?.post?.ifBlank { fieldSuggestions.defaultPost }
+            initialChild?.post?.ifBlank { initialVillageProfile?.post.orEmpty() }
+                ?: initialVillageProfile?.post?.ifBlank { fieldSuggestions.defaultPost }
                 ?: if (initialChild == null) fieldSuggestions.defaultPost else ""
         )
     }
     var union by remember {
         mutableStateOf(
-            initialChild?.union?.ifBlank { fieldSuggestions.defaultUnion }
+            initialChild?.union?.ifBlank { initialVillageProfile?.union.orEmpty() }
+                ?: initialVillageProfile?.union?.ifBlank { fieldSuggestions.defaultUnion }
                 ?: if (initialChild == null) fieldSuggestions.defaultUnion else ""
         )
     }
     var upazila by remember {
-        mutableStateOf(initialChild?.upazila.orEmpty().ifBlank { fieldSuggestions.defaultUpazila })
+        mutableStateOf(
+            initialChild?.upazila.orEmpty()
+                .ifBlank { initialVillageProfile?.upazila.orEmpty() }
+                .ifBlank { fieldSuggestions.defaultUpazila }
+        )
     }
     var district by remember {
-        mutableStateOf(initialChild?.district.orEmpty().ifBlank { fieldSuggestions.defaultDistrict })
+        mutableStateOf(
+            initialChild?.district.orEmpty()
+                .ifBlank { initialVillageProfile?.district.orEmpty() }
+                .ifBlank { fieldSuggestions.defaultDistrict }
+        )
     }
+    var postManuallyEdited by remember { mutableStateOf(!initialChild?.post.isNullOrBlank()) }
+    var unionManuallyEdited by remember { mutableStateOf(!initialChild?.union.isNullOrBlank()) }
+    var upazilaManuallyEdited by remember { mutableStateOf(!initialChild?.upazila.isNullOrBlank()) }
+    var districtManuallyEdited by remember { mutableStateOf(!initialChild?.district.isNullOrBlank()) }
+    var villageAutoFillHint by remember { mutableStateOf<String?>(null) }
     var birthPlace by remember { mutableStateOf(initialChild?.birthPlace.orEmpty()) }
     var mobile by remember { mutableStateOf(initialChild?.mobile.orEmpty()) }
     var addressNote by remember { mutableStateOf(initialChild?.addressNote.orEmpty()) }
@@ -278,6 +296,39 @@ fun ChildSurveyEditChildDialog(
                 !initialChild?.motherEn.isNullOrBlank() ||
                 initialBirthCertPrefill?.nameEn?.isNotBlank() == true
         )
+    }
+
+    fun applyVillageAddressAutoFill(targetVillage: String) {
+        val profile = ChildSurveySmartAssist.resolveAddressForVillage(targetVillage, fieldSuggestions)
+        if (profile == null) {
+            villageAutoFillHint = null
+            return
+        }
+        var appliedAny = false
+        if (!postManuallyEdited && profile.post.isNotBlank()) {
+            post = profile.post
+            appliedAny = true
+        }
+        if (!unionManuallyEdited && profile.union.isNotBlank()) {
+            union = profile.union
+            appliedAny = true
+        }
+        if (!upazilaManuallyEdited && profile.upazila.isNotBlank()) {
+            upazila = profile.upazila
+            appliedAny = true
+        }
+        if (!districtManuallyEdited && profile.district.isNotBlank()) {
+            district = profile.district
+            appliedAny = true
+        }
+        villageAutoFillHint = if (appliedAny) {
+            "${profile.village} গ্রামের ডাকঘর, ইউনিয়ন, উপজেলা ও জেলা অটো বসেছে"
+        } else null
+    }
+
+    fun onVillageChanged(nextVillage: String) {
+        village = nextVillage
+        applyVillageAddressAutoFill(nextVillage)
     }
 
     fun applyCandidateAutoFill(candidate: SurveyCrossSessionCandidate) {
@@ -373,6 +424,15 @@ fun ChildSurveyEditChildDialog(
         if (plan.union.isNotBlank()) union = plan.union
         if (plan.upazila.isNotBlank()) upazila = plan.upazila
         if (plan.district.isNotBlank()) district = plan.district
+        if (plan.village.isNotBlank()) {
+            val vp = ChildSurveySmartAssist.resolveAddressForVillage(plan.village, fieldSuggestions)
+            if (vp != null) {
+                if (plan.post.isBlank() && vp.post.isNotBlank()) post = vp.post
+                if (plan.union.isBlank() && vp.union.isNotBlank()) union = vp.union
+                if (plan.upazila.isBlank() && vp.upazila.isNotBlank()) upazila = vp.upazila
+                if (plan.district.isBlank() && vp.district.isNotBlank()) district = vp.district
+            }
+        }
         if (plan.birthPlace.isNotBlank()) birthPlace = plan.birthPlace
         if (plan.mobile.isNotBlank()) mobile = plan.mobile
         if (plan.addressNote.isNotBlank()) addressNote = plan.addressNote
@@ -420,6 +480,15 @@ fun ChildSurveyEditChildDialog(
         if (prefill.union.isNotBlank()) union = prefill.union
         if (prefill.upazila.isNotBlank()) upazila = prefill.upazila
         if (prefill.district.isNotBlank()) district = prefill.district
+        if (prefill.village.isNotBlank()) {
+            val vp = ChildSurveySmartAssist.resolveAddressForVillage(prefill.village, fieldSuggestions)
+            if (vp != null) {
+                if (prefill.post.isBlank() && vp.post.isNotBlank()) post = vp.post
+                if (prefill.union.isBlank() && vp.union.isNotBlank()) union = vp.union
+                if (prefill.upazila.isBlank() && vp.upazila.isNotBlank()) upazila = vp.upazila
+                if (prefill.district.isBlank() && vp.district.isNotBlank()) district = vp.district
+            }
+        }
         if (prefill.birthPlace.isNotBlank()) birthPlace = prefill.birthPlace
         if (prefill.religion.isNotBlank()) religion = prefill.religion
         if (prefill.mobile.isNotBlank()) mobile = prefill.mobile
@@ -1113,7 +1182,7 @@ fun ChildSurveyEditChildDialog(
                             ) {
                                 OutlinedTextField(
                                     value = village,
-                                    onValueChange = { village = it },
+                                    onValueChange = { onVillageChanged(it) },
                                     label = { Text("গ্রাম / মহল্লা") },
                                     singleLine = true,
                                     modifier = Modifier.weight(1.25f)
@@ -1133,7 +1202,7 @@ fun ChildSurveyEditChildDialog(
                                     SurveyFieldSuggestionChips(
                                         currentValue = village,
                                         suggestions = fieldSuggestions.villages,
-                                        onSelect = { village = it }
+                                        onSelect = { onVillageChanged(it) }
                                     )
                                 }
                             }
@@ -1247,7 +1316,9 @@ fun ChildSurveyEditChildDialog(
                                                     householdMembersText = hh.totalFamilyMembers.toString()
                                                     householdNoText = hh.houseNo
                                                     householdHeadName = hh.headName
-                                                    if (village.isBlank() && hh.village.isNotBlank()) village = hh.village
+                                                    if (village.isBlank() && hh.village.isNotBlank()) {
+                                                        onVillageChanged(hh.village)
+                                                    }
                                                     if (union.isBlank() && hh.union.isNotBlank()) union = hh.union
                                                     if (mobile.isBlank() && hh.mobile.isNotBlank()) mobile = hh.mobile
                                                 },
@@ -1327,6 +1398,14 @@ fun ChildSurveyEditChildDialog(
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
                                             )
+                                            villageAutoFillHint?.let { hint ->
+                                                Text(
+                                                    hint,
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = TealDark
+                                                )
+                                            }
                                         }
                                         Icon(
                                             if (showFullAddressSection) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
@@ -1342,14 +1421,20 @@ fun ChildSurveyEditChildDialog(
                                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                                 OutlinedTextField(
                                                     value = post,
-                                                    onValueChange = { post = it },
+                                                    onValueChange = {
+                                                        post = it
+                                                        postManuallyEdited = it.isNotBlank()
+                                                    },
                                                     label = { Text("ডাকঘর") },
                                                     singleLine = true,
                                                     modifier = Modifier.weight(1f)
                                                 )
                                                 OutlinedTextField(
                                                     value = union,
-                                                    onValueChange = { union = it },
+                                                    onValueChange = {
+                                                        union = it
+                                                        unionManuallyEdited = it.isNotBlank()
+                                                    },
                                                     label = { Text("ইউনিয়ন / পৌরসভা") },
                                                     singleLine = true,
                                                     modifier = Modifier.weight(1f)
@@ -1358,24 +1443,36 @@ fun ChildSurveyEditChildDialog(
                                             SurveyFieldSuggestionChips(
                                                 currentValue = post,
                                                 suggestions = fieldSuggestions.posts,
-                                                onSelect = { post = it }
+                                                onSelect = {
+                                                    post = it
+                                                    postManuallyEdited = true
+                                                }
                                             )
                                             SurveyFieldSuggestionChips(
                                                 currentValue = union,
                                                 suggestions = fieldSuggestions.unions,
-                                                onSelect = { union = it }
+                                                onSelect = {
+                                                    union = it
+                                                    unionManuallyEdited = true
+                                                }
                                             )
                                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                                 OutlinedTextField(
                                                     value = upazila,
-                                                    onValueChange = { upazila = it },
+                                                    onValueChange = {
+                                                        upazila = it
+                                                        upazilaManuallyEdited = it.isNotBlank()
+                                                    },
                                                     label = { Text("উপজেলা / থানা") },
                                                     singleLine = true,
                                                     modifier = Modifier.weight(1f)
                                                 )
                                                 OutlinedTextField(
                                                     value = district,
-                                                    onValueChange = { district = it },
+                                                    onValueChange = {
+                                                        district = it
+                                                        districtManuallyEdited = it.isNotBlank()
+                                                    },
                                                     label = { Text("জেলা") },
                                                     singleLine = true,
                                                     modifier = Modifier.weight(1f)
@@ -1384,12 +1481,18 @@ fun ChildSurveyEditChildDialog(
                                             SurveyFieldSuggestionChips(
                                                 currentValue = upazila,
                                                 suggestions = fieldSuggestions.upazilas,
-                                                onSelect = { upazila = it }
+                                                onSelect = {
+                                                    upazila = it
+                                                    upazilaManuallyEdited = true
+                                                }
                                             )
                                             SurveyFieldSuggestionChips(
                                                 currentValue = district,
                                                 suggestions = fieldSuggestions.districts,
-                                                onSelect = { district = it }
+                                                onSelect = {
+                                                    district = it
+                                                    districtManuallyEdited = true
+                                                }
                                             )
                                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                                 OutlinedTextField(

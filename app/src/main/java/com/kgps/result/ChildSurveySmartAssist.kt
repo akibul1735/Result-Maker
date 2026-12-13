@@ -130,6 +130,14 @@ data class SurveyCrossSessionCandidate(
     }
 }
 
+data class VillageAddressProfile(
+    val village: String = "",
+    val post: String = "",
+    val union: String = "",
+    val upazila: String = "",
+    val district: String = ""
+)
+
 data class SurveyFieldSuggestions(
     val villages: List<String> = emptyList(),
     val unions: List<String> = emptyList(),
@@ -144,7 +152,8 @@ data class SurveyFieldSuggestions(
     val defaultPost: String = "",
     val defaultUnion: String = "",
     val defaultUpazila: String = DEFAULT_UPAZILA,
-    val defaultDistrict: String = DEFAULT_DISTRICT
+    val defaultDistrict: String = DEFAULT_DISTRICT,
+    val villageAddressProfiles: Map<String, VillageAddressProfile> = emptyMap()
 )
 
 data class SurveyAutoFillPlan(
@@ -643,6 +652,23 @@ object ChildSurveySmartAssist {
         return false
     }
 
+    private fun normalizeVillageKey(raw: String): String =
+        raw.trim().replace(Regex("\\s+"), " ").lowercase(Locale.ROOT)
+
+    fun resolveAddressForVillage(
+        village: String,
+        suggestions: SurveyFieldSuggestions
+    ): VillageAddressProfile? {
+        val exactKey = normalizeVillageKey(village)
+        if (exactKey.isEmpty()) return null
+        suggestions.villageAddressProfiles[exactKey]?.let { return it }
+        val compactToken = ChildSurveyEngine.normalizePersonToken(village)
+        if (compactToken.length < 2) return null
+        return suggestions.villageAddressProfiles.values.firstOrNull {
+            ChildSurveyEngine.normalizePersonToken(it.village) == compactToken
+        }
+    }
+
     fun buildFieldSuggestions(
         db: ChildSurveyDatabase,
         surveyYear: Int,
@@ -661,11 +687,44 @@ object ChildSurveySmartAssist {
         val remarkCounts = linkedMapOf<String, Int>()
         val hhHeadCounts = linkedMapOf<String, Int>()
 
+        class VillageAddressVoteAcc(
+            val labelCounts: LinkedHashMap<String, Int> = linkedMapOf(),
+            val postCounts: LinkedHashMap<String, Int> = linkedMapOf(),
+            val unionCounts: LinkedHashMap<String, Int> = linkedMapOf(),
+            val upazilaCounts: LinkedHashMap<String, Int> = linkedMapOf(),
+            val districtCounts: LinkedHashMap<String, Int> = linkedMapOf()
+        )
+        val villageVoteMap = linkedMapOf<String, VillageAddressVoteAcc>()
+
         fun bump(map: MutableMap<String, Int>, raw: String?, weight: Int = 1) {
             val clean = raw?.trim().orEmpty()
             if (clean.isNotEmpty()) {
                 map[clean] = (map[clean] ?: 0) + weight
             }
+        }
+
+        fun voteVillageAddress(
+            villageRaw: String?,
+            postRaw: String?,
+            unionRaw: String?,
+            upazilaRaw: String?,
+            districtRaw: String?,
+            weight: Int
+        ) {
+            val cleanVillage = villageRaw?.trim().orEmpty()
+            val vKey = normalizeVillageKey(cleanVillage)
+            if (vKey.isEmpty()) return
+            val hasAnyAddress = !postRaw.isNullOrBlank() ||
+                !unionRaw.isNullOrBlank() ||
+                !upazilaRaw.isNullOrBlank() ||
+                !districtRaw.isNullOrBlank()
+            if (!hasAnyAddress) return
+            val acc = villageVoteMap.getOrPut(vKey) { VillageAddressVoteAcc() }
+            bump(acc.labelCounts, cleanVillage, weight)
+            bump(acc.postCounts, postRaw, weight)
+            bump(acc.unionCounts, unionRaw, weight)
+            bump(acc.upazilaCounts, upazilaRaw, weight)
+            bump(acc.districtCounts, districtRaw, weight)
         }
 
         val cfg = db.configForYear(surveyYear, currentSettings)
@@ -684,6 +743,7 @@ object ChildSurveySmartAssist {
             bump(upazilaCounts, ch.upazila, 3)
             bump(districtCounts, ch.district, 3)
             bump(birthPlaceCounts, ch.birthPlace, 3)
+            voteVillageAddress(ch.village, ch.post, ch.union, ch.upazila, ch.district, weight = 4)
         }
         db.households.forEach { hh ->
             bump(villageCounts, hh.village, 2)
@@ -691,6 +751,7 @@ object ChildSurveySmartAssist {
             bump(upazilaCounts, hh.upazila, 1)
             bump(districtCounts, hh.district, 1)
             bump(hhHeadCounts, hh.headName, 2)
+            voteVillageAddress(hh.village, null, hh.union, hh.upazila, hh.district, weight = 2)
         }
         val ownSchool = currentSettings.school.trim().ifBlank { "নিজ বিদ্যালয়" }
         bump(instCounts, ownSchool, 6)
@@ -707,6 +768,7 @@ object ChildSurveySmartAssist {
             bump(postCounts, st.post, 2)
             bump(upazilaCounts, st.upazila, 1)
             bump(districtCounts, st.district, 1)
+            voteVillageAddress(st.village, st.post, st.union, st.upazila, st.district, weight = 3)
         }
         academicSessions.forEach { sess ->
             sess.students.forEach { st ->
@@ -715,6 +777,7 @@ object ChildSurveySmartAssist {
                 bump(postCounts, st.post, 1)
                 bump(upazilaCounts, st.upazila, 1)
                 bump(districtCounts, st.district, 1)
+                voteVillageAddress(st.village, st.post, st.union, st.upazila, st.district, weight = 1)
             }
         }
 
@@ -727,10 +790,30 @@ object ChildSurveySmartAssist {
         fun topList(map: Map<String, Int>, limit: Int = 14): List<String> =
             map.entries.sortedByDescending { it.value }.map { it.key }.take(limit)
 
+        fun topSingle(map: Map<String, Int>): String =
+            map.entries.maxByOrNull { it.value }?.key.orEmpty()
+
         val topPosts = topList(postCounts, 14)
         val topUnions = topList(unionCounts, 14)
         val topUpazilas = topList(upazilaCounts, 10)
         val topDistricts = topList(districtCounts, 10)
+
+        val villageProfiles = linkedMapOf<String, VillageAddressProfile>()
+        villageVoteMap.forEach { (vKey, acc) ->
+            val resolvedPost = topSingle(acc.postCounts)
+            val resolvedUnion = topSingle(acc.unionCounts)
+            val resolvedUpazila = topSingle(acc.upazilaCounts)
+            val resolvedDistrict = topSingle(acc.districtCounts)
+            if (resolvedPost.isNotEmpty() || resolvedUnion.isNotEmpty() || resolvedUpazila.isNotEmpty() || resolvedDistrict.isNotEmpty()) {
+                villageProfiles[vKey] = VillageAddressProfile(
+                    village = topSingle(acc.labelCounts),
+                    post = resolvedPost,
+                    union = resolvedUnion,
+                    upazila = resolvedUpazila,
+                    district = resolvedDistrict
+                )
+            }
+        }
 
         return SurveyFieldSuggestions(
             villages = topList(villageCounts, 18),
@@ -746,7 +829,8 @@ object ChildSurveySmartAssist {
             defaultPost = topPosts.firstOrNull().orEmpty(),
             defaultUnion = topUnions.firstOrNull().orEmpty(),
             defaultUpazila = topUpazilas.firstOrNull().orEmpty().ifBlank { DEFAULT_UPAZILA },
-            defaultDistrict = topDistricts.firstOrNull().orEmpty().ifBlank { DEFAULT_DISTRICT }
+            defaultDistrict = topDistricts.firstOrNull().orEmpty().ifBlank { DEFAULT_DISTRICT },
+            villageAddressProfiles = villageProfiles
         )
     }
 
