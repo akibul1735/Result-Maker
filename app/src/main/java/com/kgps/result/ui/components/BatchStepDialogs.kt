@@ -34,7 +34,9 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FormatListNumbered
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -67,11 +69,17 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.PopupProperties
 import com.kgps.result.MarkPrecisionRegistry
-import com.kgps.result.RankedStudentResult
+import com.kgps.result.ReportSummaryColumn
+import com.kgps.result.Settings
+import com.kgps.result.Student
 import com.kgps.result.bn
 import com.kgps.result.classNameBn
 import com.kgps.result.fmt
 import com.kgps.result.fromBn
+import com.kgps.result.sortClassIds
+import com.kgps.result.ui.theme.AmberBg
+import com.kgps.result.ui.theme.AmberBorder
+import com.kgps.result.ui.theme.AmberNotice
 import com.kgps.result.ui.theme.SlateBg
 import com.kgps.result.ui.theme.SlateMuted
 import com.kgps.result.ui.theme.SlateOutline
@@ -596,17 +604,52 @@ internal fun BatchStepColorPickerDialog(
 }
 
 @Composable
-internal fun BatchPlanOrderPreviewDialog(
-    plan: BatchPrintPlanResult,
+internal fun BatchOrderPreviewDialog(
+    isStepMode: Boolean,
+    stepPlan: BatchPrintPlanResult?,
+    normalStudents: List<Student>,
+    pagesPerStudent: Int,
+    settings: Settings,
+    formatSubtitle: String,
+    orderRuleLabel: String,
     onDismiss: () -> Unit
 ) {
     val precision = MarkPrecisionRegistry.current()
-    // Pair of (step label & color, list of RankedStudentResult) or flat ordered entries with step metadata
-    val stepByStudentId = remember(plan) {
-        buildMap<String, BatchPrintStep> {
-            plan.groups.filter { it.step.enabled }.forEach { grp ->
+    val stepByStudentId = remember(isStepMode, stepPlan) {
+        if (!isStepMode || stepPlan == null) emptyMap()
+        else buildMap {
+            stepPlan.groups.filter { it.step.enabled }.forEach { grp ->
                 grp.students.forEach { put(it.student.id, grp.step) }
             }
+        }
+    }
+
+    val rankedById = remember(isStepMode, stepPlan) {
+        if (!isStepMode || stepPlan == null) emptyMap()
+        else buildMap {
+            stepPlan.orderedStudents.forEach { put(it.student.id, it) }
+            stepPlan.unmatchedStudents.forEach { put(it.student.id, it) }
+        }
+    }
+
+    val orderedStudents = remember(isStepMode, stepPlan, normalStudents) {
+        if (isStepMode && stepPlan != null) stepPlan.orderedStudents.map { it.student }
+        else normalStudents
+    }
+
+    val totalPages = orderedStudents.size * pagesPerStudent
+
+    // Class summary breakdown with page ranges when in normal mode (or multi-class)
+    val classSummaries = remember(orderedStudents, pagesPerStudent, settings) {
+        val counts = orderedStudents.groupingBy { it.cls }.eachCount()
+        val orderedClassIds = sortClassIds(counts.keys, settings)
+        var runningPage = 1
+        orderedClassIds.map { clsId ->
+            val cnt = counts[clsId] ?: 0
+            val pStart = runningPage
+            val pEnd = runningPage + cnt * pagesPerStudent - 1
+            runningPage = pEnd + 1
+            Triple(clsId, cnt, pStart..pEnd)
         }
     }
 
@@ -619,9 +662,9 @@ internal fun BatchPlanOrderPreviewDialog(
             color = MaterialTheme.colorScheme.surface,
             border = BorderStroke(1.dp, SlateOutline),
             modifier = Modifier
-                .widthIn(max = 560.dp)
-                .fillMaxWidth(0.94f)
-                .heightIn(max = 640.dp)
+                .widthIn(max = 580.dp)
+                .fillMaxWidth(0.95f)
+                .heightIn(max = 680.dp)
         ) {
             Column(
                 modifier = Modifier.padding(14.dp),
@@ -640,17 +683,23 @@ internal fun BatchPlanOrderPreviewDialog(
                         Surface(
                             color = TealSoft,
                             shape = RoundedCornerShape(9.dp),
-                            modifier = Modifier.size(34.dp)
+                            modifier = Modifier.size(36.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
-                                Icon(Icons.Rounded.FormatListNumbered, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(19.dp))
+                                Icon(Icons.Rounded.FormatListNumbered, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(20.dp))
                             }
                         }
-                        Column {
-                            Text("প্রিন্ট পেজ সাজানো প্রিভিউ", fontWeight = FontWeight.Bold, fontSize = 14.5.sp, color = SlateText)
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("প্রিন্ট ও PDF ক্রম প্রিভিউ", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = SlateText)
                             Text(
-                                "মোট ${bn(plan.selectedStudentCount.toString())} জন · ${bn(plan.totalPages.toString())} পৃষ্ঠা (ক্রমানুসারে)",
+                                text = "মোট ${bn(orderedStudents.size.toString())} জন · ${bn(totalPages.toString())} পৃষ্ঠা · $formatSubtitle",
                                 fontSize = 11.sp,
+                                color = TealDark,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = "ক্রম: $orderRuleLabel",
+                                fontSize = 10.5.sp,
                                 color = SlateMuted
                             )
                         }
@@ -660,11 +709,75 @@ internal fun BatchPlanOrderPreviewDialog(
                     }
                 }
 
+                // Breakdown chips (Steps in step mode, Classes in normal mode)
+                if (isStepMode && stepPlan != null) {
+                    val activeGroups = stepPlan.groups.filter { it.step.enabled && it.studentCount > 0 }
+                    if (activeGroups.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            activeGroups.forEach { g ->
+                                Surface(
+                                    color = g.step.paperColor.softBg(),
+                                    border = BorderStroke(1.dp, g.step.paperColor.borderColor()),
+                                    shape = RoundedCornerShape(8.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(7.dp)
+                                                .clip(CircleShape)
+                                                .background(g.step.paperColor.swatchColor())
+                                        )
+                                        Text(
+                                            text = "${g.step.titleBn}: ${bn(g.studentCount.toString())} জন (${bn(g.pageCount.toString())} পৃ.)",
+                                            fontSize = 10.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = g.step.paperColor.fgColor(),
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else if (classSummaries.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        classSummaries.forEach { (clsId, count, pageRange) ->
+                            Surface(
+                                color = TealSoft.copy(alpha = 0.75f),
+                                border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.35f)),
+                                shape = RoundedCornerShape(8.dp)
+                            ) {
+                                Text(
+                                    text = "${classNameBn(clsId)}: ${bn(count.toString())} জন (পৃ. ${bn(pageRange.first.toString())}–${bn(pageRange.last.toString())})",
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = TealDark,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
                 HorizontalDivider(color = SlateOutline)
 
-                if (plan.orderedStudents.isEmpty()) {
+                if (orderedStudents.isEmpty()) {
                     Text(
-                        "সক্রিয় ধাপগুলোতে কোনো শিক্ষার্থী পাওয়া যায়নি।",
+                        text = if (isStepMode) "সক্রিয় ধাপগুলোতে কোনো শিক্ষার্থী পাওয়া যায়নি।" else "প্রিভিউ দেখানোর মতো কোনো শিক্ষার্থী নির্বাচিত নেই।",
                         fontSize = 12.5.sp,
                         color = SlateMuted,
                         modifier = Modifier.padding(vertical = 24.dp)
@@ -677,12 +790,12 @@ internal fun BatchPlanOrderPreviewDialog(
                             .fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
-                        itemsIndexed(plan.orderedStudents, key = { idx, r -> "${idx}_${r.student.id}" }) { index, ranked ->
-                            val st = ranked.student
-                            val ev = ranked.eval
+                        itemsIndexed(orderedStudents, key = { idx, s -> "${idx}_${s.id}" }) { index, st ->
+                            val ranked = rankedById[st.id]
+                            val ev = ranked?.eval
                             val step = stepByStudentId[st.id]
-                            val startPage = index * plan.pagesPerStudent + 1
-                            val endPage = startPage + plan.pagesPerStudent - 1
+                            val startPage = index * pagesPerStudent + 1
+                            val endPage = startPage + pagesPerStudent - 1
                             val pageLabel = if (startPage == endPage) {
                                 "পৃষ্ঠা ${bn(startPage.toString())}"
                             } else {
@@ -732,47 +845,49 @@ internal fun BatchPlanOrderPreviewDialog(
                                                 color = SlateMuted
                                             )
                                         }
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(5.dp)
-                                        ) {
-                                            if (step != null) {
-                                                Surface(
-                                                    color = step.paperColor.softBg(),
-                                                    border = BorderStroke(1.dp, step.paperColor.borderColor()),
-                                                    shape = RoundedCornerShape(5.dp)
-                                                ) {
-                                                    Row(
-                                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp),
-                                                        verticalAlignment = Alignment.CenterVertically,
-                                                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                        if (step != null || (ev != null && ev.hasAnyData)) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                            ) {
+                                                if (step != null) {
+                                                    Surface(
+                                                        color = step.paperColor.softBg(),
+                                                        border = BorderStroke(1.dp, step.paperColor.borderColor()),
+                                                        shape = RoundedCornerShape(5.dp)
                                                     ) {
-                                                        if (step.hasColorTag()) {
-                                                            Box(
-                                                                modifier = Modifier
-                                                                    .size(6.dp)
-                                                                    .clip(CircleShape)
-                                                                    .background(step.paperColor.swatchColor())
+                                                        Row(
+                                                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp),
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                                        ) {
+                                                            if (step.hasColorTag()) {
+                                                                Box(
+                                                                    modifier = Modifier
+                                                                        .size(6.dp)
+                                                                        .clip(CircleShape)
+                                                                        .background(step.paperColor.swatchColor())
+                                                                )
+                                                            }
+                                                            val colorTag = if (step.hasColorTag()) " · ${step.colorDisplayLabelBn()}" else ""
+                                                            Text(
+                                                                text = "${step.titleBn}$colorTag",
+                                                                fontSize = 9.5.sp,
+                                                                fontWeight = FontWeight.SemiBold,
+                                                                color = step.paperColor.fgColor(),
+                                                                maxLines = 1,
+                                                                overflow = TextOverflow.Ellipsis
                                                             )
                                                         }
-                                                        val colorTag = if (step.hasColorTag()) " · ${step.colorDisplayLabelBn()}" else ""
-                                                        Text(
-                                                            text = "${step.titleBn}$colorTag",
-                                                            fontSize = 9.5.sp,
-                                                            fontWeight = FontWeight.SemiBold,
-                                                            color = step.paperColor.fgColor(),
-                                                            maxLines = 1,
-                                                            overflow = TextOverflow.Ellipsis
-                                                        )
                                                     }
                                                 }
-                                            }
-                                            if (ev.hasAnyData) {
-                                                Text(
-                                                    text = "${fmt(ev.pct, precision)}% (${ev.grade})",
-                                                    fontSize = 10.sp,
-                                                    color = SlateMuted
-                                                )
+                                                if (ev != null && ev.hasAnyData) {
+                                                    Text(
+                                                        text = "${fmt(ev.pct, precision)}% (${ev.grade})",
+                                                        fontSize = 10.sp,
+                                                        color = SlateMuted
+                                                    )
+                                                }
                                             }
                                         }
                                     }
@@ -792,6 +907,39 @@ internal fun BatchPlanOrderPreviewDialog(
                                 }
                             }
                         }
+
+                        if (isStepMode && stepPlan != null && stepPlan.unmatchedStudents.isNotEmpty()) {
+                            item(key = "preview_unmatched_header") {
+                                Surface(
+                                    color = AmberBg,
+                                    border = BorderStroke(1.dp, AmberBorder),
+                                    shape = RoundedCornerShape(9.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 6.dp)
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Text(
+                                            text = "ধাপের বাইরে থাকা শিক্ষার্থী (${bn(stepPlan.unmatchedStudents.size.toString())} জন)",
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = AmberNotice
+                                        )
+                                        Text(
+                                            text = stepPlan.unmatchedStudents.joinToString(", ") {
+                                                "${it.student.name.ifBlank { "রোল ${bn(it.student.roll.toString())}" }} (${classNameBn(it.student.cls)})"
+                                            },
+                                            fontSize = 10.5.sp,
+                                            color = SlateText,
+                                            lineHeight = 15.sp
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -801,6 +949,127 @@ internal fun BatchPlanOrderPreviewDialog(
                     modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp)
                 ) {
                     Text("ঠিক আছে", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun BookletPage3OptionsDialog(
+    includeClassHighest: Boolean,
+    onToggleClassHighest: (Boolean) -> Unit,
+    includeSummaryTable: Boolean,
+    summaryColumns: List<ReportSummaryColumn>,
+    onToggleSummaryTable: (Boolean) -> Unit,
+    onUpdateSummaryColumns: (List<ReportSummaryColumn>) -> Unit,
+    onDismiss: () -> Unit
+) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, SlateOutline),
+            modifier = Modifier
+                .widthIn(max = 520.dp)
+                .fillMaxWidth(0.94f)
+                .heightIn(max = 600.dp)
+        ) {
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Surface(
+                            color = TealSoft,
+                            shape = RoundedCornerShape(9.dp),
+                            modifier = Modifier.size(34.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(Icons.Rounded.Tune, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                        Column {
+                            Text("বুকলেট ৩য় পাতার অপশন", fontWeight = FontWeight.Bold, fontSize = 14.5.sp, color = SlateText)
+                            Text("সর্বোচ্চ গড় নম্বর ও সারাংশ ছক সেটিংস", fontSize = 11.sp, color = SlateMuted)
+                        }
+                    }
+                    IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp)) {
+                        Icon(Icons.Rounded.Close, contentDescription = "বন্ধ করুন", tint = SlateMuted)
+                    }
+                }
+
+                HorizontalDivider(color = SlateOutline)
+
+                Column(
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Surface(
+                        color = if (includeClassHighest) TealSoft else SlateBg,
+                        border = BorderStroke(1.dp, if (includeClassHighest) TealPrimary.copy(alpha = 0.45f) else SlateOutline),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onToggleClassHighest(!includeClassHighest) }
+                            .testTag("batch_class_highest_row")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Checkbox(
+                                checked = includeClassHighest,
+                                onCheckedChange = onToggleClassHighest,
+                                modifier = Modifier.testTag("batch_class_highest_checkbox")
+                            )
+                            Column(Modifier.weight(1f).padding(end = 6.dp)) {
+                                Text(
+                                    "৩য় পৃষ্ঠায় 'সর্বোচ্চ গড় নম্বর' কলাম যোগ করুন",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = SlateText
+                                )
+                                Text(
+                                    "চূড়ান্ত ফলাফলের অধীনে বিষয়ভিত্তিক সর্বোচ্চ গড় নম্বর দেখাবে",
+                                    fontSize = 10.5.sp,
+                                    color = SlateMuted
+                                )
+                            }
+                        }
+                    }
+
+                    SummaryTableConfigCard(
+                        includeSummaryTable = includeSummaryTable,
+                        selectedColumns = summaryColumns,
+                        onToggleInclude = onToggleSummaryTable,
+                        onUpdateColumns = onUpdateSummaryColumns,
+                        initiallyExpanded = true,
+                        collapsibleWhenEnabled = true,
+                        testTagPrefix = "batch_summary"
+                    )
+                }
+
+                Button(
+                    onClick = onDismiss,
+                    shape = RoundedCornerShape(9.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp)
+                ) {
+                    Text("সম্পন্ন", fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }

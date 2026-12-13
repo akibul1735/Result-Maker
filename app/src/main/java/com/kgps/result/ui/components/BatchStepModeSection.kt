@@ -41,7 +41,6 @@ import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -60,8 +59,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.kgps.result.Settings
 import com.kgps.result.bn
 import com.kgps.result.classNameBn
+import com.kgps.result.sortClassIds
 import com.kgps.result.ui.theme.AmberBg
 import com.kgps.result.ui.theme.AmberBorder
 import com.kgps.result.ui.theme.AmberNotice
@@ -75,65 +76,132 @@ import com.kgps.result.ui.theme.SlateText
 import com.kgps.result.ui.theme.TealDark
 import com.kgps.result.ui.theme.TealPrimary
 import com.kgps.result.ui.theme.TealSoft
-import com.kgps.result.ui.theme.appFilterChipBorder
-import com.kgps.result.ui.theme.appFilterChipColors
 
 @Composable
-internal fun BatchStepTopControls(
-    availableClasses: List<Int>,
-    classCounts: Map<Int, Int>,
-    stepTargetClass: Int?,
-    onSelectTargetClass: (Int?) -> Unit,
+internal fun BatchStepModeSection(
+    listState: LazyListState,
+    settings: Settings,
+    selectedClassCount: Int,
+    plan: BatchPrintPlanResult,
+    activePreset: BatchStepPreset,
+    activeSavedArrangementId: String?,
+    savedArrangements: List<SavedBatchArrangement>,
+    withinStepSort: BatchWithinStepSort,
+    multiClassGrouping: BatchMultiClassGrouping,
+    onSelectPreset: (BatchStepPreset) -> Unit,
+    onSelectSavedArrangement: (SavedBatchArrangement) -> Unit,
+    onDeleteSavedArrangement: (String) -> Unit,
+    onSelectWithinStepSort: (BatchWithinStepSort) -> Unit,
+    onToggleMultiClassGrouping: () -> Unit,
+    onRequestAddCustomStep: () -> Unit,
+    onRequestSaveArrangement: () -> Unit,
+    onOpenOrderPreview: () -> Unit,
+    onResetPreset: () -> Unit,
+    onToggleStepEnabled: (String, Boolean) -> Unit,
+    onMoveStep: (Int, Int) -> Unit,
+    onRequestColorPick: (BatchPrintStep) -> Unit,
+    onRequestEditCustomStep: (BatchPrintStep) -> Unit,
+    onDeleteCustomStep: (String) -> Unit,
+    onPrintSingleStep: (EvaluatedBatchStepGroup) -> Unit,
+    onExportSingleStepPdf: (EvaluatedBatchStepGroup) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier = modifier.fillMaxSize()) {
+        // Static slim toolbar strip (never auto-hides)
+        Surface(
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, SlateOutline.copy(alpha = 0.55f)),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            BatchStepToolbarRow(
+                selectedClassCount = selectedClassCount,
+                withinStepSort = withinStepSort,
+                onSelectWithinStepSort = onSelectWithinStepSort,
+                multiClassGrouping = multiClassGrouping,
+                onToggleMultiClassGrouping = onToggleMultiClassGrouping,
+                onRequestAddCustomStep = onRequestAddCustomStep,
+                onRequestSaveArrangement = onRequestSaveArrangement,
+                onOpenOrderPreview = onOpenOrderPreview,
+                onResetPreset = onResetPreset,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+            )
+        }
+
+        // Unobstructed full-height scrollable step list + presets
+        LazyColumn(
+            state = listState,
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            item(key = "step_presets_and_saved") {
+                BatchStepPresetAndSavedRow(
+                    activePreset = activePreset,
+                    activeSavedArrangementId = activeSavedArrangementId,
+                    savedArrangements = savedArrangements,
+                    onSelectPreset = onSelectPreset,
+                    onSelectSavedArrangement = onSelectSavedArrangement,
+                    onDeleteSavedArrangement = onDeleteSavedArrangement
+                )
+            }
+
+            itemsIndexed(plan.groups, key = { _, g -> g.step.id }) { index, group ->
+                BatchStepRowCard(
+                    index = index,
+                    totalSteps = plan.groups.size,
+                    group = group,
+                    settings = settings,
+                    showClassBreakdown = selectedClassCount > 1,
+                    onToggleEnabled = { onToggleStepEnabled(group.step.id, it) },
+                    onMoveUp = { onMoveStep(index, index - 1) },
+                    onMoveDown = { onMoveStep(index, index + 1) },
+                    onPickColor = { onRequestColorPick(group.step) },
+                    onEditCustom = { onRequestEditCustomStep(group.step) },
+                    onDeleteCustom = { onDeleteCustomStep(group.step.id) },
+                    onPrintStep = { onPrintSingleStep(group) },
+                    onExportStepPdf = { onExportSingleStepPdf(group) }
+                )
+            }
+
+            if (plan.unmatchedStudents.isNotEmpty()) {
+                item(key = "unmatched_notice") {
+                    Surface(
+                        color = AmberBg,
+                        border = BorderStroke(1.dp, AmberBorder),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "সক্রিয় ধাপগুলোর বাইরে বাকি আছে ${bn(plan.unmatchedStudents.size.toString())} জন শিক্ষার্থী (প্রয়োজনে উপরের ধাপ চালু করুন বা কাস্টম ধাপ যোগ করুন)।",
+                            fontSize = 11.5.sp,
+                            color = AmberNotice,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BatchStepPresetAndSavedRow(
     activePreset: BatchStepPreset,
     activeSavedArrangementId: String?,
     savedArrangements: List<SavedBatchArrangement>,
     onSelectPreset: (BatchStepPreset) -> Unit,
     onSelectSavedArrangement: (SavedBatchArrangement) -> Unit,
-    onDeleteSavedArrangement: (String) -> Unit,
-    modifier: Modifier = Modifier
+    onDeleteSavedArrangement: (String) -> Unit
 ) {
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        // Class target chips (All classes or specific class)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            val allSelected = stepTargetClass == null
-            FilterChip(
-                selected = allSelected,
-                onClick = { onSelectTargetClass(null) },
-                colors = appFilterChipColors(),
-                border = appFilterChipBorder(allSelected),
-                modifier = Modifier.height(30.dp).testTag("batch_step_cls_all"),
-                label = { Text("সব শ্রেণি", fontSize = 11.sp, fontWeight = if (allSelected) FontWeight.Bold else FontWeight.Medium) }
-            )
-            availableClasses.forEach { c ->
-                val isSel = stepTargetClass == c
-                val cnt = classCounts[c] ?: 0
-                FilterChip(
-                    selected = isSel,
-                    onClick = { onSelectTargetClass(c) },
-                    colors = appFilterChipColors(),
-                    border = appFilterChipBorder(isSel),
-                    modifier = Modifier.height(30.dp).testTag("batch_step_cls_$c"),
-                    label = {
-                        Text(
-                            "${classNameBn(c)} (${bn(cnt.toString())})",
-                            fontSize = 11.sp,
-                            fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium
-                        )
-                    }
-                )
-            }
-        }
-
-        // Preset selector cards + Saved Custom Arrangements
+    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Text(
+            text = "প্রস্তুত সেট ও সেভকৃত সাজানো",
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = SlateMuted
+        )
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -199,7 +267,7 @@ internal fun BatchStepTopControls(
                 val isSel = activeSavedArrangementId == null && activePreset == preset
                 Surface(
                     onClick = { onSelectPreset(preset) },
-                    color = if (isSel) TealSoft else SlateBg,
+                    color = if (isSel) TealSoft else MaterialTheme.colorScheme.surface,
                     border = BorderStroke(1.dp, if (isSel) TealPrimary else SlateOutline),
                     shape = RoundedCornerShape(9.dp),
                     modifier = Modifier.testTag("batch_preset_${preset.id}")
@@ -228,65 +296,8 @@ internal fun BatchStepTopControls(
 }
 
 @Composable
-internal fun BatchStepListArea(
-    listState: LazyListState,
-    plan: BatchPrintPlanResult,
-    onToggleStepEnabled: (String, Boolean) -> Unit,
-    onMoveStep: (Int, Int) -> Unit,
-    onRequestColorPick: (BatchPrintStep) -> Unit,
-    onRequestEditCustomStep: (BatchPrintStep) -> Unit,
-    onDeleteCustomStep: (String) -> Unit,
-    onPrintSingleStep: (EvaluatedBatchStepGroup) -> Unit,
-    onExportSingleStepPdf: (EvaluatedBatchStepGroup) -> Unit,
-    contentPadding: PaddingValues = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-    modifier: Modifier = Modifier
-) {
-    LazyColumn(
-        state = listState,
-        modifier = modifier.fillMaxSize(),
-        contentPadding = contentPadding,
-        verticalArrangement = Arrangement.spacedBy(7.dp)
-    ) {
-        itemsIndexed(plan.groups, key = { _, g -> g.step.id }) { index, group ->
-            BatchStepRowCard(
-                index = index,
-                totalSteps = plan.groups.size,
-                group = group,
-                onToggleEnabled = { onToggleStepEnabled(group.step.id, it) },
-                onMoveUp = { onMoveStep(index, index - 1) },
-                onMoveDown = { onMoveStep(index, index + 1) },
-                onPickColor = { onRequestColorPick(group.step) },
-                onEditCustom = { onRequestEditCustomStep(group.step) },
-                onDeleteCustom = { onDeleteCustomStep(group.step.id) },
-                onPrintStep = { onPrintSingleStep(group) },
-                onExportStepPdf = { onExportSingleStepPdf(group) }
-            )
-        }
-
-        if (plan.unmatchedStudents.isNotEmpty()) {
-            item(key = "unmatched_notice") {
-                Surface(
-                    color = AmberBg,
-                    border = BorderStroke(1.dp, AmberBorder),
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = "সক্রিয় ধাপগুলোর বাইরে বাকি আছে ${bn(plan.unmatchedStudents.size.toString())} জন শিক্ষার্থী (প্রয়োজনে নিচের ধাপ চালু করুন বা কাস্টম ধাপ যোগ করুন)।",
-                        fontSize = 11.sp,
-                        color = AmberNotice,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-internal fun BatchStepBottomToolbar(
-    availableClasses: List<Int>,
-    stepTargetClass: Int?,
+private fun BatchStepToolbarRow(
+    selectedClassCount: Int,
     withinStepSort: BatchWithinStepSort,
     onSelectWithinStepSort: (BatchWithinStepSort) -> Unit,
     multiClassGrouping: BatchMultiClassGrouping,
@@ -295,7 +306,6 @@ internal fun BatchStepBottomToolbar(
     onRequestSaveArrangement: () -> Unit,
     onOpenOrderPreview: () -> Unit,
     onResetPreset: () -> Unit,
-    onSortMenuOpenChanged: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var sortMenuOpen by remember { mutableStateOf(false) }
@@ -311,7 +321,7 @@ internal fun BatchStepBottomToolbar(
             onClick = onRequestAddCustomStep,
             color = TealPrimary,
             shape = RoundedCornerShape(8.dp),
-            modifier = Modifier.height(30.dp).testTag("batch_add_custom_step_btn")
+            modifier = Modifier.height(32.dp).testTag("batch_add_custom_step_btn")
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = 9.dp),
@@ -328,7 +338,7 @@ internal fun BatchStepBottomToolbar(
             color = EmeraldSoft,
             border = BorderStroke(1.dp, EmeraldGrade.copy(alpha = 0.45f)),
             shape = RoundedCornerShape(8.dp),
-            modifier = Modifier.height(30.dp).testTag("batch_save_arrangement_btn")
+            modifier = Modifier.height(32.dp).testTag("batch_save_arrangement_btn")
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = 8.dp),
@@ -342,14 +352,11 @@ internal fun BatchStepBottomToolbar(
 
         Box {
             Surface(
-                onClick = {
-                    sortMenuOpen = true
-                    onSortMenuOpenChanged(true)
-                },
+                onClick = { sortMenuOpen = true },
                 color = SlateSurfaceVariant,
                 border = BorderStroke(1.dp, SlateOutline),
                 shape = RoundedCornerShape(8.dp),
-                modifier = Modifier.height(30.dp).testTag("batch_within_sort_btn")
+                modifier = Modifier.height(32.dp).testTag("batch_within_sort_btn")
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 8.dp),
@@ -362,10 +369,7 @@ internal fun BatchStepBottomToolbar(
             }
             DropdownMenu(
                 expanded = sortMenuOpen,
-                onDismissRequest = {
-                    sortMenuOpen = false
-                    onSortMenuOpenChanged(false)
-                }
+                onDismissRequest = { sortMenuOpen = false }
             ) {
                 BatchWithinStepSort.entries.forEach { opt ->
                     DropdownMenuItem(
@@ -378,7 +382,6 @@ internal fun BatchStepBottomToolbar(
                         },
                         onClick = {
                             sortMenuOpen = false
-                            onSortMenuOpenChanged(false)
                             onSelectWithinStepSort(opt)
                         }
                     )
@@ -386,13 +389,13 @@ internal fun BatchStepBottomToolbar(
             }
         }
 
-        if (stepTargetClass == null && availableClasses.size > 1) {
+        if (selectedClassCount > 1) {
             Surface(
                 onClick = onToggleMultiClassGrouping,
                 color = TealSoft,
                 border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.35f)),
                 shape = RoundedCornerShape(8.dp),
-                modifier = Modifier.height(30.dp).testTag("batch_multiclass_group_btn")
+                modifier = Modifier.height(32.dp).testTag("batch_multiclass_group_btn")
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 8.dp),
@@ -410,7 +413,7 @@ internal fun BatchStepBottomToolbar(
             color = MaterialTheme.colorScheme.surface,
             border = BorderStroke(1.dp, SlateOutline),
             shape = RoundedCornerShape(8.dp),
-            modifier = Modifier.height(30.dp).testTag("batch_order_preview_btn")
+            modifier = Modifier.height(32.dp).testTag("batch_order_preview_btn")
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = 8.dp),
@@ -418,7 +421,7 @@ internal fun BatchStepBottomToolbar(
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Icon(Icons.Rounded.FormatListNumbered, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(13.dp))
-                Text("ক্রম দেখুন", fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, color = SlateText)
+                Text("ক্রম প্রিভিউ", fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, color = SlateText)
             }
         }
 
@@ -427,7 +430,7 @@ internal fun BatchStepBottomToolbar(
             color = MaterialTheme.colorScheme.surface,
             border = BorderStroke(1.dp, SlateOutline),
             shape = RoundedCornerShape(8.dp),
-            modifier = Modifier.height(30.dp).testTag("batch_reset_steps_btn")
+            modifier = Modifier.height(32.dp).testTag("batch_reset_steps_btn")
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = 7.dp),
@@ -446,6 +449,8 @@ private fun BatchStepRowCard(
     index: Int,
     totalSteps: Int,
     group: EvaluatedBatchStepGroup,
+    settings: Settings,
+    showClassBreakdown: Boolean,
     onToggleEnabled: (Boolean) -> Unit,
     onMoveUp: () -> Unit,
     onMoveDown: () -> Unit,
@@ -459,6 +464,16 @@ private fun BatchStepRowCard(
     val active = step.enabled
     val hasStudents = active && group.studentCount > 0
     val accent = if (active) step.paperColor.swatchColor() else SlateOutline
+
+    val classBreakdownText = remember(group.students, showClassBreakdown, hasStudents, settings) {
+        if (!showClassBreakdown || !hasStudents) ""
+        else {
+            val counts = group.students.groupingBy { it.student.cls }.eachCount()
+            sortClassIds(counts.keys, settings).joinToString(" · ") { c ->
+                "${classNameBn(c)}: ${bn((counts[c] ?: 0).toString())}"
+            }
+        }
+    }
 
     Surface(
         color = if (active) MaterialTheme.colorScheme.surface else SlateBg.copy(alpha = 0.7f),
@@ -488,7 +503,7 @@ private fun BatchStepRowCard(
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .padding(horizontal = 9.dp, vertical = 7.dp),
+                    .padding(horizontal = 9.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 // Row 1: Checkbox, step order, title, live student/page count
@@ -540,15 +555,27 @@ private fun BatchStepRowCard(
                     }
                 }
 
-                // Row 2: Rule description
+                // Row 2: Full readable rule description
                 Text(
                     text = step.displaySubtitle(),
-                    fontSize = 10.5.sp,
+                    fontSize = 11.sp,
                     color = SlateMuted,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(start = 30.dp)
                 )
+
+                if (classBreakdownText.isNotEmpty()) {
+                    Text(
+                        text = classBreakdownText,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = TealDark,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(start = 30.dp)
+                    )
+                }
 
                 // Row 3: Paper color picker chip + Move Up/Down + Single-step Print/PDF + Custom Edit/Delete
                 Row(
@@ -563,7 +590,7 @@ private fun BatchStepRowCard(
                         color = step.paperColor.softBg(),
                         border = BorderStroke(1.dp, step.paperColor.borderColor()),
                         shape = RoundedCornerShape(6.dp),
-                        modifier = Modifier.height(25.dp).testTag("batch_step_color_btn_${step.id}")
+                        modifier = Modifier.height(27.dp).testTag("batch_step_color_btn_${step.id}")
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 7.dp),
@@ -593,7 +620,7 @@ private fun BatchStepRowCard(
                             color = SlateBg,
                             border = BorderStroke(1.dp, SlateOutline),
                             shape = RoundedCornerShape(6.dp),
-                            modifier = Modifier.size(25.dp)
+                            modifier = Modifier.size(27.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(Icons.Rounded.Edit, contentDescription = "সম্পাদনা", tint = TealPrimary, modifier = Modifier.size(13.dp))
@@ -604,7 +631,7 @@ private fun BatchStepRowCard(
                             color = SlateBg,
                             border = BorderStroke(1.dp, SlateOutline),
                             shape = RoundedCornerShape(6.dp),
-                            modifier = Modifier.size(25.dp)
+                            modifier = Modifier.size(27.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(Icons.Rounded.DeleteOutline, contentDescription = "মুছুন", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(13.dp))
@@ -620,7 +647,7 @@ private fun BatchStepRowCard(
                             color = TealSoft,
                             border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.3f)),
                             shape = RoundedCornerShape(6.dp),
-                            modifier = Modifier.height(25.dp).testTag("batch_step_print_${step.id}")
+                            modifier = Modifier.height(27.dp).testTag("batch_step_print_${step.id}")
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 6.dp),
@@ -636,7 +663,7 @@ private fun BatchStepRowCard(
                             color = TealSoft,
                             border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.3f)),
                             shape = RoundedCornerShape(6.dp),
-                            modifier = Modifier.height(25.dp).testTag("batch_step_pdf_${step.id}")
+                            modifier = Modifier.height(27.dp).testTag("batch_step_pdf_${step.id}")
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 6.dp),
@@ -655,7 +682,7 @@ private fun BatchStepRowCard(
                         color = SlateBg,
                         border = BorderStroke(1.dp, SlateOutline),
                         shape = RoundedCornerShape(6.dp),
-                        modifier = Modifier.size(25.dp).testTag("batch_step_up_${step.id}")
+                        modifier = Modifier.size(27.dp).testTag("batch_step_up_${step.id}")
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
@@ -672,7 +699,7 @@ private fun BatchStepRowCard(
                         color = SlateBg,
                         border = BorderStroke(1.dp, SlateOutline),
                         shape = RoundedCornerShape(6.dp),
-                        modifier = Modifier.size(25.dp).testTag("batch_step_down_${step.id}")
+                        modifier = Modifier.size(27.dp).testTag("batch_step_down_${step.id}")
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
