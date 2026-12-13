@@ -260,4 +260,133 @@ class ChildSurveySmartAssistTest {
         assertTrue(!manualState.isAutoFromDob)
         assertEquals("8", manualState.fieldValueText)
     }
+
+    @Test
+    fun autoStatusCatchmentAndRepeaterInference_workAsExpected() {
+        // 1. Catchment village auto-classification
+        val catchment = listOf("কটুরাকান্দি", "বিলমান্দলা")
+        assertEquals(
+            SurveyEnrollmentSource.IN_CATCHMENT_SURVEY,
+            ChildSurveySmartAssist.resolveEnrollmentSourceForVillage("কটুরাকান্দি", catchment)
+        )
+        assertEquals(
+            SurveyEnrollmentSource.OUTSIDE_SURVEY,
+            ChildSurveySmartAssist.resolveEnrollmentSourceForVillage("হেলেঞ্চাহাটি", catchment)
+        )
+        assertEquals(
+            SurveyEnrollmentSource.IN_CATCHMENT_SURVEY,
+            ChildSurveySmartAssist.resolveEnrollmentSourceForVillage("যেকোনো গ্রাম", emptyList())
+        )
+
+        // 2. Education status auto-inference
+        assertEquals(
+            SurveyEducationStatus.OWN_SCHOOL,
+            ChildSurveySmartAssist.inferEducationStatus(
+                institutionName = "কটুরাকান্দি সরকারি প্রাথমিক বিদ্যালয়",
+                ownSchoolName = "কটুরাকান্দি সরকারি প্রাথমিক বিদ্যালয়",
+                classLabel = "৩য়",
+                dropoutReason = ""
+            )
+        )
+        assertEquals(
+            SurveyEducationStatus.OTHER_SCHOOL,
+            ChildSurveySmartAssist.inferEducationStatus(
+                institutionName = "নূরানী মাদ্রাসা",
+                ownSchoolName = "কটুরাকান্দি সরকারি প্রাথমিক বিদ্যালয়",
+                classLabel = "২য়",
+                dropoutReason = ""
+            )
+        )
+        assertEquals(
+            SurveyEducationStatus.NOT_ENROLLED,
+            ChildSurveySmartAssist.inferEducationStatus(
+                institutionName = "",
+                ownSchoolName = "কটুরাকান্দি সরকারি প্রাথমিক বিদ্যালয়",
+                classLabel = "",
+                dropoutReason = ""
+            )
+        )
+        assertEquals(
+            SurveyEducationStatus.DROPOUT,
+            ChildSurveySmartAssist.inferEducationStatus(
+                institutionName = "",
+                ownSchoolName = "কটুরাকান্দি সরকারি প্রাথমিক বিদ্যালয়",
+                classLabel = "",
+                dropoutReason = "আর্থিক অসচ্ছলতা"
+            )
+        )
+        assertEquals(
+            SurveyEducationStatus.HOLD_OR_COMPLETED,
+            ChildSurveySmartAssist.inferEducationStatus(
+                institutionName = "কটুরাকান্দি সরকারি প্রাথমিক বিদ্যালয়",
+                ownSchoolName = "কটুরাকান্দি সরকারি প্রাথমিক বিদ্যালয়",
+                classLabel = "Hold",
+                dropoutReason = ""
+            )
+        )
+
+        // 3. Repeater auto-inference from prior year snapshot & prior academic session
+        val db = ChildSurveyDatabase(
+            activeYear = 2026,
+            children = listOf(
+                SurveyChildRecord(id = "c_rep", householdId = "hh1", name = "রিফাত", linkedStudentId = "stu_rep")
+            ),
+            snapshots = listOf(
+                SurveyYearSnapshot(
+                    snapshotId = "2025_c_rep",
+                    childId = "c_rep",
+                    surveyYear = 2025,
+                    classLabel = "৩য়"
+                )
+            )
+        )
+        assertTrue(
+            ChildSurveySmartAssist.inferIsRepeater(
+                db = db,
+                childId = "c_rep",
+                linkedStudentId = "stu_rep",
+                targetSurveyYear = 2026,
+                currentClassLabel = "৩য়"
+            )
+        )
+        assertTrue(
+            !ChildSurveySmartAssist.inferIsRepeater(
+                db = db,
+                childId = "c_rep",
+                linkedStudentId = "stu_rep",
+                targetSurveyYear = 2026,
+                currentClassLabel = "৪র্থ"
+            )
+        )
+
+        // 4. Common field defaults and upazila/district/birthPlace suggestions
+        val suggestions = ChildSurveySmartAssist.buildFieldSuggestions(
+            db = ChildSurveyDatabase(
+                activeYear = 2026,
+                children = listOf(
+                    SurveyChildRecord(
+                        id = "c1",
+                        householdId = "hh1",
+                        name = "সিয়াম",
+                        post = "কটুরাকান্দি",
+                        union = "গোপালপুর",
+                        upazila = "আলফাডাঙ্গা",
+                        district = "ফরিদপুর",
+                        birthPlace = "ফরিদপুর"
+                    )
+                )
+            ),
+            surveyYear = 2026,
+            currentStudents = emptyList(),
+            currentSettings = DEFAULT_SETTINGS,
+            academicSessions = emptyList()
+        )
+        assertEquals("কটুরাকান্দি", suggestions.defaultPost)
+        assertEquals("গোপালপুর", suggestions.defaultUnion)
+        assertEquals("আলফাডাঙ্গা", suggestions.defaultUpazila)
+        assertEquals("ফরিদপুর", suggestions.defaultDistrict)
+        assertTrue(suggestions.upazilas.contains("আলফাডাঙ্গা"))
+        assertTrue(suggestions.districts.contains("ফরিদপুর"))
+        assertTrue(suggestions.birthPlaces.contains("ফরিদপুর"))
+    }
 }

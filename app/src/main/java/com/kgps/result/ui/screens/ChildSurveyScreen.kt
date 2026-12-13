@@ -226,6 +226,14 @@ fun ChildSurveyScreen(
     val auditReport = remember(resolvedItems) {
         ChildSurveyEngine.buildAuditReport(resolvedItems)
     }
+    val availableCatchmentVillages = remember(db, students, tables.config.catchmentVillages) {
+        buildList {
+            addAll(tables.config.catchmentVillages)
+            db.children.forEach { add(it.village) }
+            db.households.forEach { add(it.village) }
+            students.forEach { add(it.village) }
+        }.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+    }
 
     val pdfPayload = remember(tables, settings, institutionGroups, householdSummaries, includeBreakdownPage) {
         ChildSurveyPdfPayload(
@@ -362,6 +370,33 @@ fun ChildSurveyScreen(
                                 ) {
                                     Icon(Icons.Rounded.UploadFile, contentDescription = "Excel/CSV আমদানি", tint = IndigoOffice, modifier = Modifier.size(14.dp))
                                     Text("CSV", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = IndigoOffice)
+                                }
+                            }
+                            Surface(
+                                onClick = { showYearConfigDialog = true },
+                                shape = RoundedCornerShape(8.dp),
+                                color = if (tables.config.catchmentVillages.isEmpty()) AmberBg else TealSoft.copy(alpha = 0.7f),
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (tables.config.catchmentVillages.isEmpty()) AmberBorder else TealPrimary.copy(alpha = 0.35f)
+                                ),
+                                modifier = Modifier.heightIn(min = 32.dp).testTag("survey_open_catchment_pill")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        text = if (tables.config.catchmentVillages.isEmpty()) {
+                                            "জরিপ এলাকা ঠিক করুন"
+                                        } else {
+                                            "জরিপ এলাকা (${bn(tables.config.catchmentVillages.size.toString())})"
+                                        },
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (tables.config.catchmentVillages.isEmpty()) AmberNotice else TealPrimary
+                                    )
                                 }
                             }
                             Surface(
@@ -612,6 +647,12 @@ fun ChildSurveyScreen(
             students = students,
             academicSessions = academicSessions,
             initialBirthCertPrefill = pendingBirthCertPrefill,
+            catchmentVillages = tables.config.catchmentVillages,
+            onUpdateCatchmentVillages = { nextVillages ->
+                val nextCfg = tables.config.copy(catchmentVillages = nextVillages)
+                val nextMap = db.yearConfigs.toMutableMap().apply { put(selectedYear, nextCfg) }
+                persistDb(db.copy(yearConfigs = nextMap), "জরিপ এলাকার গ্রাম তালিকা আপডেট হয়েছে")
+            },
             onOpenBirthCertScanner = onOpenBirthCertScanner,
             onDismiss = {
                 editingChildPair = null
@@ -761,6 +802,7 @@ fun ChildSurveyScreen(
     if (showYearConfigDialog) {
         ChildSurveyYearConfigDialog(
             initialConfig = tables.config,
+            availableVillages = availableCatchmentVillages,
             onDismiss = { showYearConfigDialog = false },
             onSave = { nextCfg ->
                 val nextMap = db.yearConfigs.toMutableMap().apply { put(selectedYear, nextCfg) }

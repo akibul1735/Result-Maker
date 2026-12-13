@@ -1,4 +1,4 @@
-@file:OptIn(ExperimentalMaterial3Api::class)
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 
 package com.kgps.result.ui.screens
 
@@ -10,6 +10,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -639,6 +641,7 @@ fun ChildSurveyRolloverDialog(
 @Composable
 fun ChildSurveyYearConfigDialog(
     initialConfig: SurveyYearConfig,
+    availableVillages: List<String> = emptyList(),
     onDismiss: () -> Unit,
     onSave: (SurveyYearConfig) -> Unit
 ) {
@@ -649,9 +652,16 @@ fun ChildSurveyYearConfigDialog(
     var hmName by remember { mutableStateOf(initialConfig.headmasterName) }
     var villagesText by remember { mutableStateOf(initialConfig.catchmentVillages.joinToString(", ")) }
 
+    val selectedVillageSet = remember(villagesText) {
+        villagesText.split(',').map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+    }
+    val allKnownVillages = remember(availableVillages, selectedVillageSet) {
+        (selectedVillageSet + availableVillages).map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+    }
+
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("জরিপ সেটিংস (${initialConfig.surveyYear})", fontWeight = FontWeight.Bold) },
+        title = { Text("জরিপ সেটিংস ও জরিপ এলাকা (${bn(initialConfig.surveyYear.toString())})", fontWeight = FontWeight.Bold) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -697,9 +707,42 @@ fun ChildSurveyYearConfigDialog(
                 OutlinedTextField(
                     value = villagesText,
                     onValueChange = { villagesText = it },
-                    label = { Text("ক্যাচমেন্ট গ্রামসমূহ (কমা দিয়ে)") },
+                    label = { Text("জরিপ এলাকার গ্রামসমূহ (কমা দিয়ে)") },
+                    placeholder = { Text("যেমন: কটুরাকান্দি, বিলমান্দলা") },
                     modifier = Modifier.fillMaxWidth()
                 )
+                Text(
+                    "এখানে থাকা গ্রামগুলোর শিশু অটোমেটিক 'জরিপ এলাকার ভেতরে' ও অন্য গ্রামের শিশু 'জরিপ এলাকার বাহিরে' হিসেবে চিহ্নিত হবে।",
+                    fontSize = 11.sp,
+                    color = SlateMuted
+                )
+                if (allKnownVillages.isNotEmpty()) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        allKnownVillages.take(18).forEach { vName ->
+                            val isSelected = selectedVillageSet.any { it.equals(vName, ignoreCase = true) }
+                            FilterChip(
+                                selected = isSelected,
+                                onClick = {
+                                    val next = if (isSelected) {
+                                        selectedVillageSet.filterNot { it.equals(vName, ignoreCase = true) }
+                                    } else {
+                                        selectedVillageSet + vName
+                                    }
+                                    villagesText = next.joinToString(", ")
+                                },
+                                label = { Text(vName, fontSize = 11.5.sp) },
+                                leadingIcon = if (isSelected) {
+                                    { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(14.dp)) }
+                                } else null,
+                                colors = surveyFilterChipColors(TealPrimary),
+                                border = surveyFilterChipBorder(isSelected, TealPrimary)
+                            )
+                        }
+                    }
+                }
             }
         },
         confirmButton = {

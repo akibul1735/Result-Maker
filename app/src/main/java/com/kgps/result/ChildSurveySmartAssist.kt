@@ -134,10 +134,17 @@ data class SurveyFieldSuggestions(
     val villages: List<String> = emptyList(),
     val unions: List<String> = emptyList(),
     val posts: List<String> = emptyList(),
+    val upazilas: List<String> = emptyList(),
+    val districts: List<String> = emptyList(),
+    val birthPlaces: List<String> = emptyList(),
     val institutions: List<String> = emptyList(),
     val dropoutReasons: List<String> = emptyList(),
     val remarks: List<String> = emptyList(),
-    val householdHeads: List<String> = emptyList()
+    val householdHeads: List<String> = emptyList(),
+    val defaultPost: String = "",
+    val defaultUnion: String = "",
+    val defaultUpazila: String = DEFAULT_UPAZILA,
+    val defaultDistrict: String = DEFAULT_DISTRICT
 )
 
 data class SurveyAutoFillPlan(
@@ -552,6 +559,90 @@ object ChildSurveySmartAssist {
         return null
     }
 
+    fun resolveEnrollmentSourceForVillage(
+        village: String,
+        catchmentVillages: List<String>
+    ): SurveyEnrollmentSource {
+        val cleanCatchment = catchmentVillages
+            .map { it.trim().replace(Regex("\\s+"), " ").lowercase(Locale.ROOT) }
+            .filter { it.isNotEmpty() }
+        if (cleanCatchment.isEmpty()) return SurveyEnrollmentSource.IN_CATCHMENT_SURVEY
+        val cleanVillage = village.trim().replace(Regex("\\s+"), " ").lowercase(Locale.ROOT)
+        if (cleanVillage.isEmpty()) return SurveyEnrollmentSource.IN_CATCHMENT_SURVEY
+        return if (cleanCatchment.any { it == cleanVillage }) {
+            SurveyEnrollmentSource.IN_CATCHMENT_SURVEY
+        } else {
+            SurveyEnrollmentSource.OUTSIDE_SURVEY
+        }
+    }
+
+    fun inferEducationStatus(
+        institutionName: String,
+        ownSchoolName: String,
+        classLabel: String,
+        dropoutReason: String,
+        previousYearStatus: SurveyEducationStatus? = null,
+        hasLinkedOwnStudent: Boolean = false
+    ): SurveyEducationStatus {
+        val cleanCls = classLabel.trim().lowercase(Locale.ROOT)
+        if (cleanCls == "hold" || cleanCls.contains("সমাপ্ত") || cleanCls.contains("প্রাক্তন")) {
+            return SurveyEducationStatus.HOLD_OR_COMPLETED
+        }
+        if (dropoutReason.trim().isNotEmpty()) {
+            return SurveyEducationStatus.DROPOUT
+        }
+        val cleanInst = institutionName.trim().replace(Regex("\\s+"), " ").lowercase(Locale.ROOT)
+        val cleanOwn = ownSchoolName.trim().replace(Regex("\\s+"), " ").lowercase(Locale.ROOT)
+        if (cleanInst.isNotEmpty()) {
+            val isOwn = cleanInst == "নিজ বিদ্যালয়" ||
+                cleanInst == "নিজ বিদ্যালয়" ||
+                cleanInst == "নিজ স্কুল" ||
+                (cleanOwn.isNotEmpty() && (cleanInst == cleanOwn || cleanInst.contains(cleanOwn) || cleanOwn.contains(cleanInst)))
+            return if (isOwn) SurveyEducationStatus.OWN_SCHOOL else SurveyEducationStatus.OTHER_SCHOOL
+        }
+        if (hasLinkedOwnStudent) {
+            return SurveyEducationStatus.OWN_SCHOOL
+        }
+        if (previousYearStatus == SurveyEducationStatus.OWN_SCHOOL ||
+            previousYearStatus == SurveyEducationStatus.OTHER_SCHOOL ||
+            previousYearStatus == SurveyEducationStatus.DROPOUT
+        ) {
+            return SurveyEducationStatus.DROPOUT
+        }
+        return SurveyEducationStatus.NOT_ENROLLED
+    }
+
+    fun inferIsRepeater(
+        db: ChildSurveyDatabase,
+        childId: String?,
+        linkedStudentId: String?,
+        targetSurveyYear: Int,
+        currentClassLabel: String,
+        academicSessions: List<AcademicYearSession> = emptyList(),
+        settings: Settings = DEFAULT_SETTINGS
+    ): Boolean {
+        val currentRank = ChildSurveyEngine.normalizeClassRank(currentClassLabel) ?: return false
+        val prevYear = targetSurveyYear - 1
+        if (!childId.isNullOrBlank()) {
+            val prevSnap = db.snapshots.firstOrNull { it.childId == childId && it.surveyYear == prevYear }
+            val prevRank = prevSnap?.classLabel?.let { ChildSurveyEngine.normalizeClassRank(it) }
+            if (prevRank != null && prevRank == currentRank) return true
+        }
+        if (!linkedStudentId.isNullOrBlank()) {
+            val prevSession = academicSessions.firstOrNull { extractYearInt(it.year) == prevYear }
+            val prevStudent = prevSession?.students?.firstOrNull { it.id == linkedStudentId }
+            if (prevStudent != null) {
+                val sessSettings = if (prevSession.settings.school.isNotBlank() || prevSession.settings.customClasses.isNotEmpty()) {
+                    prevSession.settings
+                } else settings
+                val prevClsLabel = ChildSurveyEngine.surveyClassLabelForStudent(prevStudent.cls, sessSettings)
+                val prevRank = ChildSurveyEngine.normalizeClassRank(prevClsLabel)
+                if (prevRank != null && prevRank == currentRank) return true
+            }
+        }
+        return false
+    }
+
     fun buildFieldSuggestions(
         db: ChildSurveyDatabase,
         surveyYear: Int,
@@ -562,6 +653,9 @@ object ChildSurveySmartAssist {
         val villageCounts = linkedMapOf<String, Int>()
         val unionCounts = linkedMapOf<String, Int>()
         val postCounts = linkedMapOf<String, Int>()
+        val upazilaCounts = linkedMapOf<String, Int>()
+        val districtCounts = linkedMapOf<String, Int>()
+        val birthPlaceCounts = linkedMapOf<String, Int>()
         val instCounts = linkedMapOf<String, Int>()
         val dropoutCounts = linkedMapOf<String, Int>()
         val remarkCounts = linkedMapOf<String, Int>()
@@ -574,55 +668,85 @@ object ChildSurveySmartAssist {
             }
         }
 
-        db.configForYear(surveyYear, currentSettings).catchmentVillages.forEach { bump(villageCounts, it, 5) }
+        val cfg = db.configForYear(surveyYear, currentSettings)
+        cfg.catchmentVillages.forEach { bump(villageCounts, it, 6) }
+        bump(upazilaCounts, cfg.upazilaName, 5)
+        bump(districtCounts, cfg.districtName, 5)
+        bump(upazilaCounts, DEFAULT_UPAZILA, 2)
+        bump(districtCounts, DEFAULT_DISTRICT, 2)
+        bump(birthPlaceCounts, cfg.districtName, 3)
+        bump(birthPlaceCounts, DEFAULT_DISTRICT, 2)
+
         db.children.forEach { ch ->
-            bump(villageCounts, ch.village, 2)
-            bump(unionCounts, ch.union, 2)
-            bump(postCounts, ch.post, 2)
+            bump(villageCounts, ch.village, 3)
+            bump(unionCounts, ch.union, 3)
+            bump(postCounts, ch.post, 3)
+            bump(upazilaCounts, ch.upazila, 3)
+            bump(districtCounts, ch.district, 3)
+            bump(birthPlaceCounts, ch.birthPlace, 3)
         }
         db.households.forEach { hh ->
-            bump(villageCounts, hh.village, 1)
-            bump(unionCounts, hh.union, 1)
-            bump(hhHeadCounts, hh.headName, 1)
+            bump(villageCounts, hh.village, 2)
+            bump(unionCounts, hh.union, 2)
+            bump(upazilaCounts, hh.upazila, 1)
+            bump(districtCounts, hh.district, 1)
+            bump(hhHeadCounts, hh.headName, 2)
         }
-        val ownSchool = currentSettings.school.trim()
+        val ownSchool = currentSettings.school.trim().ifBlank { "নিজ বিদ্যালয়" }
+        bump(instCounts, ownSchool, 6)
         db.snapshots.forEach { sn ->
-            if (sn.institutionName.isNotBlank() && sn.institutionName.trim() != ownSchool) {
-                bump(instCounts, sn.institutionName, 2)
+            if (sn.institutionName.isNotBlank()) {
+                bump(instCounts, sn.institutionName, 3)
             }
-            bump(dropoutCounts, sn.dropoutReason, 2)
-            bump(remarkCounts, sn.remarks, 2)
+            bump(dropoutCounts, sn.dropoutReason, 3)
+            bump(remarkCounts, sn.remarks, 3)
         }
         currentStudents.forEach { st ->
-            bump(villageCounts, st.village, 1)
-            bump(unionCounts, st.union, 1)
-            bump(postCounts, st.post, 1)
+            bump(villageCounts, st.village, 2)
+            bump(unionCounts, st.union, 2)
+            bump(postCounts, st.post, 2)
+            bump(upazilaCounts, st.upazila, 1)
+            bump(districtCounts, st.district, 1)
         }
         academicSessions.forEach { sess ->
             sess.students.forEach { st ->
                 bump(villageCounts, st.village, 1)
                 bump(unionCounts, st.union, 1)
                 bump(postCounts, st.post, 1)
+                bump(upazilaCounts, st.upazila, 1)
+                bump(districtCounts, st.district, 1)
             }
         }
 
-        val defaultDropouts = listOf("আর্থিক অসচ্ছলতা", "স্থানান্তর", "কাজে যোগদান", "অনাগ্রহ", "অসুস্থতা")
+        val defaultDropouts = listOf("বয়স ৬ বছরের কম", "আর্থিক অসচ্ছলতা", "স্থানান্তর", "কাজে যোগদান", "অনাগ্রহ", "অসুস্থতা")
         defaultDropouts.forEach { bump(dropoutCounts, it, 1) }
 
-        val defaultRemarks = listOf("নতুন ভর্তি", "নিয়মিত", "জন্মসনদ জমা দিয়েছে", "স্থানান্তরিত", "উপবৃত্তিভুক্ত")
+        val defaultRemarks = listOf("নতুন ভর্তি", "নিয়মিত", "জন্মসনদ জমা দিয়েছে", "স্থানান্তরিত", "উপবৃত্তিভুক্ত", "বয়স কম")
         defaultRemarks.forEach { bump(remarkCounts, it, 1) }
 
-        fun topList(map: Map<String, Int>, limit: Int = 12): List<String> =
+        fun topList(map: Map<String, Int>, limit: Int = 14): List<String> =
             map.entries.sortedByDescending { it.value }.map { it.key }.take(limit)
 
+        val topPosts = topList(postCounts, 14)
+        val topUnions = topList(unionCounts, 14)
+        val topUpazilas = topList(upazilaCounts, 10)
+        val topDistricts = topList(districtCounts, 10)
+
         return SurveyFieldSuggestions(
-            villages = topList(villageCounts, 16),
-            unions = topList(unionCounts, 12),
-            posts = topList(postCounts, 12),
-            institutions = topList(instCounts, 14),
-            dropoutReasons = topList(dropoutCounts, 12),
-            remarks = topList(remarkCounts, 12),
-            householdHeads = topList(hhHeadCounts, 12)
+            villages = topList(villageCounts, 18),
+            unions = topUnions,
+            posts = topPosts,
+            upazilas = topUpazilas,
+            districts = topDistricts,
+            birthPlaces = topList(birthPlaceCounts, 12),
+            institutions = topList(instCounts, 16),
+            dropoutReasons = topList(dropoutCounts, 14),
+            remarks = topList(remarkCounts, 14),
+            householdHeads = topList(hhHeadCounts, 14),
+            defaultPost = topPosts.firstOrNull().orEmpty(),
+            defaultUnion = topUnions.firstOrNull().orEmpty(),
+            defaultUpazila = topUpazilas.firstOrNull().orEmpty().ifBlank { DEFAULT_UPAZILA },
+            defaultDistrict = topDistricts.firstOrNull().orEmpty().ifBlank { DEFAULT_DISTRICT }
         )
     }
 

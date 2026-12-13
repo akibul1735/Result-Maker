@@ -54,7 +54,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
@@ -152,6 +151,8 @@ fun ChildSurveyEditChildDialog(
     students: List<Student> = emptyList(),
     academicSessions: List<AcademicYearSession> = emptyList(),
     initialBirthCertPrefill: SurveyBirthCertPrefill? = null,
+    catchmentVillages: List<String> = emptyList(),
+    onUpdateCatchmentVillages: ((List<String>) -> Unit)? = null,
     onOpenBirthCertScanner: (((ExtractedBirthCertificate, String, String, Student?) -> Unit) -> Unit)? = null,
     onDismiss: () -> Unit,
     onSave: (
@@ -194,10 +195,24 @@ fun ChildSurveyEditChildDialog(
     var ageOverrideText by remember { mutableStateOf(initialSnapshot?.ageYearsOverride?.toString().orEmpty()) }
     var birthRegNo by remember { mutableStateOf(initialChild?.birthRegNo.orEmpty()) }
     var village by remember { mutableStateOf(initialChild?.village.orEmpty()) }
-    var post by remember { mutableStateOf(initialChild?.post.orEmpty()) }
-    var union by remember { mutableStateOf(initialChild?.union.orEmpty()) }
-    var upazila by remember { mutableStateOf(initialChild?.upazila.orEmpty().ifBlank { DEFAULT_UPAZILA }) }
-    var district by remember { mutableStateOf(initialChild?.district.orEmpty().ifBlank { DEFAULT_DISTRICT }) }
+    var post by remember {
+        mutableStateOf(
+            initialChild?.post?.ifBlank { fieldSuggestions.defaultPost }
+                ?: if (initialChild == null) fieldSuggestions.defaultPost else ""
+        )
+    }
+    var union by remember {
+        mutableStateOf(
+            initialChild?.union?.ifBlank { fieldSuggestions.defaultUnion }
+                ?: if (initialChild == null) fieldSuggestions.defaultUnion else ""
+        )
+    }
+    var upazila by remember {
+        mutableStateOf(initialChild?.upazila.orEmpty().ifBlank { fieldSuggestions.defaultUpazila })
+    }
+    var district by remember {
+        mutableStateOf(initialChild?.district.orEmpty().ifBlank { fieldSuggestions.defaultDistrict })
+    }
     var birthPlace by remember { mutableStateOf(initialChild?.birthPlace.orEmpty()) }
     var mobile by remember { mutableStateOf(initialChild?.mobile.orEmpty()) }
     var addressNote by remember { mutableStateOf(initialChild?.addressNote.orEmpty()) }
@@ -207,6 +222,7 @@ fun ChildSurveyEditChildDialog(
     var linkedStudentId by remember { mutableStateOf(initialChild?.linkedStudentId.orEmpty()) }
 
     var status by remember { mutableStateOf(initialSnapshot?.educationStatus ?: SurveyEducationStatus.OWN_SCHOOL) }
+    var autoStatusMode by remember { mutableStateOf(initialSnapshot == null) }
     var institutionName by remember {
         mutableStateOf(
             initialSnapshot?.institutionName?.takeIf { it.isNotBlank() }
@@ -214,11 +230,12 @@ fun ChildSurveyEditChildDialog(
         )
     }
     var classLabel by remember { mutableStateOf(initialSnapshot?.classLabel.orEmpty()) }
-    var rollNo by remember { mutableStateOf(initialSnapshot?.rollNo.orEmpty()) }
-    var enrollmentSource by remember {
-        mutableStateOf(initialSnapshot?.enrollmentSource ?: SurveyEnrollmentSource.IN_CATCHMENT_SURVEY)
+    val preservedRollNo = remember(initialSnapshot) { initialSnapshot?.rollNo.orEmpty() }
+    var activeCatchmentVillages by remember(catchmentVillages, workingDb, surveyYear, settings) {
+        mutableStateOf(
+            catchmentVillages.ifEmpty { workingDb.configForYear(surveyYear, settings).catchmentVillages }
+        )
     }
-    var isRepeater by remember { mutableStateOf(initialSnapshot?.isRepeater ?: false) }
     val todayEntryStr = remember { ChildSurveyEngine.todayEntryDateStr() }
     var attendsRegularly by remember {
         mutableStateOf(
@@ -227,11 +244,9 @@ fun ChildSurveyEditChildDialog(
         )
     }
     var dropoutReason by remember { mutableStateOf(initialSnapshot?.dropoutReason.orEmpty()) }
-    var entryDate by remember {
-        mutableStateOf(
-            initialSnapshot?.let { ChildSurveyEngine.resolveSnapshotEntryDate(it) }?.ifBlank { todayEntryStr }
-                ?: todayEntryStr
-        )
+    val entryDate = remember(initialSnapshot, todayEntryStr) {
+        initialSnapshot?.let { ChildSurveyEngine.resolveSnapshotEntryDate(it) }?.ifBlank { todayEntryStr }
+            ?: todayEntryStr
     }
     var remarks by remember { mutableStateOf(initialSnapshot?.remarks.orEmpty()) }
 
@@ -249,12 +264,9 @@ fun ChildSurveyEditChildDialog(
     var autoFillBanner by remember { mutableStateOf<Pair<String, String>?>(null) }
     var undoAutoFillSnapshot by remember { mutableStateOf<(() -> Unit)?>(null) }
     var showDobCalendar by remember { mutableStateOf(false) }
-    var showEntryCalendar by remember { mutableStateOf(false) }
     var showFullAddressSection by remember {
         mutableStateOf(
-            !initialChild?.post.isNullOrBlank() ||
-                !initialChild?.union.isNullOrBlank() ||
-                !initialChild?.birthPlace.isNullOrBlank() ||
+            !initialChild?.birthPlace.isNullOrBlank() ||
                 !initialChild?.addressNote.isNullOrBlank() ||
                 initialBirthCertPrefill != null
         )
@@ -293,7 +305,6 @@ fun ChildSurveyEditChildDialog(
         val prevStatus = status
         val prevInst = institutionName
         val prevCls = classLabel
-        val prevRoll = rollNo
         val prevAttends = attendsRegularly
         val prevHhId = selectedHouseholdId
         val prevHhNo = householdNoText
@@ -325,7 +336,6 @@ fun ChildSurveyEditChildDialog(
             status = prevStatus
             institutionName = prevInst
             classLabel = prevCls
-            rollNo = prevRoll
             attendsRegularly = prevAttends
             selectedHouseholdId = prevHhId
             householdNoText = prevHhNo
@@ -341,7 +351,7 @@ fun ChildSurveyEditChildDialog(
             targetSurveyYear = surveyYear,
             ownSchoolName = ownSchoolName,
             currentClassLabel = classLabel,
-            currentRollNo = rollNo,
+            currentRollNo = preservedRollNo,
             currentStatus = status,
             currentInstitutionName = institutionName,
             currentAttendsRegularly = attendsRegularly
@@ -368,10 +378,10 @@ fun ChildSurveyEditChildDialog(
         if (plan.addressNote.isNotBlank()) addressNote = plan.addressNote
         if (plan.linkedStudentId.isNotBlank()) linkedStudentId = plan.linkedStudentId
 
+        autoStatusMode = true
         status = plan.educationStatus
         institutionName = plan.institutionName
         classLabel = plan.classLabel
-        rollNo = plan.rollNo
         attendsRegularly = plan.attendsRegularly
 
         if (plan.householdId.isNotBlank() && selectedHouseholdId.isBlank()) {
@@ -438,15 +448,15 @@ fun ChildSurveyEditChildDialog(
                 targetSurveyYear = surveyYear,
                 ownSchoolName = ownSchoolName,
                 currentClassLabel = classLabel,
-                currentRollNo = rollNo,
+                currentRollNo = preservedRollNo,
                 currentStatus = status,
                 currentInstitutionName = institutionName,
                 currentAttendsRegularly = attendsRegularly
             )
+            autoStatusMode = true
             status = plan.educationStatus
             if (plan.institutionName.isNotBlank()) institutionName = plan.institutionName
             if (plan.classLabel.isNotBlank()) classLabel = plan.classLabel
-            if (plan.rollNo.isNotBlank()) rollNo = plan.rollNo
             if (plan.attendsRegularly.isNotBlank()) attendsRegularly = plan.attendsRegularly
             if (mobile.isBlank() && plan.mobile.isNotBlank()) mobile = plan.mobile
             if (village.isBlank() && plan.village.isNotBlank()) village = plan.village
@@ -506,8 +516,63 @@ fun ChildSurveyEditChildDialog(
     }
     val computedDobAge = ageState.computedAgeYears
 
+    val prevYearStatus = remember(workingDb, initialChild?.id, surveyYear) {
+        initialChild?.id?.let { cid ->
+            workingDb.snapshots.firstOrNull { it.childId == cid && it.surveyYear == surveyYear - 1 }?.educationStatus
+        }
+    }
+
+    LaunchedEffect(autoStatusMode, institutionName, classLabel, dropoutReason, linkedStudentId, prevYearStatus) {
+        if (autoStatusMode) {
+            status = ChildSurveySmartAssist.inferEducationStatus(
+                institutionName = institutionName,
+                ownSchoolName = ownSchoolName,
+                classLabel = classLabel,
+                dropoutReason = dropoutReason,
+                previousYearStatus = prevYearStatus,
+                hasLinkedOwnStudent = linkedStudentId.isNotBlank() && institutionName.isBlank()
+            )
+        }
+    }
+
+    val autoEnrollmentSource = remember(village, activeCatchmentVillages) {
+        ChildSurveySmartAssist.resolveEnrollmentSourceForVillage(village, activeCatchmentVillages)
+    }
+
+    val autoIsRepeater = remember(workingDb, initialChild?.id, linkedStudentId, surveyYear, classLabel, academicSessions, settings) {
+        ChildSurveySmartAssist.inferIsRepeater(
+            db = workingDb,
+            childId = initialChild?.id,
+            linkedStudentId = linkedStudentId,
+            targetSurveyYear = surveyYear,
+            currentClassLabel = classLabel,
+            academicSessions = academicSessions,
+            settings = settings
+        )
+    }
+    val resolvedIsRepeater = remember(initialSnapshot, classLabel, autoIsRepeater) {
+        if (initialSnapshot != null && initialSnapshot.classLabel == classLabel) {
+            initialSnapshot.isRepeater || autoIsRepeater
+        } else {
+            autoIsRepeater
+        }
+    }
+
     val classQuickOptions = remember { listOf("প্রাক-প্রাথমিক", "১ম", "২য়", "৩য়", "৪র্থ", "৫ম", "৬ষ্ঠ", "৭ম", "৮ম", "Hold") }
     val attendanceOptions = remember { listOf("হ্যাঁ", "না", "প্রযোজ্য নয়") }
+
+    fun toggleVillageCatchment(targetVillage: String) {
+        val clean = targetVillage.trim()
+        if (clean.isEmpty()) return
+        val exists = activeCatchmentVillages.any { it.trim().equals(clean, ignoreCase = true) }
+        val next = if (exists) {
+            activeCatchmentVillages.filterNot { it.trim().equals(clean, ignoreCase = true) }
+        } else {
+            (activeCatchmentVillages + clean).distinct()
+        }
+        activeCatchmentVillages = next
+        onUpdateCatchmentVillages?.invoke(next)
+    }
 
     fun submitSave() {
         val cleanName = name.trim()
@@ -535,6 +600,7 @@ fun ChildSurveyEditChildDialog(
                 mobile = mobile.trim().ifBlank { prevHh.mobile },
                 addressNote = addressNote.trim().ifBlank { prevHh.addressNote },
                 totalFamilyMembers = memberCount,
+                isCatchmentArea = autoEnrollmentSource == SurveyEnrollmentSource.IN_CATCHMENT_SURVEY,
                 updatedAtMs = System.currentTimeMillis()
             )
         } else {
@@ -551,7 +617,7 @@ fun ChildSurveyEditChildDialog(
                 mobile = mobile.trim(),
                 addressNote = addressNote.trim(),
                 totalFamilyMembers = memberCount,
-                isCatchmentArea = enrollmentSource == SurveyEnrollmentSource.IN_CATCHMENT_SURVEY
+                isCatchmentArea = autoEnrollmentSource == SurveyEnrollmentSource.IN_CATCHMENT_SURVEY
             )
         }
 
@@ -592,12 +658,12 @@ fun ChildSurveyEditChildDialog(
                 institutionName.trim()
             },
             classLabel = classLabel.trim(),
-            rollNo = rollNo.trim(),
-            enrollmentSource = enrollmentSource,
-            isRepeater = isRepeater,
+            rollNo = preservedRollNo,
+            enrollmentSource = autoEnrollmentSource,
+            isRepeater = resolvedIsRepeater,
             attendsRegularly = attendsRegularly.trim(),
             dropoutReason = dropoutReason.trim(),
-            entryDate = entryDate.trim().ifBlank { todayEntryStr },
+            entryDate = entryDate,
             remarks = remarks.trim(),
             confirmedAtMs = System.currentTimeMillis()
         )
@@ -776,9 +842,9 @@ fun ChildSurveyEditChildDialog(
                             }
                         }
 
-                        // Section 1: শিশু ও অভিভাবক পরিচয়
+                        // গ্রুপ ১: শিশু ও অভিভাবক পরিচয়
                         SurveyDialogSectionCard(
-                            title = "শিশুর মূল পরিচয়",
+                            title = "গ্রুপ ১: শিশুর মূল পরিচয় ও জন্ম তথ্য",
                             icon = Icons.Rounded.Person,
                             accent = TealPrimary
                         ) {
@@ -1009,7 +1075,38 @@ fun ChildSurveyEditChildDialog(
                                 )
                             }
 
-                            // গ্রাম ও খানা/বাড়ি নং — ২ কলাম + গ্রাম চিপস এক রো-তে
+                            // গ্রুপ ১ শেষ অংশ: লিঙ্গ, ধর্ম, বিশেষ চাহিদা — ১ সারিতে
+                            SurveySingleRowChoiceStrip(
+                                label = "লিঙ্গ",
+                                options = SurveyGender.entries.toList(),
+                                selected = gender,
+                                labelOf = { it.labelBn },
+                                onSelect = { gender = it }
+                            )
+
+                            SurveySingleRowChoiceStrip(
+                                label = "ধর্ম",
+                                options = RELIGIONS,
+                                selected = religion,
+                                labelOf = { it },
+                                onSelect = { religion = it }
+                            )
+
+                            SurveySingleRowChoiceStrip(
+                                label = "বিশেষ চাহিদাসম্পন্ন",
+                                options = SurveySpecialNeedsType.entries.toList(),
+                                selected = specialNeeds,
+                                labelOf = { it.shortBn },
+                                onSelect = { specialNeeds = it }
+                            )
+                        }
+
+                        // গ্রুপ ২: এলাকা, ঠিকানা ও খানা
+                        SurveyDialogSectionCard(
+                            title = "গ্রুপ ২: এলাকা, ঠিকানা ও খানা",
+                            icon = Icons.Rounded.Home,
+                            accent = IndigoOffice
+                        ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -1017,7 +1114,7 @@ fun ChildSurveyEditChildDialog(
                                 OutlinedTextField(
                                     value = village,
                                     onValueChange = { village = it },
-                                    label = { Text("গ্রাম") },
+                                    label = { Text("গ্রাম / মহল্লা") },
                                     singleLine = true,
                                     modifier = Modifier.weight(1.25f)
                                 )
@@ -1029,9 +1126,10 @@ fun ChildSurveyEditChildDialog(
                                     modifier = Modifier.weight(0.85f)
                                 )
                             }
+
                             if (fieldSuggestions.villages.isNotEmpty()) {
                                 Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                    Text("গ্রাম (দ্রুত বাছাই — ১ সারিতে)", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = SlateMuted)
+                                    Text("পূর্বের / কমন গ্রাম সাজেশন (১ সারিতে)", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = SlateMuted)
                                     SurveyFieldSuggestionChips(
                                         currentValue = village,
                                         suggestions = fieldSuggestions.villages,
@@ -1040,124 +1138,279 @@ fun ChildSurveyEditChildDialog(
                                 }
                             }
 
-                            // লিঙ্গ — ১ সারিতে
-                            SurveySingleRowChoiceStrip(
-                                label = "লিঙ্গ",
-                                options = SurveyGender.entries.toList(),
-                                selected = gender,
-                                labelOf = { it.labelBn },
-                                onSelect = { gender = it }
-                            )
-
-                            // ধর্ম — ১ সারিতে
-                            SurveySingleRowChoiceStrip(
-                                label = "ধর্ম",
-                                options = RELIGIONS,
-                                selected = religion,
-                                labelOf = { it },
-                                onSelect = { religion = it }
-                            )
-
-                            // বিশেষ চাহিদা — ১ সারিতে
-                            SurveySingleRowChoiceStrip(
-                                label = "বিশেষ চাহিদাসম্পন্ন",
-                                options = SurveySpecialNeedsType.entries.toList(),
-                                selected = specialNeeds,
-                                labelOf = { it.shortBn },
-                                onSelect = { specialNeeds = it }
-                            )
-                        }
-
-                        // Collapsible Full Address & Birth Place
-                        Card(
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                            border = BorderStroke(1.dp, SlateOutline.copy(alpha = 0.85f)),
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(modifier = Modifier.padding(10.dp)) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable { showFullAddressSection = !showFullAddressSection }
-                                        .padding(vertical = 2.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
+                            // অটো জরিপ এলাকা নির্ধারণ ও দ্রুত টগল
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (autoEnrollmentSource == SurveyEnrollmentSource.IN_CATCHMENT_SURVEY) {
+                                    TealSoft.copy(alpha = 0.72f)
+                                } else {
+                                    IndigoOffice.copy(alpha = 0.08f)
+                                },
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (autoEnrollmentSource == SurveyEnrollmentSource.IN_CATCHMENT_SURVEY) {
+                                        TealPrimary.copy(alpha = 0.35f)
+                                    } else {
+                                        IndigoOffice.copy(alpha = 0.35f)
+                                    }
+                                ),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
-                                    Text(
-                                        "পূর্ণ ঠিকানা ও জন্মস্থান (ডাকঘর, ইউনিয়ন, উপজেলা)",
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = 12.sp,
-                                        color = SlateText,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    Icon(
-                                        if (showFullAddressSection) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                                        contentDescription = if (showFullAddressSection) "ঠিকানা লুকান" else "ঠিকানা দেখুন",
-                                        tint = SlateMuted
-                                    )
-                                }
-                                AnimatedVisibility(visible = showFullAddressSection) {
-                                    Column(
-                                        modifier = Modifier.padding(top = 8.dp),
-                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
-                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            OutlinedTextField(
-                                                value = post,
-                                                onValueChange = { post = it },
-                                                label = { Text("ডাকঘর") },
-                                                singleLine = true,
-                                                modifier = Modifier.weight(1f)
+                                        Column(Modifier.weight(1f)) {
+                                            Text(
+                                                text = if (autoEnrollmentSource == SurveyEnrollmentSource.IN_CATCHMENT_SURVEY) {
+                                                    "অটো এলাকা: জরিপ এলাকার ভেতরে"
+                                                } else {
+                                                    "অটো এলাকা: জরিপের বাহির থেকে আগত"
+                                                },
+                                                fontSize = 11.5.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (autoEnrollmentSource == SurveyEnrollmentSource.IN_CATCHMENT_SURVEY) TealDark else IndigoOffice
                                             )
-                                            OutlinedTextField(
-                                                value = union,
-                                                onValueChange = { union = it },
-                                                label = { Text("ইউনিয়ন / পৌরসভা") },
-                                                singleLine = true,
-                                                modifier = Modifier.weight(1f)
-                                            )
-                                        }
-                                        SurveyFieldSuggestionChips(
-                                            currentValue = post,
-                                            suggestions = fieldSuggestions.posts,
-                                            onSelect = { post = it }
-                                        )
-                                        SurveyFieldSuggestionChips(
-                                            currentValue = union,
-                                            suggestions = fieldSuggestions.unions,
-                                            onSelect = { union = it }
-                                        )
-                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            OutlinedTextField(
-                                                value = upazila,
-                                                onValueChange = { upazila = it },
-                                                label = { Text("উপজেলা / থানা") },
-                                                singleLine = true,
-                                                modifier = Modifier.weight(1f)
-                                            )
-                                            OutlinedTextField(
-                                                value = district,
-                                                onValueChange = { district = it },
-                                                label = { Text("জেলা") },
-                                                singleLine = true,
-                                                modifier = Modifier.weight(1f)
+                                            Text(
+                                                text = if (activeCatchmentVillages.isEmpty()) {
+                                                    "জরিপ এলাকার গ্রাম সেট করতে নিচের বাটনে চাপুন"
+                                                } else {
+                                                    "জরিপ এলাকা: ${activeCatchmentVillages.joinToString(", ")}"
+                                                },
+                                                fontSize = 10.sp,
+                                                color = SlateMuted,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis
                                             )
                                         }
-                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            OutlinedTextField(
-                                                value = birthPlace,
-                                                onValueChange = { birthPlace = it },
-                                                label = { Text("জন্মস্থান") },
-                                                singleLine = true,
-                                                modifier = Modifier.weight(1f)
+                                        if (village.isNotBlank()) {
+                                            val inCatchmentNow = activeCatchmentVillages.any {
+                                                it.trim().equals(village.trim(), ignoreCase = true)
+                                            }
+                                            Surface(
+                                                onClick = { toggleVillageCatchment(village) },
+                                                shape = RoundedCornerShape(8.dp),
+                                                color = if (inCatchmentNow) surveySelectedFillColor() else surveySelectedFillColor(IndigoOffice)
+                                            ) {
+                                                Text(
+                                                    text = if (inCatchmentNow) "✓ জরিপ এলাকা" else "+ এলাকায় নিন",
+                                                    fontSize = 10.5.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = Color.White,
+                                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (households.isNotEmpty()) {
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text("পূর্বের খানা বাছুন (১ সারিতে)", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = SlateMuted)
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        val isNewSelected = selectedHouseholdId.isBlank()
+                                        FilterChip(
+                                            selected = isNewSelected,
+                                            onClick = { selectedHouseholdId = "" },
+                                            leadingIcon = if (isNewSelected) {
+                                                { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(14.dp)) }
+                                            } else null,
+                                            label = {
+                                                Text(
+                                                    "নতুন/স্বয়ংক্রিয় খানা",
+                                                    fontSize = 11.sp,
+                                                    fontWeight = if (isNewSelected) FontWeight.Bold else FontWeight.Normal
+                                                )
+                                            },
+                                            colors = surveyFilterChipColors(accent = IndigoOffice),
+                                            border = surveyFilterChipBorder(isNewSelected, accent = IndigoOffice)
+                                        )
+                                        households.take(18).forEach { hh ->
+                                            val isSelected = selectedHouseholdId == hh.id
+                                            val lbl = "${hh.headName.ifBlank { hh.id }} (${bn(hh.totalFamilyMembers.toString())} জন)"
+                                            FilterChip(
+                                                selected = isSelected,
+                                                onClick = {
+                                                    selectedHouseholdId = hh.id
+                                                    householdMembersText = hh.totalFamilyMembers.toString()
+                                                    householdNoText = hh.houseNo
+                                                    householdHeadName = hh.headName
+                                                    if (village.isBlank() && hh.village.isNotBlank()) village = hh.village
+                                                    if (union.isBlank() && hh.union.isNotBlank()) union = hh.union
+                                                    if (mobile.isBlank() && hh.mobile.isNotBlank()) mobile = hh.mobile
+                                                },
+                                                leadingIcon = if (isSelected) {
+                                                    { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(14.dp)) }
+                                                } else null,
+                                                label = {
+                                                    Text(
+                                                        lbl,
+                                                        fontSize = 11.sp,
+                                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
+                                                    )
+                                                },
+                                                colors = surveyFilterChipColors(accent = IndigoOffice),
+                                                border = surveyFilterChipBorder(isSelected, accent = IndigoOffice)
                                             )
-                                            OutlinedTextField(
-                                                value = addressNote,
-                                                onValueChange = { addressNote = it },
-                                                label = { Text("বাড়ির বিবরণ (ঐচ্ছিক)") },
-                                                singleLine = true,
-                                                modifier = Modifier.weight(1f)
+                                        }
+                                    }
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedTextField(
+                                    value = householdHeadName,
+                                    onValueChange = { householdHeadName = it },
+                                    label = { Text("খানা প্রধান (ফাঁকায় পিতা/মাতা)") },
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1.45f)
+                                )
+                                OutlinedTextField(
+                                    value = householdMembersText,
+                                    onValueChange = { householdMembersText = fromBn(it).filter { ch -> ch.isDigit() }.take(2) },
+                                    label = { Text("সদস্য *") },
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    modifier = Modifier.weight(0.75f)
+                                )
+                            }
+                            SurveyFieldSuggestionChips(
+                                currentValue = householdHeadName,
+                                suggestions = fieldSuggestions.householdHeads,
+                                onSelect = { householdHeadName = it }
+                            )
+
+                            // বিস্তারিত ঠিকানা ও জন্মস্থান (ভাঁজযোগ্য + কমন ফিল্ড সাজেশন)
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                                border = BorderStroke(1.dp, SlateOutline.copy(alpha = 0.7f)),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable { showFullAddressSection = !showFullAddressSection },
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Column(Modifier.weight(1f)) {
+                                            Text(
+                                                "বিস্তারিত ঠিকানা ও জন্মস্থান (অটো ডিফল্ট ও সাজেশন)",
+                                                fontWeight = FontWeight.SemiBold,
+                                                fontSize = 11.5.sp,
+                                                color = SlateText
+                                            )
+                                            Text(
+                                                listOf(post, union, upazila, district)
+                                                    .filter { it.isNotBlank() }
+                                                    .joinToString(", ")
+                                                    .ifBlank { "ডাকঘর, ইউনিয়ন, উপজেলা, জেলা" },
+                                                fontSize = 10.sp,
+                                                color = SlateMuted,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        Icon(
+                                            if (showFullAddressSection) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                            contentDescription = if (showFullAddressSection) "ঠিকানা লুকান" else "ঠিকানা দেখুন",
+                                            tint = SlateMuted
+                                        )
+                                    }
+                                    AnimatedVisibility(visible = showFullAddressSection) {
+                                        Column(
+                                            modifier = Modifier.padding(top = 8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(7.dp)
+                                        ) {
+                                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                OutlinedTextField(
+                                                    value = post,
+                                                    onValueChange = { post = it },
+                                                    label = { Text("ডাকঘর") },
+                                                    singleLine = true,
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                                OutlinedTextField(
+                                                    value = union,
+                                                    onValueChange = { union = it },
+                                                    label = { Text("ইউনিয়ন / পৌরসভা") },
+                                                    singleLine = true,
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                            }
+                                            SurveyFieldSuggestionChips(
+                                                currentValue = post,
+                                                suggestions = fieldSuggestions.posts,
+                                                onSelect = { post = it }
+                                            )
+                                            SurveyFieldSuggestionChips(
+                                                currentValue = union,
+                                                suggestions = fieldSuggestions.unions,
+                                                onSelect = { union = it }
+                                            )
+                                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                OutlinedTextField(
+                                                    value = upazila,
+                                                    onValueChange = { upazila = it },
+                                                    label = { Text("উপজেলা / থানা") },
+                                                    singleLine = true,
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                                OutlinedTextField(
+                                                    value = district,
+                                                    onValueChange = { district = it },
+                                                    label = { Text("জেলা") },
+                                                    singleLine = true,
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                            }
+                                            SurveyFieldSuggestionChips(
+                                                currentValue = upazila,
+                                                suggestions = fieldSuggestions.upazilas,
+                                                onSelect = { upazila = it }
+                                            )
+                                            SurveyFieldSuggestionChips(
+                                                currentValue = district,
+                                                suggestions = fieldSuggestions.districts,
+                                                onSelect = { district = it }
+                                            )
+                                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                OutlinedTextField(
+                                                    value = birthPlace,
+                                                    onValueChange = { birthPlace = it },
+                                                    label = { Text("জন্মস্থান") },
+                                                    singleLine = true,
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                                OutlinedTextField(
+                                                    value = addressNote,
+                                                    onValueChange = { addressNote = it },
+                                                    label = { Text("বাড়ির বিবরণ") },
+                                                    singleLine = true,
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                            }
+                                            SurveyFieldSuggestionChips(
+                                                currentValue = birthPlace,
+                                                suggestions = fieldSuggestions.birthPlaces,
+                                                onSelect = { birthPlace = it }
                                             )
                                         }
                                     }
@@ -1165,7 +1418,301 @@ fun ChildSurveyEditChildDialog(
                             }
                         }
 
-                        // Collapsible English Name/Parents
+                        // গ্রুপ ৩: শিক্ষা, উপস্থিতি ও মন্তব্য (স্বয়ংক্রিয়)
+                        SurveyDialogSectionCard(
+                            title = "গ্রুপ ৩: শিক্ষা ও উপস্থিতি (${bn(surveyYear.toString())})",
+                            icon = Icons.Rounded.School,
+                            accent = TealPrimary
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    "শিক্ষা অবস্থা (বিদ্যালয় অনুযায়ী অটো)",
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 11.5.sp,
+                                    color = SlateText
+                                )
+                                Surface(
+                                    onClick = { autoStatusMode = !autoStatusMode },
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = if (autoStatusMode) surveySelectedFillColor() else TealSoft
+                                ) {
+                                    Text(
+                                        if (autoStatusMode) "অটো চালু" else "ম্যানুয়াল",
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (autoStatusMode) Color.White else TealDark,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                SurveyEducationStatus.entries.forEach { st ->
+                                    val isSelected = status == st
+                                    FilterChip(
+                                        selected = isSelected,
+                                        onClick = {
+                                            when (st) {
+                                                SurveyEducationStatus.OWN_SCHOOL -> {
+                                                    autoStatusMode = true
+                                                    status = st
+                                                    institutionName = ownSchoolName
+                                                    dropoutReason = ""
+                                                    if (attendsRegularly.isBlank() || attendsRegularly == "প্রযোজ্য নয়") {
+                                                        attendsRegularly = "হ্যাঁ"
+                                                    }
+                                                }
+                                                SurveyEducationStatus.OTHER_SCHOOL -> {
+                                                    autoStatusMode = true
+                                                    status = st
+                                                    if (institutionName == ownSchoolName) institutionName = ""
+                                                    dropoutReason = ""
+                                                    if (attendsRegularly.isBlank() || attendsRegularly == "প্রযোজ্য নয়") {
+                                                        attendsRegularly = "হ্যাঁ"
+                                                    }
+                                                }
+                                                SurveyEducationStatus.NOT_ENROLLED -> {
+                                                    autoStatusMode = false
+                                                    status = st
+                                                    institutionName = ""
+                                                    classLabel = ""
+                                                    dropoutReason = ""
+                                                    attendsRegularly = "প্রযোজ্য নয়"
+                                                }
+                                                SurveyEducationStatus.DROPOUT -> {
+                                                    autoStatusMode = false
+                                                    status = st
+                                                    institutionName = ""
+                                                    attendsRegularly = "প্রযোজ্য নয়"
+                                                }
+                                                SurveyEducationStatus.HOLD_OR_COMPLETED -> {
+                                                    autoStatusMode = false
+                                                    status = st
+                                                    if (classLabel.isBlank()) classLabel = "Hold"
+                                                    attendsRegularly = "প্রযোজ্য নয়"
+                                                }
+                                            }
+                                        },
+                                        leadingIcon = if (isSelected) {
+                                            { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(14.dp)) }
+                                        } else null,
+                                        label = {
+                                            Text(
+                                                st.shortBn,
+                                                fontSize = 11.5.sp,
+                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                                maxLines = 1
+                                            )
+                                        },
+                                        colors = surveyFilterChipColors(),
+                                        border = surveyFilterChipBorder(isSelected),
+                                        modifier = Modifier.heightIn(min = 36.dp)
+                                    )
+                                }
+                            }
+
+                            if (status == SurveyEducationStatus.OWN_SCHOOL ||
+                                status == SurveyEducationStatus.OTHER_SCHOOL ||
+                                status == SurveyEducationStatus.HOLD_OR_COMPLETED ||
+                                autoStatusMode
+                            ) {
+                                if (isWide) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        OutlinedTextField(
+                                            value = institutionName,
+                                            onValueChange = {
+                                                institutionName = it
+                                                autoStatusMode = true
+                                            },
+                                            label = { Text("বিদ্যালয় / প্রতিষ্ঠান (ফাঁকায় অভর্তি)") },
+                                            singleLine = true,
+                                            modifier = Modifier.weight(1.4f)
+                                        )
+                                        OutlinedTextField(
+                                            value = classLabel,
+                                            onValueChange = {
+                                                classLabel = it
+                                                autoStatusMode = true
+                                            },
+                                            label = { Text("শ্রেণি") },
+                                            singleLine = true,
+                                            modifier = Modifier.weight(0.75f)
+                                        )
+                                    }
+                                } else {
+                                    OutlinedTextField(
+                                        value = institutionName,
+                                        onValueChange = {
+                                            institutionName = it
+                                            autoStatusMode = true
+                                        },
+                                        label = { Text("বিদ্যালয় / প্রতিষ্ঠানের নাম (ফাঁকা রাখলে অভর্তি)") },
+                                        singleLine = true,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    OutlinedTextField(
+                                        value = classLabel,
+                                        onValueChange = {
+                                            classLabel = it
+                                            autoStatusMode = true
+                                        },
+                                        label = { Text("শ্রেণি (লিখুন বা নিচ থেকে বাছুন)") },
+                                        singleLine = true,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+
+                                // প্রতিষ্ঠান দ্রুত সাজেশন (নিজ স্কুল, পূর্বের অন্য স্কুল ও 'নেই') — ১ সারিতে
+                                val instChoices = remember(ownSchoolName, fieldSuggestions.institutions) {
+                                    (listOf(ownSchoolName) + fieldSuggestions.institutions + listOf("নেই (অভর্তি)"))
+                                        .distinct()
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    instChoices.forEach { inst ->
+                                        val isNone = inst == "নেই (অভর্তি)"
+                                        val isSel = if (isNone) institutionName.isBlank() else institutionName.trim().equals(inst, ignoreCase = true)
+                                        FilterChip(
+                                            selected = isSel,
+                                            onClick = {
+                                                if (isNone) {
+                                                    institutionName = ""
+                                                    classLabel = ""
+                                                    autoStatusMode = true
+                                                } else {
+                                                    institutionName = inst
+                                                    autoStatusMode = true
+                                                    if (attendsRegularly.isBlank() || attendsRegularly == "প্রযোজ্য নয়") {
+                                                        attendsRegularly = "হ্যাঁ"
+                                                    }
+                                                }
+                                            },
+                                            leadingIcon = if (isSel) {
+                                                { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(14.dp)) }
+                                            } else null,
+                                            label = {
+                                                Text(
+                                                    inst,
+                                                    fontSize = 11.sp,
+                                                    fontWeight = if (isSel) FontWeight.Bold else FontWeight.Normal
+                                                )
+                                            },
+                                            colors = surveyFilterChipColors(),
+                                            border = surveyFilterChipBorder(isSel)
+                                        )
+                                    }
+                                }
+
+                                if (status != SurveyEducationStatus.NOT_ENROLLED && status != SurveyEducationStatus.DROPOUT) {
+                                    SurveySingleRowChoiceStrip(
+                                        label = "শ্রেণি (১ সারিতে)",
+                                        options = classQuickOptions,
+                                        selected = classLabel,
+                                        labelOf = { it },
+                                        onSelect = {
+                                            classLabel = it
+                                            autoStatusMode = true
+                                        }
+                                    )
+                                }
+                            }
+
+                            SurveySingleRowChoiceStrip(
+                                label = "বিদ্যালয়ে নিয়মিত উপস্থিত?",
+                                options = attendanceOptions,
+                                selected = attendsRegularly,
+                                labelOf = { it },
+                                onSelect = { opt -> attendsRegularly = if (attendsRegularly == opt) "" else opt }
+                            )
+
+                            if (status == SurveyEducationStatus.DROPOUT || status == SurveyEducationStatus.NOT_ENROLLED || dropoutReason.isNotBlank()) {
+                                Text("লেখাপড়া ছেড়ে দেওয়ার / অভর্তির কারণ", fontWeight = FontWeight.SemiBold, fontSize = 11.5.sp, color = SlateText)
+                                SurveyFieldSuggestionChips(
+                                    currentValue = dropoutReason,
+                                    suggestions = fieldSuggestions.dropoutReasons,
+                                    onSelect = {
+                                        dropoutReason = it
+                                        autoStatusMode = true
+                                    }
+                                )
+                                OutlinedTextField(
+                                    value = dropoutReason,
+                                    onValueChange = {
+                                        dropoutReason = it
+                                        autoStatusMode = true
+                                    },
+                                    label = { Text("কারণ লিখুন (লিখলে ঝরে পড়া অটো হবে)") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+
+                            OutlinedTextField(
+                                value = remarks,
+                                onValueChange = { remarks = it },
+                                label = { Text("মন্তব্য / নোট (ঐচ্ছিক)") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            SurveyFieldSuggestionChips(
+                                currentValue = remarks,
+                                suggestions = fieldSuggestions.remarks,
+                                onSelect = { remarks = it }
+                            )
+
+                            // স্বয়ংক্রিয় সিস্টেম ব্যাজ (রোল বাদ, পুনরাবৃত্তি ও এন্ট্রি তারিখ অটো)
+                            Surface(
+                                shape = RoundedCornerShape(9.dp),
+                                color = SlateOutline.copy(alpha = 0.22f),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState())
+                                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        "পুনরাবৃত্তি: ${if (resolvedIsRepeater) "হ্যাঁ" else "না"} (অটো)",
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (resolvedIsRepeater) IndigoOffice else SlateText
+                                    )
+                                    Text("•", fontSize = 10.5.sp, color = SlateMuted)
+                                    Text(
+                                        "এলাকা: ${if (autoEnrollmentSource == SurveyEnrollmentSource.IN_CATCHMENT_SURVEY) "জরিপ" else "বাহির"} (অটো)",
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = TealDark
+                                    )
+                                    Text("•", fontSize = 10.5.sp, color = SlateMuted)
+                                    Text(
+                                        "এন্ট্রি: ${bn(entryDate)} (অটো)",
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = SlateText
+                                    )
+                                }
+                            }
+                        }
+
+                        // গ্রুপ ৪ (ঐচ্ছিক): ইংরেজি তথ্য
                         Card(
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                             border = BorderStroke(1.dp, SlateOutline.copy(alpha = 0.85f)),
@@ -1182,7 +1729,7 @@ fun ChildSurveyEditChildDialog(
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
                                     Text(
-                                        "ইংরেজি তথ্য (নাম, পিতা, মাতা — ঐচ্ছিক)",
+                                        "গ্রুপ ৪ (ঐচ্ছিক): ইংরেজি তথ্য (নাম, পিতা, মাতা)",
                                         fontWeight = FontWeight.SemiBold,
                                         fontSize = 12.sp,
                                         color = SlateText,
@@ -1252,280 +1799,6 @@ fun ChildSurveyEditChildDialog(
                                 }
                             }
                         }
-
-                        // Section 2: শিক্ষা অবস্থা ও শ্রেণি
-                        SurveyDialogSectionCard(
-                            title = "শিক্ষা তথ্য (${bn(surveyYear.toString())})",
-                            icon = Icons.Rounded.School,
-                            accent = TealPrimary
-                        ) {
-                            // শিক্ষা অবস্থা — ১ সারিতে
-                            SurveySingleRowChoiceStrip(
-                                label = "শিক্ষা অবস্থা",
-                                options = SurveyEducationStatus.entries.toList(),
-                                selected = status,
-                                labelOf = { it.shortBn },
-                                onSelect = { st ->
-                                    status = st
-                                    if (st == SurveyEducationStatus.OWN_SCHOOL && institutionName.isBlank()) {
-                                        institutionName = ownSchoolName
-                                    } else if (st == SurveyEducationStatus.NOT_ENROLLED || st == SurveyEducationStatus.DROPOUT) {
-                                        institutionName = ""
-                                    }
-                                }
-                            )
-
-                            if (status == SurveyEducationStatus.OWN_SCHOOL ||
-                                status == SurveyEducationStatus.OTHER_SCHOOL ||
-                                status == SurveyEducationStatus.HOLD_OR_COMPLETED
-                            ) {
-                                // শ্রেণি বাছাই — ১ সারিতে
-                                SurveySingleRowChoiceStrip(
-                                    label = "শ্রেণি (দ্রুত বাছাই)",
-                                    options = classQuickOptions,
-                                    selected = classLabel,
-                                    labelOf = { it },
-                                    onSelect = { classLabel = it }
-                                )
-
-                                if (isWide) {
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        OutlinedTextField(
-                                            value = institutionName,
-                                            onValueChange = { institutionName = it },
-                                            label = { Text("প্রতিষ্ঠান / বিদ্যালয়") },
-                                            singleLine = true,
-                                            modifier = Modifier.weight(1.5f)
-                                        )
-                                        OutlinedTextField(
-                                            value = classLabel,
-                                            onValueChange = { classLabel = it },
-                                            label = { Text("শ্রেণি") },
-                                            singleLine = true,
-                                            modifier = Modifier.weight(0.75f)
-                                        )
-                                        OutlinedTextField(
-                                            value = rollNo,
-                                            onValueChange = { rollNo = it },
-                                            label = { Text("রোল") },
-                                            singleLine = true,
-                                            modifier = Modifier.weight(0.65f)
-                                        )
-                                    }
-                                } else {
-                                    OutlinedTextField(
-                                        value = institutionName,
-                                        onValueChange = { institutionName = it },
-                                        label = { Text("প্রতিষ্ঠান / বিদ্যালয় বা মাদ্রাসার নাম") },
-                                        singleLine = true,
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        OutlinedTextField(
-                                            value = classLabel,
-                                            onValueChange = { classLabel = it },
-                                            label = { Text("শ্রেণি (লিখুন/বাছুন)") },
-                                            singleLine = true,
-                                            modifier = Modifier.weight(1.1f)
-                                        )
-                                        OutlinedTextField(
-                                            value = rollNo,
-                                            onValueChange = { rollNo = it },
-                                            label = { Text("রোল নম্বর") },
-                                            singleLine = true,
-                                            modifier = Modifier.weight(0.8f)
-                                        )
-                                    }
-                                }
-                                if (status == SurveyEducationStatus.OTHER_SCHOOL) {
-                                    SurveyFieldSuggestionChips(
-                                        currentValue = institutionName,
-                                        suggestions = fieldSuggestions.institutions,
-                                        onSelect = { institutionName = it }
-                                    )
-                                }
-                            }
-
-                            // ভর্তির উৎস — ১ সারিতে
-                            SurveySingleRowChoiceStrip(
-                                label = "ভর্তির উৎস / জরিপ এলাকা",
-                                options = SurveyEnrollmentSource.entries.toList(),
-                                selected = enrollmentSource,
-                                labelOf = { it.labelBn },
-                                onSelect = { enrollmentSource = it }
-                            )
-
-                            // নিয়মিত উপস্থিতি — ১ সারিতে + রিপিটার সুইচ
-                            SurveySingleRowChoiceStrip(
-                                label = "বিদ্যালয়ে নিয়মিত উপস্থিত?",
-                                options = attendanceOptions,
-                                selected = attendsRegularly,
-                                labelOf = { it },
-                                onSelect = { opt -> attendsRegularly = if (attendsRegularly == opt) "" else opt }
-                            )
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text("পুনরাবৃত্তি শিক্ষার্থী (Repeater)?", fontSize = 12.5.sp, color = SlateText)
-                                Switch(checked = isRepeater, onCheckedChange = { isRepeater = it })
-                            }
-
-                            if (status == SurveyEducationStatus.DROPOUT || status == SurveyEducationStatus.NOT_ENROLLED || dropoutReason.isNotBlank()) {
-                                Text("লেখাপড়া ছেড়ে দেওয়ার কারণ (যদি থাকে)", fontWeight = FontWeight.SemiBold, fontSize = 11.5.sp, color = SlateText)
-                                SurveyFieldSuggestionChips(
-                                    currentValue = dropoutReason,
-                                    suggestions = fieldSuggestions.dropoutReasons,
-                                    onSelect = { dropoutReason = it }
-                                )
-                                OutlinedTextField(
-                                    value = dropoutReason,
-                                    onValueChange = { dropoutReason = it },
-                                    label = { Text("কারণ লিখুন") },
-                                    singleLine = true,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                            }
-
-                            // এন্ট্রি তারিখ ও মন্তব্য — ২ কলাম
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                OutlinedTextField(
-                                    value = entryDate,
-                                    onValueChange = { entryDate = it },
-                                    label = { Text("এন্ট্রি তারিখ") },
-                                    trailingIcon = {
-                                        IconButton(
-                                            onClick = { showEntryCalendar = true },
-                                            modifier = Modifier
-                                                .defaultMinSize(minWidth = 44.dp, minHeight = 44.dp)
-                                                .testTag("survey_entry_calendar_btn")
-                                        ) {
-                                            Icon(Icons.Rounded.CalendarMonth, contentDescription = "এন্ট্রি তারিখ বাছুন", tint = TealPrimary)
-                                        }
-                                    },
-                                    singleLine = true,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                OutlinedTextField(
-                                    value = remarks,
-                                    onValueChange = { remarks = it },
-                                    label = { Text("মন্তব্য / নোট") },
-                                    singleLine = true,
-                                    modifier = Modifier.weight(1.1f)
-                                )
-                            }
-                            if (entryDate.trim() != todayEntryStr) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    FilterChip(
-                                        selected = false,
-                                        onClick = { entryDate = todayEntryStr },
-                                        label = { Text("আজকের তারিখ বসান (${bn(todayEntryStr)})", fontSize = 11.sp) },
-                                        colors = surveyFilterChipColors(),
-                                        border = surveyFilterChipBorder(false)
-                                    )
-                                }
-                            }
-                            SurveyFieldSuggestionChips(
-                                currentValue = remarks,
-                                suggestions = fieldSuggestions.remarks,
-                                onSelect = { remarks = it }
-                            )
-                        }
-
-                        // Section 3: খানা ও পরিবারের সদস্য তথ্য
-                        SurveyDialogSectionCard(
-                            title = "খানা ও পরিবারের সদস্য",
-                            icon = Icons.Rounded.Home,
-                            accent = IndigoOffice
-                        ) {
-                            if (households.isNotEmpty()) {
-                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Text("পূর্বের খানা বাছুন (১ সারিতে)", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = SlateMuted)
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .horizontalScroll(rememberScrollState()),
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        val isNewSelected = selectedHouseholdId.isBlank()
-                                        FilterChip(
-                                            selected = isNewSelected,
-                                            onClick = { selectedHouseholdId = "" },
-                                            leadingIcon = if (isNewSelected) {
-                                                { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(14.dp)) }
-                                            } else null,
-                                            label = {
-                                                Text(
-                                                    "নতুন/স্বয়ংক্রিয় খানা",
-                                                    fontSize = 11.sp,
-                                                    fontWeight = if (isNewSelected) FontWeight.Bold else FontWeight.Normal
-                                                )
-                                            },
-                                            colors = surveyFilterChipColors(accent = IndigoOffice),
-                                            border = surveyFilterChipBorder(isNewSelected, accent = IndigoOffice)
-                                        )
-                                        households.take(15).forEach { hh ->
-                                            val isSelected = selectedHouseholdId == hh.id
-                                            val lbl = "${hh.headName.ifBlank { hh.id }} (${bn(hh.totalFamilyMembers.toString())} জন)"
-                                            FilterChip(
-                                                selected = isSelected,
-                                                onClick = {
-                                                    selectedHouseholdId = hh.id
-                                                    householdMembersText = hh.totalFamilyMembers.toString()
-                                                    householdNoText = hh.houseNo
-                                                    householdHeadName = hh.headName
-                                                },
-                                                leadingIcon = if (isSelected) {
-                                                    { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(14.dp)) }
-                                                } else null,
-                                                label = {
-                                                    Text(
-                                                        lbl,
-                                                        fontSize = 11.sp,
-                                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
-                                                    )
-                                                },
-                                                colors = surveyFilterChipColors(accent = IndigoOffice),
-                                                border = surveyFilterChipBorder(isSelected, accent = IndigoOffice)
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                OutlinedTextField(
-                                    value = householdHeadName,
-                                    onValueChange = { householdHeadName = it },
-                                    label = { Text("খানা প্রধান (ফাঁকায় পিতা/মাতা)") },
-                                    singleLine = true,
-                                    modifier = Modifier.weight(1.45f)
-                                )
-                                OutlinedTextField(
-                                    value = householdMembersText,
-                                    onValueChange = { householdMembersText = fromBn(it).filter { ch -> ch.isDigit() }.take(2) },
-                                    label = { Text("সদস্য *") },
-                                    singleLine = true,
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                    modifier = Modifier.weight(0.75f)
-                                )
-                            }
-                            SurveyFieldSuggestionChips(
-                                currentValue = householdHeadName,
-                                suggestions = fieldSuggestions.householdHeads,
-                                onSelect = { householdHeadName = it }
-                            )
-                        }
                     }
                 }
 
@@ -1540,13 +1813,14 @@ fun ChildSurveyEditChildDialog(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     val liveSummary = buildList {
-                        computedDobAge?.let { add("বয়স ${bn(it.toString())}+") }
-                            ?: ageOverrideText.toIntOrNull()?.let { add("বয়স ${bn(it.toString())}+") }
+                        add(status.shortBn)
+                        computedDobAge?.let { add("${bn(it.toString())}+") }
+                            ?: ageOverrideText.toIntOrNull()?.let { add("${bn(it.toString())}+") }
                         if (classLabel.isNotBlank()) add(classLabel)
                         if (village.isNotBlank()) add(village)
                     }.joinToString(" · ")
                     Text(
-                        text = liveSummary.ifBlank { if (name.isBlank()) "* শিশুর নাম আবশ্যক" else "সংরক্ষণের জন্য প্রস্তুত" },
+                        text = if (name.isBlank()) "* শিশুর নাম আবশ্যক" else liveSummary,
                         fontSize = 11.5.sp,
                         color = if (name.isBlank()) SlateMuted else TealDark,
                         fontWeight = if (name.isNotBlank()) FontWeight.Medium else FontWeight.Normal,
@@ -1600,34 +1874,6 @@ fun ChildSurveyEditChildDialog(
             },
             dismissButton = {
                 TextButton(onClick = { showDobCalendar = false }) { Text("বাতিল") }
-            }
-        ) {
-            DatePicker(state = datePickerState)
-        }
-    }
-
-    if (showEntryCalendar) {
-        val initialEntryMillis = remember(entryDate) {
-            (ChildSurveyEngine.parseSurveyDate(entryDate) ?: StudentProfileHelper.todayLocalDate())
-                .toUtcMidnightMillis()
-        }
-        val datePickerState = rememberDatePickerState(initialSelectedDateMillis = initialEntryMillis)
-        DatePickerDialog(
-            onDismissRequest = { showEntryCalendar = false },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        datePickerState.selectedDateMillis?.let { millis ->
-                            entryDate = StudentProfileHelper.utcPickerMillisToDate(millis).toAsciiDdMmYyyy()
-                        }
-                        showEntryCalendar = false
-                    }
-                ) {
-                    Text("নিশ্চিত করুন", fontWeight = FontWeight.Bold)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showEntryCalendar = false }) { Text("বাতিল") }
             }
         ) {
             DatePicker(state = datePickerState)
