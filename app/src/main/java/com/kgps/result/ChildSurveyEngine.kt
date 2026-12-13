@@ -567,15 +567,35 @@ object ChildSurveyEngine {
             StudentProfileHelper.calculateStudentAge(it.toAsciiDdMmYyyy(), cutoff)?.years
         }
         val childId = generateSurveyId(db.children)
+        val matchingChildrenBeforeAdd = countMatchingFamilyChildren(
+            children = db.children,
+            fatherName = father,
+            motherName = mother,
+            village = student.village
+        )
+        val computedMemberCount = (2 + matchingChildrenBeforeAdd + 1).coerceIn(1, 50)
         val householdId = findOrCreateHouseholdId(
             existing = db.households,
             fatherName = father,
             motherName = mother,
             mobile = student.mobile,
-            village = student.village
+            village = student.village,
+            children = db.children
         )
-        val nextHouseholds = if (db.households.any { it.id == householdId }) {
-            db.households
+        val existingHh = db.households.firstOrNull { it.id == householdId }
+        val nextHouseholds = if (existingHh != null) {
+            val hhChildrenCount = db.children.count { it.householdId == existingHh.id } + 1
+            val syncedMembers = maxOf(computedMemberCount, 2 + hhChildrenCount).coerceIn(1, 50)
+            val resolvedHead = existingHh.headName.ifBlank { father }.ifBlank { mother }.ifBlank { student.name }
+            db.households.map { hh ->
+                if (hh.id == existingHh.id) {
+                    hh.copy(
+                        headName = resolvedHead,
+                        totalFamilyMembers = syncedMembers,
+                        updatedAtMs = System.currentTimeMillis()
+                    )
+                } else hh
+            }
         } else {
             db.households + SurveyHousehold(
                 id = householdId,
@@ -585,7 +605,7 @@ object ChildSurveyEngine {
                 upazila = student.upazila.ifBlank { DEFAULT_UPAZILA },
                 district = student.district.ifBlank { DEFAULT_DISTRICT },
                 mobile = student.mobile.trim(),
-                totalFamilyMembers = 4,
+                totalFamilyMembers = computedMemberCount,
                 isCatchmentArea = enrollmentSource == SurveyEnrollmentSource.IN_CATCHMENT_SURVEY
             )
         }
@@ -1001,13 +1021,116 @@ object ChildSurveyEngine {
         return "srv$n"
     }
 
+    fun isSameFamilyParentsAndVillage(
+        fatherA: String,
+        motherA: String,
+        villageA: String,
+        fatherB: String,
+        motherB: String,
+        villageB: String
+    ): Boolean {
+        val fA = normalizePersonToken(fatherA)
+        val fB = normalizePersonToken(fatherB)
+        if (fA.isEmpty() || fA != fB) return false
+        val mA = normalizePersonToken(motherA)
+        val mB = normalizePersonToken(motherB)
+        if (mA.isEmpty() || mA != mB) return false
+        val vA = normalizePersonToken(villageA)
+        val vB = normalizePersonToken(villageB)
+        return when {
+            vA.isEmpty() && vB.isEmpty() -> true
+            vA.isNotEmpty() && vB.isNotEmpty() -> vA == vB
+            else -> false
+        }
+    }
+
+    fun countMatchingFamilyChildren(
+        children: List<SurveyChildRecord>,
+        fatherName: String,
+        motherName: String,
+        village: String,
+        excludeChildId: String? = null
+    ): Int {
+        val fTok = normalizePersonToken(fatherName)
+        val mTok = normalizePersonToken(motherName)
+        if (fTok.isEmpty() || mTok.isEmpty()) return 0
+        return children.count { ch ->
+            ch.id != excludeChildId && isSameFamilyParentsAndVillage(
+                fatherA = ch.fatherName,
+                motherA = ch.motherName,
+                villageA = ch.village,
+                fatherB = fatherName,
+                motherB = motherName,
+                villageB = village
+            )
+        }
+    }
+
+    fun computeAutoHouseholdMembers(
+        children: List<SurveyChildRecord>,
+        fatherName: String,
+        motherName: String,
+        village: String,
+        excludeChildId: String? = null,
+        includeCurrentChild: Boolean = true
+    ): Int {
+        val existingSiblings = countMatchingFamilyChildren(
+            children = children,
+            fatherName = fatherName,
+            motherName = motherName,
+            village = village,
+            excludeChildId = excludeChildId
+        )
+        val selfCount = if (includeCurrentChild) 1 else 0
+        return (2 + existingSiblings + selfCount).coerceIn(1, 50)
+    }
+
+    fun findMatchingHouseholdIdByFamily(
+        existing: List<SurveyHousehold>,
+        children: List<SurveyChildRecord>,
+        fatherName: String,
+        motherName: String,
+        village: String,
+        excludeChildId: String? = null
+    ): String? {
+        val fTok = normalizePersonToken(fatherName)
+        val mTok = normalizePersonToken(motherName)
+        if (fTok.isEmpty() || mTok.isEmpty()) return null
+        val matchedChildHhId = children.firstOrNull { ch ->
+            ch.id != excludeChildId &&
+                ch.householdId.isNotBlank() &&
+                isSameFamilyParentsAndVillage(
+                    fatherA = ch.fatherName,
+                    motherA = ch.motherName,
+                    villageA = ch.village,
+                    fatherB = fatherName,
+                    motherB = motherName,
+                    villageB = village
+                )
+        }?.householdId
+        if (!matchedChildHhId.isNullOrBlank() && existing.any { it.id == matchedChildHhId }) {
+            return matchedChildHhId
+        }
+        return null
+    }
+
     fun findOrCreateHouseholdId(
         existing: List<SurveyHousehold>,
         fatherName: String,
         motherName: String,
         mobile: String,
-        village: String
+        village: String,
+        children: List<SurveyChildRecord> = emptyList()
     ): String {
+        val familyMatchedHhId = findMatchingHouseholdIdByFamily(
+            existing = existing,
+            children = children,
+            fatherName = fatherName,
+            motherName = motherName,
+            village = village
+        )
+        if (familyMatchedHhId != null) return familyMatchedHhId
+
         val fTok = normalizePersonToken(fatherName)
         val mTok = normalizePersonToken(motherName)
         val mobDigits = fromBn(mobile).filter { it.isDigit() }.takeLast(8)

@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
@@ -232,6 +233,7 @@ internal fun SeatPlanFullscreenDialog(
                         .testTag("seat_plan_fullscreen_pager")
                 ) { pageIdx ->
                     val pageSpec = pages[pageIdx]
+                    val (pw, ph) = SeatPlanPdfGen.pageDimensions(pageSpec.config.orientation)
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -244,7 +246,7 @@ internal fun SeatPlanFullscreenDialog(
                                             fsScale = 1f
                                             fsPan = Offset.Zero
                                         } else {
-                                            fsScale = 2.2f
+                                            fsScale = 2.5f
                                         }
                                     }
                                 )
@@ -258,7 +260,7 @@ internal fun SeatPlanFullscreenDialog(
                                         val zoomChange = event.calculateZoom()
                                         val panChange = event.calculatePan()
                                         if (pointerCount >= 2 || fsScale > 1.02f) {
-                                            val nextScale = (fsScale * zoomChange).coerceIn(1f, 4f)
+                                            val nextScale = (fsScale * zoomChange).coerceIn(1f, 6f)
                                             fsScale = nextScale
                                             fsPan = clampSeatPlanFullscreenPan(fsPan + panChange, nextScale, fsSize)
                                             if (pointerCount >= 2 || abs(zoomChange - 1f) > 0.01f || fsScale > 1.02f) {
@@ -270,50 +272,81 @@ internal fun SeatPlanFullscreenDialog(
                             },
                         contentAlignment = Alignment.Center
                     ) {
-                        SeatPlanRenderedPage(
-                            ctx = ctx,
-                            page = pageSpec,
-                            settings = settings,
-                            renderScale = 2.2f,
-                            modifier = Modifier.graphicsLayer(
-                                scaleX = fsScale,
-                                scaleY = fsScale,
-                                translationX = fsPan.x,
-                                translationY = fsPan.y
-                            )
+                        CrispZoomablePdfPage(
+                            pageWidthPt = pw.toFloat(),
+                            pageHeightPt = ph.toFloat(),
+                            renderKey = pageSpec to settings,
+                            zoomScale = fsScale,
+                            panOffset = fsPan,
+                            isActivePage = fsPagerState.currentPage == pageIdx,
+                            renderBasePage = { scale, dark ->
+                                SeatPlanPdfGen.renderPageBitmap(
+                                    ctx = ctx,
+                                    page = pageSpec,
+                                    settings = settings,
+                                    scale = scale,
+                                    darkPreview = dark
+                                )
+                            },
+                            renderRegionPage = { u0, v0, u1, v1, scale, dark ->
+                                SeatPlanPdfGen.renderPageRegionBitmap(
+                                    ctx = ctx,
+                                    page = pageSpec,
+                                    settings = settings,
+                                    srcLeftNorm = u0,
+                                    srcTopNorm = v0,
+                                    srcRightNorm = u1,
+                                    srcBottomNorm = v1,
+                                    scale = scale,
+                                    darkPreview = dark
+                                )
+                            }
                         )
                     }
                 }
 
-                // Top Header Bar (Page badge + Close button)
+                // Top Header Bar (Page badge + Zoom controls + Close button)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .align(Alignment.TopCenter)
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                        .padding(horizontal = 10.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Surface(
                         color = Color.White.copy(alpha = 0.14f),
-                        shape = RoundedCornerShape(999.dp)
+                        shape = RoundedCornerShape(999.dp),
+                        modifier = Modifier.weight(1f, fill = false)
                     ) {
                         Text(
-                            text = "পৃষ্ঠা ${bn((fsPagerState.currentPage + 1).toString())}/${bn(pages.size.toString())} · সোয়াইপ ও ডাবল ট্যাপে জুম",
+                            text = "পৃষ্ঠা ${bn((fsPagerState.currentPage + 1).toString())}/${bn(pages.size.toString())} · জুম",
                             color = Color.White,
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.Medium,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
                         )
                     }
-                    IconButton(
-                        onClick = onDismiss,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .background(Color.White.copy(alpha = 0.16f), RoundedCornerShape(999.dp))
-                            .testTag("seat_plan_fullscreen_close_btn")
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Icon(Icons.Rounded.Close, contentDescription = "ফুল স্ক্রিন বন্ধ করুন", tint = Color.White)
+                        PdfZoomControlPill(
+                            zoomScale = fsScale,
+                            onZoomChange = { next ->
+                                fsScale = next
+                                if (next <= 1.02f) fsPan = Offset.Zero
+                            }
+                        )
+                        IconButton(
+                            onClick = onDismiss,
+                            modifier = Modifier
+                                .size(44.dp)
+                                .background(Color.White.copy(alpha = 0.16f), RoundedCornerShape(999.dp))
+                                .testTag("seat_plan_fullscreen_close_btn")
+                        ) {
+                            Icon(Icons.Rounded.Close, contentDescription = "ফুল স্ক্রিন বন্ধ করুন", tint = Color.White)
+                        }
                     }
                 }
 
@@ -434,6 +467,8 @@ internal fun SeatPlanMultiClassExportDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+        modifier = Modifier.fillMaxWidth(0.95f).widthIn(max = 700.dp),
         title = {
             Row(
                 verticalAlignment = Alignment.CenterVertically,

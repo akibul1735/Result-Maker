@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -54,6 +55,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.DialogProperties
 import com.kgps.result.SchoolClassDef
 import com.kgps.result.TeacherProfile
 import com.kgps.result.bn
@@ -117,6 +119,10 @@ internal fun TeacherProfileEditorDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+        modifier = Modifier
+            .fillMaxWidth(0.96f)
+            .widthIn(max = 780.dp),
         title = {
             Text(
                 text = if (draft.isNew) "নতুন শিক্ষক যোগ করুন" else "শিক্ষকের তথ্য সম্পাদনা",
@@ -334,6 +340,10 @@ internal fun AssignClassesToTeacherDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+        modifier = Modifier
+            .fillMaxWidth(0.96f)
+            .widthIn(max = 760.dp),
         title = {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
@@ -481,6 +491,10 @@ internal fun PickClassTeacherDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+        modifier = Modifier
+            .fillMaxWidth(0.96f)
+            .widthIn(max = 760.dp),
         title = {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(

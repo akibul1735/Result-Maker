@@ -179,9 +179,9 @@ fun DataResetDialog(
             color = MaterialTheme.colorScheme.surface,
             tonalElevation = 4.dp,
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 20.dp)
-                .widthIn(max = 560.dp)
+                .fillMaxWidth(0.96f)
+                .padding(horizontal = 8.dp, vertical = 16.dp)
+                .widthIn(max = 780.dp)
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 // Header

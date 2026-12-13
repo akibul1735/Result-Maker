@@ -270,7 +270,7 @@ fun ChildSurveyEditChildDialog(
     var mobile by remember { mutableStateOf(initialChild?.mobile.orEmpty()) }
     var addressNote by remember { mutableStateOf(initialChild?.addressNote.orEmpty()) }
     var religion by remember { mutableStateOf(initialChild?.religion?.ifBlank { "ইসলাম" } ?: "ইসলাম") }
-    var gender by remember { mutableStateOf(initialChild?.gender ?: SurveyGender.BOY) }
+    var gender by remember { mutableStateOf(initialChild?.gender ?: SurveyGender.UNKNOWN) }
     var specialNeeds by remember { mutableStateOf(initialChild?.specialNeeds ?: SurveySpecialNeedsType.NONE) }
     var linkedStudentId by remember { mutableStateOf(initialChild?.linkedStudentId.orEmpty()) }
 
@@ -337,14 +337,54 @@ fun ChildSurveyEditChildDialog(
 
     val startHhId = presetHouseholdId ?: initialChild?.householdId.orEmpty()
     val startHh = households.firstOrNull { it.id == startHhId }
+    val initialExpectedMembers = remember(workingDb.children, initialChild?.id, startHh?.id) {
+        if (initialChild != null) {
+            ChildSurveyEngine.computeAutoHouseholdMembers(
+                children = workingDb.children,
+                fatherName = initialChild.fatherName,
+                motherName = initialChild.motherName,
+                village = initialChild.village,
+                excludeChildId = initialChild.id,
+                includeCurrentChild = true
+            )
+        } else {
+            null
+        }
+    }
     var selectedHouseholdId by remember { mutableStateOf(startHhId) }
-    var householdMembersText by remember { mutableStateOf((startHh?.totalFamilyMembers ?: 4).toString()) }
+    var householdMembersManuallyEdited by remember {
+        mutableStateOf(
+            initialChild != null &&
+                startHh != null &&
+                initialExpectedMembers != null &&
+                startHh.totalFamilyMembers != initialExpectedMembers
+        )
+    }
+    var householdMembersText by remember {
+        mutableStateOf(
+            (startHh?.totalFamilyMembers ?: 3).toString()
+        )
+    }
     var householdNoText by remember { mutableStateOf(startHh?.houseNo.orEmpty()) }
-    var householdHeadName by remember { mutableStateOf(startHh?.headName.orEmpty()) }
+    var householdHeadManuallyEdited by remember {
+        mutableStateOf(
+            initialChild != null &&
+                startHh != null &&
+                startHh.headName.isNotBlank() &&
+                !startHh.headName.trim().equals(initialChild.fatherName.trim(), ignoreCase = true)
+        )
+    }
+    var householdHeadName by remember {
+        mutableStateOf(
+            startHh?.headName?.ifBlank { initialChild?.fatherName.orEmpty() }
+                ?: initialChild?.fatherName.orEmpty()
+        )
+    }
 
     var showCandidatePicker by remember { mutableStateOf(false) }
     var showInlineSuggestions by remember { mutableStateOf(false) }
     var lastAppliedCandidateKey by remember { mutableStateOf<String?>(null) }
+    var appliedPrevClassLabel by remember { mutableStateOf("") }
     var dismissedAutoMatchKey by remember { mutableStateOf<String?>(null) }
     var autoFillBanner by remember { mutableStateOf<Pair<String, String>?>(null) }
     var undoAutoFillSnapshot by remember { mutableStateOf<(() -> Unit)?>(null) }
@@ -422,11 +462,15 @@ fun ChildSurveyEditChildDialog(
         val prevStatus = status
         val prevInst = institutionName
         val prevCls = classLabel
+        val prevClsOverride = classProgressionOverride
+        val prevAppliedPrevCls = appliedPrevClassLabel
         val prevAttends = attendsRegularly
         val prevHhId = selectedHouseholdId
         val prevHhNo = householdNoText
         val prevHhMem = householdMembersText
+        val prevHhMemManual = householdMembersManuallyEdited
         val prevHhHead = householdHeadName
+        val prevHhHeadManual = householdHeadManuallyEdited
 
         undoAutoFillSnapshot = {
             name = prevName
@@ -453,11 +497,15 @@ fun ChildSurveyEditChildDialog(
             status = prevStatus
             institutionName = prevInst
             classLabel = prevCls
+            classProgressionOverride = prevClsOverride
+            appliedPrevClassLabel = prevAppliedPrevCls
             attendsRegularly = prevAttends
             selectedHouseholdId = prevHhId
             householdNoText = prevHhNo
             householdMembersText = prevHhMem
+            householdMembersManuallyEdited = prevHhMemManual
             householdHeadName = prevHhHead
+            householdHeadManuallyEdited = prevHhHeadManual
             lastAppliedCandidateKey = null
             autoFillBanner = null
             undoAutoFillSnapshot = null
@@ -508,13 +556,36 @@ fun ChildSurveyEditChildDialog(
         status = plan.educationStatus
         institutionName = plan.institutionName
         classLabel = plan.classLabel
+        classProgressionOverride = ""
+        appliedPrevClassLabel = plan.previousClassLabel
         attendsRegularly = plan.attendsRegularly
 
         if (plan.householdId.isNotBlank() && selectedHouseholdId.isBlank()) {
             selectedHouseholdId = plan.householdId
             if (plan.householdNo.isNotBlank()) householdNoText = plan.householdNo
-            plan.householdMembers?.let { householdMembersText = it.toString() }
-            if (plan.householdHeadName.isNotBlank()) householdHeadName = plan.householdHeadName
+            val autoExpected = ChildSurveyEngine.computeAutoHouseholdMembers(
+                children = workingDb.children,
+                fatherName = plan.fatherName,
+                motherName = plan.motherName,
+                village = plan.village,
+                excludeChildId = initialChild?.id,
+                includeCurrentChild = true
+            )
+            val savedMembers = plan.householdMembers
+            if (savedMembers != null && savedMembers != autoExpected) {
+                householdMembersManuallyEdited = true
+                householdMembersText = savedMembers.toString()
+            } else {
+                householdMembersManuallyEdited = false
+                householdMembersText = autoExpected.toString()
+            }
+            if (plan.householdHeadName.isNotBlank() && !plan.householdHeadName.trim().equals(plan.fatherName.trim(), ignoreCase = true)) {
+                householdHeadName = plan.householdHeadName
+                householdHeadManuallyEdited = true
+            } else {
+                householdHeadManuallyEdited = false
+                householdHeadName = plan.fatherName.trim()
+            }
         } else if (plan.householdHeadName.isNotBlank() && householdHeadName.isBlank()) {
             householdHeadName = plan.householdHeadName
         }
@@ -582,14 +653,17 @@ fun ChildSurveyEditChildDialog(
             status = plan.educationStatus
             if (plan.institutionName.isNotBlank()) institutionName = plan.institutionName
             if (plan.classLabel.isNotBlank()) classLabel = plan.classLabel
+            if (plan.previousClassLabel.isNotBlank()) appliedPrevClassLabel = plan.previousClassLabel
             if (plan.attendsRegularly.isNotBlank()) attendsRegularly = plan.attendsRegularly
             if (mobile.isBlank() && plan.mobile.isNotBlank()) mobile = plan.mobile
             if (village.isBlank() && plan.village.isNotBlank()) village = plan.village
             if (plan.householdId.isNotBlank() && selectedHouseholdId.isBlank()) {
                 selectedHouseholdId = plan.householdId
                 if (plan.householdNo.isNotBlank()) householdNoText = plan.householdNo
-                plan.householdMembers?.let { householdMembersText = it.toString() }
-                if (plan.householdHeadName.isNotBlank()) householdHeadName = plan.householdHeadName
+                if (plan.householdHeadName.isNotBlank() && !plan.householdHeadName.trim().equals(fatherName.trim(), ignoreCase = true)) {
+                    householdHeadName = plan.householdHeadName
+                    householdHeadManuallyEdited = true
+                }
             }
             if (plan.linkedStudentId.isNotBlank()) linkedStudentId = plan.linkedStudentId
             lastAppliedCandidateKey = matchedCand.key
@@ -601,13 +675,33 @@ fun ChildSurveyEditChildDialog(
 
     fun applySiblingFamilyPrefill(
         prefill: SurveySiblingFamilyPrefill,
-        keepExistingPersonal: Boolean
+        keepExistingPersonal: Boolean,
+        clearSearchedName: Boolean = false
     ) {
+        val prevName = name
+        val prevNameEn = nameEn
         val prevFather = fatherName
         val prevFatherEn = fatherEn
         val prevMother = motherName
         val prevMotherEn = motherEn
+        val prevDob = dob
+        val prevAge = ageOverrideText
+        val prevBrn = birthRegNo
+        val prevGender = gender
+        val prevSp = specialNeeds
         val prevReligion = religion
+        val prevBirthPlace = birthPlace
+        val prevLinkedId = linkedStudentId
+        val prevStatus = status
+        val prevAutoStatus = autoStatusMode
+        val prevInst = institutionName
+        val prevCls = classLabel
+        val prevClsOverride = classProgressionOverride
+        val prevAppliedPrevCls = appliedPrevClassLabel
+        val prevAttends = attendsRegularly
+        val prevDropoutReason = dropoutReason
+        val prevRemarks = remarks
+        val prevLastCandKey = lastAppliedCandidateKey
         val prevMobile = mobile
         val prevVillage = village
         val prevPost = post
@@ -618,38 +712,90 @@ fun ChildSurveyEditChildDialog(
         val prevHhId = selectedHouseholdId
         val prevHhNo = householdNoText
         val prevHhMem = householdMembersText
+        val prevHhMemManual = householdMembersManuallyEdited
         val prevHhHead = householdHeadName
+        val prevHhHeadManual = householdHeadManuallyEdited
 
-        if (keepExistingPersonal) {
-            undoAutoFillSnapshot = {
-                fatherName = prevFather
-                fatherEn = prevFatherEn
-                motherName = prevMother
-                motherEn = prevMotherEn
-                religion = prevReligion
-                mobile = prevMobile
-                village = prevVillage
-                post = prevPost
-                union = prevUnion
-                upazila = prevUpazila
-                district = prevDistrict
-                addressNote = prevAddressNote
-                selectedHouseholdId = prevHhId
-                householdNoText = prevHhNo
-                householdMembersText = prevHhMem
-                householdHeadName = prevHhHead
-                autoFillBanner = null
-                undoAutoFillSnapshot = null
-            }
+        undoAutoFillSnapshot = {
+            name = prevName
+            nameEn = prevNameEn
+            fatherName = prevFather
+            fatherEn = prevFatherEn
+            motherName = prevMother
+            motherEn = prevMotherEn
+            dob = prevDob
+            ageOverrideText = prevAge
+            birthRegNo = prevBrn
+            gender = prevGender
+            specialNeeds = prevSp
+            religion = prevReligion
+            birthPlace = prevBirthPlace
+            linkedStudentId = prevLinkedId
+            status = prevStatus
+            autoStatusMode = prevAutoStatus
+            institutionName = prevInst
+            classLabel = prevCls
+            classProgressionOverride = prevClsOverride
+            appliedPrevClassLabel = prevAppliedPrevCls
+            attendsRegularly = prevAttends
+            dropoutReason = prevDropoutReason
+            remarks = prevRemarks
+            lastAppliedCandidateKey = prevLastCandKey
+            mobile = prevMobile
+            village = prevVillage
+            post = prevPost
+            union = prevUnion
+            upazila = prevUpazila
+            district = prevDistrict
+            addressNote = prevAddressNote
+            selectedHouseholdId = prevHhId
+            householdNoText = prevHhNo
+            householdMembersText = prevHhMem
+            householdMembersManuallyEdited = prevHhMemManual
+            householdHeadName = prevHhHead
+            householdHeadManuallyEdited = prevHhHeadManual
+            autoFillBanner = null
+            undoAutoFillSnapshot = null
         }
 
-        if (prefill.fatherName.isNotBlank()) fatherName = prefill.fatherName
-        if (prefill.fatherEn.isNotBlank()) fatherEn = prefill.fatherEn
-        if (prefill.motherName.isNotBlank()) motherName = prefill.motherName
-        if (prefill.motherEn.isNotBlank()) motherEn = prefill.motherEn
+        // ভাই/বোন বাছাই করলে ব্যক্তিগত তথ্য (নাম/ইংরেজি নাম/জন্মতারিখ/বয়স/BRN/লিঙ্গ/শ্রেণি/প্রতিষ্ঠান) পরিষ্কার থাকবে
+        val cleanTypedName = ChildSurveyEngine.normalizePersonToken(name)
+        val cleanSourceName = ChildSurveyEngine.normalizePersonToken(prefill.sourceChildName)
+        val nameMatchesSibling = cleanTypedName.isNotBlank() && cleanSourceName.isNotBlank() && (
+            cleanSourceName.contains(cleanTypedName) || cleanTypedName.contains(cleanSourceName)
+        )
+        if (!keepExistingPersonal || clearSearchedName || nameMatchesSibling || lastAppliedCandidateKey != null) {
+            name = ""
+        }
+        if (!keepExistingPersonal || clearSearchedName || lastAppliedCandidateKey != null) {
+            nameEn = ""
+            dob = ""
+            ageOverrideText = ""
+            birthRegNo = ""
+            gender = SurveyGender.UNKNOWN
+            specialNeeds = SurveySpecialNeedsType.NONE
+            birthPlace = ""
+            linkedStudentId = ""
+            autoStatusMode = true
+            status = SurveyEducationStatus.NOT_ENROLLED
+            institutionName = ""
+            classLabel = ""
+            classProgressionOverride = ""
+            appliedPrevClassLabel = ""
+            attendsRegularly = ""
+            dropoutReason = ""
+            remarks = ""
+            customValuesMap.clear()
+            lastAppliedCandidateKey = null
+        }
+
+        fatherName = prefill.fatherName
+        fatherEn = prefill.fatherEn
+        motherName = prefill.motherName
+        motherEn = prefill.motherEn
         if (prefill.religion.isNotBlank()) religion = prefill.religion
-        if (prefill.mobile.isNotBlank()) mobile = prefill.mobile
-        if (prefill.village.isNotBlank()) village = prefill.village
+        mobile = prefill.mobile
+        village = prefill.village
         if (prefill.post.isNotBlank()) {
             post = prefill.post
             postManuallyEdited = true
@@ -675,23 +821,24 @@ fun ChildSurveyEditChildDialog(
                 if (prefill.district.isBlank() && vp.district.isNotBlank()) district = vp.district
             }
         }
-        if (prefill.addressNote.isNotBlank()) addressNote = prefill.addressNote
+        addressNote = prefill.addressNote
 
         if (prefill.householdId.isNotBlank()) {
             selectedHouseholdId = prefill.householdId
         }
-        if (prefill.householdNo.isNotBlank()) householdNoText = prefill.householdNo
-        prefill.householdMembers?.let { householdMembersText = it.toString() }
-        if (prefill.householdHeadName.isNotBlank()) {
+        householdNoText = prefill.householdNo
+        householdMembersManuallyEdited = false
+        householdHeadManuallyEdited = false
+        if (prefill.fatherName.isNotBlank()) {
+            householdHeadName = prefill.fatherName.trim()
+        } else if (prefill.householdHeadName.isNotBlank()) {
             householdHeadName = prefill.householdHeadName
-        } else if (householdHeadName.isBlank() && prefill.fatherName.isNotBlank()) {
-            householdHeadName = prefill.fatherName
         }
 
         syncFullAddressVisibility()
         showInlineSuggestions = false
         autoFillBanner = prefill.sourceLabelBn.ifBlank { "পরিবার ও ঠিকানা বসেছে" } to
-            "শুধু পিতা-মাতা, মোবাইল, খানা ও ঠিকানা বসেছে; এই শিশুর নাম, লিঙ্গ, বয়স ও শিক্ষা অবস্থা দিন।"
+            "শুধু পিতা-মাতা, মোবাইল, খানা ও ঠিকানা বসেছে; নতুন শিশুর নাম, লিঙ্গ, জন্মতারিখ ও শিক্ষা অবস্থা দিন।"
     }
 
     LaunchedEffect(initialBirthCertPrefill) {
@@ -778,6 +925,29 @@ fun ChildSurveyEditChildDialog(
         ChildSurveySmartAssist.resolveEnrollmentSourceForVillage(village, activeCatchmentVillages)
     }
 
+    val matchingFamilyChildrenCount = remember(workingDb.children, fatherName, motherName, village, initialChild?.id) {
+        ChildSurveyEngine.countMatchingFamilyChildren(
+            children = workingDb.children,
+            fatherName = fatherName,
+            motherName = motherName,
+            village = village,
+            excludeChildId = initialChild?.id
+        )
+    }
+    val autoHouseholdMembers = remember(matchingFamilyChildrenCount) {
+        (2 + matchingFamilyChildrenCount + 1).coerceIn(1, 50)
+    }
+    LaunchedEffect(fatherName, householdHeadManuallyEdited) {
+        if (!householdHeadManuallyEdited) {
+            householdHeadName = fatherName.trim()
+        }
+    }
+    LaunchedEffect(autoHouseholdMembers, householdMembersManuallyEdited) {
+        if (!householdMembersManuallyEdited) {
+            householdMembersText = autoHouseholdMembers.toString()
+        }
+    }
+
     val classProgression = remember(
         workingDb,
         initialChild?.id,
@@ -787,7 +957,10 @@ fun ChildSurveyEditChildDialog(
         classProgressionOverride,
         initialSnapshot?.isRepeater,
         academicSessions,
-        settings
+        settings,
+        appliedPrevClassLabel,
+        name,
+        fatherName
     ) {
         ChildSurveySmartAssist.resolveClassProgression(
             db = workingDb,
@@ -798,7 +971,10 @@ fun ChildSurveyEditChildDialog(
             manualOverride = classProgressionOverride,
             isRepeaterFlag = initialSnapshot?.isRepeater == true && initialSnapshot.classLabel == classLabel,
             academicSessions = academicSessions,
-            settings = settings
+            settings = settings,
+            fallbackPreviousClassLabel = appliedPrevClassLabel,
+            childNameFallback = name,
+            fatherNameFallback = fatherName
         )
     }
     val resolvedIsRepeater = classProgression.status == SurveyClassProgressionStatus.SAME_CLASS
@@ -850,21 +1026,30 @@ fun ChildSurveyEditChildDialog(
         val cleanName = name.trim()
         if (cleanName.isEmpty() || duplicateMatch != null) return
         val childId = initialChild?.id ?: "srv_${System.currentTimeMillis().toString().takeLast(6)}"
-        val memberCount = householdMembersText.toIntOrNull()?.coerceIn(1, 50) ?: 4
+        val memberCount = householdMembersText.toIntOrNull()?.coerceIn(1, 50) ?: autoHouseholdMembers
         val resolvedHeadName = householdHeadName.trim()
             .ifBlank { fatherName.trim() }
             .ifBlank { motherName.trim() }
             .ifBlank { cleanName }
         val resolvedUpazila = upazila.trim().ifBlank { DEFAULT_UPAZILA }
         val resolvedDistrict = district.trim().ifBlank { DEFAULT_DISTRICT }
+        val matchedExistingHhId = selectedHouseholdId.ifBlank {
+            ChildSurveyEngine.findMatchingHouseholdIdByFamily(
+                existing = households,
+                children = workingDb.children,
+                fatherName = fatherName,
+                motherName = motherName,
+                village = village
+            ).orEmpty()
+        }
         val targetHhId: String
         val hhObj: SurveyHousehold?
-        if (selectedHouseholdId.isNotBlank()) {
-            targetHhId = selectedHouseholdId
-            val prevHh = households.firstOrNull { it.id == selectedHouseholdId }
+        if (matchedExistingHhId.isNotBlank()) {
+            targetHhId = matchedExistingHhId
+            val prevHh = households.firstOrNull { it.id == matchedExistingHhId }
             hhObj = prevHh?.copy(
                 houseNo = householdNoText.trim().ifBlank { prevHh.houseNo },
-                headName = householdHeadName.trim().ifBlank { prevHh.headName },
+                headName = resolvedHeadName.ifBlank { prevHh.headName },
                 village = village.trim().ifBlank { prevHh.village },
                 union = union.trim().ifBlank { prevHh.union },
                 upazila = resolvedUpazila,
@@ -962,19 +1147,19 @@ fun ChildSurveyEditChildDialog(
         Surface(
             modifier = Modifier
                 .fillMaxWidth(0.98f)
-                .widthIn(max = 760.dp)
-                .heightIn(max = 820.dp)
+                .widthIn(max = 860.dp)
+                .heightIn(max = 860.dp)
                 .imePadding(),
             shape = RoundedCornerShape(18.dp),
-            color = MaterialTheme.colorScheme.surface,
+            color = SurveyThemeTokens.cardTonalSurface(),
             shadowElevation = 12.dp,
-            border = BorderStroke(1.dp, SlateOutline)
+            border = BorderStroke(1.dp, SurveyThemeTokens.cardBorder())
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 // Header
                 Surface(
-                    color = TealSoft.copy(alpha = 0.7f),
-                    border = BorderStroke(0.5.dp, SlateOutline.copy(alpha = 0.6f))
+                    color = SurveyThemeTokens.headerSurface(),
+                    border = BorderStroke(0.5.dp, SurveyThemeTokens.cardBorder())
                 ) {
                     Row(
                         modifier = Modifier
@@ -1233,7 +1418,8 @@ fun ChildSurveyEditChildDialog(
                                     onSelectSibling = { cand ->
                                         applySiblingFamilyPrefill(
                                             ChildSurveySmartAssist.familyPrefillFromCandidate(cand),
-                                            keepExistingPersonal = false
+                                            keepExistingPersonal = false,
+                                            clearSearchedName = true
                                         )
                                     },
                                     onOpenFullPicker = { showCandidatePicker = true },
@@ -1279,23 +1465,16 @@ fun ChildSurveyEditChildDialog(
                                 }
                             }
 
-                            // নামের পরপরই কমপ্যাক্ট লিঙ্গ, ধর্ম (ডিফল্ট ইসলাম) ও বিশেষ চাহিদাসম্পন্ন (ডিফল্ট না) ড্রপডাউন
+                            // ধর্ম, বিশেষ চাহিদাসম্পন্ন ও ডান পাশে লিঙ্গ (প্রিফিল থাকবে না)
+                            val genderOptions = remember {
+                                listOf(SurveyGender.BOY, SurveyGender.GIRL, SurveyGender.OTHER)
+                            }
                             if (isWide) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    CompactOptionDropdown(
-                                        label = "লিঙ্গ",
-                                        valueText = gender.labelBn,
-                                        options = SurveyGender.entries.toList(),
-                                        isSelected = { it == gender },
-                                        optionLabel = { it.labelBn },
-                                        onSelect = { gender = it },
-                                        testTag = "survey_gender_dropdown",
-                                        modifier = Modifier.weight(0.95f)
-                                    )
                                     CompactOptionDropdown(
                                         label = "ধর্ম",
                                         valueText = religion.ifBlank { "ইসলাম" },
@@ -1316,6 +1495,16 @@ fun ChildSurveyEditChildDialog(
                                         testTag = "survey_special_needs_dropdown",
                                         modifier = Modifier.weight(1.2f)
                                     )
+                                    CompactOptionDropdown(
+                                        label = "লিঙ্গ",
+                                        valueText = if (gender == SurveyGender.UNKNOWN) "বাছুন" else gender.labelBn,
+                                        options = genderOptions,
+                                        isSelected = { it == gender },
+                                        optionLabel = { it.labelBn },
+                                        onSelect = { gender = it },
+                                        testTag = "survey_gender_dropdown",
+                                        modifier = Modifier.weight(0.95f)
+                                    )
                                 }
                             } else {
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1325,16 +1514,6 @@ fun ChildSurveyEditChildDialog(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         CompactOptionDropdown(
-                                            label = "লিঙ্গ",
-                                            valueText = gender.labelBn,
-                                            options = SurveyGender.entries.toList(),
-                                            isSelected = { it == gender },
-                                            optionLabel = { it.labelBn },
-                                            onSelect = { gender = it },
-                                            testTag = "survey_gender_dropdown",
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        CompactOptionDropdown(
                                             label = "ধর্ম",
                                             valueText = religion.ifBlank { "ইসলাম" },
                                             options = religionOptions,
@@ -1342,6 +1521,16 @@ fun ChildSurveyEditChildDialog(
                                             optionLabel = { it },
                                             onSelect = { religion = it },
                                             testTag = "survey_religion_dropdown",
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        CompactOptionDropdown(
+                                            label = "লিঙ্গ",
+                                            valueText = if (gender == SurveyGender.UNKNOWN) "বাছুন" else gender.labelBn,
+                                            options = genderOptions,
+                                            isSelected = { it == gender },
+                                            optionLabel = { it.labelBn },
+                                            onSelect = { gender = it },
+                                            testTag = "survey_gender_dropdown",
                                             modifier = Modifier.weight(1f)
                                         )
                                     }
@@ -1478,8 +1667,8 @@ fun ChildSurveyEditChildDialog(
                             if (classLabel.isNotBlank()) add("শ্রেণি: ${classLabel.trim()}")
                         }.joinToString(" • ")
 
-                        val promotedDarkGreen = if (AppThemeState.isDark) Color(0xFF4ADE80) else Color(0xFF065F46)
-                        val promotedDarkBg = if (AppThemeState.isDark) Color(0xFF064E3B).copy(alpha = 0.72f) else Color(0xFFD1FAE5)
+                        val promotedDarkGreen = SurveyThemeTokens.promotedFg()
+                        val promotedDarkBg = SurveyThemeTokens.promotedBg()
                         val isManualSame = classProgressionOverride.equals("same", ignoreCase = true)
                         val repeaterAccent = if (isManualSame) RoseDanger else AmberNotice
                         val repeaterBg = if (isManualSame) RoseBg else AmberBg.copy(alpha = 0.85f)
@@ -2140,7 +2329,13 @@ fun ChildSurveyEditChildDialog(
                                         val isNewSelected = selectedHouseholdId.isBlank()
                                         FilterChip(
                                             selected = isNewSelected,
-                                            onClick = { selectedHouseholdId = "" },
+                                            onClick = {
+                                                selectedHouseholdId = ""
+                                                householdHeadManuallyEdited = false
+                                                householdMembersManuallyEdited = false
+                                                householdHeadName = fatherName.trim()
+                                                householdMembersText = autoHouseholdMembers.toString()
+                                            },
                                             leadingIcon = if (isNewSelected) {
                                                 { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(14.dp)) }
                                             } else null,
@@ -2162,9 +2357,7 @@ fun ChildSurveyEditChildDialog(
                                                 onClick = {
                                                     val hhPrefill = ChildSurveySmartAssist.familyPrefillFromHousehold(workingDb, hh)
                                                     selectedHouseholdId = hh.id
-                                                    householdMembersText = hh.totalFamilyMembers.toString()
                                                     householdNoText = hh.houseNo
-                                                    householdHeadName = hh.headName
                                                     if (fatherName.isBlank() && hhPrefill.fatherName.isNotBlank()) fatherName = hhPrefill.fatherName
                                                     if (motherName.isBlank() && hhPrefill.motherName.isNotBlank()) motherName = hhPrefill.motherName
                                                     if (village.isBlank() && hhPrefill.village.isNotBlank()) {
@@ -2175,6 +2368,31 @@ fun ChildSurveyEditChildDialog(
                                                     if (upazila.isBlank() && hhPrefill.upazila.isNotBlank()) upazila = hhPrefill.upazila
                                                     if (district.isBlank() && hhPrefill.district.isNotBlank()) district = hhPrefill.district
                                                     if (mobile.isBlank() && hhPrefill.mobile.isNotBlank()) mobile = hhPrefill.mobile
+                                                    val effFather = fatherName.ifBlank { hhPrefill.fatherName }
+                                                    val effMother = motherName.ifBlank { hhPrefill.motherName }
+                                                    val effVillage = village.ifBlank { hhPrefill.village }
+                                                    val autoExp = ChildSurveyEngine.computeAutoHouseholdMembers(
+                                                        children = workingDb.children,
+                                                        fatherName = effFather,
+                                                        motherName = effMother,
+                                                        village = effVillage,
+                                                        excludeChildId = initialChild?.id,
+                                                        includeCurrentChild = true
+                                                    )
+                                                    if (hh.totalFamilyMembers > 0 && hh.totalFamilyMembers != autoExp && hh.totalFamilyMembers != (autoExp - 1)) {
+                                                        householdMembersManuallyEdited = true
+                                                        householdMembersText = hh.totalFamilyMembers.toString()
+                                                    } else {
+                                                        householdMembersManuallyEdited = false
+                                                        householdMembersText = autoExp.toString()
+                                                    }
+                                                    if (hh.headName.isNotBlank() && effFather.isNotBlank() && !hh.headName.trim().equals(effFather.trim(), ignoreCase = true)) {
+                                                        householdHeadManuallyEdited = true
+                                                        householdHeadName = hh.headName
+                                                    } else {
+                                                        householdHeadManuallyEdited = false
+                                                        householdHeadName = effFather.trim().ifBlank { hh.headName }
+                                                    }
                                                     syncFullAddressVisibility()
                                                 },
                                                 leadingIcon = if (isSelected) {
@@ -2201,19 +2419,63 @@ fun ChildSurveyEditChildDialog(
                             ) {
                                 SurveySuggestionComboField(
                                     value = householdHeadName,
-                                    onValueChange = { householdHeadName = it },
-                                    label = "খানা প্রধান (ফাঁকায় পিতা/মাতা)",
+                                    onValueChange = { nextHead ->
+                                        householdHeadName = nextHead
+                                        householdHeadManuallyEdited = nextHead.isNotBlank() &&
+                                            !nextHead.trim().equals(fatherName.trim(), ignoreCase = true)
+                                    },
+                                    label = "খানা প্রধান (পিতার নামে অটো)",
                                     suggestions = fieldSuggestions.householdHeads,
+                                    fieldTestTag = "survey_household_head_input",
                                     modifier = Modifier.weight(1.45f)
                                 )
                                 OutlinedTextField(
                                     value = householdMembersText,
-                                    onValueChange = { householdMembersText = fromBn(it).filter { ch -> ch.isDigit() }.take(2) },
-                                    label = { Text("সদস্য *") },
+                                    onValueChange = { raw ->
+                                        val clean = fromBn(raw).filter { ch -> ch.isDigit() }.take(2)
+                                        householdMembersText = clean
+                                        householdMembersManuallyEdited = clean.isNotBlank()
+                                    },
+                                    label = { Text(if (householdMembersManuallyEdited) "সদস্য (ম্যানুয়াল) *" else "সদস্য (অটো) *") },
                                     singleLine = true,
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                    modifier = Modifier.weight(0.75f)
+                                    modifier = Modifier.weight(0.85f).testTag("survey_household_members_input")
                                 )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "অটো হিসাব: পিতা-মাতা (২) + একই মা-বাবা ও গ্রামের জরিপ (${bn((matchingFamilyChildrenCount + 1).toString())}) = ${bn(autoHouseholdMembers.toString())} জন",
+                                    fontSize = 10.5.sp,
+                                    color = TealDark,
+                                    fontWeight = FontWeight.Medium,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (householdMembersManuallyEdited || householdHeadManuallyEdited) {
+                                    Surface(
+                                        onClick = {
+                                            householdMembersManuallyEdited = false
+                                            householdHeadManuallyEdited = false
+                                            householdMembersText = autoHouseholdMembers.toString()
+                                            householdHeadName = fatherName.trim()
+                                        },
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = TealSoft,
+                                        border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.45f)),
+                                        modifier = Modifier.testTag("survey_household_auto_reset_btn")
+                                    ) {
+                                        Text(
+                                            "অটো (${bn(autoHouseholdMembers.toString())})",
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = TealDark,
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                                        )
+                                    }
+                                }
                             }
                         }
 
@@ -2490,7 +2752,8 @@ fun ChildSurveyEditChildDialog(
             onSelectAsSibling = { cand ->
                 applySiblingFamilyPrefill(
                     ChildSurveySmartAssist.familyPrefillFromCandidate(cand),
-                    keepExistingPersonal = name.isNotBlank()
+                    keepExistingPersonal = name.isNotBlank() && !ChildSurveyEngine.normalizePersonToken(cand.name).contains(ChildSurveyEngine.normalizePersonToken(name)),
+                    clearSearchedName = false
                 )
                 showCandidatePicker = false
             }
@@ -2512,10 +2775,10 @@ private fun SurveyDialogSectionCard(
     content: @Composable ColumnScope.() -> Unit
 ) {
     Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        colors = CardDefaults.cardColors(containerColor = SurveyThemeTokens.cardSurface()),
         border = BorderStroke(
             width = if (expanded) 1.25.dp else 1.dp,
-            color = if (expanded) accent.copy(alpha = 0.45f) else SlateOutline
+            color = if (expanded) accent.copy(alpha = 0.45f) else SurveyThemeTokens.cardBorder()
         ),
         shape = RoundedCornerShape(12.dp),
         modifier = Modifier.fillMaxWidth()

@@ -127,6 +127,7 @@ object ChildSurveyImportExport {
         var lastYearSeen = targetSurveyYear
         val ownSchoolName = settings.school.trim().ifBlank { "নিজ বিদ্যালয়" }
 
+        val newlyCreatedHhIds = hashSetOf<String>()
         dataRows.forEach { row ->
             fun cell(idx: Int?): String = idx?.let { row.getOrNull(it) }?.trim().orEmpty()
             val name = cell(idxName)
@@ -183,7 +184,8 @@ object ChildSurveyImportExport {
                     fatherName = father,
                     motherName = mother,
                     mobile = mobile,
-                    village = village
+                    village = village,
+                    children = childrenById.values.toList()
                 )
                 if (households.none { it.id == id }) {
                     households += SurveyHousehold(
@@ -191,9 +193,10 @@ object ChildSurveyImportExport {
                         headName = father.ifBlank { mother }.ifBlank { name },
                         village = village,
                         mobile = mobile,
-                        totalFamilyMembers = 4,
+                        totalFamilyMembers = 3,
                         isCatchmentArea = true
                     )
+                    newlyCreatedHhIds += id
                     createdHhCount++
                 }
                 id
@@ -244,10 +247,18 @@ object ChildSurveyImportExport {
             )
         }
 
+        val allChildrenList = childrenById.values.toList()
+        val syncedHouseholds = households.map { hh ->
+            if (hh.id in newlyCreatedHhIds) {
+                val childCount = allChildrenList.count { it.householdId == hh.id }
+                hh.copy(totalFamilyMembers = (2 + childCount).coerceIn(1, 50))
+            } else hh
+        }
+
         val nextDb = db.copy(
             activeYear = lastYearSeen,
-            households = households,
-            children = childrenById.values.toList(),
+            households = syncedHouseholds,
+            children = allChildrenList,
             snapshots = snapshotsByKey.values.toList(),
             updatedAtMs = System.currentTimeMillis()
         )

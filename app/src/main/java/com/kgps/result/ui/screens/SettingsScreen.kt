@@ -120,6 +120,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.DialogProperties
 import com.kgps.result.BENGALI_APP_FONT_LIST
 import com.kgps.result.BENGALI_PDF_FONT_LIST
 import com.kgps.result.CsvHeaderStyle
@@ -1065,12 +1066,12 @@ fun SettingsScreen(
                             contentRootY = y
                         }
                     }
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
         Column(
             Modifier
-                .widthIn(max = 820.dp)
+                .widthIn(max = 1040.dp)
                 .fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
@@ -2501,7 +2502,7 @@ fun SettingsScreen(
                         scrollState.animateScrollTo(scrollTarget)
                     }
                 },
-                modifier = Modifier.widthIn(max = 820.dp)
+                modifier = Modifier.widthIn(max = 1040.dp)
             )
         }
         }
@@ -2543,6 +2544,10 @@ fun SettingsScreen(
     if (showLocalSnapshotsDialog) {
         AlertDialog(
             onDismissRequest = { showLocalSnapshotsDialog = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+            modifier = Modifier
+                .fillMaxWidth(0.95f)
+                .widthIn(max = 760.dp),
             title = { Text("লোকাল অটো ব্যাকআপ স্ন্যাপশট") },
             text = {
                 if (backupStatus.localSnapshots.isEmpty()) {
@@ -2602,6 +2607,10 @@ fun SettingsScreen(
     if (showInstantExportDialog) {
         AlertDialog(
             onDismissRequest = { showInstantExportDialog = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+            modifier = Modifier
+                .fillMaxWidth(0.95f)
+                .widthIn(max = 760.dp),
             title = { Text("তাৎক্ষণিক এক্সপোর্ট — ফরম্যাট বেছে নিন", fontSize = 16.sp, fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2656,6 +2665,10 @@ fun SettingsScreen(
     if (showCsvSnapshotsDialog) {
         AlertDialog(
             onDismissRequest = { showCsvSnapshotsDialog = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+            modifier = Modifier
+                .fillMaxWidth(0.95f)
+                .widthIn(max = 760.dp),
             title = { Text("CSV ও Excel অটো ব্যাকআপ ফাইল") },
             text = {
                 if (backupStatus.csvSnapshots.isEmpty()) {
@@ -2727,6 +2740,10 @@ fun SettingsScreen(
     if (showDriveBackupsDialog) {
         AlertDialog(
             onDismissRequest = { showDriveBackupsDialog = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+            modifier = Modifier
+                .fillMaxWidth(0.95f)
+                .widthIn(max = 760.dp),
             title = { Text("Google Drive ব্যাকআপ ফাইল") },
             text = {
                 Column(
@@ -2794,6 +2811,10 @@ fun SettingsScreen(
     confirmLocalRestore?.let { entry ->
         AlertDialog(
             onDismissRequest = { confirmLocalRestore = null },
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+            modifier = Modifier
+                .fillMaxWidth(0.95f)
+                .widthIn(max = 720.dp),
             title = { Text("লোকাল ব্যাকআপ রিস্টোর করবেন?") },
             text = { Text("\"${entry.fileName}\" থেকে ডাটা রিস্টোর করলে বিদ্যালয়ের বর্তমান সকল শিক্ষার্থী ও সেটিংস প্রতিস্থাপিত হবে।") },
             confirmButton = {
@@ -2814,6 +2835,10 @@ fun SettingsScreen(
     confirmDriveRestore?.let { file ->
         AlertDialog(
             onDismissRequest = { confirmDriveRestore = null },
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+            modifier = Modifier
+                .fillMaxWidth(0.95f)
+                .widthIn(max = 720.dp),
             title = { Text("Google Drive থেকে রিস্টোর করবেন?") },
             text = { Text("Drive-এর \"${file.name}\" ফাইল থেকে ডাটা আনলে বিদ্যালয়ের বর্তমান সকল শিক্ষার্থী ও সেটিংস প্রতিস্থাপিত হবে।") },
             confirmButton = {
@@ -2834,6 +2859,10 @@ fun SettingsScreen(
     pendingManualJsonRestore?.let { jsonText ->
         AlertDialog(
             onDismissRequest = { pendingManualJsonRestore = null },
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+            modifier = Modifier
+                .fillMaxWidth(0.95f)
+                .widthIn(max = 720.dp),
             title = { Text("ফাইল থেকে ব্যাকআপ রিস্টোর করবেন?") },
             text = { Text("নির্বাচিত JSON ফাইল থেকে রিস্টোর করলে বিদ্যালয়ের বর্তমান সকল শিক্ষার্থী ও সেটিংস প্রতিস্থাপিত হবে।") },
             confirmButton = {
@@ -2870,6 +2899,10 @@ fun SettingsScreen(
     if (askRegenerateCode) {
         AlertDialog(
             onDismissRequest = { askRegenerateCode = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+            modifier = Modifier
+                .fillMaxWidth(0.95f)
+                .widthIn(max = 680.dp),
             title = { Text("নতুন স্কুল কোড তৈরি করবেন?") },
             text = { Text("নতুন কোড তৈরি করলে পুরোনো কোড (${activeSchool?.joinCode.orEmpty()}) সাথে সাথে বাতিল হয়ে যাবে।") },
             confirmButton = {
@@ -2887,6 +2920,10 @@ fun SettingsScreen(
     if (askLeaveSchool) {
         AlertDialog(
             onDismissRequest = { askLeaveSchool = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+            modifier = Modifier
+                .fillMaxWidth(0.95f)
+                .widthIn(max = 680.dp),
             title = { Text("বিদ্যালয় ত্যাগ করবেন?") },
             text = { Text("আপনি \"${activeSchool?.settings?.school.orEmpty()}\" থেকে বের হয়ে যাবেন। এরপর নতুন বিদ্যালয় তৈরি করতে বা অন্য বিদ্যালয়ে কোড দিয়ে যোগদানের অনুরোধ পাঠাতে পারবেন।") },
             confirmButton = {
@@ -2905,6 +2942,10 @@ fun SettingsScreen(
     if (askSignOut) {
         AlertDialog(
             onDismissRequest = { askSignOut = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+            modifier = Modifier
+                .fillMaxWidth(0.95f)
+                .widthIn(max = 680.dp),
             title = { Text("সাইন আউট করবেন?") },
             text = { Text("আপনার সকল ডেটা ক্লাউডে নিরাপদ থাকবে। পুনরায় Google দিয়ে সাইন-ইন করলে সব ফিরে পাবেন।") },
             confirmButton = {

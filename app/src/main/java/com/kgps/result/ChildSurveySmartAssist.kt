@@ -46,7 +46,8 @@ data class SurveyCrossSessionCandidate(
     val householdMembers: Int? = null,
     val householdHeadName: String = "",
     val linkedStudentId: String = "",
-    val sourceKind: SurveyCandidateSourceKind = SurveyCandidateSourceKind.CURRENT_STUDENT
+    val sourceKind: SurveyCandidateSourceKind = SurveyCandidateSourceKind.CURRENT_STUDENT,
+    val previousClassLabel: String = ""
 ) {
     val searchHaystack: String by lazy {
         val rawParts = listOf(
@@ -194,7 +195,8 @@ data class SurveyAutoFillPlan(
     val householdMembers: Int?,
     val householdHeadName: String,
     val sourceSummaryBn: String,
-    val excludedFieldsNoteBn: String
+    val excludedFieldsNoteBn: String,
+    val previousClassLabel: String = ""
 )
 
 data class SurveyBirthCertPrefill(
@@ -306,7 +308,8 @@ object ChildSurveySmartAssist {
         cutoffDate: SimpleCalendarDate,
         isCurrentActiveSession: Boolean,
         leaverCategory: LeaverCategory? = null,
-        households: List<SurveyHousehold> = emptyList()
+        households: List<SurveyHousehold> = emptyList(),
+        surveyChildren: List<SurveyChildRecord> = emptyList()
     ): SurveyCrossSessionCandidate? {
         val cleanName = student.name.trim()
         if (cleanName.isEmpty()) return null
@@ -329,7 +332,8 @@ object ChildSurveySmartAssist {
             fatherName = father,
             motherName = mother,
             mobile = student.mobile,
-            village = student.village
+            village = student.village,
+            children = surveyChildren
         )
         val matchedHh = households.firstOrNull { it.id == matchedHhId }
 
@@ -408,7 +412,8 @@ object ChildSurveySmartAssist {
                 targetSurveyYear = targetSurveyYear,
                 cutoffDate = cutoff,
                 isCurrentActiveSession = true,
-                households = db.households
+                households = db.households,
+                surveyChildren = db.children
             )?.let { collected += it }
         }
 
@@ -429,7 +434,8 @@ object ChildSurveySmartAssist {
                         targetSurveyYear = targetSurveyYear,
                         cutoffDate = cutoff,
                         isCurrentActiveSession = false,
-                        households = db.households
+                        households = db.households,
+                        surveyChildren = db.children
                     )?.let { collected += it }
                 }
             }
@@ -443,7 +449,8 @@ object ChildSurveySmartAssist {
                     cutoffDate = cutoff,
                     isCurrentActiveSession = false,
                     leaverCategory = leaver.category,
-                    households = db.households
+                    households = db.households,
+                    surveyChildren = db.children
                 )?.let { collected += it }
             }
         }
@@ -521,9 +528,15 @@ object ChildSurveySmartAssist {
                 cand.key
             }
             val existing = seenKeys[dedupeKey]
+            val candPrevCls = if ((cand.sessionYearInt ?: targetSurveyYear) < targetSurveyYear) cand.classLabel.trim() else ""
             if (existing == null) {
-                seenKeys[dedupeKey] = cand
+                seenKeys[dedupeKey] = cand.copy(
+                    previousClassLabel = cand.previousClassLabel.ifBlank { candPrevCls }
+                )
             } else {
+                val existingPrevCls = existing.previousClassLabel.ifBlank {
+                    if ((existing.sessionYearInt ?: targetSurveyYear) < targetSurveyYear) existing.classLabel.trim() else ""
+                }
                 // Enrich missing personal fields from older/other records
                 seenKeys[dedupeKey] = existing.copy(
                     nameEn = existing.nameEn.ifBlank { cand.nameEn },
@@ -547,7 +560,8 @@ object ChildSurveySmartAssist {
                     householdId = existing.householdId.ifBlank { cand.householdId },
                     householdNo = existing.householdNo.ifBlank { cand.householdNo },
                     householdMembers = existing.householdMembers ?: cand.householdMembers,
-                    householdHeadName = existing.householdHeadName.ifBlank { cand.householdHeadName }
+                    householdHeadName = existing.householdHeadName.ifBlank { cand.householdHeadName },
+                    previousClassLabel = existingPrevCls.ifBlank { candPrevCls }
                 )
             }
         }
@@ -719,7 +733,10 @@ object ChildSurveySmartAssist {
         manualOverride: String = "",
         isRepeaterFlag: Boolean = false,
         academicSessions: List<AcademicYearSession> = emptyList(),
-        settings: Settings = DEFAULT_SETTINGS
+        settings: Settings = DEFAULT_SETTINGS,
+        fallbackPreviousClassLabel: String = "",
+        childNameFallback: String = "",
+        fatherNameFallback: String = ""
     ): SurveyClassProgressionInfo {
         val prevYear = targetSurveyYear - 1
         var prevClassLabel = ""
@@ -737,15 +754,61 @@ object ChildSurveySmartAssist {
             }
         }
 
+        val sortedPastSessions = academicSessions
+            .filter { (extractYearInt(it.year) ?: Int.MAX_VALUE) < targetSurveyYear }
+            .sortedWith(
+                compareByDescending<AcademicYearSession> { (extractYearInt(it.year) ?: 0) == prevYear }
+                    .thenByDescending { extractYearInt(it.year) ?: 0 }
+            )
+
         if (prevClassLabel.isBlank() && !linkedStudentId.isNullOrBlank()) {
-            val prevSession = academicSessions.firstOrNull { extractYearInt(it.year) == prevYear }
-            val prevStudent = prevSession?.students?.firstOrNull { it.id == linkedStudentId }
-            if (prevStudent != null) {
-                val sessSettings = if (prevSession.settings.school.isNotBlank() || prevSession.settings.customClasses.isNotEmpty()) {
-                    prevSession.settings
-                } else settings
-                prevClassLabel = ChildSurveyEngine.surveyClassLabelForStudent(prevStudent.cls, sessSettings).trim()
+            for (sess in sortedPastSessions) {
+                val prevStudent = sess.students.firstOrNull { it.id == linkedStudentId }
+                if (prevStudent != null) {
+                    val sessSettings = if (sess.settings.school.isNotBlank() || sess.settings.customClasses.isNotEmpty()) {
+                        sess.settings
+                    } else settings
+                    prevClassLabel = ChildSurveyEngine.surveyClassLabelForStudent(prevStudent.cls, sessSettings).trim()
+                    if (prevClassLabel.isNotBlank()) break
+                }
             }
+        }
+
+        if (prevClassLabel.isBlank() && childNameFallback.isNotBlank() && fatherNameFallback.isNotBlank()) {
+            val nTok = ChildSurveyEngine.normalizePersonToken(childNameFallback)
+            val fTok = ChildSurveyEngine.normalizePersonToken(fatherNameFallback)
+            if (nTok.length >= 2 && fTok.length >= 2) {
+                val matchedPrevChild = db.children.firstOrNull { c ->
+                    c.id != childId &&
+                        ChildSurveyEngine.normalizePersonToken(c.name) == nTok &&
+                        ChildSurveyEngine.normalizePersonToken(c.fatherName) == fTok
+                }
+                if (matchedPrevChild != null) {
+                    val snap = db.snapshots
+                        .filter { it.childId == matchedPrevChild.id && it.surveyYear < targetSurveyYear && it.classLabel.isNotBlank() }
+                        .maxByOrNull { it.surveyYear }
+                    if (snap != null) prevClassLabel = snap.classLabel.trim()
+                }
+                if (prevClassLabel.isBlank()) {
+                    for (sess in sortedPastSessions) {
+                        val sessSettings = if (sess.settings.school.isNotBlank() || sess.settings.customClasses.isNotEmpty()) {
+                            sess.settings
+                        } else settings
+                        val stHit = sess.students.firstOrNull { st ->
+                            ChildSurveyEngine.normalizePersonToken(st.name) == nTok &&
+                                ChildSurveyEngine.normalizePersonToken(StudentProfileHelper.resolveFatherName(st, sessSettings)) == fTok
+                        }
+                        if (stHit != null) {
+                            prevClassLabel = ChildSurveyEngine.surveyClassLabelForStudent(stHit.cls, sessSettings).trim()
+                            if (prevClassLabel.isNotBlank()) break
+                        }
+                    }
+                }
+            }
+        }
+
+        if (prevClassLabel.isBlank() && fallbackPreviousClassLabel.isNotBlank()) {
+            prevClassLabel = fallbackPreviousClassLabel.trim()
         }
 
         val suggestedNext = if (prevClassLabel.isNotBlank()) {
@@ -1160,6 +1223,12 @@ object ChildSurveySmartAssist {
             "পূর্বের সেশনের রোল, পুরনো মন্তব্য, ঝরে পড়ার কারণ ও এন্ট্রি তারিখ অটো-ফিল করা হয়নি।"
         }
 
+        val resolvedPrevClassLabel = when {
+            candidate.previousClassLabel.isNotBlank() -> candidate.previousClassLabel
+            !sameYear && candidate.classLabel.isNotBlank() -> candidate.classLabel.trim()
+            else -> ""
+        }
+
         return SurveyAutoFillPlan(
             name = candidate.name,
             nameEn = candidate.nameEn,
@@ -1192,7 +1261,8 @@ object ChildSurveySmartAssist {
             householdMembers = candidate.householdMembers,
             householdHeadName = candidate.householdHeadName,
             sourceSummaryBn = sourceLabel,
-            excludedFieldsNoteBn = excludedNote
+            excludedFieldsNoteBn = excludedNote,
+            previousClassLabel = resolvedPrevClassLabel
         )
     }
 

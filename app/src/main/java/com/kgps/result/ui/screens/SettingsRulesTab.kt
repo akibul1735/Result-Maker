@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -74,6 +75,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.DialogProperties
 import com.kgps.result.DEFAULT_CORE_LOWER_SUBJECTS
 import com.kgps.result.DEFAULT_CORE_UPPER_SUBJECTS
 import com.kgps.result.FailIndicatorStyle
@@ -1560,6 +1562,10 @@ fun SettingsRulesTab(
     if (confirmDisablePrevRoll) {
         AlertDialog(
             onDismissRequest = { confirmDisablePrevRoll = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+            modifier = Modifier
+                .fillMaxWidth(0.95f)
+                .widthIn(max = 720.dp),
             icon = { Icon(Icons.Rounded.Warning, contentDescription = null, tint = AmberNotice) },
             title = { Text("পূর্বের রোল বিবেচ্য বন্ধ করবেন?", fontWeight = FontWeight.Bold, fontSize = 16.sp) },
             text = {
@@ -1594,6 +1600,10 @@ fun SettingsRulesTab(
     if (confirmResetDefaults) {
         AlertDialog(
             onDismissRequest = { confirmResetDefaults = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+            modifier = Modifier
+                .fillMaxWidth(0.95f)
+                .widthIn(max = 680.dp),
             title = { Text("ডিফল্ট শর্তে ফিরবেন?", fontWeight = FontWeight.Bold, fontSize = 16.sp) },
             text = { Text("শর্ত ১ থেকে ৯ পর্যন্ত সকল সেটিংস প্রাথমিক ডিফল্ট অবস্থায় ফিরে যাবে।") },
             confirmButton = {

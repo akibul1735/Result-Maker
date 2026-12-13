@@ -72,6 +72,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.SpanStyle
@@ -111,6 +112,24 @@ import com.kgps.result.ui.theme.TealSoft
 import java.util.Calendar
 import java.util.Locale
 
+internal object SurveyThemeTokens {
+    fun screenGradientTop(): Color = if (AppThemeState.isDark) Color(0xFF0A1220) else Color(0xFFDCEAE7)
+    fun screenGradientBottom(): Color = if (AppThemeState.isDark) Color(0xFF0F172A) else Color(0xFFE7EFF4)
+    fun headerSurface(): Color = if (AppThemeState.isDark) Color(0xFF132033) else Color(0xFFD5E6E3)
+    fun headerSubSurface(): Color = if (AppThemeState.isDark) Color(0xFF19283E) else Color(0xFFE1EEEC)
+    fun cardSurface(): Color = if (AppThemeState.isDark) Color(0xFF162033) else Color(0xFFF0F6F5)
+    fun cardTonalSurface(): Color = if (AppThemeState.isDark) Color(0xFF1C2940) else Color(0xFFE5EFED)
+    fun pillSurface(): Color = if (AppThemeState.isDark) Color(0xFF1E2D46) else Color(0xFFEAF2F0)
+    fun bottomBarSurface(): Color = if (AppThemeState.isDark) Color(0xFF111C2E) else Color(0xFFD8E7E4)
+    fun bottomBarIndicator(): Color = if (AppThemeState.isDark) Color(0xFF14B8A6).copy(alpha = 0.22f) else Color(0xFFBFE0D9)
+    fun cardBorder(): Color = if (AppThemeState.isDark) Color(0xFF2B3A55) else Color(0xFFC1D6D2)
+    fun promotedBg(): Color = if (AppThemeState.isDark) Color(0xFF064E3B).copy(alpha = 0.78f) else Color(0xFFCFF7E3)
+    fun promotedFg(): Color = if (AppThemeState.isDark) Color(0xFF6EE7B7) else Color(0xFF046C4E)
+    fun canvasBrush(): Brush = Brush.verticalGradient(
+        listOf(screenGradientTop(), screenGradientBottom())
+    )
+}
+
 @Composable
 internal fun surveySelectedFillColor(accent: Color = TealPrimary): Color = when {
     AppThemeState.isDark -> accent
@@ -124,14 +143,14 @@ internal fun surveySelectedFillColor(accent: Color = TealPrimary): Color = when 
 internal fun surveyFilterChipColors(accent: Color = TealPrimary): SelectableChipColors {
     val selectedBg = surveySelectedFillColor(accent)
     return FilterChipDefaults.filterChipColors(
-        containerColor = MaterialTheme.colorScheme.surface,
+        containerColor = SurveyThemeTokens.pillSurface(),
         labelColor = SlateText,
         iconColor = SlateMuted,
         selectedContainerColor = selectedBg,
         selectedLabelColor = Color.White,
         selectedLeadingIconColor = Color.White,
         selectedTrailingIconColor = Color.White,
-        disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+        disabledContainerColor = SurveyThemeTokens.cardTonalSurface(),
         disabledLabelColor = SlateMuted,
         disabledLeadingIconColor = SlateMuted,
         disabledTrailingIconColor = SlateMuted,
@@ -260,13 +279,14 @@ fun ChildSurveyCandidatePickerDialog(
 
         Surface(
             modifier = Modifier
-                .widthIn(max = 560.dp)
-                .fillMaxWidth(0.94f)
-                .heightIn(max = 700.dp)
+                .fillMaxWidth(0.97f)
+                .widthIn(max = 800.dp)
+                .heightIn(max = 760.dp)
                 .imePadding(),
-            shape = RoundedCornerShape(16.dp),
-            color = MaterialTheme.colorScheme.surface,
-            shadowElevation = 10.dp
+            shape = RoundedCornerShape(18.dp),
+            color = SurveyThemeTokens.cardSurface(),
+            border = BorderStroke(1.dp, SurveyThemeTokens.cardBorder()),
+            shadowElevation = 12.dp
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 // Header
@@ -594,8 +614,8 @@ fun SurveyInlineSuggestionCard(
                 val (badgeBg, badgeFg) = sourceKindColors(cand.sourceKind)
                 Surface(
                     onClick = { onSelectCandidate(cand) },
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, SlateOutline.copy(alpha = 0.65f)),
+                    color = SurveyThemeTokens.pillSurface(),
+                    border = BorderStroke(1.dp, SurveyThemeTokens.cardBorder()),
                     shape = RoundedCornerShape(9.dp),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -951,12 +971,12 @@ fun SurveyBanglaCalendarDialog(
 
         Surface(
             modifier = Modifier
-                .fillMaxWidth(0.94f)
-                .widthIn(max = 390.dp),
+                .fillMaxWidth(0.96f)
+                .widthIn(max = 460.dp),
             shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surface,
+            color = SurveyThemeTokens.cardSurface(),
             shadowElevation = 12.dp,
-            border = BorderStroke(1.dp, SlateOutline)
+            border = BorderStroke(1.dp, SurveyThemeTokens.cardBorder())
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 // Bengali Header

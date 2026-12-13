@@ -254,4 +254,101 @@ class ChildSurveyEngineTest {
         assertEquals(2, ChildSurveyRegisterPdfGen.pageCount(multiPayload))
         assertEquals("হ্যাঁ (সহনশীল)", ChildSurveyRegisterPdfGen.registerSpecialNeedsLabel(SurveySpecialNeedsType.MILD_ELIGIBLE))
     }
+
+    @Test
+    fun familyMatchingAndAutoHouseholdMembers_countsParentsPlusSurveyedChildren() {
+        assertTrue(
+            ChildSurveyEngine.isSameFamilyParentsAndVillage(
+                fatherA = "মোঃ করিম শেখ",
+                motherA = "মোছাঃ সালমা বেগম",
+                villageA = "কটুরাকান্দি",
+                fatherB = "মোঃ করিম   শেখ",
+                motherB = "মোছাঃ সালমা বেগম",
+                villageB = "কটুরাকান্দি"
+            )
+        )
+        assertTrue(
+            !ChildSurveyEngine.isSameFamilyParentsAndVillage(
+                fatherA = "মোঃ করিম শেখ",
+                motherA = "মোছাঃ সালমা বেগম",
+                villageA = "কটুরাকান্দি",
+                fatherB = "মোঃ করিম শেখ",
+                motherB = "মোছাঃ সালমা বেগম",
+                villageB = "বিলমান্দলা"
+            )
+        )
+        assertTrue(
+            !ChildSurveyEngine.isSameFamilyParentsAndVillage(
+                fatherA = "মোঃ করিম শেখ",
+                motherA = "মোছাঃ সালমা বেগম",
+                villageA = "কটুরাকান্দি",
+                fatherB = "মোঃ করিম শেখ",
+                motherB = "মোছাঃ রহিমা বেগম",
+                villageB = "কটুরাকান্দি"
+            )
+        )
+
+        val hh = SurveyHousehold(id = "hh_f1", headName = "মোঃ করিম শেখ", village = "কটুরাকান্দি")
+        val child1 = SurveyChildRecord(
+            id = "c_f1",
+            householdId = "hh_f1",
+            name = "রাফি",
+            fatherName = "মোঃ করিম শেখ",
+            motherName = "মোছাঃ সালমা বেগম",
+            village = "কটুরাকান্দি"
+        )
+        val otherVillageChild = SurveyChildRecord(
+            id = "c_f2",
+            householdId = "hh_f2",
+            name = "অন্যজন",
+            fatherName = "মোঃ করিম শেখ",
+            motherName = "মোছাঃ সালমা বেগম",
+            village = "বিলমান্দলা"
+        )
+
+        // 1st child (parents 2 + 1 = 3)
+        assertEquals(
+            3,
+            ChildSurveyEngine.computeAutoHouseholdMembers(
+                children = emptyList(),
+                fatherName = "মোঃ করিম শেখ",
+                motherName = "মোছাঃ সালমা বেগম",
+                village = "কটুরাকান্দি",
+                includeCurrentChild = true
+            )
+        )
+        // 2nd child in same parents+village (parents 2 + 1 existing + 1 current = 4)
+        assertEquals(
+            4,
+            ChildSurveyEngine.computeAutoHouseholdMembers(
+                children = listOf(child1, otherVillageChild),
+                fatherName = "মোঃ করিম শেখ",
+                motherName = "মোছাঃ সালমা বেগম",
+                village = "কটুরাকান্দি",
+                includeCurrentChild = true
+            )
+        )
+
+        assertEquals(
+            "hh_f1",
+            ChildSurveyEngine.findMatchingHouseholdIdByFamily(
+                existing = listOf(hh),
+                children = listOf(child1, otherVillageChild),
+                fatherName = "মোঃ করিম শেখ",
+                motherName = "মোছাঃ সালমা বেগম",
+                village = "কটুরাকান্দি"
+            )
+        )
+
+        // Imported siblings in same family yield 2 + 2 = 4 household members
+        val tsv = """
+            Unique ID	শ্রেণি	রোল নম্বর	নাম	পিতার নাম	মাতার নাম	জন্মতারিখ	বয়স	মোবাইল নম্বর	গ্রাম	শিক্ষাবর্ষ	ঠিকানা	জন্মনিবন্ধন নম্বর	লিঙ্গ	বিশেষ চাহিদা সম্পন্ন কিনা?
+            c_imp_1	১ম	1	হাসিব	মোঃ করিম শেখ	মোছাঃ সালমা বেগম	10/05/2019		01700000001	কটুরাকান্দি	2026			বালক	না
+            c_imp_2	৩য়	2	নাবিলা	মোঃ করিম শেখ	মোছাঃ সালমা বেগম	10/05/2017		01700000001	কটুরাকান্দি	2026			বালিকা	না
+        """.trimIndent()
+        val imported = ChildSurveyImportExport.importDelimitedText(ChildSurveyDatabase(), tsv, 2026, DEFAULT_SETTINGS)
+        assertEquals(1, imported.updatedDb.households.size)
+        assertEquals("মোঃ করিম শেখ", imported.updatedDb.households.first().headName)
+        assertEquals(4, imported.updatedDb.households.first().totalFamilyMembers)
+    }
 }

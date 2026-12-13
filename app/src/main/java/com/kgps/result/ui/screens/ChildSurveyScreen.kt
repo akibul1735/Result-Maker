@@ -31,8 +31,11 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -73,7 +76,6 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -84,8 +86,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -95,19 +95,28 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.launch
 import com.kgps.result.AcademicYearSession
 import com.kgps.result.ChildSurveyDatabase
 import com.kgps.result.ChildSurveyEngine
@@ -155,6 +164,22 @@ import com.kgps.result.ui.theme.SlateText
 import com.kgps.result.ui.theme.TealPrimary
 import com.kgps.result.ui.theme.TealSoft
 
+private fun Modifier.blockParentHorizontalPagerSwipe(): Modifier =
+    this.nestedScroll(object : NestedScrollConnection {
+        override fun onPostScroll(
+            consumed: Offset,
+            available: Offset,
+            source: NestedScrollSource
+        ): Offset = if (source == NestedScrollSource.UserInput) {
+            Offset(x = available.x, y = 0f)
+        } else {
+            Offset.Zero
+        }
+
+        override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity =
+            Velocity(x = available.x, y = 0f)
+    })
+
 @Composable
 fun ChildSurveyScreen(
     students: List<Student>,
@@ -170,6 +195,8 @@ fun ChildSurveyScreen(
     var db by remember { mutableStateOf(ChildSurveyLocalStore.load(ctx, settings)) }
     var selectedYear by remember(db.activeYear) { mutableIntStateOf(db.activeYear) }
     var selectedTab by remember { mutableIntStateOf(0) }
+    val pagerState = rememberPagerState(initialPage = 0, pageCount = { 5 })
+    val pagerScope = rememberCoroutineScope()
     var searchQuery by remember { mutableStateOf("") }
     var statusFilter by remember { mutableStateOf<SurveyEducationStatus?>(null) }
     var villageFilter by remember { mutableStateOf("") }
@@ -199,6 +226,14 @@ fun ChildSurveyScreen(
     }
     LaunchedEffect(selectedTab) {
         if (selectedTab != 0) selectedChildIds = emptySet()
+        if (pagerState.currentPage != selectedTab && !pagerState.isScrollInProgress) {
+            pagerState.animateScrollToPage(selectedTab)
+        }
+    }
+    LaunchedEffect(pagerState.currentPage) {
+        if (selectedTab != pagerState.currentPage) {
+            selectedTab = pagerState.currentPage
+        }
     }
     BackHandler(enabled = selectedTab == 0 && selectedChildIds.isNotEmpty()) {
         selectedChildIds = emptySet()
@@ -340,8 +375,13 @@ fun ChildSurveyScreen(
         )
     }
 
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(SurveyThemeTokens.canvasBrush())
+    ) {
     Scaffold(
-        containerColor = SlateBg,
+        containerColor = Color.Transparent,
         contentWindowInsets = WindowInsets(0.dp),
         floatingActionButton = {
             if (selectedTab == 0 && selectedChildIds.isEmpty()) {
@@ -371,10 +411,10 @@ fun ChildSurveyScreen(
             }
         },
         bottomBar = {
-            AnimatedVisibility(visible = selectedTab == 0 && selectedChildIds.isNotEmpty()) {
+            if (selectedTab == 0 && selectedChildIds.isNotEmpty()) {
                 Surface(
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, RoseDanger.copy(alpha = 0.35f)),
+                    color = SurveyThemeTokens.bottomBarSurface(),
+                    border = BorderStroke(1.dp, RoseDanger.copy(alpha = 0.45f)),
                     shadowElevation = 6.dp,
                     modifier = Modifier.fillMaxWidth().testTag("survey_selection_bottom_bar")
                 ) {
@@ -402,7 +442,7 @@ fun ChildSurveyScreen(
                                     selectedChildIds = if (selectedChildIds.size == allIds.size) emptySet() else allIds
                                 },
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                modifier = Modifier.defaultMinSize(minHeight = 32.dp)
+                                modifier = Modifier.defaultMinSize(minHeight = 36.dp)
                             ) {
                                 Icon(Icons.Rounded.SelectAll, contentDescription = null, modifier = Modifier.size(15.dp))
                                 Spacer(Modifier.width(3.dp))
@@ -414,7 +454,7 @@ fun ChildSurveyScreen(
                             TextButton(
                                 onClick = { selectedChildIds = emptySet() },
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                modifier = Modifier.defaultMinSize(minHeight = 32.dp).testTag("survey_selection_clear_btn")
+                                modifier = Modifier.defaultMinSize(minHeight = 36.dp).testTag("survey_selection_clear_btn")
                             ) {
                                 Text("বাতিল", fontSize = 11.5.sp, color = SlateMuted)
                             }
@@ -426,7 +466,7 @@ fun ChildSurveyScreen(
                             colors = ButtonDefaults.buttonColors(containerColor = RoseDanger, contentColor = Color.White),
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                             shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.heightIn(min = 38.dp).testTag("survey_selection_delete_btn")
+                            modifier = Modifier.heightIn(min = 40.dp).testTag("survey_selection_delete_btn")
                         ) {
                             Icon(Icons.Rounded.DeleteOutline, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
@@ -438,6 +478,18 @@ fun ChildSurveyScreen(
                         }
                     }
                 }
+            } else {
+                SurveyBottomTabBar(
+                    selectedTab = selectedTab,
+                    childrenCount = resolvedItems.size,
+                    householdsCount = householdSummaries.size,
+                    onSelectTab = { target ->
+                        selectedTab = target
+                        pagerScope.launch {
+                            pagerState.animateScrollToPage(target)
+                        }
+                    }
+                )
             }
         }
     ) { innerPad ->
@@ -446,7 +498,7 @@ fun ChildSurveyScreen(
                 .fillMaxSize()
                 .padding(innerPad)
         ) {
-            // Single Slim KPI & Menu Strip (top row actions consolidated into menu)
+            // Single Slim KPI & Menu Strip
             val pendingChanges = matchSuggestions.count { it.hasAgeChange || it.hasClassChange }
             val totalMembers = householdSummaries.sumOf { it.household.totalFamilyMembers }
             val ownCnt = resolvedItems.count { it.snapshot.educationStatus == SurveyEducationStatus.OWN_SCHOOL }
@@ -456,14 +508,14 @@ fun ChildSurveyScreen(
                     it.snapshot.educationStatus == SurveyEducationStatus.DROPOUT
             }
             Surface(
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, SlateOutline)
+                color = SurveyThemeTokens.headerSurface(),
+                border = BorderStroke(1.dp, SurveyThemeTokens.cardBorder())
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = 3.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -473,6 +525,7 @@ fun ChildSurveyScreen(
                         Row(
                             modifier = Modifier
                                 .weight(1f)
+                                .blockParentHorizontalPagerSwipe()
                                 .horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(5.dp),
                             verticalAlignment = Alignment.CenterVertically
@@ -702,150 +755,140 @@ fun ChildSurveyScreen(
                 }
             }
 
-            TabRow(selectedTabIndex = selectedTab) {
-                Tab(
-                    selected = selectedTab == 0,
-                    onClick = { selectedTab = 0 },
-                    modifier = Modifier.height(34.dp).testTag("survey_tab_children"),
-                    text = { Text("জরিপ (${bn(resolvedItems.size.toString())})", fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                )
-                Tab(
-                    selected = selectedTab == 1,
-                    onClick = { selectedTab = 1 },
-                    modifier = Modifier.height(34.dp).testTag("survey_tab_households"),
-                    text = { Text("খানা (${bn(householdSummaries.size.toString())})", fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                )
-                Tab(
-                    selected = selectedTab == 2,
-                    onClick = { selectedTab = 2 },
-                    modifier = Modifier.height(34.dp).testTag("survey_tab_breakdown"),
-                    text = { Text("বিভাগ", fontSize = 11.5.sp, maxLines = 1) }
-                )
-                Tab(
-                    selected = selectedTab == 3,
-                    onClick = { selectedTab = 3 },
-                    modifier = Modifier.height(34.dp).testTag("survey_tab_tables"),
-                    text = { Text("ছক ও PDF", fontSize = 11.5.sp, maxLines = 1) }
-                )
-            }
-
-            when (selectedTab) {
-                0 -> SurveyChildrenTab(
-                    items = resolvedItems,
-                    progressionByChildId = progressionByChildId,
-                    customFieldDefs = tables.config.customFields,
-                    selectedChildIds = selectedChildIds,
-                    onToggleSelectChild = { childId ->
-                        selectedChildIds = if (childId in selectedChildIds) {
-                            selectedChildIds - childId
-                        } else {
-                            selectedChildIds + childId
-                        }
-                    },
-                    searchQuery = searchQuery,
-                    onSearchChange = { searchQuery = it },
-                    statusFilter = statusFilter,
-                    onStatusFilterChange = { statusFilter = it },
-                    onEditItem = { item ->
-                        presetHouseholdForNewChild = null
-                        pendingBirthCertPrefill = null
-                        pendingSiblingPrefill = null
-                        editDialogNonce++
-                        editingChildPair = Pair(item.child, item.snapshot)
-                    },
-                    onAddSiblingFromChild = { item ->
-                        val famPrefill = ChildSurveySmartAssist.familyPrefillFromChild(item.child, item.household)
-                        pendingBirthCertPrefill = null
-                        pendingSiblingPrefill = famPrefill
-                        presetHouseholdForNewChild = item.child.householdId.takeIf { it.isNotBlank() }
-                        editDialogNonce++
-                        editingChildPair = Pair(null, null)
-                    },
-                    onToggleConfirm = { item ->
-                        val nextSnap = item.snapshot.copy(
-                            confirmedAtMs = if (item.snapshot.confirmedAtMs > 0L) 0L else System.currentTimeMillis(),
-                            updatedAtMs = System.currentTimeMillis()
-                        )
-                        val nextSnaps = db.snapshots.filterNot {
-                            it.childId == item.child.id && it.surveyYear == selectedYear
-                        } + nextSnap
-                        persistDb(db.copy(snapshots = nextSnaps))
-                    },
-                    onOpenImport = { showImportDialog = true },
-                    onOpenMatch = { showMatchDialog = true },
-                    onOpenBirthCert = if (onOpenBirthCertScanner != null) {
-                        {
-                            onOpenBirthCertScanner { cert, rel, mob, matchedStu ->
-                                pendingBirthCertPrefill = ChildSurveySmartAssist.fromExtractedBirthCert(
-                                    cert = cert,
-                                    religion = rel,
-                                    mobile = mob,
-                                    matchedStudentId = matchedStu?.id
-                                )
-                                pendingSiblingPrefill = null
-                                presetHouseholdForNewChild = null
-                                editDialogNonce++
-                                editingChildPair = Pair(null, null)
+            HorizontalPager(
+                state = pagerState,
+                userScrollEnabled = !(selectedTab == 0 && selectedChildIds.isNotEmpty()),
+                beyondViewportPageCount = 1,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .testTag("survey_tab_pager")
+            ) { pageIndex ->
+                when (pageIndex) {
+                    0 -> SurveyChildrenTab(
+                        items = resolvedItems,
+                        progressionByChildId = progressionByChildId,
+                        customFieldDefs = tables.config.customFields,
+                        selectedChildIds = selectedChildIds,
+                        onToggleSelectChild = { childId ->
+                            selectedChildIds = if (childId in selectedChildIds) {
+                                selectedChildIds - childId
+                            } else {
+                                selectedChildIds + childId
                             }
+                        },
+                        searchQuery = searchQuery,
+                        onSearchChange = { searchQuery = it },
+                        statusFilter = statusFilter,
+                        onStatusFilterChange = { statusFilter = it },
+                        onEditItem = { item ->
+                            presetHouseholdForNewChild = null
+                            pendingBirthCertPrefill = null
+                            pendingSiblingPrefill = null
+                            editDialogNonce++
+                            editingChildPair = Pair(item.child, item.snapshot)
+                        },
+                        onAddSiblingFromChild = { item ->
+                            val famPrefill = ChildSurveySmartAssist.familyPrefillFromChild(item.child, item.household)
+                            pendingBirthCertPrefill = null
+                            pendingSiblingPrefill = famPrefill
+                            presetHouseholdForNewChild = item.child.householdId.takeIf { it.isNotBlank() }
+                            editDialogNonce++
+                            editingChildPair = Pair(null, null)
+                        },
+                        onToggleConfirm = { item ->
+                            val nextSnap = item.snapshot.copy(
+                                confirmedAtMs = if (item.snapshot.confirmedAtMs > 0L) 0L else System.currentTimeMillis(),
+                                updatedAtMs = System.currentTimeMillis()
+                            )
+                            val nextSnaps = db.snapshots.filterNot {
+                                it.childId == item.child.id && it.surveyYear == selectedYear
+                            } + nextSnap
+                            persistDb(db.copy(snapshots = nextSnaps))
+                        },
+                        onOpenImport = { showImportDialog = true },
+                        onOpenMatch = { showMatchDialog = true },
+                        onOpenBirthCert = if (onOpenBirthCertScanner != null) {
+                            {
+                                onOpenBirthCertScanner { cert, rel, mob, matchedStu ->
+                                    pendingBirthCertPrefill = ChildSurveySmartAssist.fromExtractedBirthCert(
+                                        cert = cert,
+                                        religion = rel,
+                                        mobile = mob,
+                                        matchedStudentId = matchedStu?.id
+                                    )
+                                    pendingSiblingPrefill = null
+                                    presetHouseholdForNewChild = null
+                                    editDialogNonce++
+                                    editingChildPair = Pair(null, null)
+                                }
+                            }
+                        } else null,
+                        onOpenRegisterPdf = { showRegisterPdfOptions = true }
+                    )
+
+                    1 -> SurveyHouseholdsTab(
+                        summaries = householdSummaries,
+                        searchQuery = householdSearchQuery,
+                        onSearchChange = { householdSearchQuery = it },
+                        villageFilter = villageFilter,
+                        onVillageFilterChange = { villageFilter = it },
+                        onEditHousehold = { hh -> editingHousehold = Pair(true, hh) },
+                        onAddChildToHousehold = { hh ->
+                            pendingBirthCertPrefill = null
+                            pendingSiblingPrefill = ChildSurveySmartAssist.familyPrefillFromHousehold(db, hh)
+                            presetHouseholdForNewChild = hh.id
+                            editDialogNonce++
+                            editingChildPair = Pair(null, null)
+                        },
+                        onEditChild = { childItem ->
+                            presetHouseholdForNewChild = null
+                            pendingBirthCertPrefill = null
+                            pendingSiblingPrefill = null
+                            editDialogNonce++
+                            editingChildPair = Pair(childItem.child, childItem.snapshot)
                         }
-                    } else null,
-                    onOpenRegisterPdf = { showRegisterPdfOptions = true }
-                )
+                    )
 
-                1 -> SurveyHouseholdsTab(
-                    summaries = householdSummaries,
-                    searchQuery = householdSearchQuery,
-                    onSearchChange = { householdSearchQuery = it },
-                    villageFilter = villageFilter,
-                    onVillageFilterChange = { villageFilter = it },
-                    onEditHousehold = { hh -> editingHousehold = Pair(true, hh) },
-                    onAddChildToHousehold = { hh ->
-                        pendingBirthCertPrefill = null
-                        pendingSiblingPrefill = ChildSurveySmartAssist.familyPrefillFromHousehold(db, hh)
-                        presetHouseholdForNewChild = hh.id
-                        editDialogNonce++
-                        editingChildPair = Pair(null, null)
-                    },
-                    onEditChild = { childItem ->
-                        presetHouseholdForNewChild = null
-                        pendingBirthCertPrefill = null
-                        pendingSiblingPrefill = null
-                        editDialogNonce++
-                        editingChildPair = Pair(childItem.child, childItem.snapshot)
-                    }
-                )
+                    2 -> SurveyBreakdownTab(
+                        items = resolvedItems,
+                        institutions = institutionGroups,
+                        auditReport = auditReport,
+                        config = tables.config
+                    )
 
-                2 -> SurveyBreakdownTab(
-                    items = resolvedItems,
-                    institutions = institutionGroups,
-                    auditReport = auditReport,
-                    config = tables.config
-                )
+                    3 -> SurveyTablesTab(
+                        tables = tables,
+                        config = tables.config,
+                        onUpdateCohortOverride = { ov ->
+                            val nextCfg = tables.config.copy(dropoutCohort = ov)
+                            val nextCfgs = db.yearConfigs.toMutableMap().apply { put(selectedYear, nextCfg) }
+                            persistDb(db.copy(yearConfigs = nextCfgs))
+                        }
+                    )
 
-                3 -> SurveyTablesAndPdfTab(
-                    tables = tables,
-                    config = tables.config,
-                    includeBreakdownPage = includeBreakdownPage,
-                    onIncludeBreakdownPageChange = { includeBreakdownPage = it },
-                    canExportPdf = canExportPdf,
-                    onUpdateCohortOverride = { ov ->
-                        val nextCfg = tables.config.copy(dropoutCohort = ov)
-                        val nextCfgs = db.yearConfigs.toMutableMap().apply { put(selectedYear, nextCfg) }
-                        persistDb(db.copy(yearConfigs = nextCfgs))
-                    },
-                    onPreviewPdf = { showPdfPreview = true },
-                    onExportPdf = { onExportPdf(pdfPayload) },
-                    onPrintPdf = {
-                        ChildSurveyPdfGen.print(ctx, pdfPayload, "Child_Survey_$selectedYear")
-                    },
-                    onOpenRegisterPdf = { showRegisterPdfOptions = true },
-                    onExportCsv = {
-                        val csv = ChildSurveyImportExport.exportCsvForYear(db, selectedYear, students, settings)
-                        onExportCsv("Child_Survey_${selectedYear}.csv", csv)
-                    }
-                )
+                    else -> SurveyPdfTab(
+                        tables = tables,
+                        itemCount = resolvedItems.size,
+                        householdCount = householdSummaries.size,
+                        includeBreakdownPage = includeBreakdownPage,
+                        onIncludeBreakdownPageChange = { includeBreakdownPage = it },
+                        canExportPdf = canExportPdf,
+                        onPreviewPdf = { showPdfPreview = true },
+                        onExportPdf = { onExportPdf(pdfPayload) },
+                        onPrintPdf = {
+                            ChildSurveyPdfGen.print(ctx, pdfPayload, "Child_Survey_$selectedYear")
+                        },
+                        onOpenRegisterPdf = { showRegisterPdfOptions = true },
+                        onExportCsv = {
+                            val csv = ChildSurveyImportExport.exportCsvForYear(db, selectedYear, students, settings)
+                            onExportCsv("Child_Survey_${selectedYear}.csv", csv)
+                        }
+                    )
+                }
             }
         }
+    }
     }
 
     // Dialogs
@@ -936,6 +979,8 @@ fun ChildSurveyScreen(
         val extraCount = count - 3
         AlertDialog(
             onDismissRequest = { deleteConfirmChildren = emptyList() },
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+            modifier = Modifier.fillMaxWidth(0.95f).widthIn(max = 680.dp),
             title = { Text("নির্বাচিত শিশুর তথ্য মুছবেন?", fontWeight = FontWeight.Bold) },
             text = {
                 Text(
@@ -1138,6 +1183,101 @@ fun ChildSurveyScreen(
     }
 }
 
+private data class SurveyBottomTabSpec(
+    val index: Int,
+    val label: String,
+    val badgeCount: Int?,
+    val icon: ImageVector,
+    val testTag: String
+)
+
+@Composable
+private fun SurveyBottomTabBar(
+    selectedTab: Int,
+    childrenCount: Int,
+    householdsCount: Int,
+    onSelectTab: (Int) -> Unit
+) {
+    val items = listOf(
+        SurveyBottomTabSpec(0, "জরিপ", childrenCount, Icons.Rounded.People, "survey_tab_children"),
+        SurveyBottomTabSpec(1, "খানা", householdsCount, Icons.Rounded.Home, "survey_tab_households"),
+        SurveyBottomTabSpec(2, "বিভাগ", null, Icons.Rounded.School, "survey_tab_breakdown"),
+        SurveyBottomTabSpec(3, "ছক", null, Icons.Rounded.Description, "survey_tab_tables"),
+        SurveyBottomTabSpec(4, "পিডিএফ", null, Icons.Rounded.PictureAsPdf, "survey_tab_pdf")
+    )
+    Surface(
+        color = SurveyThemeTokens.bottomBarSurface(),
+        border = BorderStroke(1.dp, SurveyThemeTokens.cardBorder()),
+        shadowElevation = 8.dp,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 4.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            items.forEach { tab ->
+                val isSelected = selectedTab == tab.index
+                Surface(
+                    onClick = { onSelectTab(tab.index) },
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (isSelected) SurveyThemeTokens.bottomBarIndicator() else Color.Transparent,
+                    border = if (isSelected) BorderStroke(1.dp, TealPrimary.copy(alpha = 0.38f)) else null,
+                    modifier = Modifier
+                        .weight(1f)
+                        .defaultMinSize(minHeight = 48.dp)
+                        .testTag(tab.testTag)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 2.dp, vertical = 5.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Icon(
+                                imageVector = tab.icon,
+                                contentDescription = tab.label,
+                                tint = if (isSelected) TealPrimary else SlateMuted,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            if (tab.badgeCount != null && tab.badgeCount > 0) {
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = if (isSelected) TealPrimary else TealSoft,
+                                    border = BorderStroke(0.5.dp, TealPrimary.copy(alpha = 0.35f))
+                                ) {
+                                    Text(
+                                        text = bn(tab.badgeCount.toString()),
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isSelected) Color.White else TealPrimary,
+                                        maxLines = 1,
+                                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 0.5.dp)
+                                    )
+                                }
+                            }
+                        }
+                        Text(
+                            text = tab.label,
+                            fontSize = 10.5.sp,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                            color = if (isSelected) TealPrimary else SlateText,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun SurveyCompactPill(
     label: String,
@@ -1151,10 +1291,10 @@ private fun SurveyCompactPill(
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(8.dp),
-        color = if (selected) selectedFill else MaterialTheme.colorScheme.surface,
+        color = if (selected) selectedFill else SurveyThemeTokens.cardSurface(),
         border = BorderStroke(
             width = if (selected) 1.5.dp else 1.dp,
-            color = if (selected) selectedFill else SlateOutline
+            color = if (selected) selectedFill else SurveyThemeTokens.cardBorder()
         ),
         modifier = modifier.heightIn(min = 26.dp)
     ) {
@@ -1186,8 +1326,8 @@ private fun SurveyCompactSearchBar(
 ) {
     Surface(
         shape = RoundedCornerShape(10.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, SlateOutline),
+        color = SurveyThemeTokens.cardSurface(),
+        border = BorderStroke(1.dp, SurveyThemeTokens.cardBorder()),
         modifier = modifier.height(34.dp)
     ) {
         Row(
@@ -1343,6 +1483,7 @@ private fun SurveyChildrenTab(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .blockParentHorizontalPagerSwipe()
                     .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
@@ -1425,11 +1566,11 @@ private fun SurveyChildrenTab(
                     val progression = progressionByChildId[item.child.id]
                     Card(
                         colors = CardDefaults.cardColors(
-                            containerColor = if (isSelected) RoseBg.copy(alpha = 0.5f) else MaterialTheme.colorScheme.surface
+                            containerColor = if (isSelected) RoseBg.copy(alpha = 0.55f) else SurveyThemeTokens.cardSurface()
                         ),
                         border = BorderStroke(
                             width = if (isSelected) 1.6.dp else 1.dp,
-                            color = if (isSelected) RoseDanger else SlateOutline
+                            color = if (isSelected) RoseDanger else SurveyThemeTokens.cardBorder()
                         ),
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.testTag("survey_child_card_${item.child.id}")
@@ -1538,17 +1679,17 @@ private fun SurveyChildrenTab(
                             }.joinToString(" • ")
                             if (schoolLine.isNotBlank()) {
                                 val isManualRepeater = item.snapshot.classProgressionOverride.equals("same", ignoreCase = true)
-                                val darkGreenBg = if (AppThemeState.isDark) Color(0xFF064E3B).copy(alpha = 0.72f) else Color(0xFFD1FAE5)
-                                val darkGreenFg = if (AppThemeState.isDark) Color(0xFF6EE7B7) else Color(0xFF065F46)
+                                val darkGreenBg = SurveyThemeTokens.promotedBg()
+                                val darkGreenFg = SurveyThemeTokens.promotedFg()
                                 val boxBg = when (progression?.status) {
                                     SurveyClassProgressionStatus.PROMOTED -> darkGreenBg
                                     SurveyClassProgressionStatus.SAME_CLASS -> if (isManualRepeater) RoseBg else AmberBg.copy(alpha = 0.85f)
-                                    else -> SlateBg
+                                    else -> SurveyThemeTokens.pillSurface()
                                 }
                                 val boxBorder = when (progression?.status) {
                                     SurveyClassProgressionStatus.PROMOTED -> darkGreenFg.copy(alpha = 0.45f)
                                     SurveyClassProgressionStatus.SAME_CLASS -> if (isManualRepeater) RoseDanger.copy(alpha = 0.45f) else AmberNotice.copy(alpha = 0.4f)
-                                    else -> Color.Transparent
+                                    else -> SurveyThemeTokens.cardBorder().copy(alpha = 0.65f)
                                 }
                                 val boxTextColor = when (progression?.status) {
                                     SurveyClassProgressionStatus.PROMOTED -> darkGreenFg
@@ -1767,7 +1908,10 @@ private fun SurveyHouseholdsTab(
 
             if (villages.isNotEmpty()) {
                 Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .blockParentHorizontalPagerSwipe()
+                        .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     val allSel = villageFilter.isBlank()
@@ -1809,8 +1953,8 @@ private fun SurveyHouseholdsTab(
                     val hh = sum.household
                     Card(
                         onClick = { onEditHousehold(hh) },
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        border = BorderStroke(1.dp, SlateOutline),
+                        colors = CardDefaults.cardColors(containerColor = SurveyThemeTokens.cardSurface()),
+                        border = BorderStroke(1.dp, SurveyThemeTokens.cardBorder()),
                         shape = RoundedCornerShape(14.dp)
                     ) {
                         Column(
@@ -1897,7 +2041,10 @@ private fun SurveyHouseholdsTab(
                             )
                             if (sum.items.isNotEmpty()) {
                                 Row(
-                                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .blockParentHorizontalPagerSwipe()
+                                        .horizontalScroll(rememberScrollState()),
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     sum.items.forEach { childItem ->
@@ -2014,8 +2161,8 @@ private fun SurveyBreakdownTab(
             val expanded = expandedInst == key
             Card(
                 onClick = { expandedInst = if (expanded) null else key },
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(1.dp, SlateOutline),
+                colors = CardDefaults.cardColors(containerColor = SurveyThemeTokens.cardSurface()),
+                border = BorderStroke(1.dp, SurveyThemeTokens.cardBorder()),
                 shape = RoundedCornerShape(12.dp)
             ) {
                 Column(modifier = Modifier.fillMaxWidth().padding(12.dp)) {
@@ -2086,8 +2233,8 @@ private fun SurveyBreakdownTab(
             }
             Surface(
                 shape = RoundedCornerShape(10.dp),
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, SlateOutline)
+                color = SurveyThemeTokens.cardSurface(),
+                border = BorderStroke(1.dp, SurveyThemeTokens.cardBorder())
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
@@ -2133,18 +2280,10 @@ private fun SurveyBreakdownTab(
 }
 
 @Composable
-private fun SurveyTablesAndPdfTab(
+private fun SurveyTablesTab(
     tables: com.kgps.result.SurveyResolvedTables,
     config: com.kgps.result.SurveyYearConfig,
-    includeBreakdownPage: Boolean,
-    onIncludeBreakdownPageChange: (Boolean) -> Unit,
-    canExportPdf: Boolean,
-    onUpdateCohortOverride: (SurveyDropoutCohortOverride) -> Unit,
-    onPreviewPdf: () -> Unit,
-    onExportPdf: () -> Unit,
-    onPrintPdf: () -> Unit,
-    onOpenRegisterPdf: () -> Unit,
-    onExportCsv: () -> Unit
+    onUpdateCohortOverride: (SurveyDropoutCohortOverride) -> Unit
 ) {
     var enrolledB by remember(config) { mutableStateOf(config.dropoutCohort.enrolled5YearsAgoBoys?.toString().orEmpty()) }
     var enrolledG by remember(config) { mutableStateOf(config.dropoutCohort.enrolled5YearsAgoGirls?.toString().orEmpty()) }
@@ -2162,95 +2301,6 @@ private fun SurveyTablesAndPdfTab(
         contentPadding = PaddingValues(12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        item {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.35f)),
-                shape = RoundedCornerShape(14.dp)
-            ) {
-                Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(Icons.Rounded.Description, contentDescription = null, tint = TealPrimary)
-                        Column {
-                            Text("দৈনিক ও পূর্ণ শিশু জরিপ ফর্ম (১৩ কলাম PDF)", fontWeight = FontWeight.Bold, color = SlateText)
-                            Text(
-                                "প্রতিদিনের এন্ট্রি, নির্দিষ্ট তারিখ বা পূর্ণ তালিকা অফিসিয়াল ১৩ কলাম ফর্মে ডাউনলোড ও প্রিন্ট করুন।",
-                                fontSize = 12.sp,
-                                color = SlateMuted
-                            )
-                        }
-                    }
-                    Button(
-                        onClick = onOpenRegisterPdf,
-                        colors = ButtonDefaults.buttonColors(containerColor = TealPrimary),
-                        modifier = Modifier.fillMaxWidth().testTag("survey_tab_register_form_btn")
-                    ) {
-                        Icon(Icons.Rounded.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("দৈনিক / তালিকা ফর্ম PDF তৈরি করুন", fontSize = 13.sp)
-                    }
-                }
-            }
-        }
-
-        item {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(1.dp, SlateOutline),
-                shape = RoundedCornerShape(14.dp)
-            ) {
-                Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("সরকারি ছক (ছক-১, ছক-২, গতিবিধি ও ঝরে পড়া)", fontWeight = FontWeight.Bold, color = SlateText)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("PDF-এ প্রতিষ্ঠান ও খানা সারসংক্ষেপ (পৃষ্ঠা ৩) যুক্ত করুন", fontSize = 12.sp, color = SlateMuted, modifier = Modifier.weight(1f))
-                        Switch(checked = includeBreakdownPage, onCheckedChange = onIncludeBreakdownPageChange)
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(
-                            onClick = onPreviewPdf,
-                            modifier = Modifier.weight(1f).testTag("survey_preview_pdf_btn")
-                        ) {
-                            Icon(Icons.Rounded.Visibility, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("প্রিভিউ", fontSize = 12.sp)
-                        }
-                        Button(
-                            onClick = onExportPdf,
-                            enabled = canExportPdf,
-                            modifier = Modifier.weight(1f).testTag("survey_export_pdf_btn")
-                        ) {
-                            Icon(Icons.Rounded.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("PDF সেভ", fontSize = 12.sp)
-                        }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(
-                            onClick = onPrintPdf,
-                            enabled = canExportPdf,
-                            modifier = Modifier.weight(1f).testTag("survey_print_pdf_btn")
-                        ) {
-                            Icon(Icons.Rounded.Print, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("প্রিন্ট", fontSize = 12.sp)
-                        }
-                        OutlinedButton(
-                            onClick = onExportCsv,
-                            modifier = Modifier.weight(1f).testTag("survey_export_csv_btn")
-                        ) {
-                            Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("CSV এক্সপোর্ট", fontSize = 12.sp)
-                        }
-                    }
-                }
-            }
-        }
-
         // ছক-১ Summary
         item {
             SurveySummaryTableCard(
@@ -2312,8 +2362,8 @@ private fun SurveyTablesAndPdfTab(
         item {
             val ds = tables.dropoutSummary
             Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(1.dp, SlateOutline),
+                colors = CardDefaults.cardColors(containerColor = SurveyThemeTokens.cardSurface()),
+                border = BorderStroke(1.dp, SurveyThemeTokens.cardBorder()),
                 shape = RoundedCornerShape(14.dp)
             ) {
                 Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2350,6 +2400,138 @@ private fun SurveyTablesAndPdfTab(
                         modifier = Modifier.align(Alignment.End)
                     ) {
                         Text("কোহর্ট তথ্য সংরক্ষণ")
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SurveyPdfTab(
+    tables: com.kgps.result.SurveyResolvedTables,
+    itemCount: Int,
+    householdCount: Int,
+    includeBreakdownPage: Boolean,
+    onIncludeBreakdownPageChange: (Boolean) -> Unit,
+    canExportPdf: Boolean,
+    onPreviewPdf: () -> Unit,
+    onExportPdf: () -> Unit,
+    onPrintPdf: () -> Unit,
+    onOpenRegisterPdf: () -> Unit,
+    onExportCsv: () -> Unit
+) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        item {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = SurveyThemeTokens.headerSubSurface(),
+                border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.28f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "জরিপ বছর ${bn(tables.surveyYear.toString())}: মোট শিশু ${bn(itemCount.toString())} জন • খানা ${bn(householdCount.toString())}টি",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = TealPrimary
+                    )
+                }
+            }
+        }
+
+        item {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = SurveyThemeTokens.cardSurface()),
+                border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.35f)),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Rounded.Description, contentDescription = null, tint = TealPrimary)
+                        Column {
+                            Text("দৈনিক ও পূর্ণ শিশু জরিপ ফর্ম (১৩ কলাম PDF)", fontWeight = FontWeight.Bold, color = SlateText)
+                            Text(
+                                "প্রতিদিনের এন্ট্রি, নির্দিষ্ট তারিখ বা পূর্ণ তালিকা অফিসিয়াল ১৩ কলাম ফর্মে ডাউনলোড ও প্রিন্ট করুন।",
+                                fontSize = 12.sp,
+                                color = SlateMuted
+                            )
+                        }
+                    }
+                    Button(
+                        onClick = onOpenRegisterPdf,
+                        colors = ButtonDefaults.buttonColors(containerColor = TealPrimary),
+                        modifier = Modifier.fillMaxWidth().testTag("survey_tab_register_form_btn")
+                    ) {
+                        Icon(Icons.Rounded.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("দৈনিক / তালিকা ফর্ম PDF তৈরি করুন", fontSize = 13.sp)
+                    }
+                }
+            }
+        }
+
+        item {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = SurveyThemeTokens.cardSurface()),
+                border = BorderStroke(1.dp, SurveyThemeTokens.cardBorder()),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("সরকারি ছক (ছক-১, ছক-২, গতিবিধি ও ঝরে পড়া)", fontWeight = FontWeight.Bold, color = SlateText)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("PDF-এ প্রতিষ্ঠান ও খানা সারসংক্ষেপ (পৃষ্ঠা ৩) যুক্ত করুন", fontSize = 12.sp, color = SlateMuted, modifier = Modifier.weight(1f))
+                        Switch(checked = includeBreakdownPage, onCheckedChange = onIncludeBreakdownPageChange)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = onPreviewPdf,
+                            modifier = Modifier.weight(1f).testTag("survey_preview_pdf_btn")
+                        ) {
+                            Icon(Icons.Rounded.Visibility, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("প্রিভিউ", fontSize = 12.sp)
+                        }
+                        Button(
+                            onClick = onExportPdf,
+                            enabled = canExportPdf,
+                            modifier = Modifier.weight(1f).testTag("survey_export_pdf_btn")
+                        ) {
+                            Icon(Icons.Rounded.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("PDF সেভ", fontSize = 12.sp)
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = onPrintPdf,
+                            enabled = canExportPdf,
+                            modifier = Modifier.weight(1f).testTag("survey_print_pdf_btn")
+                        ) {
+                            Icon(Icons.Rounded.Print, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("প্রিন্ট", fontSize = 12.sp)
+                        }
+                        OutlinedButton(
+                            onClick = onExportCsv,
+                            modifier = Modifier.weight(1f).testTag("survey_export_csv_btn")
+                        ) {
+                            Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("CSV এক্সপোর্ট", fontSize = 12.sp)
+                        }
                     }
                 }
             }
@@ -2395,8 +2577,8 @@ private fun SurveySummaryTableCard(
     rows: List<List<String>>
 ) {
     Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, SlateOutline),
+        colors = CardDefaults.cardColors(containerColor = SurveyThemeTokens.cardSurface()),
+        border = BorderStroke(1.dp, SurveyThemeTokens.cardBorder()),
         shape = RoundedCornerShape(14.dp)
     ) {
         Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -2404,6 +2586,7 @@ private fun SurveySummaryTableCard(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .blockParentHorizontalPagerSwipe()
                     .horizontalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {

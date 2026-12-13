@@ -106,7 +106,7 @@ internal fun SettingsSegmentedTabBar(
         modifier = modifier
             .fillMaxWidth()
             .background(chromeSettingsCanvasColor())
-            .padding(horizontal = 14.dp, vertical = 6.dp),
+            .padding(horizontal = 8.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center
     ) {
         Surface(
@@ -117,7 +117,7 @@ internal fun SettingsSegmentedTabBar(
                 color = SlateOutline.copy(alpha = if (AppThemeState.isDark) 0.45f else 0.55f)
             ),
             modifier = Modifier
-                .widthIn(max = 820.dp)
+                .widthIn(max = 1040.dp)
                 .fillMaxWidth()
         ) {
             Row(

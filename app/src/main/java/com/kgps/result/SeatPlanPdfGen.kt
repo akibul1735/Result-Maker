@@ -53,12 +53,54 @@ object SeatPlanPdfGen {
         scale: Float = 2.0f,
         darkPreview: Boolean = false
     ): Bitmap {
+        val effScale = scale.coerceIn(1f, 5f)
         val pal = DocPreviewTheme.palette(darkPreview)
         val (w, h) = pageDimensions(page.config.orientation)
-        val bmp = Bitmap.createBitmap((w * scale).toInt(), (h * scale).toInt(), Bitmap.Config.ARGB_8888)
+        val bmp = Bitmap.createBitmap((w * effScale).toInt().coerceAtLeast(1), (h * effScale).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
         canvas.drawColor(pal.paperBg)
-        canvas.scale(scale, scale)
+        canvas.scale(effScale, effScale)
+        drawPage(ctx, canvas, page, settings, darkPreview = darkPreview)
+        return bmp
+    }
+
+    fun renderPageRegionBitmap(
+        ctx: Context,
+        page: SeatPlanPageSpec,
+        settings: Settings,
+        srcLeftNorm: Float,
+        srcTopNorm: Float,
+        srcRightNorm: Float,
+        srcBottomNorm: Float,
+        scale: Float,
+        darkPreview: Boolean = false
+    ): Bitmap? {
+        val u0 = srcLeftNorm.coerceIn(0f, 1f)
+        val v0 = srcTopNorm.coerceIn(0f, 1f)
+        val u1 = srcRightNorm.coerceIn(0f, 1f)
+        val v1 = srcBottomNorm.coerceIn(0f, 1f)
+        if (u1 - u0 < 0.01f || v1 - v0 < 0.01f) return null
+
+        val (w, h) = pageDimensions(page.config.orientation)
+        val srcX = u0 * w
+        val srcY = v0 * h
+        val srcW = (u1 - u0) * w
+        val srcH = (v1 - v0) * h
+
+        val rawW = (srcW * scale).toInt().coerceAtLeast(1)
+        val rawH = (srcH * scale).toInt().coerceAtLeast(1)
+        val maxDim = 3072f
+        val clampRatio = minOf(1f, maxDim / rawW.toFloat(), maxDim / rawH.toFloat())
+        val effScale = (scale * clampRatio).coerceAtLeast(1f)
+
+        val bmpW = (srcW * effScale).toInt().coerceAtLeast(1)
+        val bmpH = (srcH * effScale).toInt().coerceAtLeast(1)
+        val pal = DocPreviewTheme.palette(darkPreview)
+        val bmp = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        canvas.drawColor(pal.paperBg)
+        canvas.scale(effScale, effScale)
+        canvas.translate(-srcX, -srcY)
         drawPage(ctx, canvas, page, settings, darkPreview = darkPreview)
         return bmp
     }

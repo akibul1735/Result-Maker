@@ -212,7 +212,7 @@ internal fun AdmitCardFullscreenDialog(
                                             fsScale = 1f
                                             fsPan = Offset.Zero
                                         } else {
-                                            fsScale = 2.2f
+                                            fsScale = 2.5f
                                         }
                                     }
                                 )
@@ -226,7 +226,7 @@ internal fun AdmitCardFullscreenDialog(
                                         val zoomChange = event.calculateZoom()
                                         val panChange = event.calculatePan()
                                         if (pointerCount >= 2 || fsScale > 1.02f) {
-                                            val nextScale = (fsScale * zoomChange).coerceIn(1f, 4f)
+                                            val nextScale = (fsScale * zoomChange).coerceIn(1f, 6f)
                                             fsScale = nextScale
                                             fsPan = clampFullscreenPanOffset(fsPan + panChange, nextScale, fsSize)
                                             if (pointerCount >= 2 || abs(zoomChange - 1f) > 0.01f || fsScale > 1.02f) {
@@ -238,52 +238,83 @@ internal fun AdmitCardFullscreenDialog(
                             },
                         contentAlignment = Alignment.Center
                     ) {
-                        AdmitCardRenderedPage(
-                            ctx = ctx,
-                            page = pageSpec,
-                            settings = settings,
-                            signatureBitmap = signatureBitmap,
-                            renderScale = 2.2f,
-                            signatureVersion = signatureVersion,
-                            modifier = Modifier.graphicsLayer(
-                                scaleX = fsScale,
-                                scaleY = fsScale,
-                                translationX = fsPan.x,
-                                translationY = fsPan.y
-                            )
+                        CrispZoomablePdfPage(
+                            pageWidthPt = 595f,
+                            pageHeightPt = 842f,
+                            renderKey = Triple(pageSpec, settings, signatureVersion) to signatureBitmap,
+                            zoomScale = fsScale,
+                            panOffset = fsPan,
+                            isActivePage = fsPagerState.currentPage == pageIdx,
+                            renderBasePage = { scale, dark ->
+                                AdmitCardPdfGen.renderPageBitmap(
+                                    ctx = ctx,
+                                    page = pageSpec,
+                                    settings = settings,
+                                    signatureBitmap = signatureBitmap,
+                                    scale = scale,
+                                    darkPreview = dark
+                                )
+                            },
+                            renderRegionPage = { u0, v0, u1, v1, scale, dark ->
+                                AdmitCardPdfGen.renderPageRegionBitmap(
+                                    ctx = ctx,
+                                    page = pageSpec,
+                                    settings = settings,
+                                    signatureBitmap = signatureBitmap,
+                                    srcLeftNorm = u0,
+                                    srcTopNorm = v0,
+                                    srcRightNorm = u1,
+                                    srcBottomNorm = v1,
+                                    scale = scale,
+                                    darkPreview = dark
+                                )
+                            }
                         )
                     }
                 }
 
-                // Top Header Bar (Page badge + Close button)
+                // Top Header Bar (Page badge + Zoom controls + Close button)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .align(Alignment.TopCenter)
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                        .padding(horizontal = 10.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Surface(
                         color = Color.White.copy(alpha = 0.14f),
-                        shape = RoundedCornerShape(999.dp)
+                        shape = RoundedCornerShape(999.dp),
+                        modifier = Modifier.weight(1f, fill = false)
                     ) {
                         Text(
-                            text = "পৃষ্ঠা ${bn((fsPagerState.currentPage + 1).toString())}/${bn(pages.size.toString())} · সোয়াইপ ও ডাবল ট্যাপে জুম",
+                            text = "পৃষ্ঠা ${bn((fsPagerState.currentPage + 1).toString())}/${bn(pages.size.toString())} · জুম",
                             color = Color.White,
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.Medium,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
                         )
                     }
-                    IconButton(
-                        onClick = onDismiss,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .background(Color.White.copy(alpha = 0.16f), RoundedCornerShape(999.dp))
-                            .testTag("admit_fullscreen_close_btn")
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Icon(Icons.Rounded.Close, contentDescription = "ফুল স্ক্রিন বন্ধ করুন", tint = Color.White)
+                        PdfZoomControlPill(
+                            zoomScale = fsScale,
+                            onZoomChange = { next ->
+                                fsScale = next
+                                if (next <= 1.02f) fsPan = Offset.Zero
+                            }
+                        )
+                        IconButton(
+                            onClick = onDismiss,
+                            modifier = Modifier
+                                .size(44.dp)
+                                .background(Color.White.copy(alpha = 0.16f), RoundedCornerShape(999.dp))
+                                .testTag("admit_fullscreen_close_btn")
+                        ) {
+                            Icon(Icons.Rounded.Close, contentDescription = "ফুল স্ক্রিন বন্ধ করুন", tint = Color.White)
+                        }
                     }
                 }
 

@@ -800,4 +800,83 @@ class ChildSurveySmartAssistTest {
         assertEquals(SurveyEducationStatus.HOLD_OR_COMPLETED, prefill2!!.status)
         assertEquals("Hold", prefill2.classLabel)
     }
+
+    @Test
+    fun classProgressionAcrossSessions_andFallbackPreviousClass_workCorrectly() {
+        val pastStudent = Student(
+            id = "stu_prev_2",
+            cls = 2,
+            roll = 4,
+            name = "মাহমুদ হাসান",
+            guardian = "মোঃ জসিম উদ্দিন",
+            village = "কটুরাকান্দি",
+            x = mapOf("MOTHER" to "মোছাঃ আমেনা বেগম")
+        )
+        val pastSession = AcademicYearSession(
+            year = "2025",
+            students = listOf(pastStudent),
+            settings = DEFAULT_SETTINGS.copy(year = "2025", school = "কেজিপিএস")
+        )
+        val candidates = ChildSurveySmartAssist.buildCrossSessionCandidates(
+            db = ChildSurveyDatabase(activeYear = 2026),
+            targetSurveyYear = 2026,
+            currentStudents = emptyList(),
+            currentSettings = DEFAULT_SETTINGS.copy(year = "2026", school = "কেজিপিএস"),
+            academicSessions = listOf(pastSession)
+        )
+        assertEquals(1, candidates.size)
+        val plan = ChildSurveySmartAssist.buildAutoFillPlan(
+            candidate = candidates.first(),
+            targetSurveyYear = 2026,
+            ownSchoolName = "কেজিপিএস",
+            currentClassLabel = "",
+            currentRollNo = "",
+            currentStatus = SurveyEducationStatus.NOT_ENROLLED,
+            currentInstitutionName = "",
+            currentAttendsRegularly = ""
+        )
+        assertEquals("২য়", plan.previousClassLabel)
+        assertEquals("৩য়", plan.classLabel)
+
+        // Linked student resolution against academicSessions
+        val progFromLinked = ChildSurveySmartAssist.resolveClassProgression(
+            db = ChildSurveyDatabase(activeYear = 2026),
+            childId = null,
+            linkedStudentId = "stu_prev_2",
+            targetSurveyYear = 2026,
+            currentClassLabel = plan.classLabel,
+            academicSessions = listOf(pastSession),
+            settings = DEFAULT_SETTINGS
+        )
+        assertEquals(SurveyClassProgressionStatus.PROMOTED, progFromLinked.status)
+        assertEquals("২য়", progFromLinked.previousClassLabel)
+        assertEquals("৩য়", progFromLinked.suggestedNextClassLabel)
+
+        // Name + Father fallback resolution against academicSessions
+        val progFromNameFather = ChildSurveySmartAssist.resolveClassProgression(
+            db = ChildSurveyDatabase(activeYear = 2026),
+            childId = null,
+            linkedStudentId = "",
+            targetSurveyYear = 2026,
+            currentClassLabel = "৩য়",
+            academicSessions = listOf(pastSession),
+            settings = DEFAULT_SETTINGS,
+            childNameFallback = "মাহমুদ হাসান",
+            fatherNameFallback = "মোঃ জসিম উদ্দিন"
+        )
+        assertEquals(SurveyClassProgressionStatus.PROMOTED, progFromNameFather.status)
+        assertEquals("২য়", progFromNameFather.previousClassLabel)
+
+        // Direct fallbackPreviousClassLabel (e.g. from candidate) when no db snapshot/session matches
+        val progFromDirectFallback = ChildSurveySmartAssist.resolveClassProgression(
+            db = ChildSurveyDatabase(activeYear = 2026),
+            childId = null,
+            linkedStudentId = "",
+            targetSurveyYear = 2026,
+            currentClassLabel = "৩য়",
+            fallbackPreviousClassLabel = "২য়"
+        )
+        assertEquals(SurveyClassProgressionStatus.PROMOTED, progFromDirectFallback.status)
+        assertEquals("২য়", progFromDirectFallback.previousClassLabel)
+    }
 }

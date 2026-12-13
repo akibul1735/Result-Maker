@@ -212,7 +212,7 @@ internal fun TestimonialFullscreenDialog(
                                             fsScale = 1f
                                             fsPan = Offset.Zero
                                         } else {
-                                            fsScale = 2.2f
+                                            fsScale = 2.5f
                                         }
                                     }
                                 )
@@ -226,7 +226,7 @@ internal fun TestimonialFullscreenDialog(
                                         val zoomChange = event.calculateZoom()
                                         val panChange = event.calculatePan()
                                         if (pointerCount >= 2 || fsScale > 1.02f) {
-                                            val nextScale = (fsScale * zoomChange).coerceIn(1f, 4f)
+                                            val nextScale = (fsScale * zoomChange).coerceIn(1f, 6f)
                                             fsScale = nextScale
                                             fsPan = clampFullscreenPanOffset(fsPan + panChange, nextScale, fsSize)
                                             if (pointerCount >= 2 || abs(zoomChange - 1f) > 0.01f || fsScale > 1.02f) {
@@ -238,21 +238,41 @@ internal fun TestimonialFullscreenDialog(
                             },
                         contentAlignment = Alignment.Center
                     ) {
-                        TestimonialRenderedPage(
-                            ctx = ctx,
-                            page = pageSpec,
-                            settings = settings,
-                            students = students,
-                            signatureBitmap = signatureBitmap,
-                            customAssets = customAssets,
-                            renderScale = 2.2f,
-                            signatureVersion = signatureVersion,
-                            modifier = Modifier.graphicsLayer(
-                                scaleX = fsScale,
-                                scaleY = fsScale,
-                                translationX = fsPan.x,
-                                translationY = fsPan.y
-                            )
+                        CrispZoomablePdfPage(
+                            pageWidthPt = pageSpec.config.pageSize.widthPt.toFloat(),
+                            pageHeightPt = pageSpec.config.pageSize.heightPt.toFloat(),
+                            renderKey = Triple(pageSpec, signatureBitmap, customAssets) to Triple(settings, students, signatureVersion),
+                            zoomScale = fsScale,
+                            panOffset = fsPan,
+                            isActivePage = fsPagerState.currentPage == pageIdx,
+                            renderBasePage = { scale, dark ->
+                                TestimonialPdfGen.renderPageBitmap(
+                                    ctx = ctx,
+                                    page = pageSpec,
+                                    settings = settings,
+                                    students = students,
+                                    signatureBitmap = signatureBitmap,
+                                    customAssets = customAssets,
+                                    scale = scale,
+                                    darkPreview = dark
+                                )
+                            },
+                            renderRegionPage = { u0, v0, u1, v1, scale, dark ->
+                                TestimonialPdfGen.renderPageRegionBitmap(
+                                    ctx = ctx,
+                                    page = pageSpec,
+                                    settings = settings,
+                                    students = students,
+                                    signatureBitmap = signatureBitmap,
+                                    customAssets = customAssets,
+                                    srcLeftNorm = u0,
+                                    srcTopNorm = v0,
+                                    srcRightNorm = u1,
+                                    srcBottomNorm = v1,
+                                    scale = scale,
+                                    darkPreview = dark
+                                )
+                            }
                         )
                     }
                 }
@@ -261,35 +281,48 @@ internal fun TestimonialFullscreenDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .align(Alignment.TopCenter)
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                        .padding(horizontal = 10.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Surface(
                         color = Color.White.copy(alpha = 0.14f),
-                        shape = RoundedCornerShape(8.dp)
+                        shape = RoundedCornerShape(999.dp),
+                        modifier = Modifier.weight(1f, fill = false)
                     ) {
                         Text(
-                            text = "পৃষ্ঠা ${bn((fsPagerState.currentPage + 1).toString())} / ${bn(pages.size.toString())} · জুম করতে পিন্চ বা ডাবল-ট্যাপ",
+                            text = "পৃষ্ঠা ${bn((fsPagerState.currentPage + 1).toString())}/${bn(pages.size.toString())} · জুম",
                             color = Color.White,
-                            fontSize = 11.sp,
+                            fontSize = 11.5.sp,
                             fontWeight = FontWeight.Medium,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
                         )
                     }
-                    Surface(
-                        color = Color.White.copy(alpha = 0.16f),
-                        shape = RoundedCornerShape(10.dp)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        IconButton(
-                            onClick = onDismiss,
-                            modifier = Modifier.size(48.dp).testTag("testimonial_fullscreen_close_btn")
+                        PdfZoomControlPill(
+                            zoomScale = fsScale,
+                            onZoomChange = { next ->
+                                fsScale = next
+                                if (next <= 1.02f) fsPan = Offset.Zero
+                            }
+                        )
+                        Surface(
+                            color = Color.White.copy(alpha = 0.16f),
+                            shape = RoundedCornerShape(999.dp)
                         ) {
-                            Icon(
-                                Icons.Rounded.Close,
-                                contentDescription = "প্রিভিউ বন্ধ করুন",
-                                tint = Color.White
-                            )
+                            IconButton(
+                                onClick = onDismiss,
+                                modifier = Modifier.size(44.dp).testTag("testimonial_fullscreen_close_btn")
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Close,
+                                    contentDescription = "প্রিভিউ বন্ধ করুন",
+                                    tint = Color.White
+                                )
+                            }
                         }
                     }
                 }

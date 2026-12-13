@@ -228,7 +228,7 @@ internal fun ChromeSettingsTopBar(
         ) {
             Row(
                 modifier = Modifier
-                    .widthIn(max = 820.dp)
+                    .widthIn(max = 1040.dp)
                     .fillMaxWidth()
                     .heightIn(min = if (canNavigateBack) 56.dp else 64.dp)
                     .padding(horizontal = 6.dp, vertical = 4.dp),

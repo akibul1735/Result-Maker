@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
@@ -236,6 +237,7 @@ internal fun BlankSheetFullscreenDialog(
                         .testTag("blank_fullscreen_pager")
                 ) { pageIdx ->
                     val pageSpec = pages[pageIdx]
+                    val (pw, ph) = BlankSheetPdfGen.pageDimensions(orientation)
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -248,7 +250,7 @@ internal fun BlankSheetFullscreenDialog(
                                             fsScale = 1f
                                             fsPan = Offset.Zero
                                         } else {
-                                            fsScale = 2.2f
+                                            fsScale = 2.5f
                                         }
                                     }
                                 )
@@ -262,7 +264,7 @@ internal fun BlankSheetFullscreenDialog(
                                         val zoomChange = event.calculateZoom()
                                         val panChange = event.calculatePan()
                                         if (pointerCount >= 2 || fsScale > 1.02f) {
-                                            val nextScale = (fsScale * zoomChange).coerceIn(1f, 4.5f)
+                                            val nextScale = (fsScale * zoomChange).coerceIn(1f, 6f)
                                             fsScale = nextScale
                                             fsPan = clampBlankFullscreenPan(fsPan + panChange, nextScale, fsSize)
                                             if (pointerCount >= 2 || abs(zoomChange - 1f) > 0.01f || fsScale > 1.02f) {
@@ -274,18 +276,37 @@ internal fun BlankSheetFullscreenDialog(
                             },
                         contentAlignment = Alignment.Center
                     ) {
-                        BlankSheetRenderedPage(
-                            ctx = ctx,
-                            page = pageSpec,
-                            settings = settings,
-                            orientation = orientation,
-                            renderScale = 2.2f,
-                            modifier = Modifier.graphicsLayer(
-                                scaleX = fsScale,
-                                scaleY = fsScale,
-                                translationX = fsPan.x,
-                                translationY = fsPan.y
-                            )
+                        CrispZoomablePdfPage(
+                            pageWidthPt = pw.toFloat(),
+                            pageHeightPt = ph.toFloat(),
+                            renderKey = Triple(pageSpec, settings, orientation),
+                            zoomScale = fsScale,
+                            panOffset = fsPan,
+                            isActivePage = fsPagerState.currentPage == pageIdx,
+                            renderBasePage = { scale, dark ->
+                                BlankSheetPdfGen.renderPageBitmap(
+                                    ctx = ctx,
+                                    page = pageSpec,
+                                    settings = settings,
+                                    orientation = orientation,
+                                    scale = scale,
+                                    darkPreview = dark
+                                )
+                            },
+                            renderRegionPage = { u0, v0, u1, v1, scale, dark ->
+                                BlankSheetPdfGen.renderPageRegionBitmap(
+                                    ctx = ctx,
+                                    page = pageSpec,
+                                    settings = settings,
+                                    orientation = orientation,
+                                    srcLeftNorm = u0,
+                                    srcTopNorm = v0,
+                                    srcRightNorm = u1,
+                                    srcBottomNorm = v1,
+                                    scale = scale,
+                                    darkPreview = dark
+                                )
+                            }
                         )
                     }
                 }
@@ -299,22 +320,21 @@ internal fun BlankSheetFullscreenDialog(
                             append(" (${currentSpec.subjectTitleBn})")
                         }
                     }
-                    append(" · সোয়াইপ ও ডাবল ট্যাপে জুম")
                 }
 
-                // Top Header Bar (Page badge + Close button)
+                // Top Header Bar (Page badge + Zoom controls + Close button)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .align(Alignment.TopCenter)
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                        .padding(horizontal = 10.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Surface(
                         color = Color.White.copy(alpha = 0.14f),
                         shape = RoundedCornerShape(999.dp),
-                        modifier = Modifier.weight(1f, fill = false)
+                        modifier = Modifier.weight(1f)
                     ) {
                         Text(
                             text = badgeText,
@@ -326,10 +346,17 @@ internal fun BlankSheetFullscreenDialog(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
                         )
                     }
+                    PdfZoomControlPill(
+                        zoomScale = fsScale,
+                        onZoomChange = { next ->
+                            fsScale = next
+                            if (next <= 1.02f) fsPan = Offset.Zero
+                        }
+                    )
                     IconButton(
                         onClick = onDismiss,
                         modifier = Modifier
-                            .size(48.dp)
+                            .size(44.dp)
                             .background(Color.White.copy(alpha = 0.16f), RoundedCornerShape(999.dp))
                             .testTag("blank_fullscreen_close_btn")
                     ) {
@@ -447,6 +474,8 @@ internal fun BlankSheetMultiClassExportDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+        modifier = Modifier.fillMaxWidth(0.95f).widthIn(max = 700.dp),
         title = {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
