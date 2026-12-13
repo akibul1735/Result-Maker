@@ -34,6 +34,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.FamilyRestroom
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.QrCodeScanner
@@ -96,6 +97,7 @@ import com.kgps.result.SurveyEducationStatus
 import com.kgps.result.SurveyEnrollmentSource
 import com.kgps.result.SurveyGender
 import com.kgps.result.SurveyHousehold
+import com.kgps.result.SurveySiblingFamilyPrefill
 import com.kgps.result.SurveySpecialNeedsType
 import com.kgps.result.SurveyYearSnapshot
 import com.kgps.result.ai.ExtractedBirthCertificate
@@ -163,6 +165,7 @@ fun ChildSurveyEditChildDialog(
     students: List<Student> = emptyList(),
     academicSessions: List<AcademicYearSession> = emptyList(),
     initialBirthCertPrefill: SurveyBirthCertPrefill? = null,
+    initialSiblingPrefill: SurveySiblingFamilyPrefill? = null,
     catchmentVillages: List<String> = emptyList(),
     customFieldDefs: List<CustomFieldDef> = emptyList(),
     onUpdateCatchmentVillages: ((List<String>) -> Unit)? = null,
@@ -174,7 +177,13 @@ fun ChildSurveyEditChildDialog(
         child: SurveyChildRecord,
         snapshot: SurveyYearSnapshot,
         newOrUpdatedHousehold: SurveyHousehold?
-    ) -> Unit
+    ) -> Unit,
+    onSaveAndAddSibling: ((
+        child: SurveyChildRecord,
+        snapshot: SurveyYearSnapshot,
+        newOrUpdatedHousehold: SurveyHousehold?,
+        nextSiblingPrefill: SurveySiblingFamilyPrefill
+    ) -> Unit)? = null
 ) {
     val ownSchoolName = remember(settings.school) { settings.school.trim().ifBlank { "নিজ বিদ্যালয়" } }
     val workingDb = remember(surveyDb, households) {
@@ -562,9 +571,115 @@ fun ChildSurveyEditChildDialog(
         }
     }
 
+    fun applySiblingFamilyPrefill(
+        prefill: SurveySiblingFamilyPrefill,
+        keepExistingPersonal: Boolean
+    ) {
+        val prevFather = fatherName
+        val prevFatherEn = fatherEn
+        val prevMother = motherName
+        val prevMotherEn = motherEn
+        val prevReligion = religion
+        val prevMobile = mobile
+        val prevVillage = village
+        val prevPost = post
+        val prevUnion = union
+        val prevUpazila = upazila
+        val prevDistrict = district
+        val prevAddressNote = addressNote
+        val prevHhId = selectedHouseholdId
+        val prevHhNo = householdNoText
+        val prevHhMem = householdMembersText
+        val prevHhHead = householdHeadName
+
+        if (keepExistingPersonal) {
+            undoAutoFillSnapshot = {
+                fatherName = prevFather
+                fatherEn = prevFatherEn
+                motherName = prevMother
+                motherEn = prevMotherEn
+                religion = prevReligion
+                mobile = prevMobile
+                village = prevVillage
+                post = prevPost
+                union = prevUnion
+                upazila = prevUpazila
+                district = prevDistrict
+                addressNote = prevAddressNote
+                selectedHouseholdId = prevHhId
+                householdNoText = prevHhNo
+                householdMembersText = prevHhMem
+                householdHeadName = prevHhHead
+                autoFillBanner = null
+                undoAutoFillSnapshot = null
+            }
+        }
+
+        if (prefill.fatherName.isNotBlank()) fatherName = prefill.fatherName
+        if (prefill.fatherEn.isNotBlank()) fatherEn = prefill.fatherEn
+        if (prefill.motherName.isNotBlank()) motherName = prefill.motherName
+        if (prefill.motherEn.isNotBlank()) motherEn = prefill.motherEn
+        if (prefill.religion.isNotBlank()) religion = prefill.religion
+        if (prefill.mobile.isNotBlank()) mobile = prefill.mobile
+        if (prefill.village.isNotBlank()) village = prefill.village
+        if (prefill.post.isNotBlank()) {
+            post = prefill.post
+            postManuallyEdited = true
+        }
+        if (prefill.union.isNotBlank()) {
+            union = prefill.union
+            unionManuallyEdited = true
+        }
+        if (prefill.upazila.isNotBlank()) {
+            upazila = prefill.upazila
+            upazilaManuallyEdited = true
+        }
+        if (prefill.district.isNotBlank()) {
+            district = prefill.district
+            districtManuallyEdited = true
+        }
+        if (prefill.village.isNotBlank()) {
+            val vp = ChildSurveySmartAssist.resolveAddressForVillage(prefill.village, fieldSuggestions)
+            if (vp != null) {
+                if (prefill.post.isBlank() && vp.post.isNotBlank()) post = vp.post
+                if (prefill.union.isBlank() && vp.union.isNotBlank()) union = vp.union
+                if (prefill.upazila.isBlank() && vp.upazila.isNotBlank()) upazila = vp.upazila
+                if (prefill.district.isBlank() && vp.district.isNotBlank()) district = vp.district
+            }
+        }
+        if (prefill.addressNote.isNotBlank()) addressNote = prefill.addressNote
+
+        if (prefill.householdId.isNotBlank()) {
+            selectedHouseholdId = prefill.householdId
+        }
+        if (prefill.householdNo.isNotBlank()) householdNoText = prefill.householdNo
+        prefill.householdMembers?.let { householdMembersText = it.toString() }
+        if (prefill.householdHeadName.isNotBlank()) {
+            householdHeadName = prefill.householdHeadName
+        } else if (householdHeadName.isBlank() && prefill.fatherName.isNotBlank()) {
+            householdHeadName = prefill.fatherName
+        }
+
+        if (prefill.post.isNotBlank() || prefill.union.isNotBlank() || prefill.addressNote.isNotBlank()) {
+            showFullAddressSection = true
+        }
+        if (prefill.fatherEn.isNotBlank() || prefill.motherEn.isNotBlank()) {
+            showGroup4Section = true
+        }
+        showInlineSuggestions = false
+        autoFillBanner = prefill.sourceLabelBn.ifBlank { "পরিবার ও ঠিকানা বসেছে" } to
+            "শুধু পিতা-মাতা, মোবাইল, খানা ও ঠিকানা বসেছে; এই শিশুর নাম, লিঙ্গ, বয়স ও শিক্ষা অবস্থা দিন।"
+    }
+
     LaunchedEffect(initialBirthCertPrefill) {
         if (initialBirthCertPrefill != null) {
             applyBirthCertPrefill(initialBirthCertPrefill)
+        }
+    }
+
+    LaunchedEffect(initialSiblingPrefill) {
+        if (initialSiblingPrefill != null && initialBirthCertPrefill == null) {
+            applySiblingFamilyPrefill(initialSiblingPrefill, keepExistingPersonal = false)
         }
     }
 
@@ -695,7 +810,7 @@ fun ChildSurveyEditChildDialog(
         onUpdateCatchmentVillages?.invoke(next)
     }
 
-    fun submitSave() {
+    fun submitSave(addAnotherSibling: Boolean = false) {
         val cleanName = name.trim()
         if (cleanName.isEmpty() || duplicateMatch != null) return
         val childId = initialChild?.id ?: "srv_${System.currentTimeMillis().toString().takeLast(6)}"
@@ -794,7 +909,12 @@ fun ChildSurveyEditChildDialog(
             confirmedAtMs = System.currentTimeMillis(),
             classProgressionOverride = classProgressionOverride
         )
-        onSave(nextChild, nextSnap, hhObj)
+        if (addAnotherSibling && onSaveAndAddSibling != null) {
+            val nextSiblingPrefill = ChildSurveySmartAssist.familyPrefillFromChild(nextChild, hhObj)
+            onSaveAndAddSibling(nextChild, nextSnap, hhObj, nextSiblingPrefill)
+        } else {
+            onSave(nextChild, nextSnap, hhObj)
+        }
     }
 
     Dialog(
@@ -1150,7 +1270,7 @@ fun ChildSurveyEditChildDialog(
                                     Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(16.dp), tint = IndigoOffice)
                                     Spacer(Modifier.width(6.dp))
                                     Text(
-                                        "যেকোনো সেশন / প্রাক্তন / পূর্বের জরিপ থেকে বাছুন (${bn(crossSessionCandidates.size.toString())} জন)",
+                                        "শিক্ষার্থী / প্রাক্তন / জরিপ থেকে নিজে বা ভাই-বোন খুঁজুন (${bn(crossSessionCandidates.size.toString())} জন)",
                                         fontSize = 11.5.sp,
                                         color = IndigoOffice,
                                         maxLines = 1,
@@ -1164,6 +1284,12 @@ fun ChildSurveyEditChildDialog(
                                     matches = allSearchMatches.take(5),
                                     totalMatchCount = allSearchMatches.size,
                                     onSelectCandidate = { cand -> applyCandidateAutoFill(cand) },
+                                    onSelectSibling = { cand ->
+                                        applySiblingFamilyPrefill(
+                                            ChildSurveySmartAssist.familyPrefillFromCandidate(cand),
+                                            keepExistingPersonal = false
+                                        )
+                                    },
                                     onOpenFullPicker = { showCandidatePicker = true },
                                     onDismiss = { showInlineSuggestions = false }
                                 )
@@ -1847,15 +1973,21 @@ fun ChildSurveyEditChildDialog(
                                             FilterChip(
                                                 selected = isSelected,
                                                 onClick = {
+                                                    val hhPrefill = ChildSurveySmartAssist.familyPrefillFromHousehold(workingDb, hh)
                                                     selectedHouseholdId = hh.id
                                                     householdMembersText = hh.totalFamilyMembers.toString()
                                                     householdNoText = hh.houseNo
                                                     householdHeadName = hh.headName
-                                                    if (village.isBlank() && hh.village.isNotBlank()) {
-                                                        onVillageChanged(hh.village)
+                                                    if (fatherName.isBlank() && hhPrefill.fatherName.isNotBlank()) fatherName = hhPrefill.fatherName
+                                                    if (motherName.isBlank() && hhPrefill.motherName.isNotBlank()) motherName = hhPrefill.motherName
+                                                    if (village.isBlank() && hhPrefill.village.isNotBlank()) {
+                                                        onVillageChanged(hhPrefill.village)
                                                     }
-                                                    if (union.isBlank() && hh.union.isNotBlank()) union = hh.union
-                                                    if (mobile.isBlank() && hh.mobile.isNotBlank()) mobile = hh.mobile
+                                                    if (post.isBlank() && hhPrefill.post.isNotBlank()) post = hhPrefill.post
+                                                    if (union.isBlank() && hhPrefill.union.isNotBlank()) union = hhPrefill.union
+                                                    if (upazila.isBlank() && hhPrefill.upazila.isNotBlank()) upazila = hhPrefill.upazila
+                                                    if (district.isBlank() && hhPrefill.district.isNotBlank()) district = hhPrefill.district
+                                                    if (mobile.isBlank() && hhPrefill.mobile.isNotBlank()) mobile = hhPrefill.mobile
                                                 },
                                                 leadingIcon = if (isSelected) {
                                                     { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(14.dp)) }
@@ -2163,53 +2295,122 @@ fun ChildSurveyEditChildDialog(
                 HorizontalDivider(color = SlateOutline)
 
                 // Footer
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    val liveSummary = buildList {
-                        add(status.shortBn)
-                        computedDobAge?.let { add("${bn(it.toString())}+") }
-                            ?: ageOverrideText.toIntOrNull()?.let { add("${bn(it.toString())}+") }
-                        if (classLabel.isNotBlank()) add(classLabel)
-                        if (village.isNotBlank()) add(village)
-                    }.joinToString(" · ")
-                    Text(
-                        text = when {
-                            duplicateMatch != null -> "ডুপ্লিকেট শিশু পাওয়া গেছে"
-                            name.isBlank() -> "* শিশুর নাম আবশ্যক"
-                            else -> liveSummary
-                        },
-                        fontSize = 11.5.sp,
-                        color = when {
-                            duplicateMatch != null -> RoseDanger
-                            name.isBlank() -> SlateMuted
-                            else -> TealDark
-                        },
-                        fontWeight = if (duplicateMatch != null || name.isNotBlank()) FontWeight.Medium else FontWeight.Normal,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TextButton(
-                            onClick = onDismiss,
-                            modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                val canSaveChild = name.trim().isNotEmpty() && duplicateMatch == null
+                val liveSummary = buildList {
+                    add(status.shortBn)
+                    computedDobAge?.let { add("${bn(it.toString())}+") }
+                        ?: ageOverrideText.toIntOrNull()?.let { add("${bn(it.toString())}+") }
+                    if (classLabel.isNotBlank()) add(classLabel)
+                    if (village.isNotBlank()) add(village)
+                }.joinToString(" · ")
+                val statusFooterText = when {
+                    duplicateMatch != null -> "ডুপ্লিকেট শিশু পাওয়া গেছে"
+                    name.isBlank() -> "* শিশুর নাম আবশ্যক"
+                    else -> liveSummary
+                }
+                val statusFooterColor = when {
+                    duplicateMatch != null -> RoseDanger
+                    name.isBlank() -> SlateMuted
+                    else -> TealDark
+                }
+
+                if (initialChild == null && onSaveAndAddSibling != null) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = statusFooterText,
+                            fontSize = 11.sp,
+                            color = statusFooterColor,
+                            fontWeight = if (duplicateMatch != null || name.isNotBlank()) FontWeight.Medium else FontWeight.Normal,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End)
                         ) {
-                            Text("বাতিল")
+                            TextButton(
+                                onClick = onDismiss,
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                                modifier = Modifier.defaultMinSize(minHeight = 44.dp)
+                            ) {
+                                Text("বাতিল", fontSize = 12.sp)
+                            }
+                            OutlinedButton(
+                                onClick = { submitSave(addAnotherSibling = true) },
+                                enabled = canSaveChild,
+                                border = BorderStroke(1.dp, if (canSaveChild) IndigoOffice else SlateOutline),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                modifier = Modifier
+                                    .defaultMinSize(minHeight = 44.dp)
+                                    .testTag("survey_save_and_add_sibling_btn")
+                            ) {
+                                Icon(
+                                    Icons.Rounded.FamilyRestroom,
+                                    contentDescription = null,
+                                    tint = if (canSaveChild) IndigoOffice else SlateMuted,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    "সংরক্ষণ ও ভাই/বোন",
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (canSaveChild) IndigoOffice else SlateMuted
+                                )
+                            }
+                            Button(
+                                onClick = { submitSave(addAnotherSibling = false) },
+                                enabled = canSaveChild,
+                                colors = ButtonDefaults.buttonColors(containerColor = surveySelectedFillColor()),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                                modifier = Modifier
+                                    .defaultMinSize(minHeight = 44.dp)
+                                    .testTag("survey_save_child_btn")
+                            ) {
+                                Text("সংরক্ষণ", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            }
                         }
-                        Button(
-                            onClick = { submitSave() },
-                            enabled = name.trim().isNotEmpty() && duplicateMatch == null,
-                            colors = ButtonDefaults.buttonColors(containerColor = surveySelectedFillColor()),
-                            modifier = Modifier
-                                .defaultMinSize(minHeight = 48.dp)
-                                .testTag("survey_save_child_btn")
-                        ) {
-                            Text("সংরক্ষণ করুন", fontWeight = FontWeight.Bold)
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = statusFooterText,
+                            fontSize = 11.5.sp,
+                            color = statusFooterColor,
+                            fontWeight = if (duplicateMatch != null || name.isNotBlank()) FontWeight.Medium else FontWeight.Normal,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton(
+                                onClick = onDismiss,
+                                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                            ) {
+                                Text("বাতিল")
+                            }
+                            Button(
+                                onClick = { submitSave(addAnotherSibling = false) },
+                                enabled = canSaveChild,
+                                colors = ButtonDefaults.buttonColors(containerColor = surveySelectedFillColor()),
+                                modifier = Modifier
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .testTag("survey_save_child_btn")
+                            ) {
+                                Text("সংরক্ষণ করুন", fontWeight = FontWeight.Bold)
+                            }
                         }
                     }
                 }
@@ -2246,6 +2447,13 @@ fun ChildSurveyEditChildDialog(
             },
             onSelectCandidate = { cand ->
                 applyCandidateAutoFill(cand)
+                showCandidatePicker = false
+            },
+            onSelectAsSibling = { cand ->
+                applySiblingFamilyPrefill(
+                    ChildSurveySmartAssist.familyPrefillFromCandidate(cand),
+                    keepExistingPersonal = name.isNotBlank()
+                )
                 showCandidatePicker = false
             }
         )

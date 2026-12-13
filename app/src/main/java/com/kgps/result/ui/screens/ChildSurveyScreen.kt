@@ -91,6 +91,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -129,6 +130,7 @@ import com.kgps.result.SurveyEducationStatus
 import com.kgps.result.SurveyEnrollmentSource
 import com.kgps.result.SurveyHousehold
 import com.kgps.result.SurveyResolvedItem
+import com.kgps.result.SurveySiblingFamilyPrefill
 import com.kgps.result.SurveyYearSnapshot
 import com.kgps.result.ai.ExtractedBirthCertificate
 import com.kgps.result.bn
@@ -175,7 +177,9 @@ fun ChildSurveyScreen(
 
     var editingChildPair by remember { mutableStateOf<Pair<SurveyChildRecord?, SurveyYearSnapshot?>?>(null) }
     var pendingBirthCertPrefill by remember { mutableStateOf<SurveyBirthCertPrefill?>(null) }
+    var pendingSiblingPrefill by remember { mutableStateOf<SurveySiblingFamilyPrefill?>(null) }
     var presetHouseholdForNewChild by remember { mutableStateOf<String?>(null) }
+    var editDialogNonce by remember { mutableIntStateOf(0) }
     var editingHousehold by remember { mutableStateOf<Pair<Boolean, SurveyHousehold?>?>(null) }
     var showTopMenu by remember { mutableStateOf(false) }
     var selectedChildIds by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -204,6 +208,50 @@ fun ChildSurveyScreen(
         if (!message.isNullOrBlank()) {
             Toast.makeText(ctx, message, Toast.LENGTH_SHORT).show()
         }
+    }
+
+    fun saveSurveyEntry(
+        nextChild: SurveyChildRecord,
+        nextSnap: SurveyYearSnapshot,
+        hhObj: SurveyHousehold?,
+        excludeChildId: String?,
+        successMsg: String
+    ): Boolean {
+        val dupCheck = ChildSurveySmartAssist.findDuplicateChild(
+            db = db,
+            targetSurveyYear = selectedYear,
+            excludeChildId = excludeChildId,
+            name = nextChild.name,
+            fatherName = nextChild.fatherName,
+            motherName = nextChild.motherName,
+            dob = nextChild.dob,
+            birthRegNo = nextChild.birthRegNo,
+            village = nextChild.village
+        )
+        if (dupCheck != null) {
+            Toast.makeText(
+                ctx,
+                "\"${dupCheck.child.name}\" ইতিমধ্যেই জরিপে আছে — ডুপ্লিকেট এন্ট্রি অনুমোদিত নয়",
+                Toast.LENGTH_LONG
+            ).show()
+            return false
+        }
+        val nextHouseholds = if (hhObj != null) {
+            db.households.filterNot { it.id == hhObj.id } + hhObj
+        } else db.households
+        val nextChildren = db.children.filterNot { it.id == nextChild.id } + nextChild
+        val nextSnaps = db.snapshots.filterNot {
+            it.childId == nextChild.id && it.surveyYear == selectedYear
+        } + nextSnap
+        persistDb(
+            db.copy(
+                households = nextHouseholds,
+                children = nextChildren,
+                snapshots = nextSnaps
+            ),
+            successMsg
+        )
+        return true
     }
 
     val csvFileLauncher = rememberLauncherForActivityResult(
@@ -297,6 +345,8 @@ fun ChildSurveyScreen(
                     onClick = {
                         presetHouseholdForNewChild = null
                         pendingBirthCertPrefill = null
+                        pendingSiblingPrefill = null
+                        editDialogNonce++
                         editingChildPair = Pair(null, null)
                     },
                     containerColor = TealPrimary,
@@ -540,7 +590,9 @@ fun ChildSurveyScreen(
                                                     mobile = mob,
                                                     matchedStudentId = matchedStu?.id
                                                 )
+                                                pendingSiblingPrefill = null
                                                 presetHouseholdForNewChild = null
+                                                editDialogNonce++
                                                 editingChildPair = Pair(null, null)
                                             }
                                         },
@@ -692,7 +744,18 @@ fun ChildSurveyScreen(
                     onStatusFilterChange = { statusFilter = it },
                     onEditItem = { item ->
                         presetHouseholdForNewChild = null
+                        pendingBirthCertPrefill = null
+                        pendingSiblingPrefill = null
+                        editDialogNonce++
                         editingChildPair = Pair(item.child, item.snapshot)
+                    },
+                    onAddSiblingFromChild = { item ->
+                        val famPrefill = ChildSurveySmartAssist.familyPrefillFromChild(item.child, item.household)
+                        pendingBirthCertPrefill = null
+                        pendingSiblingPrefill = famPrefill
+                        presetHouseholdForNewChild = item.child.householdId.takeIf { it.isNotBlank() }
+                        editDialogNonce++
+                        editingChildPair = Pair(null, null)
                     },
                     onToggleConfirm = { item ->
                         val nextSnap = item.snapshot.copy(
@@ -715,7 +778,9 @@ fun ChildSurveyScreen(
                                     mobile = mob,
                                     matchedStudentId = matchedStu?.id
                                 )
+                                pendingSiblingPrefill = null
                                 presetHouseholdForNewChild = null
+                                editDialogNonce++
                                 editingChildPair = Pair(null, null)
                             }
                         }
@@ -731,11 +796,17 @@ fun ChildSurveyScreen(
                     onVillageFilterChange = { villageFilter = it },
                     onEditHousehold = { hh -> editingHousehold = Pair(true, hh) },
                     onAddChildToHousehold = { hh ->
+                        pendingBirthCertPrefill = null
+                        pendingSiblingPrefill = ChildSurveySmartAssist.familyPrefillFromHousehold(db, hh)
                         presetHouseholdForNewChild = hh.id
+                        editDialogNonce++
                         editingChildPair = Pair(null, null)
                     },
                     onEditChild = { childItem ->
                         presetHouseholdForNewChild = null
+                        pendingBirthCertPrefill = null
+                        pendingSiblingPrefill = null
+                        editDialogNonce++
                         editingChildPair = Pair(childItem.child, childItem.snapshot)
                     }
                 )
@@ -775,79 +846,70 @@ fun ChildSurveyScreen(
 
     // Dialogs
     editingChildPair?.let { (ch, sn) ->
-        ChildSurveyEditChildDialog(
-            initialChild = ch,
-            initialSnapshot = sn,
-            presetHouseholdId = presetHouseholdForNewChild,
-            surveyYear = selectedYear,
-            households = db.households,
-            settings = settings,
-            surveyDb = db,
-            students = students,
-            academicSessions = academicSessions,
-            initialBirthCertPrefill = pendingBirthCertPrefill,
-            catchmentVillages = tables.config.catchmentVillages,
-            customFieldDefs = tables.config.customFields,
-            onUpdateCatchmentVillages = { nextVillages ->
-                val nextCfg = tables.config.copy(catchmentVillages = nextVillages)
-                val nextMap = db.yearConfigs.toMutableMap().apply { put(selectedYear, nextCfg) }
-                persistDb(db.copy(yearConfigs = nextMap), "জরিপ এলাকার গ্রাম তালিকা আপডেট হয়েছে")
-            },
-            onOpenSurveySettings = { showYearConfigDialog = true },
-            onOpenExistingChild = { dup ->
-                val existingSnap = db.snapshots.firstOrNull {
-                    it.childId == dup.id && it.surveyYear == selectedYear
+        key(editDialogNonce) {
+            ChildSurveyEditChildDialog(
+                initialChild = ch,
+                initialSnapshot = sn,
+                presetHouseholdId = presetHouseholdForNewChild,
+                surveyYear = selectedYear,
+                households = db.households,
+                settings = settings,
+                surveyDb = db,
+                students = students,
+                academicSessions = academicSessions,
+                initialBirthCertPrefill = pendingBirthCertPrefill,
+                initialSiblingPrefill = pendingSiblingPrefill,
+                catchmentVillages = tables.config.catchmentVillages,
+                customFieldDefs = tables.config.customFields,
+                onUpdateCatchmentVillages = { nextVillages ->
+                    val nextCfg = tables.config.copy(catchmentVillages = nextVillages)
+                    val nextMap = db.yearConfigs.toMutableMap().apply { put(selectedYear, nextCfg) }
+                    persistDb(db.copy(yearConfigs = nextMap), "জরিপ এলাকার গ্রাম তালিকা আপডেট হয়েছে")
+                },
+                onOpenSurveySettings = { showYearConfigDialog = true },
+                onOpenExistingChild = { dup ->
+                    val existingSnap = db.snapshots.firstOrNull {
+                        it.childId == dup.id && it.surveyYear == selectedYear
+                    }
+                    presetHouseholdForNewChild = null
+                    pendingBirthCertPrefill = null
+                    pendingSiblingPrefill = null
+                    editDialogNonce++
+                    editingChildPair = Pair(dup, existingSnap)
+                },
+                onOpenBirthCertScanner = onOpenBirthCertScanner,
+                onDismiss = {
+                    editingChildPair = null
+                    presetHouseholdForNewChild = null
+                    pendingBirthCertPrefill = null
+                    pendingSiblingPrefill = null
+                },
+                onSave = { nextChild, nextSnap, hhObj ->
+                    if (saveSurveyEntry(nextChild, nextSnap, hhObj, ch?.id, "শিশুর তথ্য সংরক্ষিত হয়েছে")) {
+                        editingChildPair = null
+                        presetHouseholdForNewChild = null
+                        pendingBirthCertPrefill = null
+                        pendingSiblingPrefill = null
+                    }
+                },
+                onSaveAndAddSibling = { nextChild, nextSnap, hhObj, nextSiblingPrefill ->
+                    if (saveSurveyEntry(
+                            nextChild,
+                            nextSnap,
+                            hhObj,
+                            ch?.id,
+                            "${nextChild.name} সংরক্ষিত — এবার ভাই/বোনের তথ্য দিন"
+                        )
+                    ) {
+                        pendingBirthCertPrefill = null
+                        pendingSiblingPrefill = nextSiblingPrefill
+                        presetHouseholdForNewChild = nextChild.householdId
+                        editDialogNonce++
+                        editingChildPair = Pair(null, null)
+                    }
                 }
-                presetHouseholdForNewChild = null
-                pendingBirthCertPrefill = null
-                editingChildPair = Pair(dup, existingSnap)
-            },
-            onOpenBirthCertScanner = onOpenBirthCertScanner,
-            onDismiss = {
-                editingChildPair = null
-                presetHouseholdForNewChild = null
-                pendingBirthCertPrefill = null
-            },
-            onSave = { nextChild, nextSnap, hhObj ->
-                val dupCheck = ChildSurveySmartAssist.findDuplicateChild(
-                    db = db,
-                    targetSurveyYear = selectedYear,
-                    excludeChildId = ch?.id,
-                    name = nextChild.name,
-                    fatherName = nextChild.fatherName,
-                    motherName = nextChild.motherName,
-                    dob = nextChild.dob,
-                    birthRegNo = nextChild.birthRegNo,
-                    village = nextChild.village
-                )
-                if (dupCheck != null) {
-                    Toast.makeText(
-                        ctx,
-                        "\"${dupCheck.child.name}\" ইতিমধ্যেই জরিপে আছে — ডুপ্লিকেট এন্ট্রি অনুমোদিত নয়",
-                        Toast.LENGTH_LONG
-                    ).show()
-                    return@ChildSurveyEditChildDialog
-                }
-                val nextHouseholds = if (hhObj != null) {
-                    db.households.filterNot { it.id == hhObj.id } + hhObj
-                } else db.households
-                val nextChildren = db.children.filterNot { it.id == nextChild.id } + nextChild
-                val nextSnaps = db.snapshots.filterNot {
-                    it.childId == nextChild.id && it.surveyYear == selectedYear
-                } + nextSnap
-                persistDb(
-                    db.copy(
-                        households = nextHouseholds,
-                        children = nextChildren,
-                        snapshots = nextSnaps
-                    ),
-                    "শিশুর তথ্য সংরক্ষিত হয়েছে"
-                )
-                editingChildPair = null
-                presetHouseholdForNewChild = null
-                pendingBirthCertPrefill = null
-            }
-        )
+            )
+        }
     }
 
     editingHousehold?.let { (open, hh) ->
@@ -1204,6 +1266,7 @@ private fun SurveyChildrenTab(
     statusFilter: SurveyEducationStatus?,
     onStatusFilterChange: (SurveyEducationStatus?) -> Unit,
     onEditItem: (SurveyResolvedItem) -> Unit,
+    onAddSiblingFromChild: (SurveyResolvedItem) -> Unit,
     onToggleConfirm: (SurveyResolvedItem) -> Unit,
     onOpenImport: () -> Unit,
     onOpenMatch: () -> Unit,
@@ -1494,7 +1557,7 @@ private fun SurveyChildrenTab(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Row(
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Surface(
@@ -1508,9 +1571,9 @@ private fun SurveyChildrenTab(
                                         modifier = Modifier.heightIn(min = 28.dp)
                                     ) {
                                         Row(
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
                                             verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                            horizontalArrangement = Arrangement.spacedBy(3.dp)
                                         ) {
                                             Icon(
                                                 Icons.Rounded.CheckCircle,
@@ -1520,9 +1583,10 @@ private fun SurveyChildrenTab(
                                             )
                                             Text(
                                                 if (isConfirmed) "নিশ্চিত" else "অনিশ্চিত",
-                                                fontSize = 11.sp,
+                                                fontSize = 10.5.sp,
                                                 fontWeight = if (isConfirmed) FontWeight.Bold else FontWeight.Medium,
-                                                color = if (isConfirmed) Color.White else SlateText
+                                                color = if (isConfirmed) Color.White else SlateText,
+                                                maxLines = 1
                                             )
                                         }
                                     }
@@ -1535,9 +1599,9 @@ private fun SurveyChildrenTab(
                                         modifier = Modifier.heightIn(min = 28.dp).testTag("survey_select_child_${item.child.id}")
                                     ) {
                                         Row(
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
                                             verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                            horizontalArrangement = Arrangement.spacedBy(3.dp)
                                         ) {
                                             Icon(
                                                 if (isSelected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
@@ -1547,28 +1611,51 @@ private fun SurveyChildrenTab(
                                             )
                                             Text(
                                                 if (isSelected) "নির্বাচিত" else "বাছুন",
-                                                fontSize = 11.sp,
+                                                fontSize = 10.5.sp,
                                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                                color = if (isSelected) Color.White else SlateMuted
+                                                color = if (isSelected) Color.White else SlateMuted,
+                                                maxLines = 1
                                             )
                                         }
                                     }
                                 }
 
-                                Surface(
-                                    onClick = { onEditItem(item) },
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = IndigoSoft,
-                                    border = BorderStroke(1.dp, IndigoOffice.copy(alpha = 0.25f)),
-                                    modifier = Modifier.heightIn(min = 28.dp).testTag("survey_edit_child_${item.child.id}")
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    Surface(
+                                        onClick = { onAddSiblingFromChild(item) },
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = TealSoft,
+                                        border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.3f)),
+                                        modifier = Modifier.heightIn(min = 28.dp).testTag("survey_add_sibling_${item.child.id}")
                                     ) {
-                                        Icon(Icons.Rounded.Edit, contentDescription = null, tint = IndigoOffice, modifier = Modifier.size(13.dp))
-                                        Text("সম্পাদনা", fontSize = 11.sp, color = IndigoOffice, fontWeight = FontWeight.SemiBold)
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                        ) {
+                                            Icon(Icons.Rounded.FamilyRestroom, contentDescription = "ভাই বা বোন যোগ", tint = TealPrimary, modifier = Modifier.size(13.dp))
+                                            Text("ভাই/বোন", fontSize = 10.5.sp, color = TealPrimary, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                        }
+                                    }
+
+                                    Surface(
+                                        onClick = { onEditItem(item) },
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = IndigoSoft,
+                                        border = BorderStroke(1.dp, IndigoOffice.copy(alpha = 0.25f)),
+                                        modifier = Modifier.heightIn(min = 28.dp).testTag("survey_edit_child_${item.child.id}")
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                        ) {
+                                            Icon(Icons.Rounded.Edit, contentDescription = null, tint = IndigoOffice, modifier = Modifier.size(13.dp))
+                                            Text("সম্পাদনা", fontSize = 10.5.sp, color = IndigoOffice, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                        }
                                     }
                                 }
                             }

@@ -212,6 +212,27 @@ data class SurveyBirthCertPrefill(
     val matchedStudentId: String = ""
 )
 
+data class SurveySiblingFamilyPrefill(
+    val sourceChildName: String = "",
+    val fatherName: String = "",
+    val fatherEn: String = "",
+    val motherName: String = "",
+    val motherEn: String = "",
+    val religion: String = "ইসলাম",
+    val mobile: String = "",
+    val village: String = "",
+    val post: String = "",
+    val union: String = "",
+    val upazila: String = "",
+    val district: String = "",
+    val addressNote: String = "",
+    val householdId: String = "",
+    val householdNo: String = "",
+    val householdMembers: Int? = null,
+    val householdHeadName: String = "",
+    val sourceLabelBn: String = ""
+)
+
 data class SurveyDuplicateMatch(
     val child: SurveyChildRecord,
     val reasonBn: String,
@@ -1168,6 +1189,104 @@ object ChildSurveySmartAssist {
             religion = religion.trim().ifBlank { "ইসলাম" },
             mobile = mobile.trim(),
             matchedStudentId = matchedStudentId.orEmpty()
+        )
+    }
+
+    fun familyPrefillFromChild(
+        child: SurveyChildRecord,
+        household: SurveyHousehold? = null
+    ): SurveySiblingFamilyPrefill {
+        val cleanName = child.name.trim()
+        return SurveySiblingFamilyPrefill(
+            sourceChildName = cleanName,
+            fatherName = child.fatherName.trim(),
+            fatherEn = child.fatherEn.trim(),
+            motherName = child.motherName.trim(),
+            motherEn = child.motherEn.trim(),
+            religion = child.religion.trim().ifBlank { "ইসলাম" },
+            mobile = child.mobile.ifBlank { household?.mobile.orEmpty() }.trim(),
+            village = child.village.ifBlank { household?.village.orEmpty() }.trim(),
+            post = child.post.trim(),
+            union = child.union.ifBlank { household?.union.orEmpty() }.trim(),
+            upazila = child.upazila.ifBlank { household?.upazila.orEmpty() }.trim(),
+            district = child.district.ifBlank { household?.district.orEmpty() }.trim(),
+            addressNote = child.addressNote.ifBlank { household?.addressNote.orEmpty() }.trim(),
+            householdId = household?.id ?: child.householdId,
+            householdNo = household?.houseNo.orEmpty().trim(),
+            householdMembers = household?.totalFamilyMembers,
+            householdHeadName = household?.headName.orEmpty().trim(),
+            sourceLabelBn = if (cleanName.isNotEmpty()) {
+                "$cleanName-এর পরিবার ও ঠিকানা বসেছে (ভাই/বোন এন্ট্রি)"
+            } else {
+                "একই পরিবার ও ঠিকানা বসেছে (ভাই/বোন এন্ট্রি)"
+            }
+        )
+    }
+
+    fun familyPrefillFromCandidate(
+        candidate: SurveyCrossSessionCandidate
+    ): SurveySiblingFamilyPrefill {
+        val cleanName = candidate.name.trim()
+        return SurveySiblingFamilyPrefill(
+            sourceChildName = cleanName,
+            fatherName = candidate.fatherName.trim(),
+            fatherEn = candidate.fatherEn.trim(),
+            motherName = candidate.motherName.trim(),
+            motherEn = candidate.motherEn.trim(),
+            religion = candidate.religion.trim().ifBlank { "ইসলাম" },
+            mobile = candidate.mobile.trim(),
+            village = candidate.village.trim(),
+            post = candidate.post.trim(),
+            union = candidate.union.trim(),
+            upazila = candidate.upazila.trim(),
+            district = candidate.district.trim(),
+            addressNote = candidate.addressNote.trim(),
+            householdId = candidate.householdId.trim(),
+            householdNo = candidate.householdNo.trim(),
+            householdMembers = candidate.householdMembers,
+            householdHeadName = candidate.householdHeadName.trim(),
+            sourceLabelBn = "$cleanName (${candidate.sourceKind.labelBn}) এর ভাই/বোন — পরিবার ও ঠিকানা বসেছে"
+        )
+    }
+
+    fun familyPrefillFromHousehold(
+        db: ChildSurveyDatabase,
+        household: SurveyHousehold
+    ): SurveySiblingFamilyPrefill {
+        val hhChildren = db.children
+            .filter { it.householdId == household.id }
+            .sortedByDescending { ch ->
+                var score = 0
+                if (ch.fatherName.isNotBlank()) score += 2
+                if (ch.motherName.isNotBlank()) score += 2
+                if (ch.post.isNotBlank()) score += 1
+                score
+            }
+        val sampleChild = hhChildren.firstOrNull()
+        val headLabel = household.headName.trim().ifBlank { household.id }
+        return SurveySiblingFamilyPrefill(
+            sourceChildName = sampleChild?.name.orEmpty().trim(),
+            fatherName = sampleChild?.fatherName.orEmpty().trim(),
+            fatherEn = sampleChild?.fatherEn.orEmpty().trim(),
+            motherName = sampleChild?.motherName.orEmpty().trim(),
+            motherEn = sampleChild?.motherEn.orEmpty().trim(),
+            religion = sampleChild?.religion?.trim()?.ifBlank { "ইসলাম" } ?: "ইসলাম",
+            mobile = household.mobile.ifBlank { sampleChild?.mobile.orEmpty() }.trim(),
+            village = household.village.ifBlank { sampleChild?.village.orEmpty() }.trim(),
+            post = sampleChild?.post.orEmpty().trim(),
+            union = household.union.ifBlank { sampleChild?.union.orEmpty() }.trim(),
+            upazila = household.upazila.ifBlank { sampleChild?.upazila.orEmpty() }.trim(),
+            district = household.district.ifBlank { sampleChild?.district.orEmpty() }.trim(),
+            addressNote = household.addressNote.ifBlank { sampleChild?.addressNote.orEmpty() }.trim(),
+            householdId = household.id,
+            householdNo = household.houseNo.trim(),
+            householdMembers = household.totalFamilyMembers,
+            householdHeadName = household.headName.trim(),
+            sourceLabelBn = if (sampleChild != null) {
+                "খানা ($headLabel) ও ${sampleChild.name}-এর পরিবার থেকে তথ্য বসেছে"
+            } else {
+                "খানা ($headLabel) থেকে ঠিকানা ও পরিবার বসেছে"
+            }
         )
     }
 }

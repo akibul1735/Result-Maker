@@ -585,4 +585,91 @@ class ChildSurveySmartAssistTest {
         )
         assertEquals(SurveyClassProgressionStatus.SAME_CLASS, manualSame.status)
     }
+
+    @Test
+    fun siblingFamilyPrefill_copiesFamilyAndAddressWithoutPersonalFields() {
+        val hh = SurveyHousehold(
+            id = "hh_sib_1",
+            houseNo = "৪২",
+            headName = "মোঃ রফিকুল ইসলাম",
+            village = "কটুরাকান্দি",
+            union = "গোপালপুর",
+            upazila = "আলফাডাঙ্গা",
+            district = "ফরিদপুর",
+            mobile = "01711223344",
+            addressNote = "উত্তর পাড়া",
+            totalFamilyMembers = 5
+        )
+        val firstChild = SurveyChildRecord(
+            id = "c_sib_1",
+            householdId = "hh_sib_1",
+            name = "রাফিয়া ইসলাম",
+            fatherName = "মোঃ রফিকুল ইসলাম",
+            fatherEn = "Md. Rafiqul Islam",
+            motherName = "মোছাঃ নাজমা বেগম",
+            motherEn = "Mst. Nazma Begum",
+            dob = "10/02/2018",
+            birthRegNo = "20182614210004455",
+            religion = "ইসলাম",
+            village = "কটুরাকান্দি",
+            post = "কটুরাকান্দি",
+            union = "গোপালপুর",
+            upazila = "আলফাডাঙ্গা",
+            district = "ফরিদপুর",
+            mobile = "01711223344"
+        )
+
+        // 1. From saved child + household (used by 'সংরক্ষণ ও ভাই/বোন' and card 'ভাই/বোন')
+        val fromChild = ChildSurveySmartAssist.familyPrefillFromChild(firstChild, hh)
+        assertEquals("রাফিয়া ইসলাম", fromChild.sourceChildName)
+        assertEquals("মোঃ রফিকুল ইসলাম", fromChild.fatherName)
+        assertEquals("মোছাঃ নাজমা বেগম", fromChild.motherName)
+        assertEquals("01711223344", fromChild.mobile)
+        assertEquals("কটুরাকান্দি", fromChild.village)
+        assertEquals("গোপালপুর", fromChild.union)
+        assertEquals("আলফাডাঙ্গা", fromChild.upazila)
+        assertEquals("ফরিদপুর", fromChild.district)
+        assertEquals("উত্তর পাড়া", fromChild.addressNote)
+        assertEquals("hh_sib_1", fromChild.householdId)
+        assertEquals("৪২", fromChild.householdNo)
+        assertEquals(5, fromChild.householdMembers)
+
+        // 2. From school student / alumni candidate (used by picker 'ভাই/বোন নিন')
+        val candidate = SurveyCrossSessionCandidate(
+            key = "CUR_2026_stu1",
+            name = "সাদিকুর রহমান",
+            fatherName = "মোঃ আতিকুর রহমান",
+            motherName = "মোছাঃ শামীমা আক্তার",
+            dob = "05/05/2016",
+            village = "বিলমান্দলা",
+            post = "বোয়ালমারী",
+            union = "পলশা",
+            upazila = "বোয়ালমারী",
+            district = "ফরিদপুর",
+            mobile = "01811009988",
+            classLabel = "৫ম",
+            sessionYearLabel = "2026",
+            sessionYearInt = 2026,
+            sourceKind = SurveyCandidateSourceKind.CURRENT_STUDENT
+        )
+        val fromCand = ChildSurveySmartAssist.familyPrefillFromCandidate(candidate)
+        assertEquals("মোঃ আতিকুর রহমান", fromCand.fatherName)
+        assertEquals("মোছাঃ শামীমা আক্তার", fromCand.motherName)
+        assertEquals("বিলমান্দলা", fromCand.village)
+        assertEquals("বোয়ালমারী", fromCand.post)
+        assertEquals("01811009988", fromCand.mobile)
+        assertTrue(fromCand.sourceLabelBn.contains("ভাই/বোন"))
+
+        // 3. From household (used by Households tab 'এই খানায় শিশু যোগ')
+        val db = ChildSurveyDatabase(
+            activeYear = 2026,
+            households = listOf(hh),
+            children = listOf(firstChild)
+        )
+        val fromHh = ChildSurveySmartAssist.familyPrefillFromHousehold(db, hh)
+        assertEquals("মোঃ রফিকুল ইসলাম", fromHh.fatherName)
+        assertEquals("মোছাঃ নাজমা বেগম", fromHh.motherName)
+        assertEquals("hh_sib_1", fromHh.householdId)
+        assertEquals(5, fromHh.householdMembers)
+    }
 }

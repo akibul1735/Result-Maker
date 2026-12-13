@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.EditNote
+import androidx.compose.material.icons.rounded.FamilyRestroom
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -50,6 +51,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.RadioButton
@@ -164,7 +166,8 @@ fun ChildSurveyCandidatePickerDialog(
     initialSelectedKey: String? = null,
     onDismiss: () -> Unit,
     onKeepNewName: (cleanName: String) -> Unit,
-    onSelectCandidate: (SurveyCrossSessionCandidate) -> Unit
+    onSelectCandidate: (SurveyCrossSessionCandidate) -> Unit,
+    onSelectAsSibling: ((SurveyCrossSessionCandidate) -> Unit)? = null
 ) {
     var query by remember { mutableStateOf(initialQuery) }
     var selectedCandidate by remember(initialSelectedKey, candidates) {
@@ -208,7 +211,7 @@ fun ChildSurveyCandidatePickerDialog(
                             color = SlateText
                         )
                         Text(
-                            "যেকোনো তথ্য (পিতা, মাতা, গ্রাম, মোবাইল, BRN, শ্রেণি, সাল) লিখে খুঁজুন — শুধু নাম সেভ হবে",
+                            "পিতা, মাতা, মোবাইল, গ্রাম বা বড় ভাই-বোনের নামে খুঁজুন — পুরো তথ্য বা শুধু পরিবার নিন",
                             fontSize = 11.sp,
                             color = SlateMuted
                         )
@@ -389,39 +392,73 @@ fun ChildSurveyCandidatePickerDialog(
 
                 HorizontalDivider(color = SlateOutline)
 
-                // Footer bar ("Done")
-                Row(
+                // Footer bar ("ভাই/বোন নিন" + "Done")
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 14.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
-                        if (selectedCandidate != null) "অটো-ফিল হবে (শুধু নাম সেভ হবে)"
-                        else "মোট ${bn(filtered.size.toString())} জন পাওয়া গেছে",
+                        if (selectedCandidate != null) {
+                            "অটো-ফিল (পুরো তথ্য) অথবা ভাই/বোন হিসেবে শুধু পরিবার ও ঠিকানা নিন"
+                        } else {
+                            "মোট ${bn(filtered.size.toString())} জন পাওয়া গেছে"
+                        },
                         fontSize = 11.sp,
-                        color = if (selectedCandidate != null) TealDark else SlateMuted,
-                        modifier = Modifier.weight(1f)
+                        color = if (selectedCandidate != null) TealDark else SlateMuted
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End)
+                    ) {
                         TextButton(
                             onClick = onDismiss,
-                            modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                            modifier = Modifier.defaultMinSize(minHeight = 44.dp)
                         ) {
-                            Text("বাতিল")
+                            Text("বাতিল", fontSize = 12.sp)
+                        }
+                        if (onSelectAsSibling != null) {
+                            OutlinedButton(
+                                onClick = { selectedCandidate?.let(onSelectAsSibling) },
+                                enabled = selectedCandidate != null,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (selectedCandidate != null) IndigoOffice else SlateOutline
+                                ),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                modifier = Modifier
+                                    .defaultMinSize(minHeight = 44.dp)
+                                    .testTag("survey_picker_sibling_btn")
+                            ) {
+                                Icon(
+                                    Icons.Rounded.FamilyRestroom,
+                                    contentDescription = null,
+                                    tint = if (selectedCandidate != null) IndigoOffice else SlateMuted,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    "ভাই/বোন নিন",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (selectedCandidate != null) IndigoOffice else SlateMuted
+                                )
+                            }
                         }
                         Button(
                             onClick = { selectedCandidate?.let(onSelectCandidate) },
                             enabled = selectedCandidate != null,
                             colors = ButtonDefaults.buttonColors(containerColor = TealPrimary),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                             modifier = Modifier
-                                .defaultMinSize(minHeight = 48.dp)
+                                .defaultMinSize(minHeight = 44.dp)
                                 .testTag("survey_picker_done_btn")
                         ) {
                             Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("Done", fontWeight = FontWeight.Bold)
+                            Text("বসান", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -435,6 +472,7 @@ fun SurveyInlineSuggestionCard(
     matches: List<SurveyCrossSessionCandidate>,
     totalMatchCount: Int,
     onSelectCandidate: (SurveyCrossSessionCandidate) -> Unit,
+    onSelectSibling: ((SurveyCrossSessionCandidate) -> Unit)? = null,
     onOpenFullPicker: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -521,12 +559,34 @@ fun SurveyInlineSuggestionCard(
                                 )
                             }
                         }
-                        Text(
-                            "বসান",
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = TealPrimary
-                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (onSelectSibling != null) {
+                                Surface(
+                                    onClick = { onSelectSibling(cand) },
+                                    color = IndigoSoft,
+                                    border = BorderStroke(1.dp, IndigoOffice.copy(alpha = 0.35f)),
+                                    shape = RoundedCornerShape(7.dp),
+                                    modifier = Modifier.testTag("survey_inline_sibling_$idx")
+                                ) {
+                                    Text(
+                                        "ভাই/বোন",
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = IndigoOffice,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+                            Text(
+                                "বসান",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = TealPrimary
+                            )
+                        }
                     }
                 }
             }
