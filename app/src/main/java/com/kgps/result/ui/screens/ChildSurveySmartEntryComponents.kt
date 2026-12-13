@@ -4,14 +4,17 @@ package com.kgps.result.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -23,9 +26,14 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.AutoFixHigh
+import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.EditNote
@@ -34,6 +42,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -41,6 +51,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Surface
@@ -48,20 +59,26 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.kgps.result.ChildSurveySmartAssist
+import com.kgps.result.SimpleCalendarDate
+import com.kgps.result.StudentProfileHelper
 import com.kgps.result.SurveyCandidateSourceKind
 import com.kgps.result.SurveyCrossSessionCandidate
 import com.kgps.result.bn
@@ -82,6 +99,7 @@ import com.kgps.result.ui.theme.TealContainer
 import com.kgps.result.ui.theme.TealDark
 import com.kgps.result.ui.theme.TealPrimary
 import com.kgps.result.ui.theme.TealSoft
+import java.util.Calendar
 import java.util.Locale
 
 @Composable
@@ -597,3 +615,486 @@ fun SurveyFieldSuggestionChips(
         }
     }
 }
+
+@Composable
+fun SurveySuggestionComboField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    label: String,
+    suggestions: List<String>,
+    modifier: Modifier = Modifier,
+    placeholder: String? = null,
+    containerColor: Color? = null,
+    borderAccent: Color? = null,
+    optionHintOf: ((String) -> String?)? = null,
+    optionHighlightColorOf: ((String) -> Color?)? = null,
+    fieldTestTag: String? = null
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val orderedSuggestions = remember(value, suggestions) {
+        val clean = value.trim()
+        val distinct = suggestions.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        if (clean.isEmpty()) {
+            distinct
+        } else {
+            val qLow = clean.lowercase(Locale.ROOT)
+            val qAscii = fromBn(qLow)
+            val matching = distinct.filter { item ->
+                val iLow = item.lowercase(Locale.ROOT)
+                iLow.contains(qLow) || (qAscii.isNotBlank() && fromBn(iLow).contains(qAscii))
+            }
+            val rest = distinct.filterNot { it in matching }
+            matching + rest
+        }
+    }
+
+    val fieldColors = if (containerColor != null || borderAccent != null) {
+        OutlinedTextFieldDefaults.colors(
+            focusedContainerColor = containerColor ?: Color.Transparent,
+            unfocusedContainerColor = containerColor ?: Color.Transparent,
+            focusedBorderColor = borderAccent ?: TealPrimary,
+            unfocusedBorderColor = borderAccent ?: SlateOutline
+        )
+    } else {
+        OutlinedTextFieldDefaults.colors()
+    }
+
+    Box(modifier = modifier) {
+        OutlinedTextField(
+            value = value,
+            onValueChange = onValueChange,
+            label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            placeholder = placeholder?.let { ph -> { Text(ph, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
+            singleLine = true,
+            colors = fieldColors,
+            trailingIcon = {
+                if (orderedSuggestions.isNotEmpty()) {
+                    IconButton(
+                        onClick = { expanded = !expanded },
+                        modifier = Modifier.defaultMinSize(minWidth = 44.dp, minHeight = 44.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.ArrowDropDown,
+                            contentDescription = "$label সাজেশন দেখুন",
+                            tint = borderAccent ?: if (expanded) TealPrimary else SlateMuted,
+                            modifier = Modifier.rotate(if (expanded) 180f else 0f)
+                        )
+                    }
+                }
+            },
+            modifier = Modifier
+                .fillMaxWidth()
+                .let { mod -> if (!fieldTestTag.isNullOrBlank()) mod.testTag(fieldTestTag) else mod }
+        )
+
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            modifier = Modifier
+                .widthIn(min = 190.dp, max = 330.dp)
+                .heightIn(max = 300.dp)
+        ) {
+            orderedSuggestions.take(24).forEach { item ->
+                val isSelected = value.trim().equals(item, ignoreCase = true)
+                val hint = optionHintOf?.invoke(item)
+                val highlight = optionHighlightColorOf?.invoke(item)
+                val bgTint = when {
+                    highlight != null && isSelected -> highlight.copy(alpha = 0.22f)
+                    highlight != null -> highlight.copy(alpha = 0.10f)
+                    isSelected -> TealSoft.copy(alpha = 0.72f)
+                    else -> MaterialTheme.colorScheme.surface
+                }
+                DropdownMenuItem(
+                    text = {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = item,
+                                fontSize = 13.sp,
+                                fontWeight = if (isSelected || highlight != null) FontWeight.SemiBold else FontWeight.Normal,
+                                color = highlight ?: if (isSelected) TealDark else SlateText,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (!hint.isNullOrBlank()) {
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = (highlight ?: TealPrimary).copy(alpha = 0.16f),
+                                    modifier = Modifier.padding(start = 6.dp)
+                                ) {
+                                    Text(
+                                        text = hint,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = highlight ?: TealDark,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                            if (isSelected) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Check,
+                                    contentDescription = "নির্বাচিত",
+                                    tint = highlight ?: TealPrimary,
+                                    modifier = Modifier
+                                        .padding(start = 6.dp)
+                                        .size(16.dp)
+                                )
+                            }
+                        }
+                    },
+                    onClick = {
+                        onValueChange(item)
+                        expanded = false
+                    },
+                    modifier = Modifier.background(bgTint)
+                )
+            }
+        }
+    }
+}
+
+private val BANGLA_MONTH_NAMES = listOf(
+    "জানুয়ারি", "ফেব্রুয়ারি", "মার্চ", "এপ্রিল", "মে", "জুন",
+    "জুলাই", "আগস্ট", "সেপ্টেম্বর", "অক্টোবর", "নভেম্বর", "ডিসেম্বর"
+)
+
+private val BANGLA_WEEKDAY_HEADERS = listOf("রবি", "সোম", "মঙ্গল", "বুধ", "বৃহ", "শুক্র", "শনি")
+
+private fun daysInGregorianMonth(year: Int, month: Int): Int = when (month) {
+    1, 3, 5, 7, 8, 10, 12 -> 31
+    4, 6, 9, 11 -> 30
+    2 -> if (year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)) 29 else 28
+    else -> 30
+}
+
+@Composable
+fun SurveyBanglaCalendarDialog(
+    initialDate: SimpleCalendarDate,
+    titleBn: String = "জন্মতারিখ বাছুন",
+    onDismiss: () -> Unit,
+    onConfirm: (SimpleCalendarDate) -> Unit
+) {
+    val today = remember { StudentProfileHelper.todayLocalDate() }
+    var selectedDate by remember(initialDate) { mutableStateOf(initialDate) }
+    var displayYear by remember(initialDate) { mutableIntStateOf(initialDate.year.coerceIn(1990, 2040)) }
+    var displayMonth by remember(initialDate) { mutableIntStateOf(initialDate.month.coerceIn(1, 12)) }
+    var showMonthMenu by remember { mutableStateOf(false) }
+    var showYearMenu by remember { mutableStateOf(false) }
+
+    val yearRange = remember { (2040 downTo 1990).toList() }
+
+    val calendarGrid = remember(displayYear, displayMonth) {
+        val cal = Calendar.getInstance().apply {
+            clear()
+            set(Calendar.YEAR, displayYear)
+            set(Calendar.MONTH, displayMonth - 1)
+            set(Calendar.DAY_OF_MONTH, 1)
+        }
+        val firstDayOffset = (cal.get(Calendar.DAY_OF_WEEK) - Calendar.SUNDAY).coerceIn(0, 6)
+        val totalDays = daysInGregorianMonth(displayYear, displayMonth)
+        val cells = mutableListOf<Int?>()
+        repeat(firstDayOffset) { cells += null }
+        for (d in 1..totalDays) cells += d
+        while (cells.size % 7 != 0) cells += null
+        cells.chunked(7)
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        BackHandler { onDismiss() }
+
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth(0.92f)
+                .widthIn(max = 380.dp),
+            shape = RoundedCornerShape(20.dp),
+            color = MaterialTheme.colorScheme.surface,
+            shadowElevation = 12.dp,
+            border = BorderStroke(1.dp, SlateOutline)
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                // Bengali Header
+                Surface(color = surveySelectedFillColor()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                Icons.Rounded.CalendarMonth,
+                                contentDescription = null,
+                                tint = Color.White.copy(alpha = 0.9f),
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = titleBn,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Color.White.copy(alpha = 0.9f)
+                            )
+                        }
+                        val monthLabel = BANGLA_MONTH_NAMES[(selectedDate.month - 1).coerceIn(0, 11)]
+                        Text(
+                            text = "${bn(selectedDate.day.toString())} $monthLabel ${bn(selectedDate.year.toString())}",
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        )
+                    }
+                }
+
+                // Month & Year Controls (Bangla)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    IconButton(
+                        onClick = {
+                            if (displayMonth == 1) {
+                                if (displayYear > 1990) {
+                                    displayMonth = 12
+                                    displayYear--
+                                }
+                            } else {
+                                displayMonth--
+                            }
+                        },
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, contentDescription = "পূর্বের মাস", tint = SlateText)
+                    }
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box {
+                            Surface(
+                                onClick = { showMonthMenu = true },
+                                shape = RoundedCornerShape(8.dp),
+                                color = TealSoft,
+                                border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.35f))
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(
+                                        text = BANGLA_MONTH_NAMES[displayMonth - 1],
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = TealDark
+                                    )
+                                    Icon(Icons.Rounded.ArrowDropDown, contentDescription = null, tint = TealDark, modifier = Modifier.size(18.dp))
+                                }
+                            }
+                            DropdownMenu(
+                                expanded = showMonthMenu,
+                                onDismissRequest = { showMonthMenu = false },
+                                modifier = Modifier.heightIn(max = 300.dp)
+                            ) {
+                                BANGLA_MONTH_NAMES.forEachIndexed { idx, mName ->
+                                    val mNum = idx + 1
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                mName,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = if (mNum == displayMonth) FontWeight.Bold else FontWeight.Normal,
+                                                color = if (mNum == displayMonth) TealDark else SlateText
+                                            )
+                                        },
+                                        onClick = {
+                                            displayMonth = mNum
+                                            showMonthMenu = false
+                                        }
+                                    )
+                                }
+                            }
+                        }
+
+                        Box {
+                            Surface(
+                                onClick = { showYearMenu = true },
+                                shape = RoundedCornerShape(8.dp),
+                                color = IndigoSoft,
+                                border = BorderStroke(1.dp, IndigoOffice.copy(alpha = 0.35f))
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(
+                                        text = bn(displayYear.toString()),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = IndigoOffice
+                                    )
+                                    Icon(Icons.Rounded.ArrowDropDown, contentDescription = null, tint = IndigoOffice, modifier = Modifier.size(18.dp))
+                                }
+                            }
+                            DropdownMenu(
+                                expanded = showYearMenu,
+                                onDismissRequest = { showYearMenu = false },
+                                modifier = Modifier.heightIn(max = 300.dp)
+                            ) {
+                                yearRange.forEach { yr ->
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                bn(yr.toString()),
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = if (yr == displayYear) FontWeight.Bold else FontWeight.Normal,
+                                                color = if (yr == displayYear) IndigoOffice else SlateText
+                                            )
+                                        },
+                                        onClick = {
+                                            displayYear = yr
+                                            showYearMenu = false
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    IconButton(
+                        onClick = {
+                            if (displayMonth == 12) {
+                                if (displayYear < 2040) {
+                                    displayMonth = 1
+                                    displayYear++
+                                }
+                            } else {
+                                displayMonth++
+                            }
+                        },
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = "পরের মাস", tint = SlateText)
+                    }
+                }
+
+                // Weekday headers
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 4.dp)
+                ) {
+                    BANGLA_WEEKDAY_HEADERS.forEachIndexed { idx, wName ->
+                        Text(
+                            text = wName,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (idx == 5 || idx == 6) IndigoOffice else SlateMuted,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+
+                // Calendar Days Grid
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    calendarGrid.forEach { week ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            week.forEach { dayNum ->
+                                if (dayNum == null) {
+                                    Spacer(modifier = Modifier.weight(1f).aspectRatio(1f))
+                                } else {
+                                    val cellDate = SimpleCalendarDate(displayYear, displayMonth, dayNum)
+                                    val isSel = cellDate == selectedDate
+                                    val isToday = cellDate == today
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .aspectRatio(1f)
+                                            .clip(CircleShape)
+                                            .background(
+                                                when {
+                                                    isSel -> surveySelectedFillColor()
+                                                    isToday -> TealSoft
+                                                    else -> Color.Transparent
+                                                }
+                                            )
+                                            .clickable { selectedDate = cellDate },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = bn(dayNum.toString()),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = if (isSel || isToday) FontWeight.Bold else FontWeight.Normal,
+                                            color = when {
+                                                isSel -> Color.White
+                                                isToday -> TealDark
+                                                else -> SlateText
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = SlateOutline, modifier = Modifier.padding(top = 6.dp))
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(
+                        onClick = {
+                            selectedDate = today
+                            displayYear = today.year.coerceIn(1990, 2040)
+                            displayMonth = today.month
+                        },
+                        modifier = Modifier.defaultMinSize(minHeight = 44.dp)
+                    ) {
+                        Text("আজ", style = MaterialTheme.typography.labelLarge, color = IndigoOffice)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        TextButton(
+                            onClick = onDismiss,
+                            modifier = Modifier.defaultMinSize(minHeight = 44.dp)
+                        ) {
+                            Text("বাতিল", style = MaterialTheme.typography.labelLarge)
+                        }
+                        Button(
+                            onClick = { onConfirm(selectedDate) },
+                            colors = ButtonDefaults.buttonColors(containerColor = surveySelectedFillColor()),
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 44.dp)
+                                .testTag("survey_dob_calendar_confirm_btn")
+                        ) {
+                            Text("নিশ্চিত করুন", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+

@@ -436,4 +436,153 @@ class ChildSurveySmartAssistTest {
         assertEquals("বোয়ালমারী", profileB.upazila)
         assertEquals("ফরিদপুর", profileB.district)
     }
+
+    @Test
+    fun duplicateDetection_andClassProgression_andCustomFieldsRoundTrip() {
+        // 1. Custom fields, customValues & classProgressionOverride JSON round-trip
+        val cfg = SurveyYearConfig(
+            surveyYear = 2026,
+            customFields = listOf(CustomFieldDef(key = "cf_nid", label = "অভিভাবকের এনআইডি"))
+        )
+        val decodedCfg = SurveyYearConfig.fromJsonObject(cfg.toJsonObject())
+        assertNotNull(decodedCfg)
+        assertEquals(1, decodedCfg!!.customFields.size)
+        assertEquals("অভিভাবকের এনআইডি", decodedCfg.customFields.first().label)
+
+        val childWithCustom = SurveyChildRecord(
+            id = "c_dup_1",
+            householdId = "hh1",
+            name = "তানভীর হাসান",
+            fatherName = "মোঃ কামাল হাসান",
+            motherName = "মোছাঃ সালমা বেগম",
+            dob = "12/04/2017",
+            village = "কটুরাকান্দি",
+            birthRegNo = "20172614210008877",
+            customValues = mapOf("cf_nid" to "19852614210001122")
+        )
+        val decodedChild = SurveyChildRecord.fromJsonObject(childWithCustom.toJsonObject())
+        assertNotNull(decodedChild)
+        assertEquals("19852614210001122", decodedChild!!.customValues["cf_nid"])
+
+        val snapWithProg = SurveyYearSnapshot(
+            snapshotId = "2026_c_dup_1",
+            childId = "c_dup_1",
+            surveyYear = 2026,
+            classLabel = "৩য়",
+            classProgressionOverride = "promoted"
+        )
+        val decodedSnap = SurveyYearSnapshot.fromJsonObject(snapWithProg.toJsonObject())
+        assertNotNull(decodedSnap)
+        assertEquals("promoted", decodedSnap!!.classProgressionOverride)
+
+        // 2. Duplicate prevention: BRN match & name+father match, exclude self, allow distinct sibling
+        val db = ChildSurveyDatabase(
+            activeYear = 2026,
+            children = listOf(childWithCustom),
+            snapshots = listOf(
+                SurveyYearSnapshot(
+                    snapshotId = "2025_c_dup_1",
+                    childId = "c_dup_1",
+                    surveyYear = 2025,
+                    classLabel = "২য়"
+                )
+            )
+        )
+
+        val dupByBrn = ChildSurveySmartAssist.findDuplicateChild(
+            db = db,
+            targetSurveyYear = 2026,
+            excludeChildId = null,
+            name = "ভিন্ন নাম",
+            fatherName = "",
+            motherName = "",
+            dob = "",
+            birthRegNo = "20172614210008877",
+            village = ""
+        )
+        assertNotNull(dupByBrn)
+        assertEquals("c_dup_1", dupByBrn!!.child.id)
+
+        val dupByNameFather = ChildSurveySmartAssist.findDuplicateChild(
+            db = db,
+            targetSurveyYear = 2026,
+            excludeChildId = null,
+            name = "তানভীর হাসান",
+            fatherName = "মোঃ কামাল হাসান",
+            motherName = "মোছাঃ সালমা বেগম",
+            dob = "12/04/2017",
+            birthRegNo = "",
+            village = "কটুরাকান্দি"
+        )
+        assertNotNull(dupByNameFather)
+
+        // Editing self should NOT trigger duplicate
+        val selfEdit = ChildSurveySmartAssist.findDuplicateChild(
+            db = db,
+            targetSurveyYear = 2026,
+            excludeChildId = "c_dup_1",
+            name = "তানভীর হাসান",
+            fatherName = "মোঃ কামাল হাসান",
+            motherName = "",
+            dob = "",
+            birthRegNo = "20172614210008877",
+            village = ""
+        )
+        assertNull(selfEdit)
+
+        // Different mother / DOB under same father name is not blocked
+        val differentChild = ChildSurveySmartAssist.findDuplicateChild(
+            db = db,
+            targetSurveyYear = 2026,
+            excludeChildId = null,
+            name = "তানভীর হাসান",
+            fatherName = "মোঃ কামাল হাসান",
+            motherName = "মোছাঃ রহিমা খাতুন",
+            dob = "01/01/2019",
+            birthRegNo = "",
+            village = "কটুরাকান্দি"
+        )
+        assertNull(differentChild)
+
+        // 3. Class progression resolution & manual override
+        val promotedInfo = ChildSurveySmartAssist.resolveClassProgression(
+            db = db,
+            childId = "c_dup_1",
+            linkedStudentId = "",
+            targetSurveyYear = 2026,
+            currentClassLabel = "৩য়"
+        )
+        assertEquals(SurveyClassProgressionStatus.PROMOTED, promotedInfo.status)
+        assertEquals("২য়", promotedInfo.previousClassLabel)
+        assertEquals("৩য়", promotedInfo.suggestedNextClassLabel)
+
+        val sameInfo = ChildSurveySmartAssist.resolveClassProgression(
+            db = db,
+            childId = "c_dup_1",
+            linkedStudentId = "",
+            targetSurveyYear = 2026,
+            currentClassLabel = "২য়"
+        )
+        assertEquals(SurveyClassProgressionStatus.SAME_CLASS, sameInfo.status)
+
+        val manualPromoted = ChildSurveySmartAssist.resolveClassProgression(
+            db = db,
+            childId = "c_dup_1",
+            linkedStudentId = "",
+            targetSurveyYear = 2026,
+            currentClassLabel = "২য়",
+            manualOverride = "promoted"
+        )
+        assertEquals(SurveyClassProgressionStatus.PROMOTED, manualPromoted.status)
+
+        val manualSame = ChildSurveySmartAssist.resolveClassProgression(
+            db = db,
+            childId = "c_dup_1",
+            linkedStudentId = "",
+            targetSurveyYear = 2026,
+            currentClassLabel = "৩য়",
+            manualOverride = "same"
+        )
+        assertEquals(SurveyClassProgressionStatus.SAME_CLASS, manualSame.status)
+    }
 }

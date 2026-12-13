@@ -162,7 +162,8 @@ data class SurveyChildRecord(
     val union: String = "",
     val upazila: String = "",
     val district: String = "",
-    val birthPlace: String = ""
+    val birthPlace: String = "",
+    val customValues: Map<String, String> = emptyMap()
 ) {
     fun toJsonObject(): JSONObject = JSONObject().apply {
         put("id", id)
@@ -189,6 +190,13 @@ data class SurveyChildRecord(
         if (upazila.isNotBlank()) put("upazila", upazila)
         if (district.isNotBlank()) put("district", district)
         if (birthPlace.isNotBlank()) put("birthPlace", birthPlace)
+        if (customValues.isNotEmpty()) {
+            put("customValues", JSONObject().also { cvObj ->
+                customValues.forEach { (k, v) ->
+                    if (k.isNotBlank() && v.isNotBlank()) cvObj.put(k, v)
+                }
+            })
+        }
     }
 
     companion object {
@@ -197,6 +205,12 @@ data class SurveyChildRecord(
             val id = obj.optString("id").trim()
             val name = obj.optString("name").trim()
             if (id.isEmpty() || name.isEmpty()) return null
+            val cvObj = obj.optJSONObject("customValues")
+            val customValues = linkedMapOf<String, String>()
+            cvObj?.keys()?.forEach { k ->
+                val v = cvObj.optString(k).trim()
+                if (v.isNotEmpty()) customValues[k] = v
+            }
             return SurveyChildRecord(
                 id = id,
                 householdId = obj.optString("householdId").trim(),
@@ -221,7 +235,8 @@ data class SurveyChildRecord(
                 union = obj.optString("union").trim(),
                 upazila = obj.optString("upazila").trim(),
                 district = obj.optString("district").trim(),
-                birthPlace = obj.optString("birthPlace").trim()
+                birthPlace = obj.optString("birthPlace").trim(),
+                customValues = customValues
             )
         }
     }
@@ -243,7 +258,8 @@ data class SurveyYearSnapshot(
     val entryDate: String = "",        // দৈনিক এন্ট্রির তারিখ (dd/MM/yyyy)
     val remarks: String = "",
     val confirmedAtMs: Long = 0L,
-    val updatedAtMs: Long = System.currentTimeMillis()
+    val updatedAtMs: Long = System.currentTimeMillis(),
+    val classProgressionOverride: String = "" // "" = অটো, "promoted" = পরবর্তী শ্রেণি, "same" = একই শ্রেণি
 ) {
     fun toJsonObject(): JSONObject = JSONObject().apply {
         put("snapshotId", snapshotId)
@@ -262,6 +278,7 @@ data class SurveyYearSnapshot(
         put("remarks", remarks)
         put("confirmedAtMs", confirmedAtMs)
         put("updatedAtMs", updatedAtMs)
+        if (classProgressionOverride.isNotBlank()) put("classProgressionOverride", classProgressionOverride)
     }
 
     companion object {
@@ -290,7 +307,8 @@ data class SurveyYearSnapshot(
                 entryDate = obj.optString("entryDate").trim(),
                 remarks = obj.optString("remarks").trim(),
                 confirmedAtMs = obj.optLong("confirmedAtMs", 0L).coerceAtLeast(0L),
-                updatedAtMs = obj.optLong("updatedAtMs", 0L).coerceAtLeast(0L)
+                updatedAtMs = obj.optLong("updatedAtMs", 0L).coerceAtLeast(0L),
+                classProgressionOverride = obj.optString("classProgressionOverride").trim()
             )
         }
     }
@@ -351,7 +369,8 @@ data class SurveyYearConfig(
     val districtName: String = DEFAULT_DISTRICT,
     val catchmentVillages: List<String> = emptyList(),
     val headmasterName: String = "",
-    val dropoutCohort: SurveyDropoutCohortOverride = SurveyDropoutCohortOverride()
+    val dropoutCohort: SurveyDropoutCohortOverride = SurveyDropoutCohortOverride(),
+    val customFields: List<CustomFieldDef> = emptyList()
 ) {
     fun toJsonObject(): JSONObject = JSONObject().apply {
         put("surveyYear", surveyYear)
@@ -364,6 +383,16 @@ data class SurveyYearConfig(
         })
         put("headmasterName", headmasterName)
         put("dropoutCohort", dropoutCohort.toJsonObject())
+        if (customFields.isNotEmpty()) {
+            put("customFields", JSONArray().also { arr ->
+                customFields.forEach { cf ->
+                    arr.put(JSONObject().apply {
+                        put("key", cf.key)
+                        put("label", cf.label)
+                    })
+                }
+            })
+        }
     }
 
     companion object {
@@ -386,6 +415,13 @@ data class SurveyYearConfig(
             val villages = (0 until vArr.length()).mapNotNull { idx ->
                 vArr.optString(idx).trim().takeIf { it.isNotEmpty() }
             }.distinct()
+            val cfArr = obj.optJSONArray("customFields") ?: JSONArray()
+            val customFields = (0 until cfArr.length()).mapNotNull { idx ->
+                val cfObj = cfArr.optJSONObject(idx) ?: return@mapNotNull null
+                val key = cfObj.optString("key").trim()
+                val label = cfObj.optString("label").trim()
+                if (key.isEmpty() || label.isEmpty()) null else CustomFieldDef(key = key, label = label)
+            }.distinctBy { it.key }
             return SurveyYearConfig(
                 surveyYear = year,
                 ageCutoffDate = obj.optString("ageCutoffDate", "31/12/${year - 1}").trim().ifBlank { "31/12/${year - 1}" },
@@ -394,7 +430,8 @@ data class SurveyYearConfig(
                 districtName = obj.optString("districtName", DEFAULT_DISTRICT).trim().ifBlank { DEFAULT_DISTRICT },
                 catchmentVillages = villages,
                 headmasterName = obj.optString("headmasterName").trim(),
-                dropoutCohort = SurveyDropoutCohortOverride.fromJsonObject(obj.optJSONObject("dropoutCohort"))
+                dropoutCohort = SurveyDropoutCohortOverride.fromJsonObject(obj.optJSONObject("dropoutCohort")),
+                customFields = customFields
             )
         }
     }

@@ -212,6 +212,25 @@ data class SurveyBirthCertPrefill(
     val matchedStudentId: String = ""
 )
 
+data class SurveyDuplicateMatch(
+    val child: SurveyChildRecord,
+    val reasonBn: String,
+    val alreadyInTargetYear: Boolean
+)
+
+enum class SurveyClassProgressionStatus {
+    PROMOTED,
+    SAME_CLASS,
+    NEUTRAL
+}
+
+data class SurveyClassProgressionInfo(
+    val status: SurveyClassProgressionStatus,
+    val previousClassLabel: String = "",
+    val suggestedNextClassLabel: String = "",
+    val isManualOverride: Boolean = false
+)
+
 object ChildSurveySmartAssist {
 
     private fun extractYearInt(rawYear: String?): Int? {
@@ -630,26 +649,164 @@ object ChildSurveySmartAssist {
         academicSessions: List<AcademicYearSession> = emptyList(),
         settings: Settings = DEFAULT_SETTINGS
     ): Boolean {
-        val currentRank = ChildSurveyEngine.normalizeClassRank(currentClassLabel) ?: return false
+        val prog = resolveClassProgression(
+            db = db,
+            childId = childId,
+            linkedStudentId = linkedStudentId,
+            targetSurveyYear = targetSurveyYear,
+            currentClassLabel = currentClassLabel,
+            academicSessions = academicSessions,
+            settings = settings
+        )
+        return prog.status == SurveyClassProgressionStatus.SAME_CLASS
+    }
+
+    fun resolveClassProgression(
+        db: ChildSurveyDatabase,
+        childId: String?,
+        linkedStudentId: String?,
+        targetSurveyYear: Int,
+        currentClassLabel: String,
+        manualOverride: String = "",
+        isRepeaterFlag: Boolean = false,
+        academicSessions: List<AcademicYearSession> = emptyList(),
+        settings: Settings = DEFAULT_SETTINGS
+    ): SurveyClassProgressionInfo {
         val prevYear = targetSurveyYear - 1
+        var prevClassLabel = ""
+
         if (!childId.isNullOrBlank()) {
-            val prevSnap = db.snapshots.firstOrNull { it.childId == childId && it.surveyYear == prevYear }
-            val prevRank = prevSnap?.classLabel?.let { ChildSurveyEngine.normalizeClassRank(it) }
-            if (prevRank != null && prevRank == currentRank) return true
+            val prevSnap = db.snapshots
+                .filter { it.childId == childId && it.surveyYear < targetSurveyYear && it.classLabel.isNotBlank() }
+                .sortedByDescending { it.surveyYear }
+                .firstOrNull { it.surveyYear == prevYear }
+                ?: db.snapshots
+                    .filter { it.childId == childId && it.surveyYear < targetSurveyYear && it.classLabel.isNotBlank() }
+                    .maxByOrNull { it.surveyYear }
+            if (prevSnap != null) {
+                prevClassLabel = prevSnap.classLabel.trim()
+            }
         }
-        if (!linkedStudentId.isNullOrBlank()) {
+
+        if (prevClassLabel.isBlank() && !linkedStudentId.isNullOrBlank()) {
             val prevSession = academicSessions.firstOrNull { extractYearInt(it.year) == prevYear }
             val prevStudent = prevSession?.students?.firstOrNull { it.id == linkedStudentId }
             if (prevStudent != null) {
                 val sessSettings = if (prevSession.settings.school.isNotBlank() || prevSession.settings.customClasses.isNotEmpty()) {
                     prevSession.settings
                 } else settings
-                val prevClsLabel = ChildSurveyEngine.surveyClassLabelForStudent(prevStudent.cls, sessSettings)
-                val prevRank = ChildSurveyEngine.normalizeClassRank(prevClsLabel)
-                if (prevRank != null && prevRank == currentRank) return true
+                prevClassLabel = ChildSurveyEngine.surveyClassLabelForStudent(prevStudent.cls, sessSettings).trim()
             }
         }
-        return false
+
+        val suggestedNext = if (prevClassLabel.isNotBlank()) {
+            ChildSurveyEngine.nextYearSuggestedClass(prevClassLabel)
+        } else ""
+
+        val cleanOverride = manualOverride.trim().lowercase(Locale.ROOT)
+        if (cleanOverride == "promoted") {
+            return SurveyClassProgressionInfo(
+                status = SurveyClassProgressionStatus.PROMOTED,
+                previousClassLabel = prevClassLabel,
+                suggestedNextClassLabel = suggestedNext,
+                isManualOverride = true
+            )
+        }
+        if (cleanOverride == "same") {
+            return SurveyClassProgressionInfo(
+                status = SurveyClassProgressionStatus.SAME_CLASS,
+                previousClassLabel = prevClassLabel,
+                suggestedNextClassLabel = suggestedNext,
+                isManualOverride = true
+            )
+        }
+
+        val prevRank = prevClassLabel.takeIf { it.isNotBlank() }?.let { ChildSurveyEngine.normalizeClassRank(it) }
+        val curRank = currentClassLabel.takeIf { it.isNotBlank() }?.let { ChildSurveyEngine.normalizeClassRank(it) }
+        val isHoldAfterFive = prevRank == 5 && currentClassLabel.trim().equals("hold", ignoreCase = true)
+
+        val autoStatus = when {
+            prevRank != null && isHoldAfterFive -> SurveyClassProgressionStatus.PROMOTED
+            prevRank != null && curRank != null && curRank > prevRank -> SurveyClassProgressionStatus.PROMOTED
+            prevRank != null && curRank != null && curRank == prevRank -> SurveyClassProgressionStatus.SAME_CLASS
+            isRepeaterFlag -> SurveyClassProgressionStatus.SAME_CLASS
+            else -> SurveyClassProgressionStatus.NEUTRAL
+        }
+
+        return SurveyClassProgressionInfo(
+            status = autoStatus,
+            previousClassLabel = prevClassLabel,
+            suggestedNextClassLabel = suggestedNext,
+            isManualOverride = false
+        )
+    }
+
+    fun findDuplicateChild(
+        db: ChildSurveyDatabase,
+        targetSurveyYear: Int,
+        excludeChildId: String?,
+        name: String,
+        fatherName: String,
+        motherName: String,
+        dob: String,
+        birthRegNo: String,
+        village: String
+    ): SurveyDuplicateMatch? {
+        val others = db.children.filter { it.id != excludeChildId }
+        if (others.isEmpty()) return null
+
+        val yearSnapIds = db.snapshots
+            .filter { it.surveyYear == targetSurveyYear }
+            .mapTo(HashSet()) { it.childId }
+
+        val brnDigits = fromBn(birthRegNo).filter { it.isDigit() }
+        if (brnDigits.length >= 10) {
+            val brnHit = others.firstOrNull { c ->
+                val cDigits = fromBn(c.birthRegNo).filter { it.isDigit() }
+                cDigits.length >= 10 && cDigits == brnDigits
+            }
+            if (brnHit != null) {
+                return SurveyDuplicateMatch(
+                    child = brnHit,
+                    reasonBn = "একই জন্মনিবন্ধন নম্বর (${brnDigits})",
+                    alreadyInTargetYear = brnHit.id in yearSnapIds
+                )
+            }
+        }
+
+        val nTok = ChildSurveyEngine.normalizePersonToken(name)
+        val fTok = ChildSurveyEngine.normalizePersonToken(fatherName)
+        if (nTok.length >= 2 && fTok.length >= 2) {
+            val mTok = ChildSurveyEngine.normalizePersonToken(motherName)
+            val parsedDob = ChildSurveyEngine.parseSurveyDate(dob)
+            val vTok = ChildSurveyEngine.normalizePersonToken(village)
+
+            val nfHit = others.firstOrNull { c ->
+                val cN = ChildSurveyEngine.normalizePersonToken(c.name)
+                val cF = ChildSurveyEngine.normalizePersonToken(c.fatherName)
+                if (cN != nTok || cF != fTok) return@firstOrNull false
+
+                val cM = ChildSurveyEngine.normalizePersonToken(c.motherName)
+                val cDob = ChildSurveyEngine.parseSurveyDate(c.dob)
+                val cV = ChildSurveyEngine.normalizePersonToken(c.village)
+
+                val motherConflict = mTok.isNotEmpty() && cM.isNotEmpty() && mTok != cM
+                val dobConflict = parsedDob != null && cDob != null && parsedDob != cDob
+                val villageConflict = vTok.isNotEmpty() && cV.isNotEmpty() && vTok != cV
+                val extraMatch = (mTok.isNotEmpty() && mTok == cM) || (parsedDob != null && parsedDob == cDob)
+
+                !motherConflict && !dobConflict && (!villageConflict || extraMatch)
+            }
+            if (nfHit != null) {
+                return SurveyDuplicateMatch(
+                    child = nfHit,
+                    reasonBn = "একই শিশুর নাম ও পিতার নাম",
+                    alreadyInTargetYear = nfHit.id in yearSnapIds
+                )
+            }
+        }
+
+        return null
     }
 
     private fun normalizeVillageKey(raw: String): String =

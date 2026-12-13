@@ -36,6 +36,7 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Print
@@ -84,8 +85,10 @@ import com.kgps.result.ChildSurveyPdfGen
 import com.kgps.result.ChildSurveyPdfPayload
 import com.kgps.result.ChildSurveyRegisterPdfGen
 import com.kgps.result.ChildSurveyRegisterPdfPayload
+import com.kgps.result.CustomFieldDef
 import com.kgps.result.DEFAULT_DISTRICT
 import com.kgps.result.DEFAULT_UPAZILA
+import com.kgps.result.Repo
 import com.kgps.result.Settings
 import com.kgps.result.Student
 import com.kgps.result.SurveyEnrollmentSource
@@ -99,10 +102,12 @@ import com.kgps.result.ui.theme.AppThemeState
 import com.kgps.result.ui.theme.EmeraldGrade
 import com.kgps.result.ui.theme.IndigoOffice
 import com.kgps.result.ui.theme.IndigoSoft
+import com.kgps.result.ui.theme.RoseDanger
 import com.kgps.result.ui.theme.SlateBg
 import com.kgps.result.ui.theme.SlateMuted
 import com.kgps.result.ui.theme.SlateOutline
 import com.kgps.result.ui.theme.SlateText
+import com.kgps.result.ui.theme.TealDark
 import com.kgps.result.ui.theme.TealPrimary
 import com.kgps.result.ui.theme.TealSoft
 import kotlinx.coroutines.Dispatchers
@@ -651,6 +656,8 @@ fun ChildSurveyYearConfigDialog(
     var district by remember { mutableStateOf(initialConfig.districtName) }
     var hmName by remember { mutableStateOf(initialConfig.headmasterName) }
     var villagesText by remember { mutableStateOf(initialConfig.catchmentVillages.joinToString(", ")) }
+    var customFields by remember { mutableStateOf(initialConfig.customFields) }
+    var newCustomFieldLabel by remember { mutableStateOf("") }
 
     val selectedVillageSet = remember(villagesText) {
         villagesText.split(',').map { it.trim() }.filter { it.isNotEmpty() }.distinct()
@@ -661,7 +668,7 @@ fun ChildSurveyYearConfigDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("জরিপ সেটিংস ও জরিপ এলাকা (${bn(initialConfig.surveyYear.toString())})", fontWeight = FontWeight.Bold) },
+        title = { Text("জরিপ সেটিংস ও কাস্টম ফিল্ড (${bn(initialConfig.surveyYear.toString())})", fontWeight = FontWeight.Bold) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -743,6 +750,98 @@ fun ChildSurveyYearConfigDialog(
                         }
                     }
                 }
+
+                HorizontalDivider(color = SlateOutline.copy(alpha = 0.6f))
+
+                // Custom Fields Settings for Entry Form Group 4
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "কাস্টম ফিল্ড তৈরি (এন্ট্রি ফর্মের গ্রুপ ৪-এ দেখাবে)",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.5.sp,
+                        color = TealDark
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedTextField(
+                            value = newCustomFieldLabel,
+                            onValueChange = { newCustomFieldLabel = it },
+                            label = { Text("নতুন ফিল্ডের নাম") },
+                            placeholder = { Text("যেমন: রক্তের গ্রুপ") },
+                            singleLine = true,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("survey_new_custom_field_input")
+                        )
+                        Button(
+                            onClick = {
+                                val trimmed = newCustomFieldLabel.trim()
+                                if (trimmed.isNotEmpty() && customFields.none { it.label.equals(trimmed, ignoreCase = true) }) {
+                                    val newKey = Repo.makeCustomFieldKey(trimmed, customFields.map { it.key }.toSet())
+                                    customFields = customFields + CustomFieldDef(key = newKey, label = trimmed)
+                                    newCustomFieldLabel = ""
+                                }
+                            },
+                            enabled = newCustomFieldLabel.trim().isNotEmpty(),
+                            colors = ButtonDefaults.buttonColors(containerColor = surveySelectedFillColor()),
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("survey_add_custom_field_btn")
+                        ) {
+                            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("যোগ", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    if (customFields.isEmpty()) {
+                        Text(
+                            "এখনো কোনো কাস্টম ফিল্ড যোগ করা হয়নি। চাইলে উপরে নাম লিখে যোগ করুন।",
+                            fontSize = 11.sp,
+                            color = SlateMuted
+                        )
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            customFields.forEach { cf ->
+                                Surface(
+                                    shape = RoundedCornerShape(9.dp),
+                                    color = TealSoft.copy(alpha = 0.65f),
+                                    border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.25f)),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(start = 10.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text(
+                                            cf.label,
+                                            fontSize = 12.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = SlateText,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        IconButton(
+                                            onClick = { customFields = customFields.filterNot { it.key == cf.key } },
+                                            modifier = Modifier.size(36.dp)
+                                        ) {
+                                            Icon(
+                                                Icons.Rounded.DeleteOutline,
+                                                contentDescription = "${cf.label} মুছুন",
+                                                tint = RoseDanger,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
         },
         confirmButton = {
@@ -756,7 +855,8 @@ fun ChildSurveyYearConfigDialog(
                             upazilaName = upazila.trim().ifBlank { DEFAULT_UPAZILA },
                             districtName = district.trim().ifBlank { DEFAULT_DISTRICT },
                             headmasterName = hmName.trim(),
-                            catchmentVillages = vList
+                            catchmentVillages = vList,
+                            customFields = customFields
                         )
                     )
                 },

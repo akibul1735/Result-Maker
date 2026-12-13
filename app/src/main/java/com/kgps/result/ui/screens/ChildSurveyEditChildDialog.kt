@@ -39,12 +39,13 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -56,10 +57,10 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -79,6 +80,7 @@ import com.kgps.result.AcademicYearSession
 import com.kgps.result.ChildSurveyDatabase
 import com.kgps.result.ChildSurveyEngine
 import com.kgps.result.ChildSurveySmartAssist
+import com.kgps.result.CustomFieldDef
 import com.kgps.result.DEFAULT_DISTRICT
 import com.kgps.result.DEFAULT_UPAZILA
 import com.kgps.result.RELIGIONS
@@ -88,6 +90,7 @@ import com.kgps.result.Student
 import com.kgps.result.StudentProfileHelper
 import com.kgps.result.SurveyBirthCertPrefill
 import com.kgps.result.SurveyChildRecord
+import com.kgps.result.SurveyClassProgressionStatus
 import com.kgps.result.SurveyCrossSessionCandidate
 import com.kgps.result.SurveyEducationStatus
 import com.kgps.result.SurveyEnrollmentSource
@@ -98,7 +101,16 @@ import com.kgps.result.SurveyYearSnapshot
 import com.kgps.result.ai.ExtractedBirthCertificate
 import com.kgps.result.bn
 import com.kgps.result.fromBn
+import com.kgps.result.ui.components.CompactOptionDropdown
+import com.kgps.result.ui.theme.AmberBg
+import com.kgps.result.ui.theme.AmberBorder
+import com.kgps.result.ui.theme.AmberNotice
+import com.kgps.result.ui.theme.EmeraldGrade
+import com.kgps.result.ui.theme.EmeraldSoft
 import com.kgps.result.ui.theme.IndigoOffice
+import com.kgps.result.ui.theme.IndigoSoft
+import com.kgps.result.ui.theme.RoseBg
+import com.kgps.result.ui.theme.RoseDanger
 import com.kgps.result.ui.theme.SlateMuted
 import com.kgps.result.ui.theme.SlateOutline
 import com.kgps.result.ui.theme.SlateText
@@ -152,7 +164,10 @@ fun ChildSurveyEditChildDialog(
     academicSessions: List<AcademicYearSession> = emptyList(),
     initialBirthCertPrefill: SurveyBirthCertPrefill? = null,
     catchmentVillages: List<String> = emptyList(),
+    customFieldDefs: List<CustomFieldDef> = emptyList(),
     onUpdateCatchmentVillages: ((List<String>) -> Unit)? = null,
+    onOpenSurveySettings: (() -> Unit)? = null,
+    onOpenExistingChild: ((SurveyChildRecord) -> Unit)? = null,
     onOpenBirthCertScanner: (((ExtractedBirthCertificate, String, String, Student?) -> Unit) -> Unit)? = null,
     onDismiss: () -> Unit,
     onSave: (
@@ -248,11 +263,20 @@ fun ChildSurveyEditChildDialog(
         )
     }
     var classLabel by remember { mutableStateOf(initialSnapshot?.classLabel.orEmpty()) }
+    var classProgressionOverride by remember { mutableStateOf(initialSnapshot?.classProgressionOverride.orEmpty()) }
     val preservedRollNo = remember(initialSnapshot) { initialSnapshot?.rollNo.orEmpty() }
     var activeCatchmentVillages by remember(catchmentVillages, workingDb, surveyYear, settings) {
         mutableStateOf(
             catchmentVillages.ifEmpty { workingDb.configForYear(surveyYear, settings).catchmentVillages }
         )
+    }
+    val effectiveCustomFieldDefs = remember(customFieldDefs, workingDb, surveyYear, settings) {
+        customFieldDefs.ifEmpty { workingDb.configForYear(surveyYear, settings).customFields }
+    }
+    val customValuesMap = remember(initialChild?.id) {
+        mutableStateMapOf<String, String>().apply {
+            initialChild?.customValues?.forEach { (k, v) -> put(k, v) }
+        }
     }
     val todayEntryStr = remember { ChildSurveyEngine.todayEntryDateStr() }
     var attendsRegularly by remember {
@@ -282,16 +306,11 @@ fun ChildSurveyEditChildDialog(
     var autoFillBanner by remember { mutableStateOf<Pair<String, String>?>(null) }
     var undoAutoFillSnapshot by remember { mutableStateOf<(() -> Unit)?>(null) }
     var showDobCalendar by remember { mutableStateOf(false) }
-    var showFullAddressSection by remember {
+    var showFullAddressSection by remember { mutableStateOf(true) }
+    var showGroup4Section by remember {
         mutableStateOf(
-            !initialChild?.birthPlace.isNullOrBlank() ||
-                !initialChild?.addressNote.isNullOrBlank() ||
-                initialBirthCertPrefill != null
-        )
-    }
-    var showEnglishSection by remember {
-        mutableStateOf(
-            !initialChild?.nameEn.isNullOrBlank() ||
+            effectiveCustomFieldDefs.isNotEmpty() ||
+                !initialChild?.nameEn.isNullOrBlank() ||
                 !initialChild?.fatherEn.isNullOrBlank() ||
                 !initialChild?.motherEn.isNullOrBlank() ||
                 initialBirthCertPrefill?.nameEn?.isNotBlank() == true
@@ -457,7 +476,7 @@ fun ChildSurveyEditChildDialog(
             showFullAddressSection = true
         }
         if (plan.nameEn.isNotBlank() || plan.fatherEn.isNotBlank() || plan.motherEn.isNotBlank()) {
-            showEnglishSection = true
+            showGroup4Section = true
         }
 
         lastAppliedCandidateKey = candidate.key
@@ -498,7 +517,7 @@ fun ChildSurveyEditChildDialog(
             showFullAddressSection = true
         }
         if (prefill.nameEn.isNotBlank() || prefill.fatherEn.isNotBlank() || prefill.motherEn.isNotBlank()) {
-            showEnglishSection = true
+            showGroup4Section = true
         }
         showInlineSuggestions = false
 
@@ -608,27 +627,60 @@ fun ChildSurveyEditChildDialog(
         ChildSurveySmartAssist.resolveEnrollmentSourceForVillage(village, activeCatchmentVillages)
     }
 
-    val autoIsRepeater = remember(workingDb, initialChild?.id, linkedStudentId, surveyYear, classLabel, academicSessions, settings) {
-        ChildSurveySmartAssist.inferIsRepeater(
+    val classProgression = remember(
+        workingDb,
+        initialChild?.id,
+        linkedStudentId,
+        surveyYear,
+        classLabel,
+        classProgressionOverride,
+        initialSnapshot?.isRepeater,
+        academicSessions,
+        settings
+    ) {
+        ChildSurveySmartAssist.resolveClassProgression(
             db = workingDb,
             childId = initialChild?.id,
             linkedStudentId = linkedStudentId,
             targetSurveyYear = surveyYear,
             currentClassLabel = classLabel,
+            manualOverride = classProgressionOverride,
+            isRepeaterFlag = initialSnapshot?.isRepeater == true && initialSnapshot.classLabel == classLabel,
             academicSessions = academicSessions,
             settings = settings
         )
     }
-    val resolvedIsRepeater = remember(initialSnapshot, classLabel, autoIsRepeater) {
-        if (initialSnapshot != null && initialSnapshot.classLabel == classLabel) {
-            initialSnapshot.isRepeater || autoIsRepeater
-        } else {
-            autoIsRepeater
-        }
+    val resolvedIsRepeater = classProgression.status == SurveyClassProgressionStatus.SAME_CLASS
+
+    val duplicateMatch = remember(
+        workingDb,
+        surveyYear,
+        initialChild?.id,
+        name,
+        fatherName,
+        motherName,
+        dob,
+        birthRegNo,
+        village
+    ) {
+        ChildSurveySmartAssist.findDuplicateChild(
+            db = workingDb,
+            targetSurveyYear = surveyYear,
+            excludeChildId = initialChild?.id,
+            name = name,
+            fatherName = fatherName,
+            motherName = motherName,
+            dob = dob,
+            birthRegNo = birthRegNo,
+            village = village
+        )
     }
 
     val classQuickOptions = remember { listOf("প্রাক-প্রাথমিক", "১ম", "২য়", "৩য়", "৪র্থ", "৫ম", "৬ষ্ঠ", "৭ম", "৮ম", "Hold") }
     val attendanceOptions = remember { listOf("হ্যাঁ", "না", "প্রযোজ্য নয়") }
+    val religionOptions = remember(religion) {
+        (RELIGIONS + listOf("অন্যান্য", religion.trim())).map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+    }
 
     fun toggleVillageCatchment(targetVillage: String) {
         val clean = targetVillage.trim()
@@ -645,7 +697,7 @@ fun ChildSurveyEditChildDialog(
 
     fun submitSave() {
         val cleanName = name.trim()
-        if (cleanName.isEmpty()) return
+        if (cleanName.isEmpty() || duplicateMatch != null) return
         val childId = initialChild?.id ?: "srv_${System.currentTimeMillis().toString().takeLast(6)}"
         val memberCount = householdMembersText.toIntOrNull()?.coerceIn(1, 50) ?: 4
         val resolvedHeadName = householdHeadName.trim()
@@ -690,6 +742,10 @@ fun ChildSurveyEditChildDialog(
             )
         }
 
+        val cleanedCustomValues = customValuesMap.entries
+            .mapNotNull { (k, v) -> v.trim().takeIf { it.isNotEmpty() }?.let { k to it } }
+            .toMap()
+
         val nextChild = SurveyChildRecord(
             id = childId,
             householdId = targetHhId,
@@ -713,7 +769,8 @@ fun ChildSurveyEditChildDialog(
             mobile = mobile.trim(),
             addressNote = addressNote.trim(),
             linkedStudentId = linkedStudentId.trim(),
-            createdYear = initialChild?.createdYear ?: surveyYear
+            createdYear = initialChild?.createdYear ?: surveyYear,
+            customValues = cleanedCustomValues
         )
         val nextSnap = SurveyYearSnapshot(
             snapshotId = initialSnapshot?.snapshotId ?: "${surveyYear}_$childId",
@@ -734,7 +791,8 @@ fun ChildSurveyEditChildDialog(
             dropoutReason = dropoutReason.trim(),
             entryDate = entryDate,
             remarks = remarks.trim(),
-            confirmedAtMs = System.currentTimeMillis()
+            confirmedAtMs = System.currentTimeMillis(),
+            classProgressionOverride = classProgressionOverride
         )
         onSave(nextChild, nextSnap, hhObj)
     }
@@ -911,9 +969,62 @@ fun ChildSurveyEditChildDialog(
                             }
                         }
 
-                        // গ্রুপ ১: শিশু ও অভিভাবক পরিচয়
+                        duplicateMatch?.let { dup ->
+                            Card(
+                                colors = CardDefaults.cardColors(containerColor = RoseBg),
+                                border = BorderStroke(1.2.dp, RoseDanger.copy(alpha = 0.65f)),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("survey_duplicate_warning_card")
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.WarningAmber,
+                                            contentDescription = null,
+                                            tint = RoseDanger,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                        Text(
+                                            "ডুপ্লিকেট এন্ট্রি অনুমোদিত নয়",
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 13.sp,
+                                            color = RoseDanger,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                    Text(
+                                        "\"${dup.child.name}\" (${dup.reasonBn}) ইতোমধ্যে জরিপে সংরক্ষিত আছে। নতুন করে ডুপ্লিকেট যোগ করা যাবে না।",
+                                        fontSize = 12.sp,
+                                        color = SlateText,
+                                        lineHeight = 16.sp
+                                    )
+                                    if (onOpenExistingChild != null) {
+                                        OutlinedButton(
+                                            onClick = { onOpenExistingChild(dup.child) },
+                                            border = BorderStroke(1.dp, RoseDanger.copy(alpha = 0.65f)),
+                                            colors = ButtonDefaults.outlinedButtonColors(contentColor = RoseDanger),
+                                            modifier = Modifier
+                                                .defaultMinSize(minHeight = 40.dp)
+                                                .testTag("survey_open_existing_duplicate_btn")
+                                        ) {
+                                            Text("বিদ্যমান শিশুর তথ্য খুলুন", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // গ্রুপ ১: ব্যক্তিগত তথ্য
                         SurveyDialogSectionCard(
-                            title = "গ্রুপ ১: শিশুর মূল পরিচয় ও জন্ম তথ্য",
+                            title = "গ্রুপ ১: ব্যক্তিগত তথ্য",
                             icon = Icons.Rounded.Person,
                             accent = TealPrimary
                         ) {
@@ -947,6 +1058,85 @@ fun ChildSurveyEditChildDialog(
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth().testTag("survey_child_name_input")
                             )
+
+                            // নামের পরপরই কমপ্যাক্ট লিঙ্গ, ধর্ম (ডিফল্ট ইসলাম) ও বিশেষ চাহিদাসম্পন্ন (ডিফল্ট না) ড্রপডাউন
+                            if (isWide) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    CompactOptionDropdown(
+                                        label = "লিঙ্গ",
+                                        valueText = gender.labelBn,
+                                        options = SurveyGender.entries.toList(),
+                                        isSelected = { it == gender },
+                                        optionLabel = { it.labelBn },
+                                        onSelect = { gender = it },
+                                        testTag = "survey_gender_dropdown",
+                                        modifier = Modifier.weight(0.95f)
+                                    )
+                                    CompactOptionDropdown(
+                                        label = "ধর্ম",
+                                        valueText = religion.ifBlank { "ইসলাম" },
+                                        options = religionOptions,
+                                        isSelected = { it.equals(religion, ignoreCase = true) },
+                                        optionLabel = { it },
+                                        onSelect = { religion = it },
+                                        testTag = "survey_religion_dropdown",
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    CompactOptionDropdown(
+                                        label = "বিশেষ চাহিদাসম্পন্ন",
+                                        valueText = specialNeeds.shortBn,
+                                        options = SurveySpecialNeedsType.entries.toList(),
+                                        isSelected = { it == specialNeeds },
+                                        optionLabel = { it.labelBn },
+                                        onSelect = { specialNeeds = it },
+                                        testTag = "survey_special_needs_dropdown",
+                                        modifier = Modifier.weight(1.2f)
+                                    )
+                                }
+                            } else {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        CompactOptionDropdown(
+                                            label = "লিঙ্গ",
+                                            valueText = gender.labelBn,
+                                            options = SurveyGender.entries.toList(),
+                                            isSelected = { it == gender },
+                                            optionLabel = { it.labelBn },
+                                            onSelect = { gender = it },
+                                            testTag = "survey_gender_dropdown",
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        CompactOptionDropdown(
+                                            label = "ধর্ম",
+                                            valueText = religion.ifBlank { "ইসলাম" },
+                                            options = religionOptions,
+                                            isSelected = { it.equals(religion, ignoreCase = true) },
+                                            optionLabel = { it },
+                                            onSelect = { religion = it },
+                                            testTag = "survey_religion_dropdown",
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                    CompactOptionDropdown(
+                                        label = "বিশেষ চাহিদাসম্পন্ন",
+                                        valueText = specialNeeds.shortBn,
+                                        options = SurveySpecialNeedsType.entries.toList(),
+                                        isSelected = { it == specialNeeds },
+                                        optionLabel = { it.labelBn },
+                                        onSelect = { specialNeeds = it },
+                                        testTag = "survey_special_needs_dropdown",
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                            }
 
                             if (crossSessionCandidates.isNotEmpty() && !showInlineSuggestions) {
                                 OutlinedButton(
@@ -1027,18 +1217,18 @@ fun ChildSurveyEditChildDialog(
                                     onValueChange = { fatherName = it },
                                     label = { Text("পিতার নাম") },
                                     singleLine = true,
-                                    modifier = Modifier.weight(1f)
+                                    modifier = Modifier.weight(1f).testTag("survey_father_name_input")
                                 )
                                 OutlinedTextField(
                                     value = motherName,
                                     onValueChange = { motherName = it },
                                     label = { Text("মাতার নাম") },
                                     singleLine = true,
-                                    modifier = Modifier.weight(1f)
+                                    modifier = Modifier.weight(1f).testTag("survey_mother_name_input")
                                 )
                             }
 
-                            // জন্মতারিখ (টাইপ বা ক্যালেন্ডার) + বয়স (অটো অথবা ম্যানুয়াল) — ২ কলাম
+                            // জন্মতারিখ (টাইপ বা বাংলা ক্যালেন্ডার) + বয়স (অটো অথবা ম্যানুয়াল) — ২ কলাম
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -1058,7 +1248,7 @@ fun ChildSurveyEditChildDialog(
                                         ) {
                                             Icon(
                                                 Icons.Rounded.CalendarMonth,
-                                                contentDescription = "ক্যালেন্ডার থেকে জন্মতারিখ বাছুন",
+                                                contentDescription = "বাংলা ক্যালেন্ডার থেকে জন্মতারিখ বাছুন",
                                                 tint = TealPrimary
                                             )
                                         }
@@ -1129,386 +1319,11 @@ fun ChildSurveyEditChildDialog(
                                     modifier = Modifier.weight(0.95f)
                                 )
                             }
-
-                            HorizontalDivider(color = SlateOutline.copy(alpha = 0.35f))
-
-                            // গ্রুপ ১ শেষ অংশ: লিঙ্গ, ধর্ম, বিশেষ চাহিদা — ১ সারিতে
-                            SurveySingleRowChoiceStrip(
-                                label = "লিঙ্গ",
-                                options = SurveyGender.entries.toList(),
-                                selected = gender,
-                                labelOf = { it.labelBn },
-                                onSelect = { gender = it }
-                            )
-
-                            SurveySingleRowChoiceStrip(
-                                label = "ধর্ম",
-                                options = RELIGIONS,
-                                selected = religion,
-                                labelOf = { it },
-                                onSelect = { religion = it }
-                            )
-
-                            SurveySingleRowChoiceStrip(
-                                label = "বিশেষ চাহিদাসম্পন্ন",
-                                options = SurveySpecialNeedsType.entries.toList(),
-                                selected = specialNeeds,
-                                labelOf = { it.shortBn },
-                                onSelect = { specialNeeds = it }
-                            )
                         }
 
-                        // গ্রুপ ২: এলাকা, ঠিকানা ও খানা
+                        // গ্রুপ ২: শিক্ষা অবস্থা (বিদ্যালয়ের নাম, তারপরে শ্রেণি ও নিয়মিত উপস্থিতি)
                         SurveyDialogSectionCard(
-                            title = "গ্রুপ ২: এলাকা, ঠিকানা ও খানা",
-                            icon = Icons.Rounded.Home,
-                            accent = IndigoOffice
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                OutlinedTextField(
-                                    value = village,
-                                    onValueChange = { onVillageChanged(it) },
-                                    label = { Text("গ্রাম / মহল্লা") },
-                                    singleLine = true,
-                                    modifier = Modifier.weight(1.25f)
-                                )
-                                OutlinedTextField(
-                                    value = householdNoText,
-                                    onValueChange = { householdNoText = it },
-                                    label = { Text("খানা / বাড়ি নং") },
-                                    singleLine = true,
-                                    modifier = Modifier.weight(0.85f)
-                                )
-                            }
-
-                            SurveyFieldSuggestionChips(
-                                currentValue = village,
-                                suggestions = fieldSuggestions.villages,
-                                onSelect = { onVillageChanged(it) }
-                            )
-
-                            // অটো জরিপ এলাকা নির্ধারণ ও দ্রুত টগল
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = if (autoEnrollmentSource == SurveyEnrollmentSource.IN_CATCHMENT_SURVEY) {
-                                    TealSoft.copy(alpha = 0.72f)
-                                } else {
-                                    IndigoOffice.copy(alpha = 0.08f)
-                                },
-                                border = BorderStroke(
-                                    1.dp,
-                                    if (autoEnrollmentSource == SurveyEnrollmentSource.IN_CATCHMENT_SURVEY) {
-                                        TealPrimary.copy(alpha = 0.35f)
-                                    } else {
-                                        IndigoOffice.copy(alpha = 0.35f)
-                                    }
-                                ),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Column(Modifier.weight(1f)) {
-                                            Text(
-                                                text = if (autoEnrollmentSource == SurveyEnrollmentSource.IN_CATCHMENT_SURVEY) {
-                                                    "অটো এলাকা: জরিপ এলাকার ভেতরে"
-                                                } else {
-                                                    "অটো এলাকা: জরিপের বাহির থেকে আগত"
-                                                },
-                                                fontSize = 11.5.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = if (autoEnrollmentSource == SurveyEnrollmentSource.IN_CATCHMENT_SURVEY) TealDark else IndigoOffice
-                                            )
-                                            Text(
-                                                text = if (activeCatchmentVillages.isEmpty()) {
-                                                    "জরিপ এলাকার গ্রাম সেট করতে গ্রাম লিখে বাটনে চাপুন"
-                                                } else {
-                                                    "জরিপ এলাকা: ${activeCatchmentVillages.joinToString(", ")}"
-                                                },
-                                                fontSize = 10.sp,
-                                                color = SlateMuted,
-                                                maxLines = 2,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                        if (village.isNotBlank()) {
-                                            val inCatchmentNow = activeCatchmentVillages.any {
-                                                it.trim().equals(village.trim(), ignoreCase = true)
-                                            }
-                                            Surface(
-                                                onClick = { toggleVillageCatchment(village) },
-                                                shape = RoundedCornerShape(8.dp),
-                                                color = if (inCatchmentNow) surveySelectedFillColor() else surveySelectedFillColor(IndigoOffice)
-                                            ) {
-                                                Text(
-                                                    text = if (inCatchmentNow) "✓ জরিপ এলাকা" else "+ এলাকায় নিন",
-                                                    fontSize = 10.5.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = Color.White,
-                                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-
-                            HorizontalDivider(color = SlateOutline.copy(alpha = 0.35f))
-
-                            if (households.isNotEmpty()) {
-                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Text("পূর্বের খানা বাছুন", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = SlateMuted)
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .horizontalScroll(rememberScrollState()),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        val isNewSelected = selectedHouseholdId.isBlank()
-                                        FilterChip(
-                                            selected = isNewSelected,
-                                            onClick = { selectedHouseholdId = "" },
-                                            leadingIcon = if (isNewSelected) {
-                                                { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(14.dp)) }
-                                            } else null,
-                                            label = {
-                                                Text(
-                                                    "নতুন/স্বয়ংক্রিয় খানা",
-                                                    fontSize = 11.sp,
-                                                    fontWeight = if (isNewSelected) FontWeight.Bold else FontWeight.Normal
-                                                )
-                                            },
-                                            colors = surveyFilterChipColors(accent = IndigoOffice),
-                                            border = surveyFilterChipBorder(isNewSelected, accent = IndigoOffice)
-                                        )
-                                        households.take(18).forEach { hh ->
-                                            val isSelected = selectedHouseholdId == hh.id
-                                            val lbl = "${hh.headName.ifBlank { hh.id }} (${bn(hh.totalFamilyMembers.toString())} জন)"
-                                            FilterChip(
-                                                selected = isSelected,
-                                                onClick = {
-                                                    selectedHouseholdId = hh.id
-                                                    householdMembersText = hh.totalFamilyMembers.toString()
-                                                    householdNoText = hh.houseNo
-                                                    householdHeadName = hh.headName
-                                                    if (village.isBlank() && hh.village.isNotBlank()) {
-                                                        onVillageChanged(hh.village)
-                                                    }
-                                                    if (union.isBlank() && hh.union.isNotBlank()) union = hh.union
-                                                    if (mobile.isBlank() && hh.mobile.isNotBlank()) mobile = hh.mobile
-                                                },
-                                                leadingIcon = if (isSelected) {
-                                                    { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(14.dp)) }
-                                                } else null,
-                                                label = {
-                                                    Text(
-                                                        lbl,
-                                                        fontSize = 11.sp,
-                                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
-                                                    )
-                                                },
-                                                colors = surveyFilterChipColors(accent = IndigoOffice),
-                                                border = surveyFilterChipBorder(isSelected, accent = IndigoOffice)
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                OutlinedTextField(
-                                    value = householdHeadName,
-                                    onValueChange = { householdHeadName = it },
-                                    label = { Text("খানা প্রধান (ফাঁকায় পিতা/মাতা)") },
-                                    singleLine = true,
-                                    modifier = Modifier.weight(1.45f)
-                                )
-                                OutlinedTextField(
-                                    value = householdMembersText,
-                                    onValueChange = { householdMembersText = fromBn(it).filter { ch -> ch.isDigit() }.take(2) },
-                                    label = { Text("সদস্য *") },
-                                    singleLine = true,
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                    modifier = Modifier.weight(0.75f)
-                                )
-                            }
-                            SurveyFieldSuggestionChips(
-                                currentValue = householdHeadName,
-                                suggestions = fieldSuggestions.householdHeads,
-                                onSelect = { householdHeadName = it }
-                            )
-
-                            // বিস্তারিত ঠিকানা ও জন্মস্থান (ভাঁজযোগ্য + কমন ফিল্ড সাজেশন)
-                            Surface(
-                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-                                border = BorderStroke(1.dp, SlateOutline.copy(alpha = 0.7f)),
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clickable { showFullAddressSection = !showFullAddressSection },
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                            Text(
-                                                "বিস্তারিত ঠিকানা ও জন্মস্থান (অটো ডিফল্ট ও সাজেশন)",
-                                                fontWeight = FontWeight.SemiBold,
-                                                fontSize = 11.5.sp,
-                                                color = SlateText
-                                            )
-                                            Text(
-                                                listOf(post, union, upazila, district)
-                                                    .filter { it.isNotBlank() }
-                                                    .joinToString(", ")
-                                                    .ifBlank { "ডাকঘর, ইউনিয়ন, উপজেলা, জেলা" },
-                                                fontSize = 10.5.sp,
-                                                color = SlateMuted,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                            villageAutoFillHint?.let { hint ->
-                                                Text(
-                                                    hint,
-                                                    fontSize = 10.5.sp,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    color = TealDark
-                                                )
-                                            }
-                                        }
-                                        Icon(
-                                            if (showFullAddressSection) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                                            contentDescription = if (showFullAddressSection) "ঠিকানা লুকান" else "ঠিকানা দেখুন",
-                                            tint = SlateMuted
-                                        )
-                                    }
-                                    AnimatedVisibility(visible = showFullAddressSection) {
-                                        Column(
-                                            modifier = Modifier.padding(top = 12.dp),
-                                            verticalArrangement = Arrangement.spacedBy(11.dp)
-                                        ) {
-                                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                                OutlinedTextField(
-                                                    value = post,
-                                                    onValueChange = {
-                                                        post = it
-                                                        postManuallyEdited = it.isNotBlank()
-                                                    },
-                                                    label = { Text("ডাকঘর") },
-                                                    singleLine = true,
-                                                    modifier = Modifier.weight(1f)
-                                                )
-                                                OutlinedTextField(
-                                                    value = union,
-                                                    onValueChange = {
-                                                        union = it
-                                                        unionManuallyEdited = it.isNotBlank()
-                                                    },
-                                                    label = { Text("ইউনিয়ন / পৌরসভা") },
-                                                    singleLine = true,
-                                                    modifier = Modifier.weight(1f)
-                                                )
-                                            }
-                                            SurveyFieldSuggestionChips(
-                                                currentValue = post,
-                                                suggestions = fieldSuggestions.posts,
-                                                onSelect = {
-                                                    post = it
-                                                    postManuallyEdited = true
-                                                }
-                                            )
-                                            SurveyFieldSuggestionChips(
-                                                currentValue = union,
-                                                suggestions = fieldSuggestions.unions,
-                                                onSelect = {
-                                                    union = it
-                                                    unionManuallyEdited = true
-                                                }
-                                            )
-                                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                                OutlinedTextField(
-                                                    value = upazila,
-                                                    onValueChange = {
-                                                        upazila = it
-                                                        upazilaManuallyEdited = it.isNotBlank()
-                                                    },
-                                                    label = { Text("উপজেলা / থানা") },
-                                                    singleLine = true,
-                                                    modifier = Modifier.weight(1f)
-                                                )
-                                                OutlinedTextField(
-                                                    value = district,
-                                                    onValueChange = {
-                                                        district = it
-                                                        districtManuallyEdited = it.isNotBlank()
-                                                    },
-                                                    label = { Text("জেলা") },
-                                                    singleLine = true,
-                                                    modifier = Modifier.weight(1f)
-                                                )
-                                            }
-                                            SurveyFieldSuggestionChips(
-                                                currentValue = upazila,
-                                                suggestions = fieldSuggestions.upazilas,
-                                                onSelect = {
-                                                    upazila = it
-                                                    upazilaManuallyEdited = true
-                                                }
-                                            )
-                                            SurveyFieldSuggestionChips(
-                                                currentValue = district,
-                                                suggestions = fieldSuggestions.districts,
-                                                onSelect = {
-                                                    district = it
-                                                    districtManuallyEdited = true
-                                                }
-                                            )
-                                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                                OutlinedTextField(
-                                                    value = birthPlace,
-                                                    onValueChange = { birthPlace = it },
-                                                    label = { Text("জন্মস্থান") },
-                                                    singleLine = true,
-                                                    modifier = Modifier.weight(1f)
-                                                )
-                                                OutlinedTextField(
-                                                    value = addressNote,
-                                                    onValueChange = { addressNote = it },
-                                                    label = { Text("বাড়ির বিবরণ") },
-                                                    singleLine = true,
-                                                    modifier = Modifier.weight(1f)
-                                                )
-                                            }
-                                            SurveyFieldSuggestionChips(
-                                                currentValue = birthPlace,
-                                                suggestions = fieldSuggestions.birthPlaces,
-                                                onSelect = { birthPlace = it }
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        // গ্রুপ ৩: শিক্ষা, উপস্থিতি ও মন্তব্য (স্বয়ংক্রিয়)
-                        SurveyDialogSectionCard(
-                            title = "গ্রুপ ৩: শিক্ষা ও উপস্থিতি (${bn(surveyYear.toString())})",
+                            title = "গ্রুপ ২: শিক্ষা অবস্থা (${bn(surveyYear.toString())})",
                             icon = Icons.Rounded.School,
                             accent = TealPrimary
                         ) {
@@ -1614,154 +1429,251 @@ fun ChildSurveyEditChildDialog(
                                 status == SurveyEducationStatus.HOLD_OR_COMPLETED ||
                                 autoStatusMode
                             ) {
-                                if (isWide) {
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        OutlinedTextField(
-                                            value = institutionName,
-                                            onValueChange = {
-                                                institutionName = it
-                                                autoStatusMode = true
-                                            },
-                                            label = { Text("বিদ্যালয় / প্রতিষ্ঠান (ফাঁকায় অভর্তি)") },
-                                            singleLine = true,
-                                            modifier = Modifier.weight(1.4f)
-                                        )
-                                        OutlinedTextField(
-                                            value = classLabel,
-                                            onValueChange = {
-                                                classLabel = it
-                                                autoStatusMode = true
-                                            },
-                                            label = { Text("শ্রেণি") },
-                                            singleLine = true,
-                                            modifier = Modifier.weight(0.75f)
-                                        )
-                                    }
-                                } else {
-                                    OutlinedTextField(
-                                        value = institutionName,
-                                        onValueChange = {
-                                            institutionName = it
-                                            autoStatusMode = true
-                                        },
-                                        label = { Text("বিদ্যালয় / প্রতিষ্ঠানের নাম (ফাঁকা রাখলে অভর্তি)") },
-                                        singleLine = true,
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
-                                    OutlinedTextField(
-                                        value = classLabel,
-                                        onValueChange = {
-                                            classLabel = it
-                                            autoStatusMode = true
-                                        },
-                                        label = { Text("শ্রেণি (লিখুন বা নিচ থেকে বাছুন)") },
-                                        singleLine = true,
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
+                                // ১ম: বিদ্যালয়ের নাম (সাজেশন ড্রপডাউন)
+                                val instSuggestions = remember(ownSchoolName, fieldSuggestions.institutions) {
+                                    (listOf(ownSchoolName) + fieldSuggestions.institutions + listOf("নেই (অভর্তি)")).distinct()
                                 }
-
-                                // প্রতিষ্ঠান দ্রুত সাজেশন (নিজ স্কুল, পূর্বের অন্য স্কুল ও 'নেই') — ১ সারিতে
-                                val instChoices = remember(ownSchoolName, fieldSuggestions.institutions) {
-                                    (listOf(ownSchoolName) + fieldSuggestions.institutions + listOf("নেই (অভর্তি)"))
-                                        .distinct()
-                                }
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .horizontalScroll(rememberScrollState()),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    instChoices.forEach { inst ->
-                                        val isNone = inst == "নেই (অভর্তি)"
-                                        val isSel = if (isNone) institutionName.isBlank() else institutionName.trim().equals(inst, ignoreCase = true)
-                                        FilterChip(
-                                            selected = isSel,
-                                            onClick = {
-                                                if (isNone) {
-                                                    institutionName = ""
-                                                    classLabel = ""
-                                                    autoStatusMode = true
-                                                } else {
-                                                    institutionName = inst
-                                                    autoStatusMode = true
-                                                    if (attendsRegularly.isBlank() || attendsRegularly == "প্রযোজ্য নয়") {
-                                                        attendsRegularly = "হ্যাঁ"
-                                                    }
-                                                }
-                                            },
-                                            leadingIcon = if (isSel) {
-                                                { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(14.dp)) }
-                                            } else null,
-                                            label = {
-                                                Text(
-                                                    inst,
-                                                    fontSize = 11.sp,
-                                                    fontWeight = if (isSel) FontWeight.Bold else FontWeight.Normal
-                                                )
-                                            },
-                                            colors = surveyFilterChipColors(),
-                                            border = surveyFilterChipBorder(isSel)
-                                        )
-                                    }
-                                }
-
-                                if (status != SurveyEducationStatus.NOT_ENROLLED && status != SurveyEducationStatus.DROPOUT) {
-                                    SurveySingleRowChoiceStrip(
-                                        label = "শ্রেণি (১ সারিতে)",
-                                        options = classQuickOptions,
-                                        selected = classLabel,
-                                        labelOf = { it },
-                                        onSelect = {
-                                            classLabel = it
+                                SurveySuggestionComboField(
+                                    value = institutionName,
+                                    onValueChange = { picked ->
+                                        if (picked == "নেই (অভর্তি)") {
+                                            institutionName = ""
+                                            classLabel = ""
                                             autoStatusMode = true
+                                        } else {
+                                            institutionName = picked
+                                            autoStatusMode = true
+                                            if (picked.isNotBlank() && (attendsRegularly.isBlank() || attendsRegularly == "প্রযোজ্য নয়")) {
+                                                attendsRegularly = "হ্যাঁ"
+                                            }
                                         }
+                                    },
+                                    label = "বিদ্যালয় / প্রতিষ্ঠানের নাম",
+                                    placeholder = "বাছুন বা লিখুন (ফাঁকা রাখলে অভর্তি)",
+                                    suggestions = instSuggestions,
+                                    fieldTestTag = "survey_institution_input",
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+
+                                // ২য়: তারপরে শ্রেণি (রঙিন উন্নীত/একই শ্রেণি সাজেশন ড্রপডাউন) ও নিয়মিত উপস্থিতি
+                                val classFieldBg = when (classProgression.status) {
+                                    SurveyClassProgressionStatus.PROMOTED -> EmeraldSoft.copy(alpha = 0.72f)
+                                    SurveyClassProgressionStatus.SAME_CLASS -> AmberBg.copy(alpha = 0.85f)
+                                    SurveyClassProgressionStatus.NEUTRAL -> null
+                                }
+                                val classFieldBorder = when (classProgression.status) {
+                                    SurveyClassProgressionStatus.PROMOTED -> EmeraldGrade
+                                    SurveyClassProgressionStatus.SAME_CLASS -> AmberNotice
+                                    SurveyClassProgressionStatus.NEUTRAL -> null
+                                }
+                                val prevClsRank = remember(classProgression.previousClassLabel) {
+                                    classProgression.previousClassLabel.takeIf { it.isNotBlank() }?.let { ChildSurveyEngine.normalizeClassRank(it) }
+                                }
+                                val nextClsRank = remember(classProgression.suggestedNextClassLabel) {
+                                    classProgression.suggestedNextClassLabel.takeIf { it.isNotBlank() }?.let { ChildSurveyEngine.normalizeClassRank(it) }
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    SurveySuggestionComboField(
+                                        value = classLabel,
+                                        onValueChange = { nextCls ->
+                                            classLabel = nextCls
+                                            autoStatusMode = true
+                                        },
+                                        label = "শ্রেণি",
+                                        placeholder = "বাছুন বা লিখুন",
+                                        suggestions = classQuickOptions,
+                                        containerColor = classFieldBg,
+                                        borderAccent = classFieldBorder,
+                                        optionHintOf = { opt ->
+                                            val optRank = ChildSurveyEngine.normalizeClassRank(opt)
+                                            when {
+                                                classProgression.suggestedNextClassLabel.isNotBlank() &&
+                                                    (opt.equals(classProgression.suggestedNextClassLabel, ignoreCase = true) ||
+                                                        (nextClsRank != null && optRank == nextClsRank)) -> "পরবর্তী শ্রেণি"
+                                                classProgression.previousClassLabel.isNotBlank() &&
+                                                    (opt.equals(classProgression.previousClassLabel, ignoreCase = true) ||
+                                                        (prevClsRank != null && optRank == prevClsRank)) -> "পূর্বের শ্রেণি"
+                                                else -> null
+                                            }
+                                        },
+                                        optionHighlightColorOf = { opt ->
+                                            val optRank = ChildSurveyEngine.normalizeClassRank(opt)
+                                            when {
+                                                classProgression.suggestedNextClassLabel.isNotBlank() &&
+                                                    (opt.equals(classProgression.suggestedNextClassLabel, ignoreCase = true) ||
+                                                        (nextClsRank != null && optRank == nextClsRank)) -> EmeraldGrade
+                                                classProgression.previousClassLabel.isNotBlank() &&
+                                                    (opt.equals(classProgression.previousClassLabel, ignoreCase = true) ||
+                                                        (prevClsRank != null && optRank == prevClsRank)) -> AmberNotice
+                                                else -> null
+                                            }
+                                        },
+                                        fieldTestTag = "survey_class_input",
+                                        modifier = Modifier.weight(1.1f)
+                                    )
+                                    CompactOptionDropdown(
+                                        label = "নিয়মিত উপস্থিতি",
+                                        valueText = attendsRegularly.ifBlank { "বাছুন" },
+                                        options = attendanceOptions,
+                                        isSelected = { it == attendsRegularly },
+                                        optionLabel = { it },
+                                        onSelect = { attendsRegularly = it },
+                                        testTag = "survey_attends_dropdown",
+                                        modifier = Modifier.weight(0.9f)
                                     )
                                 }
+
+                                // পূর্বের শ্রেণি -> পরবর্তী শ্রেণি / একই শ্রেণি রঙ ও ম্যানুয়াল পরিবর্তন নিয়ন্ত্রণ
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = when (classProgression.status) {
+                                        SurveyClassProgressionStatus.PROMOTED -> EmeraldSoft.copy(alpha = 0.65f)
+                                        SurveyClassProgressionStatus.SAME_CLASS -> AmberBg.copy(alpha = 0.78f)
+                                        SurveyClassProgressionStatus.NEUTRAL -> SlateOutline.copy(alpha = 0.18f)
+                                    },
+                                    border = BorderStroke(
+                                        1.dp,
+                                        when (classProgression.status) {
+                                            SurveyClassProgressionStatus.PROMOTED -> EmeraldGrade.copy(alpha = 0.45f)
+                                            SurveyClassProgressionStatus.SAME_CLASS -> AmberNotice.copy(alpha = 0.45f)
+                                            SurveyClassProgressionStatus.NEUTRAL -> SlateOutline.copy(alpha = 0.6f)
+                                        }
+                                    ),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = when (classProgression.status) {
+                                                    SurveyClassProgressionStatus.PROMOTED ->
+                                                        if (classProgression.previousClassLabel.isNotBlank()) {
+                                                            "পূর্বের (${classProgression.previousClassLabel}) → পরবর্তী শ্রেণি (${classLabel.ifBlank { "-" }})"
+                                                        } else {
+                                                            "পরবর্তী শ্রেণি (উন্নীত রঙ)"
+                                                        }
+                                                    SurveyClassProgressionStatus.SAME_CLASS ->
+                                                        if (classProgression.previousClassLabel.isNotBlank()) {
+                                                            "পূর্বের (${classProgression.previousClassLabel}) — একই শ্রেণি / পুনরাবৃত্তি"
+                                                        } else {
+                                                            "একই শ্রেণি (পুনরাবৃত্তি রঙ)"
+                                                        }
+                                                    SurveyClassProgressionStatus.NEUTRAL ->
+                                                        "শ্রেণি অবস্থা: সাধারণ (নিচ থেকে ম্যানুয়াল রঙ করতে পারেন)"
+                                                },
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = when (classProgression.status) {
+                                                    SurveyClassProgressionStatus.PROMOTED -> EmeraldGrade
+                                                    SurveyClassProgressionStatus.SAME_CLASS -> AmberNotice
+                                                    SurveyClassProgressionStatus.NEUTRAL -> SlateMuted
+                                                },
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                        }
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .horizontalScroll(rememberScrollState()),
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            val isAutoMode = classProgressionOverride.isBlank()
+                                            val isPromotedMode = classProgression.status == SurveyClassProgressionStatus.PROMOTED
+                                            val isSameMode = classProgression.status == SurveyClassProgressionStatus.SAME_CLASS
+
+                                            Surface(
+                                                onClick = { classProgressionOverride = "" },
+                                                shape = RoundedCornerShape(7.dp),
+                                                color = if (isAutoMode) surveySelectedFillColor() else MaterialTheme.colorScheme.surface,
+                                                border = BorderStroke(1.dp, if (isAutoMode) surveySelectedFillColor() else SlateOutline)
+                                            ) {
+                                                Text(
+                                                    "অটো",
+                                                    fontSize = 10.5.sp,
+                                                    fontWeight = if (isAutoMode) FontWeight.Bold else FontWeight.Medium,
+                                                    color = if (isAutoMode) Color.White else SlateText,
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                                )
+                                            }
+                                            Surface(
+                                                onClick = { classProgressionOverride = "promoted" },
+                                                shape = RoundedCornerShape(7.dp),
+                                                color = if (classProgressionOverride == "promoted" || (isAutoMode && isPromotedMode)) EmeraldGrade else EmeraldSoft,
+                                                border = BorderStroke(1.dp, EmeraldGrade.copy(alpha = 0.55f)),
+                                                modifier = Modifier.testTag("survey_class_mode_promoted_btn")
+                                            ) {
+                                                Text(
+                                                    "পরবর্তী শ্রেণি",
+                                                    fontSize = 10.5.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = if (classProgressionOverride == "promoted" || (isAutoMode && isPromotedMode)) Color.White else EmeraldGrade,
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                                )
+                                            }
+                                            Surface(
+                                                onClick = { classProgressionOverride = "same" },
+                                                shape = RoundedCornerShape(7.dp),
+                                                color = if (classProgressionOverride == "same" || (isAutoMode && isSameMode)) AmberNotice else AmberBg,
+                                                border = BorderStroke(1.dp, AmberNotice.copy(alpha = 0.6f)),
+                                                modifier = Modifier.testTag("survey_class_mode_same_btn")
+                                            ) {
+                                                Text(
+                                                    "একই শ্রেণি",
+                                                    fontSize = 10.5.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = if (classProgressionOverride == "same" || (isAutoMode && isSameMode)) Color.White else AmberNotice,
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            } else {
+                                CompactOptionDropdown(
+                                    label = "নিয়মিত উপস্থিতি",
+                                    valueText = attendsRegularly.ifBlank { "বাছুন" },
+                                    options = attendanceOptions,
+                                    isSelected = { it == attendsRegularly },
+                                    optionLabel = { it },
+                                    onSelect = { attendsRegularly = it },
+                                    testTag = "survey_attends_dropdown",
+                                    modifier = Modifier.fillMaxWidth()
+                                )
                             }
 
-                            SurveySingleRowChoiceStrip(
-                                label = "বিদ্যালয়ে নিয়মিত উপস্থিত?",
-                                options = attendanceOptions,
-                                selected = attendsRegularly,
-                                labelOf = { it },
-                                onSelect = { opt -> attendsRegularly = if (attendsRegularly == opt) "" else opt }
-                            )
-
                             if (status == SurveyEducationStatus.DROPOUT || status == SurveyEducationStatus.NOT_ENROLLED || dropoutReason.isNotBlank()) {
-                                Text("লেখাপড়া ছেড়ে দেওয়ার / অভর্তির কারণ", fontWeight = FontWeight.SemiBold, fontSize = 11.5.sp, color = SlateText)
-                                SurveyFieldSuggestionChips(
-                                    currentValue = dropoutReason,
-                                    suggestions = fieldSuggestions.dropoutReasons,
-                                    onSelect = {
-                                        dropoutReason = it
-                                        autoStatusMode = true
-                                    }
-                                )
-                                OutlinedTextField(
+                                SurveySuggestionComboField(
                                     value = dropoutReason,
                                     onValueChange = {
                                         dropoutReason = it
                                         autoStatusMode = true
                                     },
-                                    label = { Text("কারণ লিখুন (লিখলে ঝরে পড়া অটো হবে)") },
-                                    singleLine = true,
+                                    label = "লেখাপড়া ছেড়ে দেওয়ার / অভর্তির কারণ",
+                                    placeholder = "বাছুন বা লিখুন (লিখলে ঝরে পড়া অটো হবে)",
+                                    suggestions = fieldSuggestions.dropoutReasons,
                                     modifier = Modifier.fillMaxWidth()
                                 )
                             }
 
-                            HorizontalDivider(color = SlateOutline.copy(alpha = 0.35f))
-
-                            OutlinedTextField(
+                            SurveySuggestionComboField(
                                 value = remarks,
                                 onValueChange = { remarks = it },
-                                label = { Text("মন্তব্য / নোট (ঐচ্ছিক)") },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            SurveyFieldSuggestionChips(
-                                currentValue = remarks,
+                                label = "মন্তব্য / নোট (ঐচ্ছিক)",
+                                placeholder = "সাজেশন থেকে বাছুন বা লিখুন",
                                 suggestions = fieldSuggestions.remarks,
-                                onSelect = { remarks = it }
+                                modifier = Modifier.fillMaxWidth()
                             )
 
                             // স্বয়ংক্রিয় সিস্টেম ব্যাজ (রোল বাদ, পুনরাবৃত্তি ও এন্ট্রি তারিখ অটো)
@@ -1782,7 +1694,7 @@ fun ChildSurveyEditChildDialog(
                                         "পুনরাবৃত্তি: ${if (resolvedIsRepeater) "হ্যাঁ" else "না"} (অটো)",
                                         fontSize = 10.5.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = if (resolvedIsRepeater) IndigoOffice else SlateText
+                                        color = if (resolvedIsRepeater) AmberNotice else SlateText
                                     )
                                     Text("•", fontSize = 10.5.sp, color = SlateMuted)
                                     Text(
@@ -1802,40 +1714,396 @@ fun ChildSurveyEditChildDialog(
                             }
                         }
 
-                        // গ্রুপ ৪ (ঐচ্ছিক): ইংরেজি তথ্য
+                        // গ্রুপ ৩: ঠিকানা ও খানা (গ্রাম, ডাকঘর, ইউনিয়ন, উপজেলা, জেলা — সবই সাজেশন ড্রপডাউন)
+                        SurveyDialogSectionCard(
+                            title = "গ্রুপ ৩: ঠিকানা ও খানা",
+                            icon = Icons.Rounded.Home,
+                            accent = IndigoOffice
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                SurveySuggestionComboField(
+                                    value = village,
+                                    onValueChange = { onVillageChanged(it) },
+                                    label = "গ্রাম / মহল্লা",
+                                    placeholder = "বাছুন বা লিখুন",
+                                    suggestions = fieldSuggestions.villages,
+                                    fieldTestTag = "survey_village_input",
+                                    modifier = Modifier.weight(1.3f)
+                                )
+                                OutlinedTextField(
+                                    value = householdNoText,
+                                    onValueChange = { householdNoText = it },
+                                    label = { Text("খানা / বাড়ি নং") },
+                                    singleLine = true,
+                                    modifier = Modifier.weight(0.8f)
+                                )
+                            }
+
+                            // অটো জরিপ এলাকা নির্ধারণ ও দ্রুত টগল
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (autoEnrollmentSource == SurveyEnrollmentSource.IN_CATCHMENT_SURVEY) {
+                                    TealSoft.copy(alpha = 0.72f)
+                                } else {
+                                    IndigoOffice.copy(alpha = 0.08f)
+                                },
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (autoEnrollmentSource == SurveyEnrollmentSource.IN_CATCHMENT_SURVEY) {
+                                        TealPrimary.copy(alpha = 0.35f)
+                                    } else {
+                                        IndigoOffice.copy(alpha = 0.35f)
+                                    }
+                                ),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Column(Modifier.weight(1f)) {
+                                            Text(
+                                                text = if (autoEnrollmentSource == SurveyEnrollmentSource.IN_CATCHMENT_SURVEY) {
+                                                    "অটো এলাকা: জরিপ এলাকার ভেতরে"
+                                                } else {
+                                                    "অটো এলাকা: জরিপের বাহির থেকে আগত"
+                                                },
+                                                fontSize = 11.5.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (autoEnrollmentSource == SurveyEnrollmentSource.IN_CATCHMENT_SURVEY) TealDark else IndigoOffice
+                                            )
+                                            Text(
+                                                text = if (activeCatchmentVillages.isEmpty()) {
+                                                    "জরিপ এলাকার গ্রাম সেট করতে গ্রাম লিখে বাটনে চাপুন"
+                                                } else {
+                                                    "জরিপ এলাকা: ${activeCatchmentVillages.joinToString(", ")}"
+                                                },
+                                                fontSize = 10.sp,
+                                                color = SlateMuted,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        if (village.isNotBlank()) {
+                                            val inCatchmentNow = activeCatchmentVillages.any {
+                                                it.trim().equals(village.trim(), ignoreCase = true)
+                                            }
+                                            Surface(
+                                                onClick = { toggleVillageCatchment(village) },
+                                                shape = RoundedCornerShape(8.dp),
+                                                color = if (inCatchmentNow) surveySelectedFillColor() else surveySelectedFillColor(IndigoOffice)
+                                            ) {
+                                                Text(
+                                                    text = if (inCatchmentNow) "✓ জরিপ এলাকা" else "+ এলাকায় নিন",
+                                                    fontSize = 10.5.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = Color.White,
+                                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (households.isNotEmpty()) {
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text("পূর্বের খানা বাছুন", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = SlateMuted)
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        val isNewSelected = selectedHouseholdId.isBlank()
+                                        FilterChip(
+                                            selected = isNewSelected,
+                                            onClick = { selectedHouseholdId = "" },
+                                            leadingIcon = if (isNewSelected) {
+                                                { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(14.dp)) }
+                                            } else null,
+                                            label = {
+                                                Text(
+                                                    "নতুন/স্বয়ংক্রিয় খানা",
+                                                    fontSize = 11.sp,
+                                                    fontWeight = if (isNewSelected) FontWeight.Bold else FontWeight.Normal
+                                                )
+                                            },
+                                            colors = surveyFilterChipColors(accent = IndigoOffice),
+                                            border = surveyFilterChipBorder(isNewSelected, accent = IndigoOffice)
+                                        )
+                                        households.take(18).forEach { hh ->
+                                            val isSelected = selectedHouseholdId == hh.id
+                                            val lbl = "${hh.headName.ifBlank { hh.id }} (${bn(hh.totalFamilyMembers.toString())} জন)"
+                                            FilterChip(
+                                                selected = isSelected,
+                                                onClick = {
+                                                    selectedHouseholdId = hh.id
+                                                    householdMembersText = hh.totalFamilyMembers.toString()
+                                                    householdNoText = hh.houseNo
+                                                    householdHeadName = hh.headName
+                                                    if (village.isBlank() && hh.village.isNotBlank()) {
+                                                        onVillageChanged(hh.village)
+                                                    }
+                                                    if (union.isBlank() && hh.union.isNotBlank()) union = hh.union
+                                                    if (mobile.isBlank() && hh.mobile.isNotBlank()) mobile = hh.mobile
+                                                },
+                                                leadingIcon = if (isSelected) {
+                                                    { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(14.dp)) }
+                                                } else null,
+                                                label = {
+                                                    Text(
+                                                        lbl,
+                                                        fontSize = 11.sp,
+                                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
+                                                    )
+                                                },
+                                                colors = surveyFilterChipColors(accent = IndigoOffice),
+                                                border = surveyFilterChipBorder(isSelected, accent = IndigoOffice)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                SurveySuggestionComboField(
+                                    value = householdHeadName,
+                                    onValueChange = { householdHeadName = it },
+                                    label = "খানা প্রধান (ফাঁকায় পিতা/মাতা)",
+                                    suggestions = fieldSuggestions.householdHeads,
+                                    modifier = Modifier.weight(1.45f)
+                                )
+                                OutlinedTextField(
+                                    value = householdMembersText,
+                                    onValueChange = { householdMembersText = fromBn(it).filter { ch -> ch.isDigit() }.take(2) },
+                                    label = { Text("সদস্য *") },
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    modifier = Modifier.weight(0.75f)
+                                )
+                            }
+
+                            // বিস্তারিত ঠিকানা ও জন্মস্থান (সাজেশন ড্রপডাউনসহ)
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                                border = BorderStroke(1.dp, SlateOutline.copy(alpha = 0.7f)),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable { showFullAddressSection = !showFullAddressSection },
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Text(
+                                                "বিস্তারিত ঠিকানা ও জন্মস্থান (সাজেশন ড্রপডাউন)",
+                                                fontWeight = FontWeight.SemiBold,
+                                                fontSize = 11.5.sp,
+                                                color = SlateText
+                                            )
+                                            Text(
+                                                listOf(post, union, upazila, district)
+                                                    .filter { it.isNotBlank() }
+                                                    .joinToString(", ")
+                                                    .ifBlank { "ডাকঘর, ইউনিয়ন, উপজেলা, জেলা" },
+                                                fontSize = 10.5.sp,
+                                                color = SlateMuted,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            villageAutoFillHint?.let { hint ->
+                                                Text(
+                                                    hint,
+                                                    fontSize = 10.5.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = TealDark
+                                                )
+                                            }
+                                        }
+                                        Icon(
+                                            if (showFullAddressSection) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                            contentDescription = if (showFullAddressSection) "ঠিকানা লুকান" else "ঠিকানা দেখুন",
+                                            tint = SlateMuted
+                                        )
+                                    }
+                                    AnimatedVisibility(visible = showFullAddressSection) {
+                                        Column(
+                                            modifier = Modifier.padding(top = 12.dp),
+                                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                SurveySuggestionComboField(
+                                                    value = post,
+                                                    onValueChange = {
+                                                        post = it
+                                                        postManuallyEdited = it.isNotBlank()
+                                                    },
+                                                    label = "ডাকঘর",
+                                                    suggestions = fieldSuggestions.posts,
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                                SurveySuggestionComboField(
+                                                    value = union,
+                                                    onValueChange = {
+                                                        union = it
+                                                        unionManuallyEdited = it.isNotBlank()
+                                                    },
+                                                    label = "ইউনিয়ন / পৌরসভা",
+                                                    suggestions = fieldSuggestions.unions,
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                            }
+                                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                SurveySuggestionComboField(
+                                                    value = upazila,
+                                                    onValueChange = {
+                                                        upazila = it
+                                                        upazilaManuallyEdited = it.isNotBlank()
+                                                    },
+                                                    label = "উপজেলা / থানা",
+                                                    suggestions = fieldSuggestions.upazilas,
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                                SurveySuggestionComboField(
+                                                    value = district,
+                                                    onValueChange = {
+                                                        district = it
+                                                        districtManuallyEdited = it.isNotBlank()
+                                                    },
+                                                    label = "জেলা",
+                                                    suggestions = fieldSuggestions.districts,
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                            }
+                                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                SurveySuggestionComboField(
+                                                    value = birthPlace,
+                                                    onValueChange = { birthPlace = it },
+                                                    label = "জন্মস্থান",
+                                                    suggestions = fieldSuggestions.birthPlaces,
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                                OutlinedTextField(
+                                                    value = addressNote,
+                                                    onValueChange = { addressNote = it },
+                                                    label = { Text("বাড়ির বিবরণ") },
+                                                    singleLine = true,
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // গ্রুপ ৪: ঐচ্ছিক ও কাস্টম ফিল্ড (সেটিংস থেকে তৈরি করা ফিল্ডসহ)
                         Card(
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                             border = BorderStroke(1.dp, SlateOutline.copy(alpha = 0.85f)),
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(14.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(modifier = Modifier.padding(14.dp)) {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clickable { showEnglishSection = !showEnglishSection }
+                                        .clickable { showGroup4Section = !showGroup4Section }
                                         .padding(vertical = 2.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
-                                    Text(
-                                        "গ্রুপ ৪ (ঐচ্ছিক): ইংরেজি তথ্য (নাম, পিতা, মাতা)",
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = 12.5.sp,
-                                        color = SlateText,
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         modifier = Modifier.weight(1f)
-                                    )
+                                    ) {
+                                        Icon(Icons.Rounded.Tune, contentDescription = null, tint = IndigoOffice, modifier = Modifier.size(18.dp))
+                                        Text(
+                                            "গ্রুপ ৪: ঐচ্ছিক ও কাস্টম ফিল্ড" +
+                                                if (effectiveCustomFieldDefs.isNotEmpty()) " (${bn(effectiveCustomFieldDefs.size.toString())}টি)" else "",
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 13.sp,
+                                            color = IndigoOffice
+                                        )
+                                    }
                                     Icon(
-                                        if (showEnglishSection) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                                        contentDescription = if (showEnglishSection) "ইংরেজি তথ্য লুকান" else "ইংরেজি তথ্য দেখুন",
+                                        if (showGroup4Section) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                        contentDescription = if (showGroup4Section) "গ্রুপ ৪ লুকান" else "গ্রুপ ৪ দেখুন",
                                         tint = SlateMuted
                                     )
                                 }
-                                AnimatedVisibility(visible = showEnglishSection) {
+                                AnimatedVisibility(visible = showGroup4Section) {
                                     Column(
                                         modifier = Modifier.padding(top = 12.dp),
                                         verticalArrangement = Arrangement.spacedBy(12.dp)
                                     ) {
+                                        if (effectiveCustomFieldDefs.isNotEmpty()) {
+                                            effectiveCustomFieldDefs.chunked(if (isWide) 2 else 1).forEach { rowDefs ->
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                ) {
+                                                    rowDefs.forEach { cf ->
+                                                        OutlinedTextField(
+                                                            value = customValuesMap[cf.key].orEmpty(),
+                                                            onValueChange = { customValuesMap[cf.key] = it },
+                                                            label = { Text(cf.label) },
+                                                            singleLine = true,
+                                                            modifier = Modifier
+                                                                .weight(1f)
+                                                                .testTag("survey_custom_field_${cf.key}")
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        if (onOpenSurveySettings != null) {
+                                            OutlinedButton(
+                                                onClick = onOpenSurveySettings,
+                                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .defaultMinSize(minHeight = 40.dp)
+                                                    .testTag("survey_group4_open_settings_btn")
+                                            ) {
+                                                Icon(Icons.Rounded.Settings, contentDescription = null, modifier = Modifier.size(16.dp), tint = IndigoOffice)
+                                                Spacer(Modifier.width(6.dp))
+                                                Text(
+                                                    if (effectiveCustomFieldDefs.isEmpty()) "সেটিংসে নতুন কাস্টম ফিল্ড তৈরি করুন"
+                                                    else "সেটিংসে কাস্টম ফিল্ড সম্পাদনা করুন",
+                                                    fontSize = 11.5.sp,
+                                                    color = IndigoOffice
+                                                )
+                                            }
+                                        }
+
+                                        HorizontalDivider(color = SlateOutline.copy(alpha = 0.4f))
+                                        Text(
+                                            "ঐচ্ছিক ইংরেজি তথ্য (নাম, পিতা, মাতা)",
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = SlateMuted
+                                        )
+
                                         if (isWide) {
                                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                                 OutlinedTextField(
@@ -1910,10 +2178,18 @@ fun ChildSurveyEditChildDialog(
                         if (village.isNotBlank()) add(village)
                     }.joinToString(" · ")
                     Text(
-                        text = if (name.isBlank()) "* শিশুর নাম আবশ্যক" else liveSummary,
+                        text = when {
+                            duplicateMatch != null -> "ডুপ্লিকেট শিশু পাওয়া গেছে"
+                            name.isBlank() -> "* শিশুর নাম আবশ্যক"
+                            else -> liveSummary
+                        },
                         fontSize = 11.5.sp,
-                        color = if (name.isBlank()) SlateMuted else TealDark,
-                        fontWeight = if (name.isNotBlank()) FontWeight.Medium else FontWeight.Normal,
+                        color = when {
+                            duplicateMatch != null -> RoseDanger
+                            name.isBlank() -> SlateMuted
+                            else -> TealDark
+                        },
+                        fontWeight = if (duplicateMatch != null || name.isNotBlank()) FontWeight.Medium else FontWeight.Normal,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
@@ -1927,7 +2203,7 @@ fun ChildSurveyEditChildDialog(
                         }
                         Button(
                             onClick = { submitSave() },
-                            enabled = name.trim().isNotEmpty(),
+                            enabled = name.trim().isNotEmpty() && duplicateMatch == null,
                             colors = ButtonDefaults.buttonColors(containerColor = surveySelectedFillColor()),
                             modifier = Modifier
                                 .defaultMinSize(minHeight = 48.dp)
@@ -1942,32 +2218,19 @@ fun ChildSurveyEditChildDialog(
     }
 
     if (showDobCalendar) {
-        val initialDobMillis = remember(dob, surveyYear) {
-            (ChildSurveyEngine.parseSurveyDate(dob) ?: SimpleCalendarDate((surveyYear - 6).coerceIn(1990, 2040), 1, 1))
-                .toUtcMidnightMillis()
+        val initialCalDate = remember(dob, surveyYear) {
+            ChildSurveyEngine.parseSurveyDate(dob)
+                ?: SimpleCalendarDate((surveyYear - 6).coerceIn(1990, 2040), 1, 1)
         }
-        val datePickerState = rememberDatePickerState(initialSelectedDateMillis = initialDobMillis)
-        DatePickerDialog(
-            onDismissRequest = { showDobCalendar = false },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        datePickerState.selectedDateMillis?.let { millis ->
-                            dob = StudentProfileHelper.utcPickerMillisToDate(millis).toAsciiDdMmYyyy()
-                        }
-                        showDobCalendar = false
-                    },
-                    modifier = Modifier.testTag("survey_dob_calendar_confirm_btn")
-                ) {
-                    Text("নিশ্চিত করুন", fontWeight = FontWeight.Bold)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showDobCalendar = false }) { Text("বাতিল") }
+        SurveyBanglaCalendarDialog(
+            initialDate = initialCalDate,
+            titleBn = "জন্মতারিখ বাছুন",
+            onDismiss = { showDobCalendar = false },
+            onConfirm = { picked ->
+                dob = picked.toAsciiDdMmYyyy()
+                showDobCalendar = false
             }
-        ) {
-            DatePicker(state = datePickerState)
-        }
+        )
     }
 
     if (showCandidatePicker) {
