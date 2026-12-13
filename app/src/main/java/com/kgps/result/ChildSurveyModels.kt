@@ -364,6 +364,8 @@ data class SurveyDropoutCohortOverride(
 data class SurveyYearConfig(
     val surveyYear: Int,
     val ageCutoffDate: String = "31/12/${surveyYear - 1}",
+    val ownSchoolName: String = "",
+    val targetAdmissionAges: List<Int> = DEFAULT_ADMISSION_AGES,
     val clusterName: String = "",
     val upazilaName: String = DEFAULT_UPAZILA,
     val districtName: String = DEFAULT_DISTRICT,
@@ -372,9 +374,19 @@ data class SurveyYearConfig(
     val dropoutCohort: SurveyDropoutCohortOverride = SurveyDropoutCohortOverride(),
     val customFields: List<CustomFieldDef> = emptyList()
 ) {
+    fun effectiveOwnSchoolName(settings: Settings? = null): String =
+        ownSchoolName.trim().ifBlank { settings?.school?.trim().orEmpty() }.ifBlank { "নিজ বিদ্যালয়" }
+
+    fun effectiveAdmissionAges(): List<Int> =
+        targetAdmissionAges.filter { it in 1..18 }.distinct().sorted().ifEmpty { DEFAULT_ADMISSION_AGES }
+
     fun toJsonObject(): JSONObject = JSONObject().apply {
         put("surveyYear", surveyYear)
         put("ageCutoffDate", ageCutoffDate)
+        put("ownSchoolName", ownSchoolName)
+        put("targetAdmissionAges", JSONArray().also { arr ->
+            effectiveAdmissionAges().forEach { arr.put(it) }
+        })
         put("clusterName", clusterName)
         put("upazilaName", upazilaName)
         put("districtName", districtName)
@@ -396,10 +408,14 @@ data class SurveyYearConfig(
     }
 
     companion object {
+        val DEFAULT_ADMISSION_AGES = listOf(4, 5, 6)
+
         fun defaultForYear(year: Int, settings: Settings? = null): SurveyYearConfig =
             SurveyYearConfig(
                 surveyYear = year,
                 ageCutoffDate = "31/12/${year - 1}",
+                ownSchoolName = settings?.school?.trim().orEmpty(),
+                targetAdmissionAges = DEFAULT_ADMISSION_AGES,
                 clusterName = "",
                 upazilaName = DEFAULT_UPAZILA,
                 districtName = DEFAULT_DISTRICT,
@@ -415,6 +431,12 @@ data class SurveyYearConfig(
             val villages = (0 until vArr.length()).mapNotNull { idx ->
                 vArr.optString(idx).trim().takeIf { it.isNotEmpty() }
             }.distinct()
+            val agesArr = obj.optJSONArray("targetAdmissionAges")
+            val parsedAges = if (agesArr != null) {
+                (0 until agesArr.length()).mapNotNull { idx ->
+                    agesArr.optInt(idx, -1).takeIf { it in 1..18 }
+                }.distinct().sorted()
+            } else emptyList()
             val cfArr = obj.optJSONArray("customFields") ?: JSONArray()
             val customFields = (0 until cfArr.length()).mapNotNull { idx ->
                 val cfObj = cfArr.optJSONObject(idx) ?: return@mapNotNull null
@@ -425,6 +447,8 @@ data class SurveyYearConfig(
             return SurveyYearConfig(
                 surveyYear = year,
                 ageCutoffDate = obj.optString("ageCutoffDate", "31/12/${year - 1}").trim().ifBlank { "31/12/${year - 1}" },
+                ownSchoolName = obj.optString("ownSchoolName").trim(),
+                targetAdmissionAges = parsedAges.ifEmpty { DEFAULT_ADMISSION_AGES },
                 clusterName = obj.optString("clusterName").trim(),
                 upazilaName = obj.optString("upazilaName", DEFAULT_UPAZILA).trim().ifBlank { DEFAULT_UPAZILA },
                 districtName = obj.optString("districtName", DEFAULT_DISTRICT).trim().ifBlank { DEFAULT_DISTRICT },

@@ -647,10 +647,17 @@ fun ChildSurveyRolloverDialog(
 fun ChildSurveyYearConfigDialog(
     initialConfig: SurveyYearConfig,
     availableVillages: List<String> = emptyList(),
+    defaultSchoolName: String = "",
     onDismiss: () -> Unit,
     onSave: (SurveyYearConfig) -> Unit
 ) {
     var cutoff by remember { mutableStateOf(initialConfig.ageCutoffDate) }
+    var ownSchool by remember {
+        mutableStateOf(initialConfig.ownSchoolName.ifBlank { defaultSchoolName.trim() })
+    }
+    var admissionAgesText by remember {
+        mutableStateOf(initialConfig.effectiveAdmissionAges().joinToString(", "))
+    }
     var cluster by remember { mutableStateOf(initialConfig.clusterName) }
     var upazila by remember { mutableStateOf(initialConfig.upazilaName) }
     var district by remember { mutableStateOf(initialConfig.districtName) }
@@ -659,6 +666,14 @@ fun ChildSurveyYearConfigDialog(
     var customFields by remember { mutableStateOf(initialConfig.customFields) }
     var newCustomFieldLabel by remember { mutableStateOf("") }
 
+    val parsedAdmissionAges = remember(admissionAgesText) {
+        fromBn(admissionAgesText)
+            .split(',', ' ', '।', ';')
+            .mapNotNull { it.trim().toIntOrNull() }
+            .filter { it in 1..18 }
+            .distinct()
+            .sorted()
+    }
     val selectedVillageSet = remember(villagesText) {
         villagesText.split(',').map { it.trim() }.filter { it.isNotEmpty() }.distinct()
     }
@@ -674,6 +689,65 @@ fun ChildSurveyYearConfigDialog(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                OutlinedTextField(
+                    value = ownSchool,
+                    onValueChange = { ownSchool = it },
+                    label = { Text("নিজ বিদ্যালয়ের নাম") },
+                    placeholder = { Text("যেমন: কটুরাকান্দি সরকারি প্রাথমিক বিদ্যালয়") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("survey_config_own_school_input")
+                )
+                Text(
+                    "এন্ট্রি ফর্মে এই নামটি পূরণ হলে 'নিজ বিদ্যালয়' এবং অন্য বিদ্যালয় হলে 'অন্য বিদ্যালয়' হিসেবে অটো-নির্বাচিত হবে।",
+                    fontSize = 11.sp,
+                    color = SlateMuted
+                )
+
+                OutlinedTextField(
+                    value = admissionAgesText,
+                    onValueChange = { admissionAgesText = it },
+                    label = { Text("অভর্তি বয়স নির্ধারণ (যেমন: 4, 5, 6)") },
+                    placeholder = { Text("4, 5, 6") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("survey_config_admission_ages_input")
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    (3..10).forEach { ageOpt ->
+                        val isSelected = ageOpt in parsedAdmissionAges
+                        FilterChip(
+                            selected = isSelected,
+                            onClick = {
+                                val next = if (isSelected) {
+                                    (parsedAdmissionAges - ageOpt).ifEmpty { listOf(ageOpt) }
+                                } else {
+                                    (parsedAdmissionAges + ageOpt).distinct().sorted()
+                                }
+                                admissionAgesText = next.joinToString(", ")
+                            },
+                            label = { Text("${bn(ageOpt.toString())} বছর", fontSize = 11.sp) },
+                            leadingIcon = if (isSelected) {
+                                { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(13.dp)) }
+                            } else null,
+                            colors = surveyFilterChipColors(TealPrimary),
+                            border = surveyFilterChipBorder(isSelected, TealPrimary)
+                        )
+                    }
+                }
+                Text(
+                    "কোনো প্রতিষ্ঠানে ভর্তি না থাকলে উপরের বয়সগুলোতে 'অভর্তি' এবং নির্ধারিত বয়সের বাইরে 'ঝরে পড়া' অটো সিলেক্ট হবে।",
+                    fontSize = 11.sp,
+                    color = SlateMuted
+                )
+
+                HorizontalDivider(color = SlateOutline.copy(alpha = 0.5f))
+
                 OutlinedTextField(
                     value = cutoff,
                     onValueChange = { cutoff = it },
@@ -848,9 +922,12 @@ fun ChildSurveyYearConfigDialog(
             Button(
                 onClick = {
                     val vList = villagesText.split(',').map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+                    val agesToSave = parsedAdmissionAges.ifEmpty { SurveyYearConfig.DEFAULT_ADMISSION_AGES }
                     onSave(
                         initialConfig.copy(
                             ageCutoffDate = cutoff.trim().ifBlank { "31/12/${initialConfig.surveyYear - 1}" },
+                            ownSchoolName = ownSchool.trim(),
+                            targetAdmissionAges = agesToSave,
                             clusterName = cluster.trim(),
                             upazilaName = upazila.trim().ifBlank { DEFAULT_UPAZILA },
                             districtName = district.trim().ifBlank { DEFAULT_DISTRICT },

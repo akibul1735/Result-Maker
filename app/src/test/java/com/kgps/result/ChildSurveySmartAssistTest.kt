@@ -78,13 +78,13 @@ class ChildSurveySmartAssistTest {
         assertEquals("মোঃ শারাফাত শেখ", ChildSurveySmartAssist.searchCandidates(candidates, "01812345678").first().name)
         assertEquals("উম্মে হাসি", ChildSurveySmartAssist.searchCandidates(candidates, "প্রাক্তন").first().name)
 
-        val formatted = ChildSurveySmartAssist.searchCandidates(candidates, "খাদিজা").first().formatSuggestionLine()
-        assertTrue(formatted.contains("খাদিজা ইসলাম ইলমা"))
-        assertTrue(formatted.contains("পিতা: মোঃ ইমরান গাজি"))
-        assertTrue(formatted.contains("মাতা: মোসাঃ চায়না খানম"))
-        assertTrue(formatted.contains("গ্রাম: কটুরাকান্দি"))
-        assertTrue(formatted.contains("বয়স: 9"))
-        assertTrue(formatted.contains("[৫ম : 2026]"))
+        val cand = ChildSurveySmartAssist.searchCandidates(candidates, "খাদিজা").first()
+        assertEquals("পিতা: মোঃ ইমরান গাজি | মাতা: মোসাঃ চায়না খানম", cand.suggestionParentRow())
+        assertEquals("৫ম-2026 | বয়স: 9 | গ্রাম: কটুরাকান্দি", cand.suggestionMetaRow())
+        assertEquals(
+            "খাদিজা ইসলাম ইলমা\nপিতা: মোঃ ইমরান গাজি | মাতা: মোসাঃ চায়না খানম\n৫ম-2026 | বয়স: 9 | গ্রাম: কটুরাকান্দি",
+            cand.formatSuggestionLine()
+        )
     }
 
     @Test
@@ -671,5 +671,133 @@ class ChildSurveySmartAssistTest {
         assertEquals("মোছাঃ নাজমা বেগম", fromHh.motherName)
         assertEquals("hh_sib_1", fromHh.householdId)
         assertEquals(5, fromHh.householdMembers)
+    }
+
+    @Test
+    fun ageBasedStatusInference_yearConfigRoundTrip_andPriorYearCarryOver_workCorrectly() {
+        // 1. SurveyYearConfig ownSchoolName & targetAdmissionAges round-trip
+        val cfg = SurveyYearConfig(
+            surveyYear = 2026,
+            ownSchoolName = "কেজিপিএস সরকারি প্রাথমিক বিদ্যালয়",
+            targetAdmissionAges = listOf(5, 6, 4, 6)
+        )
+        val decodedCfg = SurveyYearConfig.fromJsonObject(cfg.toJsonObject())
+        assertNotNull(decodedCfg)
+        assertEquals("কেজিপিএস সরকারি প্রাথমিক বিদ্যালয়", decodedCfg!!.ownSchoolName)
+        assertEquals(listOf(4, 5, 6), decodedCfg.effectiveAdmissionAges())
+
+        val blankCfg = SurveyYearConfig(surveyYear = 2026, ownSchoolName = "")
+        assertEquals(
+            DEFAULT_SETTINGS.school,
+            blankCfg.effectiveOwnSchoolName(DEFAULT_SETTINGS)
+        )
+
+        // 2. Age-based auto status inference when no institution is entered
+        assertEquals(
+            SurveyEducationStatus.NOT_ENROLLED,
+            ChildSurveySmartAssist.inferEducationStatus(
+                institutionName = "",
+                ownSchoolName = "কেজিপিএস",
+                classLabel = "",
+                dropoutReason = "",
+                ageYears = 5,
+                admissionAges = listOf(4, 5, 6)
+            )
+        )
+        assertEquals(
+            SurveyEducationStatus.DROPOUT,
+            ChildSurveySmartAssist.inferEducationStatus(
+                institutionName = "",
+                ownSchoolName = "কেজিপিএস",
+                classLabel = "",
+                dropoutReason = "",
+                ageYears = 8,
+                admissionAges = listOf(4, 5, 6)
+            )
+        )
+        // Custom configured admission ages (e.g. only 5 and 6 -> age 4 outside becomes DROPOUT)
+        assertEquals(
+            SurveyEducationStatus.DROPOUT,
+            ChildSurveySmartAssist.inferEducationStatus(
+                institutionName = "",
+                ownSchoolName = "কেজিপিএস",
+                classLabel = "",
+                dropoutReason = "",
+                ageYears = 4,
+                admissionAges = listOf(5, 6)
+            )
+        )
+        // Own vs other school overrides age rule when institution is filled
+        assertEquals(
+            SurveyEducationStatus.OWN_SCHOOL,
+            ChildSurveySmartAssist.inferEducationStatus(
+                institutionName = "কেজিপিএস",
+                ownSchoolName = "কেজিপিএস",
+                classLabel = "১ম",
+                dropoutReason = "",
+                ageYears = 8,
+                admissionAges = listOf(4, 5, 6)
+            )
+        )
+        assertEquals(
+            SurveyEducationStatus.OTHER_SCHOOL,
+            ChildSurveySmartAssist.inferEducationStatus(
+                institutionName = "মাদ্রাসা",
+                ownSchoolName = "কেজিপিএস",
+                classLabel = "১ম",
+                dropoutReason = "",
+                ageYears = 5,
+                admissionAges = listOf(4, 5, 6)
+            )
+        )
+
+        // 3. Multi-year class promotion and prior-year carry-over prefill
+        assertEquals("৪র্থ", ChildSurveySmartAssist.promoteClassByYears("২য়", 2))
+        assertEquals("Hold", ChildSurveySmartAssist.promoteClassByYears("৪র্থ", 2))
+
+        val carryDb = ChildSurveyDatabase(
+            activeYear = 2026,
+            children = listOf(
+                SurveyChildRecord(id = "c_p1", householdId = "hh1", name = "রিমি"),
+                SurveyChildRecord(id = "c_p2", householdId = "hh1", name = "সাকিব")
+            ),
+            snapshots = listOf(
+                SurveyYearSnapshot(
+                    snapshotId = "2025_c_p1",
+                    childId = "c_p1",
+                    surveyYear = 2025,
+                    educationStatus = SurveyEducationStatus.OWN_SCHOOL,
+                    institutionName = "কেজিপিএস",
+                    classLabel = "৩য়"
+                ),
+                SurveyYearSnapshot(
+                    snapshotId = "2025_c_p2",
+                    childId = "c_p2",
+                    surveyYear = 2025,
+                    educationStatus = SurveyEducationStatus.OWN_SCHOOL,
+                    institutionName = "কেজিপিএস",
+                    classLabel = "৫ম"
+                )
+            )
+        )
+        val prefill1 = ChildSurveySmartAssist.resolvePriorYearPrefillForExistingChild(
+            db = carryDb,
+            child = carryDb.children[0],
+            targetSurveyYear = 2026,
+            ownSchoolName = "কেজিপিএস"
+        )
+        assertNotNull(prefill1)
+        assertEquals(SurveyEducationStatus.OWN_SCHOOL, prefill1!!.status)
+        assertEquals("৪র্থ", prefill1.classLabel)
+
+        val prefill2 = ChildSurveySmartAssist.resolvePriorYearPrefillForExistingChild(
+            db = carryDb,
+            child = carryDb.children[1],
+            targetSurveyYear = 2026,
+            ownSchoolName = "কেজিপিএস"
+        )
+        assertNotNull(prefill2)
+        assertEquals(SurveyEducationStatus.HOLD_OR_COMPLETED, prefill2!!.status)
+        assertEquals("Hold", prefill2.classLabel)
     }
 }

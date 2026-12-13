@@ -139,6 +139,7 @@ import com.kgps.result.ui.components.BiometricDeleteConfirmDialog
 import com.kgps.result.ui.theme.AmberBg
 import com.kgps.result.ui.theme.AmberBorder
 import com.kgps.result.ui.theme.AmberNotice
+import com.kgps.result.ui.theme.AppThemeState
 import com.kgps.result.ui.theme.EmeraldGrade
 import com.kgps.result.ui.theme.EmeraldSoft
 import com.kgps.result.ui.theme.IndigoOffice
@@ -292,8 +293,11 @@ fun ChildSurveyScreen(
     val tables = remember(db, selectedYear, students, settings, academicSessions) {
         ChildSurveyEngine.computeSurveyTables(db, selectedYear, students, settings, academicSessions)
     }
-    val institutionGroups = remember(resolvedItems, settings.school) {
-        ChildSurveyEngine.groupByInstitution(resolvedItems, settings.school)
+    val effectiveOwnSchoolName = remember(tables.config, settings.school) {
+        tables.config.effectiveOwnSchoolName(settings)
+    }
+    val institutionGroups = remember(resolvedItems, effectiveOwnSchoolName) {
+        ChildSurveyEngine.groupByInstitution(resolvedItems, effectiveOwnSchoolName)
     }
     val householdSummaries = remember(db, resolvedItems) {
         ChildSurveyEngine.summarizeHouseholds(db, resolvedItems)
@@ -1073,6 +1077,7 @@ fun ChildSurveyScreen(
         ChildSurveyYearConfigDialog(
             initialConfig = tables.config,
             availableVillages = availableCatchmentVillages,
+            defaultSchoolName = settings.school,
             onDismiss = { showYearConfigDialog = false },
             onSave = { nextCfg ->
                 val nextMap = db.yearConfigs.toMutableMap().apply { put(selectedYear, nextCfg) }
@@ -1532,19 +1537,34 @@ private fun SurveyChildrenTab(
                                 addAll(customSummary)
                             }.joinToString(" • ")
                             if (schoolLine.isNotBlank()) {
+                                val isManualRepeater = item.snapshot.classProgressionOverride.equals("same", ignoreCase = true)
+                                val darkGreenBg = if (AppThemeState.isDark) Color(0xFF064E3B).copy(alpha = 0.72f) else Color(0xFFD1FAE5)
+                                val darkGreenFg = if (AppThemeState.isDark) Color(0xFF6EE7B7) else Color(0xFF065F46)
                                 val boxBg = when (progression?.status) {
-                                    SurveyClassProgressionStatus.PROMOTED -> EmeraldSoft.copy(alpha = 0.65f)
-                                    SurveyClassProgressionStatus.SAME_CLASS -> AmberBg.copy(alpha = 0.8f)
+                                    SurveyClassProgressionStatus.PROMOTED -> darkGreenBg
+                                    SurveyClassProgressionStatus.SAME_CLASS -> if (isManualRepeater) RoseBg else AmberBg.copy(alpha = 0.85f)
                                     else -> SlateBg
+                                }
+                                val boxBorder = when (progression?.status) {
+                                    SurveyClassProgressionStatus.PROMOTED -> darkGreenFg.copy(alpha = 0.45f)
+                                    SurveyClassProgressionStatus.SAME_CLASS -> if (isManualRepeater) RoseDanger.copy(alpha = 0.45f) else AmberNotice.copy(alpha = 0.4f)
+                                    else -> Color.Transparent
+                                }
+                                val boxTextColor = when (progression?.status) {
+                                    SurveyClassProgressionStatus.PROMOTED -> darkGreenFg
+                                    SurveyClassProgressionStatus.SAME_CLASS -> if (isManualRepeater) RoseDanger else AmberNotice
+                                    else -> SlateText
                                 }
                                 Surface(
                                     shape = RoundedCornerShape(8.dp),
-                                    color = boxBg
+                                    color = boxBg,
+                                    border = if (boxBorder != Color.Transparent) BorderStroke(1.dp, boxBorder) else null
                                 ) {
                                     Text(
                                         schoolLine,
                                         fontSize = 11.sp,
-                                        color = SlateText,
+                                        fontWeight = if (progression?.status == SurveyClassProgressionStatus.PROMOTED || progression?.status == SurveyClassProgressionStatus.SAME_CLASS) FontWeight.SemiBold else FontWeight.Normal,
+                                        color = boxTextColor,
                                         modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)
                                     )
                                 }

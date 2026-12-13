@@ -38,6 +38,8 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.FamilyRestroom
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -60,6 +62,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -71,9 +74,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -157,6 +164,73 @@ private fun sourceKindColors(kind: SurveyCandidateSourceKind): Pair<Color, Color
     SurveyCandidateSourceKind.PAST_SESSION_STUDENT -> IndigoSoft to IndigoOffice
     SurveyCandidateSourceKind.ARCHIVED_LEAVER -> AmberBg to AmberNotice
     SurveyCandidateSourceKind.SURVEY_RECORD -> TealSoft to TealDark
+}
+
+@Composable
+private fun PipeSeparatedRowText(
+    rawPipeJoined: String,
+    fontSize: TextUnit,
+    textColor: Color,
+    dividerColor: Color
+) {
+    val parts = rawPipeJoined.split(" | ").filter { it.isNotBlank() }
+    if (parts.isEmpty()) return
+    val annotated = buildAnnotatedString {
+        parts.forEachIndexed { idx, part ->
+            if (idx > 0) {
+                withStyle(SpanStyle(color = dividerColor, fontWeight = FontWeight.Bold)) {
+                    append("  |  ")
+                }
+            }
+            withStyle(SpanStyle(color = textColor)) {
+                append(part)
+            }
+        }
+    }
+    Text(
+        text = annotated,
+        fontSize = fontSize,
+        lineHeight = (fontSize.value + 4f).sp
+    )
+}
+
+@Composable
+private fun SurveyCandidateInfoRows(
+    candidate: SurveyCrossSessionCandidate,
+    nameFontSize: TextUnit = 13.sp,
+    detailFontSize: TextUnit = 11.5.sp,
+    highlightName: Boolean = false
+) {
+    val parentRow = candidate.suggestionParentRow()
+    val metaRow = candidate.suggestionMetaRow()
+    val dividerColor = TealPrimary.copy(alpha = 0.55f)
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(
+            text = candidate.name,
+            fontSize = nameFontSize,
+            lineHeight = (nameFontSize.value + 4f).sp,
+            fontWeight = if (highlightName) FontWeight.ExtraBold else FontWeight.Bold,
+            color = if (highlightName) TealDark else SlateText,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        if (parentRow.isNotBlank()) {
+            PipeSeparatedRowText(
+                rawPipeJoined = parentRow,
+                fontSize = detailFontSize,
+                textColor = SlateText.copy(alpha = 0.88f),
+                dividerColor = dividerColor
+            )
+        }
+        if (metaRow.isNotBlank()) {
+            PipeSeparatedRowText(
+                rawPipeJoined = metaRow,
+                fontSize = (detailFontSize.value - 0.5f).sp,
+                textColor = SlateMuted,
+                dividerColor = dividerColor
+            )
+        }
+    }
 }
 
 @Composable
@@ -345,12 +419,11 @@ fun ChildSurveyCandidatePickerDialog(
                                     modifier = Modifier.weight(1f),
                                     verticalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
-                                    Text(
-                                        text = cand.formatSuggestionLine(),
-                                        fontSize = 14.sp,
-                                        lineHeight = 20.sp,
-                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                                        color = SlateText
+                                    SurveyCandidateInfoRows(
+                                        candidate = cand,
+                                        nameFontSize = 14.sp,
+                                        detailFontSize = 12.sp,
+                                        highlightName = isSelected
                                     )
                                     Row(
                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -501,7 +574,7 @@ fun SurveyInlineSuggestionCard(
                         modifier = Modifier.size(15.dp)
                     )
                     Text(
-                        "পূর্বের তথ্য থেকে সাজেশন (${bn(totalMatchCount.toString())} জন · শুধু নাম সেভ হবে)",
+                        "সকল সেশন ও জরিপ থেকে সাজেশন (${bn(totalMatchCount.toString())} জন)",
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         color = TealDark
@@ -538,13 +611,12 @@ fun SurveyInlineSuggestionCard(
                     ) {
                         Column(
                             modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
                         ) {
-                            Text(
-                                text = cand.formatSuggestionLine(),
-                                fontSize = 12.sp,
-                                lineHeight = 16.sp,
-                                color = SlateText
+                            SurveyCandidateInfoRows(
+                                candidate = cand,
+                                nameFontSize = 13.sp,
+                                detailFontSize = 11.5.sp
                             )
                             Surface(
                                 color = badgeBg,
@@ -844,7 +916,16 @@ fun SurveyBanglaCalendarDialog(
     var showMonthMenu by remember { mutableStateOf(false) }
     var showYearMenu by remember { mutableStateOf(false) }
 
-    val yearRange = remember { (2040 downTo 1990).toList() }
+    val yearRange = remember { (1990..2040).toList() }
+    val yearMenuScrollState = rememberScrollState()
+
+    LaunchedEffect(showYearMenu) {
+        if (showYearMenu) {
+            val idx = yearRange.indexOf(displayYear).coerceAtLeast(0)
+            val approxItemPx = 110
+            yearMenuScrollState.scrollTo((idx - 2).coerceAtLeast(0) * approxItemPx)
+        }
+    }
 
     val calendarGrid = remember(displayYear, displayMonth) {
         val cal = Calendar.getInstance().apply {
@@ -870,8 +951,8 @@ fun SurveyBanglaCalendarDialog(
 
         Surface(
             modifier = Modifier
-                .fillMaxWidth(0.92f)
-                .widthIn(max = 380.dp),
+                .fillMaxWidth(0.94f)
+                .widthIn(max = 390.dp),
             shape = RoundedCornerShape(20.dp),
             color = MaterialTheme.colorScheme.surface,
             shadowElevation = 12.dp,
@@ -883,7 +964,7 @@ fun SurveyBanglaCalendarDialog(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Row(
@@ -912,146 +993,11 @@ fun SurveyBanglaCalendarDialog(
                     }
                 }
 
-                // Month & Year Controls (Bangla)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    IconButton(
-                        onClick = {
-                            if (displayMonth == 1) {
-                                if (displayYear > 1990) {
-                                    displayMonth = 12
-                                    displayYear--
-                                }
-                            } else {
-                                displayMonth--
-                            }
-                        },
-                        modifier = Modifier.size(40.dp)
-                    ) {
-                        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, contentDescription = "পূর্বের মাস", tint = SlateText)
-                    }
-
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box {
-                            Surface(
-                                onClick = { showMonthMenu = true },
-                                shape = RoundedCornerShape(8.dp),
-                                color = TealSoft,
-                                border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.35f))
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
-                                ) {
-                                    Text(
-                                        text = BANGLA_MONTH_NAMES[displayMonth - 1],
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = TealDark
-                                    )
-                                    Icon(Icons.Rounded.ArrowDropDown, contentDescription = null, tint = TealDark, modifier = Modifier.size(18.dp))
-                                }
-                            }
-                            DropdownMenu(
-                                expanded = showMonthMenu,
-                                onDismissRequest = { showMonthMenu = false },
-                                modifier = Modifier.heightIn(max = 300.dp)
-                            ) {
-                                BANGLA_MONTH_NAMES.forEachIndexed { idx, mName ->
-                                    val mNum = idx + 1
-                                    DropdownMenuItem(
-                                        text = {
-                                            Text(
-                                                mName,
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                fontWeight = if (mNum == displayMonth) FontWeight.Bold else FontWeight.Normal,
-                                                color = if (mNum == displayMonth) TealDark else SlateText
-                                            )
-                                        },
-                                        onClick = {
-                                            displayMonth = mNum
-                                            showMonthMenu = false
-                                        }
-                                    )
-                                }
-                            }
-                        }
-
-                        Box {
-                            Surface(
-                                onClick = { showYearMenu = true },
-                                shape = RoundedCornerShape(8.dp),
-                                color = IndigoSoft,
-                                border = BorderStroke(1.dp, IndigoOffice.copy(alpha = 0.35f))
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
-                                ) {
-                                    Text(
-                                        text = bn(displayYear.toString()),
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = IndigoOffice
-                                    )
-                                    Icon(Icons.Rounded.ArrowDropDown, contentDescription = null, tint = IndigoOffice, modifier = Modifier.size(18.dp))
-                                }
-                            }
-                            DropdownMenu(
-                                expanded = showYearMenu,
-                                onDismissRequest = { showYearMenu = false },
-                                modifier = Modifier.heightIn(max = 300.dp)
-                            ) {
-                                yearRange.forEach { yr ->
-                                    DropdownMenuItem(
-                                        text = {
-                                            Text(
-                                                bn(yr.toString()),
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                fontWeight = if (yr == displayYear) FontWeight.Bold else FontWeight.Normal,
-                                                color = if (yr == displayYear) IndigoOffice else SlateText
-                                            )
-                                        },
-                                        onClick = {
-                                            displayYear = yr
-                                            showYearMenu = false
-                                        }
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    IconButton(
-                        onClick = {
-                            if (displayMonth == 12) {
-                                if (displayYear < 2040) {
-                                    displayMonth = 1
-                                    displayYear++
-                                }
-                            } else {
-                                displayMonth++
-                            }
-                        },
-                        modifier = Modifier.size(40.dp)
-                    ) {
-                        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = "পরের মাস", tint = SlateText)
-                    }
-                }
-
                 // Weekday headers
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 4.dp)
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
                 ) {
                     BANGLA_WEEKDAY_HEADERS.forEachIndexed { idx, wName ->
                         Text(
@@ -1069,7 +1015,7 @@ fun SurveyBanglaCalendarDialog(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 4.dp),
+                        .padding(horizontal = 12.dp, vertical = 2.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     calendarGrid.forEach { week ->
@@ -1116,7 +1062,167 @@ fun SurveyBanglaCalendarDialog(
                     }
                 }
 
-                HorizontalDivider(color = SlateOutline, modifier = Modifier.padding(top = 6.dp))
+                HorizontalDivider(color = SlateOutline.copy(alpha = 0.65f), modifier = Modifier.padding(top = 6.dp))
+
+                // Month & Year Controls (Below calendar grid; Year prefilled currentYear - 5, steppers up/down)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    // Month prev / dropdown / next
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        IconButton(
+                            onClick = {
+                                if (displayMonth == 1) {
+                                    if (displayYear > 1990) {
+                                        displayMonth = 12
+                                        displayYear--
+                                    }
+                                } else {
+                                    displayMonth--
+                                }
+                            },
+                            modifier = Modifier.size(38.dp)
+                        ) {
+                            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, contentDescription = "পূর্বের মাস", tint = SlateText)
+                        }
+                        Box {
+                            Surface(
+                                onClick = { showMonthMenu = true },
+                                shape = RoundedCornerShape(8.dp),
+                                color = TealSoft,
+                                border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.35f))
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(
+                                        text = BANGLA_MONTH_NAMES[displayMonth - 1],
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = TealDark
+                                    )
+                                    Icon(Icons.Rounded.ArrowDropDown, contentDescription = null, tint = TealDark, modifier = Modifier.size(16.dp))
+                                }
+                            }
+                            DropdownMenu(
+                                expanded = showMonthMenu,
+                                onDismissRequest = { showMonthMenu = false },
+                                modifier = Modifier.heightIn(max = 300.dp)
+                            ) {
+                                BANGLA_MONTH_NAMES.forEachIndexed { idx, mName ->
+                                    val mNum = idx + 1
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                mName,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = if (mNum == displayMonth) FontWeight.Bold else FontWeight.Normal,
+                                                color = if (mNum == displayMonth) TealDark else SlateText
+                                            )
+                                        },
+                                        onClick = {
+                                            displayMonth = mNum
+                                            showMonthMenu = false
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                        IconButton(
+                            onClick = {
+                                if (displayMonth == 12) {
+                                    if (displayYear < 2040) {
+                                        displayMonth = 1
+                                        displayYear++
+                                    }
+                                } else {
+                                    displayMonth++
+                                }
+                            },
+                            modifier = Modifier.size(38.dp)
+                        ) {
+                            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = "পরের মাস", tint = SlateText)
+                        }
+                    }
+
+                    // Year down / dropdown / up
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        IconButton(
+                            onClick = { if (displayYear > 1990) displayYear-- },
+                            modifier = Modifier
+                                .size(38.dp)
+                                .testTag("survey_calendar_year_prev_btn")
+                        ) {
+                            Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "পূর্বের সাল", tint = IndigoOffice)
+                        }
+                        Box {
+                            Surface(
+                                onClick = { showYearMenu = true },
+                                shape = RoundedCornerShape(8.dp),
+                                color = IndigoSoft,
+                                border = BorderStroke(1.dp, IndigoOffice.copy(alpha = 0.35f)),
+                                modifier = Modifier.testTag("survey_calendar_year_pill")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(
+                                        text = bn(displayYear.toString()),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = IndigoOffice
+                                    )
+                                    Icon(Icons.Rounded.ArrowDropDown, contentDescription = null, tint = IndigoOffice, modifier = Modifier.size(16.dp))
+                                }
+                            }
+                            DropdownMenu(
+                                expanded = showYearMenu,
+                                onDismissRequest = { showYearMenu = false },
+                                scrollState = yearMenuScrollState,
+                                modifier = Modifier.heightIn(max = 300.dp)
+                            ) {
+                                yearRange.forEach { yr ->
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                bn(yr.toString()),
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = if (yr == displayYear) FontWeight.Bold else FontWeight.Normal,
+                                                color = if (yr == displayYear) IndigoOffice else SlateText
+                                            )
+                                        },
+                                        onClick = {
+                                            displayYear = yr
+                                            showYearMenu = false
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                        IconButton(
+                            onClick = { if (displayYear < 2040) displayYear++ },
+                            modifier = Modifier
+                                .size(38.dp)
+                                .testTag("survey_calendar_year_next_btn")
+                        ) {
+                            Icon(Icons.Rounded.KeyboardArrowUp, contentDescription = "পরের সাল", tint = IndigoOffice)
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = SlateOutline)
 
                 Row(
                     modifier = Modifier
