@@ -802,8 +802,8 @@ fun ChildSurveyEditChildDialog(
                         modifier = Modifier
                             .fillMaxWidth()
                             .verticalScroll(rememberScrollState())
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                            .padding(horizontal = 16.dp, vertical = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(18.dp)
                     ) {
                         if (onOpenBirthCertScanner != null) {
                             Surface(
@@ -928,14 +928,6 @@ fun ChildSurveyEditChildDialog(
                                 },
                                 label = { Text("শিশুর নাম *") },
                                 placeholder = { Text("নাম, পিতা, গ্রাম, মোবাইল, BRN বা সাল দিয়ে খুঁজুন...", fontSize = 12.sp) },
-                                supportingText = if (crossSessionCandidates.isNotEmpty()) {
-                                    {
-                                        Text(
-                                            "সকল সেশনের (${bn(crossSessionCandidates.size.toString())} জন) তথ্য থেকে খুঁজুন — শুধু নাম সেভ হবে",
-                                            fontSize = 10.5.sp
-                                        )
-                                    }
-                                } else null,
                                 trailingIcon = {
                                     if (crossSessionCandidates.isNotEmpty()) {
                                         IconButton(
@@ -1028,7 +1020,7 @@ fun ChildSurveyEditChildDialog(
                             // পিতা ও মাতা — ২ কলাম
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 OutlinedTextField(
                                     value = fatherName,
@@ -1049,7 +1041,7 @@ fun ChildSurveyEditChildDialog(
                             // জন্মতারিখ (টাইপ বা ক্যালেন্ডার) + বয়স (অটো অথবা ম্যানুয়াল) — ২ কলাম
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 verticalAlignment = Alignment.Top
                             ) {
                                 OutlinedTextField(
@@ -1108,23 +1100,17 @@ fun ChildSurveyEditChildDialog(
                             }
                             if (computedDobAge != null) {
                                 Text(
-                                    "জন্মতারিখ থেকে অটো বয়স (${bn(surveyYear.toString())} কাটঅফ): ${bn(computedDobAge.toString())} বছর (মুছলে ম্যানুয়ালি লেখা যাবে)",
+                                    "জন্মতারিখ থেকে অটো বয়স (${bn(surveyYear.toString())} কাটঅফ): ${bn(computedDobAge.toString())} বছর",
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Medium,
                                     color = TealDark
-                                )
-                            } else {
-                                Text(
-                                    "জন্মতারিখ না জানা থাকলে ডানপাশের ঘরে সরাসরি বয়স (বছর) লিখতে পারবেন",
-                                    fontSize = 10.5.sp,
-                                    color = SlateMuted
                                 )
                             }
 
                             // BRN ও মোবাইল — ২ কলাম
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 OutlinedTextField(
                                     value = birthRegNo,
@@ -1143,6 +1129,8 @@ fun ChildSurveyEditChildDialog(
                                     modifier = Modifier.weight(0.95f)
                                 )
                             }
+
+                            HorizontalDivider(color = SlateOutline.copy(alpha = 0.35f))
 
                             // গ্রুপ ১ শেষ অংশ: লিঙ্গ, ধর্ম, বিশেষ চাহিদা — ১ সারিতে
                             SurveySingleRowChoiceStrip(
@@ -1178,7 +1166,7 @@ fun ChildSurveyEditChildDialog(
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 OutlinedTextField(
                                     value = village,
@@ -1196,16 +1184,11 @@ fun ChildSurveyEditChildDialog(
                                 )
                             }
 
-                            if (fieldSuggestions.villages.isNotEmpty()) {
-                                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                    Text("পূর্বের / কমন গ্রাম সাজেশন (১ সারিতে)", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = SlateMuted)
-                                    SurveyFieldSuggestionChips(
-                                        currentValue = village,
-                                        suggestions = fieldSuggestions.villages,
-                                        onSelect = { onVillageChanged(it) }
-                                    )
-                                }
-                            }
+                            SurveyFieldSuggestionChips(
+                                currentValue = village,
+                                suggestions = fieldSuggestions.villages,
+                                onSelect = { onVillageChanged(it) }
+                            )
 
                             // অটো জরিপ এলাকা নির্ধারণ ও দ্রুত টগল
                             Surface(
@@ -1226,7 +1209,7 @@ fun ChildSurveyEditChildDialog(
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Column(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                                     verticalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
                                     Row(
@@ -1247,7 +1230,7 @@ fun ChildSurveyEditChildDialog(
                                             )
                                             Text(
                                                 text = if (activeCatchmentVillages.isEmpty()) {
-                                                    "জরিপ এলাকার গ্রাম সেট করতে নিচের বাটনে চাপুন"
+                                                    "জরিপ এলাকার গ্রাম সেট করতে গ্রাম লিখে বাটনে চাপুন"
                                                 } else {
                                                     "জরিপ এলাকা: ${activeCatchmentVillages.joinToString(", ")}"
                                                 },
@@ -1279,14 +1262,16 @@ fun ChildSurveyEditChildDialog(
                                 }
                             }
 
+                            HorizontalDivider(color = SlateOutline.copy(alpha = 0.35f))
+
                             if (households.isNotEmpty()) {
-                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Text("পূর্বের খানা বাছুন (১ সারিতে)", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = SlateMuted)
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text("পূর্বের খানা বাছুন", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = SlateMuted)
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .horizontalScroll(rememberScrollState()),
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         val isNewSelected = selectedHouseholdId.isBlank()
@@ -1342,7 +1327,7 @@ fun ChildSurveyEditChildDialog(
 
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 OutlinedTextField(
                                     value = householdHeadName,
@@ -1373,7 +1358,7 @@ fun ChildSurveyEditChildDialog(
                                 shape = RoundedCornerShape(10.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+                                Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -1381,7 +1366,7 @@ fun ChildSurveyEditChildDialog(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
-                                        Column(Modifier.weight(1f)) {
+                                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                             Text(
                                                 "বিস্তারিত ঠিকানা ও জন্মস্থান (অটো ডিফল্ট ও সাজেশন)",
                                                 fontWeight = FontWeight.SemiBold,
@@ -1393,7 +1378,7 @@ fun ChildSurveyEditChildDialog(
                                                     .filter { it.isNotBlank() }
                                                     .joinToString(", ")
                                                     .ifBlank { "ডাকঘর, ইউনিয়ন, উপজেলা, জেলা" },
-                                                fontSize = 10.sp,
+                                                fontSize = 10.5.sp,
                                                 color = SlateMuted,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
@@ -1401,7 +1386,7 @@ fun ChildSurveyEditChildDialog(
                                             villageAutoFillHint?.let { hint ->
                                                 Text(
                                                     hint,
-                                                    fontSize = 10.sp,
+                                                    fontSize = 10.5.sp,
                                                     fontWeight = FontWeight.SemiBold,
                                                     color = TealDark
                                                 )
@@ -1415,8 +1400,8 @@ fun ChildSurveyEditChildDialog(
                                     }
                                     AnimatedVisibility(visible = showFullAddressSection) {
                                         Column(
-                                            modifier = Modifier.padding(top = 8.dp),
-                                            verticalArrangement = Arrangement.spacedBy(7.dp)
+                                            modifier = Modifier.padding(top = 12.dp),
+                                            verticalArrangement = Arrangement.spacedBy(11.dp)
                                         ) {
                                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                                 OutlinedTextField(
@@ -1764,6 +1749,8 @@ fun ChildSurveyEditChildDialog(
                                 )
                             }
 
+                            HorizontalDivider(color = SlateOutline.copy(alpha = 0.35f))
+
                             OutlinedTextField(
                                 value = remarks,
                                 onValueChange = { remarks = it },
@@ -1787,7 +1774,7 @@ fun ChildSurveyEditChildDialog(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .horizontalScroll(rememberScrollState())
-                                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                                        .padding(horizontal = 12.dp, vertical = 8.dp),
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
@@ -1822,7 +1809,7 @@ fun ChildSurveyEditChildDialog(
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Column(modifier = Modifier.padding(10.dp)) {
+                            Column(modifier = Modifier.padding(14.dp)) {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -1834,7 +1821,7 @@ fun ChildSurveyEditChildDialog(
                                     Text(
                                         "গ্রুপ ৪ (ঐচ্ছিক): ইংরেজি তথ্য (নাম, পিতা, মাতা)",
                                         fontWeight = FontWeight.SemiBold,
-                                        fontSize = 12.sp,
+                                        fontSize = 12.5.sp,
                                         color = SlateText,
                                         modifier = Modifier.weight(1f)
                                     )
@@ -1846,8 +1833,8 @@ fun ChildSurveyEditChildDialog(
                                 }
                                 AnimatedVisibility(visible = showEnglishSection) {
                                     Column(
-                                        modifier = Modifier.padding(top = 8.dp),
-                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                        modifier = Modifier.padding(top = 12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(12.dp)
                                     ) {
                                         if (isWide) {
                                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2016,20 +2003,23 @@ private fun SurveyDialogSectionCard(
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(9.dp)
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
-                Text(
-                    text = title,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 13.5.sp,
-                    color = accent
-                )
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(19.dp))
+                    Text(
+                        text = title,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp,
+                        color = accent
+                    )
+                }
+                HorizontalDivider(color = SlateOutline.copy(alpha = 0.45f))
             }
             content()
         }
@@ -2045,13 +2035,13 @@ private fun <T> SurveySingleRowChoiceStrip(
     accent: Color = TealPrimary,
     onSelect: (T) -> Unit
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(label, fontWeight = FontWeight.SemiBold, fontSize = 11.5.sp, color = SlateText)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             options.forEach { opt ->

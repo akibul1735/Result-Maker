@@ -287,8 +287,8 @@ fun ChildSurveyScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -323,7 +323,7 @@ fun ChildSurveyScreen(
                                 modifier = Modifier
                                     .padding(horizontal = 2.dp)
                                     .width(1.dp)
-                                    .height(20.dp)
+                                    .height(16.dp)
                                     .background(SlateOutline)
                             )
 
@@ -344,14 +344,14 @@ fun ChildSurveyScreen(
                                     shape = RoundedCornerShape(8.dp),
                                     color = TealSoft,
                                     border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.35f)),
-                                    modifier = Modifier.heightIn(min = 32.dp).testTag("survey_open_birth_cert_btn")
+                                    modifier = Modifier.heightIn(min = 26.dp).testTag("survey_open_birth_cert_btn")
                                 ) {
                                     Row(
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
-                                        Icon(Icons.Rounded.QrCodeScanner, contentDescription = "জন্ম নিবন্ধন থেকে এন্ট্রি", tint = TealPrimary, modifier = Modifier.size(14.dp))
+                                        Icon(Icons.Rounded.QrCodeScanner, contentDescription = "জন্ম নিবন্ধন থেকে এন্ট্রি", tint = TealPrimary, modifier = Modifier.size(13.dp))
                                         Text("জন্ম সনদ", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = TealPrimary)
                                     }
                                 }
@@ -361,14 +361,14 @@ fun ChildSurveyScreen(
                                 shape = RoundedCornerShape(8.dp),
                                 color = IndigoSoft,
                                 border = BorderStroke(1.dp, IndigoOffice.copy(alpha = 0.35f)),
-                                modifier = Modifier.heightIn(min = 32.dp).testTag("survey_open_import_btn")
+                                modifier = Modifier.heightIn(min = 26.dp).testTag("survey_open_import_btn")
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
-                                    Icon(Icons.Rounded.UploadFile, contentDescription = "Excel/CSV আমদানি", tint = IndigoOffice, modifier = Modifier.size(14.dp))
+                                    Icon(Icons.Rounded.UploadFile, contentDescription = "Excel/CSV আমদানি", tint = IndigoOffice, modifier = Modifier.size(13.dp))
                                     Text("CSV", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = IndigoOffice)
                                 }
                             }
@@ -380,10 +380,10 @@ fun ChildSurveyScreen(
                                     1.dp,
                                     if (tables.config.catchmentVillages.isEmpty()) AmberBorder else TealPrimary.copy(alpha = 0.35f)
                                 ),
-                                modifier = Modifier.heightIn(min = 32.dp).testTag("survey_open_catchment_pill")
+                                modifier = Modifier.heightIn(min = 26.dp).testTag("survey_open_catchment_pill")
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
@@ -404,23 +404,23 @@ fun ChildSurveyScreen(
                                 shape = RoundedCornerShape(8.dp),
                                 color = MaterialTheme.colorScheme.surface,
                                 border = BorderStroke(1.dp, SlateOutline),
-                                modifier = Modifier.heightIn(min = 32.dp).testTag("survey_open_rollover_btn")
+                                modifier = Modifier.heightIn(min = 26.dp).testTag("survey_open_rollover_btn")
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
-                                    Icon(Icons.Rounded.Sync, contentDescription = "নতুন বছর চালু করুন", tint = TealPrimary, modifier = Modifier.size(14.dp))
+                                    Icon(Icons.Rounded.Sync, contentDescription = "নতুন বছর চালু করুন", tint = TealPrimary, modifier = Modifier.size(13.dp))
                                     Text("নতুন বছর", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = SlateText)
                                 }
                             }
                         }
                         IconButton(
                             onClick = { showYearConfigDialog = true },
-                            modifier = Modifier.size(38.dp).testTag("survey_open_config_btn")
+                            modifier = Modifier.size(30.dp).testTag("survey_open_config_btn")
                         ) {
-                            Icon(Icons.Rounded.Settings, contentDescription = "জরিপ সেটিংস", tint = SlateText, modifier = Modifier.size(19.dp))
+                            Icon(Icons.Rounded.Settings, contentDescription = "জরিপ সেটিংস", tint = SlateText, modifier = Modifier.size(18.dp))
                         }
                     }
 
@@ -491,7 +491,7 @@ fun ChildSurveyScreen(
                             modifier = Modifier.fillMaxWidth().testTag("survey_match_banner_btn")
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
@@ -520,25 +520,25 @@ fun ChildSurveyScreen(
                 Tab(
                     selected = selectedTab == 0,
                     onClick = { selectedTab = 0 },
-                    modifier = Modifier.height(38.dp).testTag("survey_tab_children"),
+                    modifier = Modifier.height(34.dp).testTag("survey_tab_children"),
                     text = { Text("জরিপ (${bn(resolvedItems.size.toString())})", fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 )
                 Tab(
                     selected = selectedTab == 1,
                     onClick = { selectedTab = 1 },
-                    modifier = Modifier.height(38.dp).testTag("survey_tab_households"),
+                    modifier = Modifier.height(34.dp).testTag("survey_tab_households"),
                     text = { Text("খানা (${bn(householdSummaries.size.toString())})", fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 )
                 Tab(
                     selected = selectedTab == 2,
                     onClick = { selectedTab = 2 },
-                    modifier = Modifier.height(38.dp).testTag("survey_tab_breakdown"),
+                    modifier = Modifier.height(34.dp).testTag("survey_tab_breakdown"),
                     text = { Text("বিভাগ", fontSize = 11.5.sp, maxLines = 1) }
                 )
                 Tab(
                     selected = selectedTab == 3,
                     onClick = { selectedTab = 3 },
-                    modifier = Modifier.height(38.dp).testTag("survey_tab_tables"),
+                    modifier = Modifier.height(34.dp).testTag("survey_tab_tables"),
                     text = { Text("ছক ও PDF", fontSize = 11.5.sp, maxLines = 1) }
                 )
             }
@@ -881,19 +881,19 @@ private fun SurveyCompactPill(
             width = if (selected) 1.5.dp else 1.dp,
             color = if (selected) selectedFill else SlateOutline
         ),
-        modifier = modifier.heightIn(min = 30.dp)
+        modifier = modifier.heightIn(min = 26.dp)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             if (showCheck) {
-                Icon(Icons.Rounded.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(13.dp))
+                Icon(Icons.Rounded.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(12.dp))
             }
             Text(
                 label,
-                fontSize = 11.5.sp,
+                fontSize = 11.sp,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                 color = if (selected) Color.White else SlateText,
                 maxLines = 1
@@ -913,7 +913,7 @@ private fun SurveyCompactSearchBar(
         shape = RoundedCornerShape(10.dp),
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, SlateOutline),
-        modifier = modifier.height(38.dp)
+        modifier = modifier.height(34.dp)
     ) {
         Row(
             modifier = Modifier
@@ -974,12 +974,12 @@ private fun SurveyKpiPill(
         border = BorderStroke(1.dp, if (isSelected) selectedFill else fg.copy(alpha = 0.25f))
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.5.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            Text(label, fontSize = 11.sp, color = if (isSelected) Color.White.copy(alpha = 0.92f) else SlateText, maxLines = 1)
-            Text(value, fontWeight = FontWeight.Bold, fontSize = 11.5.sp, color = if (isSelected) Color.White else fg, maxLines = 1)
+            Text(label, fontSize = 10.5.sp, color = if (isSelected) Color.White.copy(alpha = 0.92f) else SlateText, maxLines = 1)
+            Text(value, fontWeight = FontWeight.Bold, fontSize = 11.sp, color = if (isSelected) Color.White else fg, maxLines = 1)
         }
     }
 }
@@ -1025,8 +1025,8 @@ private fun SurveyChildrenTab(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 5.dp),
-            verticalArrangement = Arrangement.spacedBy(5.dp)
+                .padding(horizontal = 8.dp, vertical = 3.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1044,17 +1044,17 @@ private fun SurveyChildrenTab(
                     shape = RoundedCornerShape(10.dp),
                     color = TealSoft,
                     border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.35f)),
-                    modifier = Modifier.height(38.dp).testTag("survey_open_register_form_btn")
+                    modifier = Modifier.height(34.dp).testTag("survey_open_register_form_btn")
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 10.dp),
+                        modifier = Modifier.padding(horizontal = 9.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Icon(Icons.Rounded.Description, contentDescription = null, modifier = Modifier.size(16.dp), tint = TealPrimary)
+                        Icon(Icons.Rounded.Description, contentDescription = null, modifier = Modifier.size(15.dp), tint = TealPrimary)
                         Text(
                             if (todayEntryCount > 0) "ফর্ম (${bn(todayEntryCount.toString())})" else "ফর্ম PDF",
-                            fontSize = 11.5.sp,
+                            fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = TealPrimary
                         )
@@ -1124,8 +1124,8 @@ private fun SurveyChildrenTab(
         } else {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 84.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 2.dp, bottom = 84.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 items(filtered, key = { it.child.id }) { item ->
                     val stColor = when (item.snapshot.educationStatus) {
