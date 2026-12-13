@@ -51,6 +51,7 @@ import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.EventSeat
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.FamilyRestroom
 import androidx.compose.material.icons.rounded.HourglassTop
 import androidx.compose.material.icons.rounded.LibraryBooks
 import androidx.compose.material.icons.rounded.Lock
@@ -166,6 +167,7 @@ fun DashboardScreen(
     onOpenAdmitCardPdf: () -> Unit = {},
     onOpenTestimonialPdf: () -> Unit = {},
     onOpenMonthlyReturnPdf: () -> Unit = {},
+    onOpenChildSurvey: () -> Unit = {},
     onPrintBatch: (List<Student>, String, com.kgps.result.BatchPdfStepOptions) -> Unit,
     onExportBatchPdf: (List<Student>, String, com.kgps.result.BatchPdfStepOptions) -> Unit,
     onBackupNowAll: () -> Unit,
@@ -272,7 +274,8 @@ fun DashboardScreen(
         onOpenTabulationPdf,
         onOpenAdmitCardPdf,
         onOpenTestimonialPdf,
-        onOpenMonthlyReturnPdf
+        onOpenMonthlyReturnPdf,
+        onOpenChildSurvey
     ) {
         buildList {
             if (permissions.canExportPdf) {
@@ -415,6 +418,18 @@ fun DashboardScreen(
                     )
                 )
             }
+            add(
+                QuickToolSpec(
+                    id = DashboardQuickToolId.CHILD_SURVEY,
+                    icon = Icons.Rounded.FamilyRestroom,
+                    shortTitle = "শিশু জরিপ",
+                    title = "শিশু জরিপ ও খানা",
+                    subtitle = "বার্ষিক জরিপ ও সরকারি ছক",
+                    tint = TealPrimary,
+                    testTag = "dash_child_survey_btn",
+                    onClick = onOpenChildSurvey
+                )
+            )
         }
     }
 

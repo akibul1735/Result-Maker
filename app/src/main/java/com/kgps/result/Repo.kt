@@ -70,6 +70,7 @@ data class BackupBundle(
     val appPrefsJson: String? = null,
     val signatureHubJson: String? = null,
     val customFormsJson: String? = null,
+    val childSurveyJson: String? = null,
     val currentAcademicYear: String = "",
     val academicSessions: List<AcademicYearSession> = emptyList()
 )
@@ -221,6 +222,7 @@ object Repo {
         appPrefsJson: String? = null,
         signatureHubJson: String? = null,
         customFormsJson: String? = null,
+        childSurveyJson: String? = null,
         currentAcademicYear: String = "",
         academicSessions: List<AcademicYearSession> = emptyList()
     ): String {
@@ -232,7 +234,8 @@ object Repo {
             blankSheetJson,
             appPrefsJson,
             signatureHubJson,
-            customFormsJson
+            customFormsJson,
+            childSurveyJson
         ).any { !it.isNullOrBlank() } || academicSessions.isNotEmpty()
         val o = settingsToJsonObject(st)
         o.put("version", if (hasV3Sections) 3 else 2)
@@ -278,6 +281,9 @@ object Repo {
         customFormsJson?.takeIf { it.isNotBlank() }?.let { raw ->
             runCatching { o.put("customForms", JSONObject(raw)) }
         }
+        childSurveyJson?.takeIf { it.isNotBlank() }?.let { raw ->
+            runCatching { o.put("childSurvey", JSONObject(raw)) }
+        }
         val a = JSONArray()
         list.forEach { s -> a.put(studentToJsonObject(s)) }
         o.put("students", a)
@@ -302,6 +308,7 @@ object Repo {
         val blankJson = runCatching { BlankSheetLocalStore.exportAllJson(ctx).toString() }.getOrNull()
         val signatureHubJson = runCatching { SignatureHubStore.exportHubJson(ctx, includeBinaryAssets = includeBinaryAssets).toString() }.getOrNull()
         val customFormsJson = runCatching { CustomFormLocalStore.exportBackupJson(ctx).toString() }.getOrNull()
+        val childSurveyJson = runCatching { ChildSurveyLocalStore.exportBackupJson(ctx).toString() }.getOrNull()
         val appPrefsJson = runCatching {
             JSONObject().apply {
                 val ui = exportAppUiPrefsJson(ctx)
@@ -326,6 +333,7 @@ object Repo {
             appPrefsJson = appPrefsJson,
             signatureHubJson = signatureHubJson,
             customFormsJson = customFormsJson,
+            childSurveyJson = childSurveyJson,
             currentAcademicYear = currentAcademicYear,
             academicSessions = academicSessions
         )
@@ -396,6 +404,7 @@ object Repo {
             appPrefsJson = o.optJSONObject("appPrefs")?.toString(),
             signatureHubJson = o.optJSONObject("signatureHub")?.toString(),
             customFormsJson = o.optJSONObject("customForms")?.toString(),
+            childSurveyJson = o.optJSONObject("childSurvey")?.toString(),
             currentAcademicYear = currentAcademicYear,
             academicSessions = academicSessions
         )
@@ -2176,6 +2185,9 @@ object Repo {
             }
             bundle.customFormsJson?.takeIf { it.isNotBlank() }?.let { raw ->
                 runCatching { CustomFormLocalStore.restoreFromBackupJson(ctx, JSONObject(raw)) }
+            }
+            bundle.childSurveyJson?.takeIf { it.isNotBlank() }?.let { raw ->
+                runCatching { ChildSurveyLocalStore.restoreFromBackupJson(ctx, JSONObject(raw), onlyIfNewer = false) }
             }
         }
     }

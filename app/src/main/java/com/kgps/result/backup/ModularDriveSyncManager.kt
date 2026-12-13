@@ -5,6 +5,7 @@ import com.kgps.result.AcademicYearSession
 import com.kgps.result.AdmitCardLocalStore
 import com.kgps.result.BlankSheetLocalStore
 import com.kgps.result.BlankSheetQrMeta
+import com.kgps.result.ChildSurveyLocalStore
 import com.kgps.result.CustomClassDef
 import com.kgps.result.CustomFieldDef
 import com.kgps.result.CustomFormLocalStore
@@ -107,6 +108,7 @@ object ModularDriveSyncManager {
     const val CHUNK_TOOL_TESTIMONIAL = "tool_testimonial.json"
     const val CHUNK_TOOL_BLANK = "tool_blank_sheet.json"
     const val CHUNK_TOOL_CUSTOM_FORMS = "tool_custom_forms.json"
+    const val CHUNK_TOOL_CHILD_SURVEY = "tool_child_survey.json"
     const val CHUNK_TOOL_PREFS = "tool_prefs.json"
     const val CHUNK_ASSET_SIGNATURE = "asset_signature.json"
     const val CHUNK_ASSET_CUSTOM_LOGOS = "asset_custom_logos.json"
@@ -524,6 +526,12 @@ object ModularDriveSyncManager {
             nowMs
         )
         list += makeChunk(
+            CHUNK_TOOL_CHILD_SURVEY,
+            "tool_child_survey",
+            ChildSurveyLocalStore.exportBackupJson(ctx).toString(),
+            nowMs
+        )
+        list += makeChunk(
             CHUNK_TOOL_PREFS,
             "tool_prefs",
             buildToolPrefsJson(ctx, reportPrefs, sheetTemplates),
@@ -891,6 +899,9 @@ object ModularDriveSyncManager {
             }
             contentByName[CHUNK_TOOL_CUSTOM_FORMS]?.let { raw ->
                 runCatching { CustomFormLocalStore.restoreFromBackupJson(ctx, JSONObject(raw)) }
+            }
+            contentByName[CHUNK_TOOL_CHILD_SURVEY]?.let { raw ->
+                runCatching { ChildSurveyLocalStore.restoreFromBackupJson(ctx, JSONObject(raw), onlyIfNewer = false) }
             }
             contentByName[CHUNK_TOOL_PREFS]?.let { raw ->
                 runCatching {

@@ -1,0 +1,449 @@
+package com.kgps.result
+
+import org.json.JSONArray
+import org.json.JSONObject
+
+enum class SurveyGender(
+    val id: String,
+    val labelBn: String
+) {
+    BOY("boy", "বালক"),
+    GIRL("girl", "বালিকা"),
+    OTHER("other", "অন্যান্য"),
+    UNKNOWN("unknown", "অজানা");
+
+    companion object {
+        fun fromIdOrLabel(raw: String?): SurveyGender {
+            val clean = raw?.trim().orEmpty().lowercase()
+            if (clean.isEmpty()) return UNKNOWN
+            return when {
+                clean == "boy" || clean == "m" || clean == "male" ||
+                    clean.contains("বালক") || clean.contains("ছাত্র") && !clean.contains("ছাত্রী") -> BOY
+                clean == "girl" || clean == "f" || clean == "female" ||
+                    clean.contains("বালিকা") || clean.contains("ছাত্রী") || clean.contains("মেয়ে") || clean.contains("মেয়ে") -> GIRL
+                clean == "other" || clean.contains("অন্যান্য") -> OTHER
+                else -> UNKNOWN
+            }
+        }
+    }
+}
+
+enum class SurveySpecialNeedsType(
+    val id: String,
+    val shortBn: String,
+    val labelBn: String
+) {
+    NONE("none", "না", "সাধারণ (বিশেষ চাহিদা নেই)"),
+    MILD_ELIGIBLE("mild_eligible", "সহনশীল (ভর্তিযোগ্য)", "সহনশীল মাত্রায় বিশেষ চাহিদাসম্পন্ন (ভর্তিযোগ্য)"),
+    SEVERE_INELIGIBLE("severe_ineligible", "তীব্র (ভর্তিযোগ্য নয়)", "তীব্রমাত্রায় বিশেষ চাহিদাসম্পন্ন (ভর্তিযোগ্য নয়)");
+
+    val isSpecialNeeds: Boolean get() = this != NONE
+
+    companion object {
+        fun fromIdOrLabel(raw: String?): SurveySpecialNeedsType {
+            val clean = raw?.trim().orEmpty().lowercase()
+            if (clean.isEmpty() || clean == "none" || clean == "no" || clean == "false" || clean == "না") {
+                return NONE
+            }
+            if (clean == "severe_ineligible" || clean.contains("তীব্র") || clean.contains("ineligible") || clean.contains("যোগ্য নয়")) {
+                return SEVERE_INELIGIBLE
+            }
+            if (clean == "mild_eligible" || clean.contains("সহনশীল") || clean.contains("হ্যাঁ") || clean == "yes" || clean == "true" || clean.contains("eligible")) {
+                return MILD_ELIGIBLE
+            }
+            return NONE
+        }
+    }
+}
+
+enum class SurveyEducationStatus(
+    val id: String,
+    val labelBn: String,
+    val shortBn: String
+) {
+    OWN_SCHOOL("own_school", "নিজ বিদ্যালয়ে অধ্যয়নরত", "নিজ বিদ্যালয়"),
+    OTHER_SCHOOL("other_school", "অন্য বিদ্যালয় / মাদ্রাসায় অধ্যয়নরত", "অন্য বিদ্যালয়"),
+    NOT_ENROLLED("not_enrolled", "অভর্তি (বিদ্যালয়ের বাইরে)", "অভর্তি"),
+    DROPOUT("dropout", "এ বছরে ঝরে পড়া", "ঝরে পড়া"),
+    HOLD_OR_COMPLETED("hold_completed", "প্রাক্তন / ৫ম সমাপ্ত / Hold", "Hold / প্রাক্তন");
+
+    companion object {
+        fun fromId(raw: String?): SurveyEducationStatus =
+            entries.firstOrNull { it.id == raw?.trim()?.lowercase() } ?: OWN_SCHOOL
+    }
+}
+
+enum class SurveyEnrollmentSource(
+    val id: String,
+    val labelBn: String
+) {
+    IN_CATCHMENT_SURVEY("in_survey", "জরিপ এলাকার শিশু"),
+    OUTSIDE_SURVEY("outside_survey", "জরিপের বাহির থেকে আগত");
+
+    companion object {
+        fun fromId(raw: String?): SurveyEnrollmentSource =
+            entries.firstOrNull { it.id == raw?.trim()?.lowercase() } ?: IN_CATCHMENT_SURVEY
+    }
+}
+
+data class SurveyHousehold(
+    val id: String,
+    val houseNo: String = "",
+    val headName: String = "",
+    val village: String = "",
+    val union: String = "",
+    val upazila: String = DEFAULT_UPAZILA,
+    val district: String = DEFAULT_DISTRICT,
+    val mobile: String = "",
+    val totalFamilyMembers: Int = 4,
+    val isCatchmentArea: Boolean = true,
+    val addressNote: String = "",
+    val updatedAtMs: Long = System.currentTimeMillis()
+) {
+    fun toJsonObject(): JSONObject = JSONObject().apply {
+        put("id", id)
+        put("houseNo", houseNo)
+        put("headName", headName)
+        put("village", village)
+        put("union", union)
+        put("upazila", upazila)
+        put("district", district)
+        put("mobile", mobile)
+        put("totalFamilyMembers", totalFamilyMembers)
+        put("isCatchmentArea", isCatchmentArea)
+        put("addressNote", addressNote)
+        put("updatedAtMs", updatedAtMs)
+    }
+
+    companion object {
+        fun fromJsonObject(obj: JSONObject?): SurveyHousehold? {
+            if (obj == null) return null
+            val id = obj.optString("id").trim()
+            if (id.isEmpty()) return null
+            return SurveyHousehold(
+                id = id,
+                houseNo = obj.optString("houseNo").trim(),
+                headName = obj.optString("headName").trim(),
+                village = obj.optString("village").trim(),
+                union = obj.optString("union").trim(),
+                upazila = obj.optString("upazila", DEFAULT_UPAZILA).trim().ifBlank { DEFAULT_UPAZILA },
+                district = obj.optString("district", DEFAULT_DISTRICT).trim().ifBlank { DEFAULT_DISTRICT },
+                mobile = obj.optString("mobile").trim(),
+                totalFamilyMembers = obj.optInt("totalFamilyMembers", 4).coerceIn(1, 50),
+                isCatchmentArea = obj.optBoolean("isCatchmentArea", true),
+                addressNote = obj.optString("addressNote").trim(),
+                updatedAtMs = obj.optLong("updatedAtMs", 0L).coerceAtLeast(0L)
+            )
+        }
+    }
+}
+
+data class SurveyChildRecord(
+    val id: String, // স্থায়ী Unique ID (যেমন hhfx4367)
+    val householdId: String = "",
+    val name: String,
+    val fatherName: String = "",
+    val motherName: String = "",
+    val dob: String = "",
+    val birthRegNo: String = "",
+    val gender: SurveyGender = SurveyGender.UNKNOWN,
+    val specialNeeds: SurveySpecialNeedsType = SurveySpecialNeedsType.NONE,
+    val religion: String = "ইসলাম",
+    val village: String = "",
+    val mobile: String = "",
+    val addressNote: String = "",
+    val linkedStudentId: String = "", // নিজ বিদ্যালয়ের Student.id এর সাথে ঐচ্ছিক সংযোগ
+    val createdYear: Int = 2026,
+    val updatedAtMs: Long = System.currentTimeMillis()
+) {
+    fun toJsonObject(): JSONObject = JSONObject().apply {
+        put("id", id)
+        put("householdId", householdId)
+        put("name", name)
+        put("fatherName", fatherName)
+        put("motherName", motherName)
+        put("dob", dob)
+        put("birthRegNo", birthRegNo)
+        put("gender", gender.id)
+        put("specialNeeds", specialNeeds.id)
+        put("religion", religion)
+        put("village", village)
+        put("mobile", mobile)
+        put("addressNote", addressNote)
+        put("linkedStudentId", linkedStudentId)
+        put("createdYear", createdYear)
+        put("updatedAtMs", updatedAtMs)
+    }
+
+    companion object {
+        fun fromJsonObject(obj: JSONObject?): SurveyChildRecord? {
+            if (obj == null) return null
+            val id = obj.optString("id").trim()
+            val name = obj.optString("name").trim()
+            if (id.isEmpty() || name.isEmpty()) return null
+            return SurveyChildRecord(
+                id = id,
+                householdId = obj.optString("householdId").trim(),
+                name = name,
+                fatherName = obj.optString("fatherName").trim(),
+                motherName = obj.optString("motherName").trim(),
+                dob = obj.optString("dob").trim(),
+                birthRegNo = obj.optString("birthRegNo").trim(),
+                gender = SurveyGender.fromIdOrLabel(obj.optString("gender")),
+                specialNeeds = SurveySpecialNeedsType.fromIdOrLabel(obj.optString("specialNeeds")),
+                religion = obj.optString("religion", "ইসলাম").trim().ifBlank { "ইসলাম" },
+                village = obj.optString("village").trim(),
+                mobile = obj.optString("mobile").trim(),
+                addressNote = obj.optString("addressNote").trim(),
+                linkedStudentId = obj.optString("linkedStudentId").trim(),
+                createdYear = obj.optInt("createdYear", 2026).coerceIn(2010, 2100),
+                updatedAtMs = obj.optLong("updatedAtMs", 0L).coerceAtLeast(0L)
+            )
+        }
+    }
+}
+
+data class SurveyYearSnapshot(
+    val snapshotId: String,
+    val childId: String,
+    val surveyYear: Int,
+    val ageYearsOverride: Int? = null, // DOB না থাকলে ম্যানুয়াল বয়স+
+    val educationStatus: SurveyEducationStatus = SurveyEducationStatus.OWN_SCHOOL,
+    val institutionName: String = "",
+    val classLabel: String = "",
+    val rollNo: String = "",
+    val enrollmentSource: SurveyEnrollmentSource = SurveyEnrollmentSource.IN_CATCHMENT_SURVEY,
+    val isRepeater: Boolean = false,
+    val remarks: String = "",
+    val confirmedAtMs: Long = 0L,
+    val updatedAtMs: Long = System.currentTimeMillis()
+) {
+    fun toJsonObject(): JSONObject = JSONObject().apply {
+        put("snapshotId", snapshotId)
+        put("childId", childId)
+        put("surveyYear", surveyYear)
+        if (ageYearsOverride != null) put("ageYearsOverride", ageYearsOverride)
+        put("educationStatus", educationStatus.id)
+        put("institutionName", institutionName)
+        put("classLabel", classLabel)
+        put("rollNo", rollNo)
+        put("enrollmentSource", enrollmentSource.id)
+        put("isRepeater", isRepeater)
+        put("remarks", remarks)
+        put("confirmedAtMs", confirmedAtMs)
+        put("updatedAtMs", updatedAtMs)
+    }
+
+    companion object {
+        fun fromJsonObject(obj: JSONObject?): SurveyYearSnapshot? {
+            if (obj == null) return null
+            val childId = obj.optString("childId").trim()
+            val surveyYear = obj.optInt("surveyYear", 0)
+            if (childId.isEmpty() || surveyYear !in 2010..2100) return null
+            val snapshotId = obj.optString("snapshotId").trim().ifBlank { "${surveyYear}_$childId" }
+            val ageOverride = if (obj.has("ageYearsOverride") && !obj.isNull("ageYearsOverride")) {
+                obj.optInt("ageYearsOverride", -1).takeIf { it in 0..25 }
+            } else null
+            return SurveyYearSnapshot(
+                snapshotId = snapshotId,
+                childId = childId,
+                surveyYear = surveyYear,
+                ageYearsOverride = ageOverride,
+                educationStatus = SurveyEducationStatus.fromId(obj.optString("educationStatus")),
+                institutionName = obj.optString("institutionName").trim(),
+                classLabel = obj.optString("classLabel").trim(),
+                rollNo = obj.optString("rollNo").trim(),
+                enrollmentSource = SurveyEnrollmentSource.fromId(obj.optString("enrollmentSource")),
+                isRepeater = obj.optBoolean("isRepeater", false),
+                remarks = obj.optString("remarks").trim(),
+                confirmedAtMs = obj.optLong("confirmedAtMs", 0L).coerceAtLeast(0L),
+                updatedAtMs = obj.optLong("updatedAtMs", 0L).coerceAtLeast(0L)
+            )
+        }
+    }
+}
+
+data class SurveyDropoutCohortOverride(
+    val enrolled5YearsAgoBoys: Int? = null,
+    val enrolled5YearsAgoGirls: Int? = null,
+    val appearedLastYearFinalBoys: Int? = null,
+    val appearedLastYearFinalGirls: Int? = null,
+    val repeaterBoys: Int? = null,
+    val repeaterGirls: Int? = null,
+    val transferred5YearsBoys: Int? = null,
+    val transferred5YearsGirls: Int? = null,
+    val droppedOutBoys: Int? = null,
+    val droppedOutGirls: Int? = null
+) {
+    fun toJsonObject(): JSONObject = JSONObject().apply {
+        enrolled5YearsAgoBoys?.let { put("enrolled5YearsAgoBoys", it) }
+        enrolled5YearsAgoGirls?.let { put("enrolled5YearsAgoGirls", it) }
+        appearedLastYearFinalBoys?.let { put("appearedLastYearFinalBoys", it) }
+        appearedLastYearFinalGirls?.let { put("appearedLastYearFinalGirls", it) }
+        repeaterBoys?.let { put("repeaterBoys", it) }
+        repeaterGirls?.let { put("repeaterGirls", it) }
+        transferred5YearsBoys?.let { put("transferred5YearsBoys", it) }
+        transferred5YearsGirls?.let { put("transferred5YearsGirls", it) }
+        droppedOutBoys?.let { put("droppedOutBoys", it) }
+        droppedOutGirls?.let { put("droppedOutGirls", it) }
+    }
+
+    companion object {
+        private fun optIntOrNull(obj: JSONObject, key: String): Int? =
+            if (obj.has(key) && !obj.isNull(key)) obj.optInt(key, -1).takeIf { it >= 0 } else null
+
+        fun fromJsonObject(obj: JSONObject?): SurveyDropoutCohortOverride {
+            if (obj == null) return SurveyDropoutCohortOverride()
+            return SurveyDropoutCohortOverride(
+                enrolled5YearsAgoBoys = optIntOrNull(obj, "enrolled5YearsAgoBoys"),
+                enrolled5YearsAgoGirls = optIntOrNull(obj, "enrolled5YearsAgoGirls"),
+                appearedLastYearFinalBoys = optIntOrNull(obj, "appearedLastYearFinalBoys"),
+                appearedLastYearFinalGirls = optIntOrNull(obj, "appearedLastYearFinalGirls"),
+                repeaterBoys = optIntOrNull(obj, "repeaterBoys"),
+                repeaterGirls = optIntOrNull(obj, "repeaterGirls"),
+                transferred5YearsBoys = optIntOrNull(obj, "transferred5YearsBoys"),
+                transferred5YearsGirls = optIntOrNull(obj, "transferred5YearsGirls"),
+                droppedOutBoys = optIntOrNull(obj, "droppedOutBoys"),
+                droppedOutGirls = optIntOrNull(obj, "droppedOutGirls")
+            )
+        }
+    }
+}
+
+data class SurveyYearConfig(
+    val surveyYear: Int,
+    val ageCutoffDate: String = "31/12/${surveyYear - 1}",
+    val clusterName: String = "",
+    val upazilaName: String = DEFAULT_UPAZILA,
+    val districtName: String = DEFAULT_DISTRICT,
+    val catchmentVillages: List<String> = emptyList(),
+    val headmasterName: String = "",
+    val dropoutCohort: SurveyDropoutCohortOverride = SurveyDropoutCohortOverride()
+) {
+    fun toJsonObject(): JSONObject = JSONObject().apply {
+        put("surveyYear", surveyYear)
+        put("ageCutoffDate", ageCutoffDate)
+        put("clusterName", clusterName)
+        put("upazilaName", upazilaName)
+        put("districtName", districtName)
+        put("catchmentVillages", JSONArray().also { arr ->
+            catchmentVillages.forEach { arr.put(it) }
+        })
+        put("headmasterName", headmasterName)
+        put("dropoutCohort", dropoutCohort.toJsonObject())
+    }
+
+    companion object {
+        fun defaultForYear(year: Int, settings: Settings? = null): SurveyYearConfig =
+            SurveyYearConfig(
+                surveyYear = year,
+                ageCutoffDate = "31/12/${year - 1}",
+                clusterName = "",
+                upazilaName = DEFAULT_UPAZILA,
+                districtName = DEFAULT_DISTRICT,
+                catchmentVillages = emptyList(),
+                headmasterName = settings?.teachers?.get(0).orEmpty()
+            )
+
+        fun fromJsonObject(obj: JSONObject?): SurveyYearConfig? {
+            if (obj == null) return null
+            val year = obj.optInt("surveyYear", 0)
+            if (year !in 2010..2100) return null
+            val vArr = obj.optJSONArray("catchmentVillages") ?: JSONArray()
+            val villages = (0 until vArr.length()).mapNotNull { idx ->
+                vArr.optString(idx).trim().takeIf { it.isNotEmpty() }
+            }.distinct()
+            return SurveyYearConfig(
+                surveyYear = year,
+                ageCutoffDate = obj.optString("ageCutoffDate", "31/12/${year - 1}").trim().ifBlank { "31/12/${year - 1}" },
+                clusterName = obj.optString("clusterName").trim(),
+                upazilaName = obj.optString("upazilaName", DEFAULT_UPAZILA).trim().ifBlank { DEFAULT_UPAZILA },
+                districtName = obj.optString("districtName", DEFAULT_DISTRICT).trim().ifBlank { DEFAULT_DISTRICT },
+                catchmentVillages = villages,
+                headmasterName = obj.optString("headmasterName").trim(),
+                dropoutCohort = SurveyDropoutCohortOverride.fromJsonObject(obj.optJSONObject("dropoutCohort"))
+            )
+        }
+    }
+}
+
+data class ChildSurveyDatabase(
+    val activeYear: Int = 2026,
+    val households: List<SurveyHousehold> = emptyList(),
+    val children: List<SurveyChildRecord> = emptyList(),
+    val snapshots: List<SurveyYearSnapshot> = emptyList(),
+    val yearConfigs: Map<Int, SurveyYearConfig> = emptyMap(),
+    val updatedAtMs: Long = 0L
+) {
+    fun configForYear(year: Int, settings: Settings? = null): SurveyYearConfig =
+        yearConfigs[year] ?: SurveyYearConfig.defaultForYear(year, settings)
+
+    fun availableYears(): List<Int> {
+        val yrs = buildSet {
+            add(activeYear)
+            snapshots.forEach { add(it.surveyYear) }
+            yearConfigs.keys.forEach { add(it) }
+        }
+        return yrs.sortedDescending()
+    }
+
+    fun toJsonObject(): JSONObject = JSONObject().apply {
+        put("schemaVersion", 1)
+        put("activeYear", activeYear)
+        put("updatedAtMs", updatedAtMs)
+        put("households", JSONArray().also { arr ->
+            households.forEach { arr.put(it.toJsonObject()) }
+        })
+        put("children", JSONArray().also { arr ->
+            children.forEach { arr.put(it.toJsonObject()) }
+        })
+        put("snapshots", JSONArray().also { arr ->
+            snapshots.forEach { arr.put(it.toJsonObject()) }
+        })
+        put("yearConfigs", JSONObject().also { cfgObj ->
+            yearConfigs.toSortedMap().forEach { (yr, cfg) ->
+                cfgObj.put(yr.toString(), cfg.toJsonObject())
+            }
+        })
+    }
+
+    companion object {
+        fun fromJsonObject(obj: JSONObject?): ChildSurveyDatabase {
+            if (obj == null) return ChildSurveyDatabase()
+            val activeYr = obj.optInt("activeYear", 2026).coerceIn(2010, 2100)
+            val hhArr = obj.optJSONArray("households") ?: JSONArray()
+            val households = (0 until hhArr.length()).mapNotNull { idx ->
+                SurveyHousehold.fromJsonObject(hhArr.optJSONObject(idx))
+            }.distinctBy { it.id }
+
+            val chArr = obj.optJSONArray("children") ?: JSONArray()
+            val children = (0 until chArr.length()).mapNotNull { idx ->
+                SurveyChildRecord.fromJsonObject(chArr.optJSONObject(idx))
+            }.distinctBy { it.id }
+
+            val snArr = obj.optJSONArray("snapshots") ?: JSONArray()
+            val snapshots = (0 until snArr.length()).mapNotNull { idx ->
+                SurveyYearSnapshot.fromJsonObject(snArr.optJSONObject(idx))
+            }.distinctBy { "${it.surveyYear}_${it.childId}" }
+
+            val cfgObj = obj.optJSONObject("yearConfigs")
+            val configs = linkedMapOf<Int, SurveyYearConfig>()
+            cfgObj?.keys()?.forEach { k ->
+                val yr = k.toIntOrNull()
+                val parsed = SurveyYearConfig.fromJsonObject(cfgObj.optJSONObject(k))
+                if (yr != null && parsed != null) {
+                    configs[yr] = parsed
+                }
+            }
+
+            return ChildSurveyDatabase(
+                activeYear = activeYr,
+                households = households,
+                children = children,
+                snapshots = snapshots,
+                yearConfigs = configs,
+                updatedAtMs = obj.optLong("updatedAtMs", 0L).coerceAtLeast(0L)
+            )
+        }
+    }
+}

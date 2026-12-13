@@ -203,6 +203,7 @@ import com.kgps.result.ui.screens.StudentEditorScreen
 import com.kgps.result.ui.screens.TabulationPdfScreen
 import com.kgps.result.ui.screens.TestimonialPdfScreen
 import com.kgps.result.ui.screens.MonthlyReturnScreen
+import com.kgps.result.ui.screens.ChildSurveyScreen
 import androidx.compose.foundation.layout.widthIn
 import com.kgps.result.ui.theme.AmberBg
 import com.kgps.result.ui.theme.AmberBorder
@@ -1128,6 +1129,50 @@ fun ResultMakerWorkspace(
             }
         }
     }
+    var pendingChildSurveyPdf by remember { mutableStateOf<ChildSurveyPdfPayload?>(null) }
+    val childSurveyPdfLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
+        val payload = pendingChildSurveyPdf
+        if (uri != null && payload != null) {
+            workspaceScope.launch {
+                val result = runCatching {
+                    withContext(Dispatchers.IO) {
+                        ctx.contentResolver.openOutputStream(uri)?.use { out ->
+                            ChildSurveyPdfGen.write(
+                                ctx = ctx,
+                                payload = payload,
+                                out = out
+                            )
+                        }
+                    }
+                }
+                result.onSuccess {
+                    vm.showMessage("শিশু জরিপ PDF সংরক্ষিত হয়েছে (${bn(ChildSurveyPdfGen.pageCount(payload).toString())} পৃষ্ঠা)")
+                }.onFailure { e ->
+                    vm.showMessage("PDF তৈরি করা যায়নি: ${e.message ?: "ত্রুটি"}")
+                }
+            }
+        }
+    }
+    var pendingChildSurveyCsv by remember { mutableStateOf<String?>(null) }
+    val childSurveyCsvLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+        val csvContent = pendingChildSurveyCsv
+        if (uri != null && csvContent != null) {
+            workspaceScope.launch {
+                val result = runCatching {
+                    withContext(Dispatchers.IO) {
+                        ctx.contentResolver.openOutputStream(uri)?.use { out ->
+                            out.write(csvContent.toByteArray(Charsets.UTF_8))
+                        }
+                    }
+                }
+                result.onSuccess {
+                    vm.showMessage("শিশু জরিপ CSV সংরক্ষিত হয়েছে")
+                }.onFailure { e ->
+                    vm.showMessage("CSV সংরক্ষণ করা যায়নি: ${e.message ?: "ত্রুটি"}")
+                }
+            }
+        }
+    }
     val pdfLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
         val listToWrite = if (pendingPdfStudents.isNotEmpty()) {
             pendingPdfStudents
@@ -1261,6 +1306,7 @@ fun ResultMakerWorkspace(
     val isAdmitCard = section == NavSection.ADMIT_CARD
     val isTestimonial = section == NavSection.TESTIMONIAL
     val isMonthlyReturn = section == NavSection.MONTHLY_RETURN
+    val isChildSurvey = section == NavSection.CHILD_SURVEY
     val secondaryTitle = when {
         isSettings -> if (showCollaborationUi) "সেটিংস, সদস্য ও ব্যাকআপ" else "সেটিংস ও ব্যাকআপ"
         isBlankSheet -> "ফাঁকা ফর্ম / শিট PDF"
@@ -1269,6 +1315,7 @@ fun ResultMakerWorkspace(
         isAdmitCard -> "প্রবেশপত্র (Admit Card)"
         isTestimonial -> "প্রশংসাপত্র / প্রত্যয়নপত্র মেকার"
         isMonthlyReturn -> "বিদ্যালয়ের মাসিক বিবরণী (রিটার্ন)"
+        isChildSurvey -> "বার্ষিক শিশু জরিপ ও খানা"
         else -> null
     }
     val showPrimaryChrome = !isEditing && secondaryTitle == null
@@ -1285,7 +1332,7 @@ fun ResultMakerWorkspace(
         vm.navigate(NavSection.DASHBOARD)
     }
 
-    BackHandler(enabled = !isEditing && (section == NavSection.STUDIO || section == NavSection.BLANK_SHEET || section == NavSection.SEAT_PLAN || section == NavSection.TABULATION || section == NavSection.ADMIT_CARD || section == NavSection.TESTIMONIAL || section == NavSection.MONTHLY_RETURN || section == NavSection.SETTINGS)) {
+    BackHandler(enabled = !isEditing && (section == NavSection.STUDIO || section == NavSection.BLANK_SHEET || section == NavSection.SEAT_PLAN || section == NavSection.TABULATION || section == NavSection.ADMIT_CARD || section == NavSection.TESTIMONIAL || section == NavSection.MONTHLY_RETURN || section == NavSection.CHILD_SURVEY || section == NavSection.SETTINGS)) {
         vm.navigateBackFromTool()
     }
 
@@ -1323,6 +1370,7 @@ fun ResultMakerWorkspace(
                             isAdmitCard -> "admit_card_back_btn"
                             isTestimonial -> "testimonial_back_btn"
                             isMonthlyReturn -> "monthly_return_back_btn"
+                            isChildSurvey -> "child_survey_back_btn"
                             else -> "settings_back_btn"
                         },
                         onBackFromSecondary = vm::navigateBackFromTool,
@@ -1572,6 +1620,7 @@ fun ResultMakerWorkspace(
                                     onOpenAdmitCardPdf = vm::openAdmitCardPdf,
                                     onOpenTestimonialPdf = vm::openTestimonialPdf,
                                     onOpenMonthlyReturnPdf = vm::openMonthlyReturnPdf,
+                                    onOpenChildSurvey = vm::openChildSurvey,
                                     onPrintBatch = { batchList, jobName, stepOptions ->
                                         if (!permissions.canExportPdf) {
                                             vm.showMessage("প্রিন্ট করার অনুমতি আপনার নেই")
@@ -1691,6 +1740,7 @@ fun ResultMakerWorkspace(
                                     onOpenBlankSheetPdf = vm::openBlankSheetPdf,
                                     onOpenMonthlyReturnPdf = vm::openMonthlyReturnPdf,
                                     onOpenTestimonialPdf = vm::openTestimonialPdf,
+                                    onOpenChildSurvey = vm::openChildSurvey,
                                     onPrintBatch = { batchList, jobName, stepOptions ->
                                         if (!permissions.canExportPdf) {
                                             vm.showMessage("প্রিন্ট করার অনুমতি আপনার নেই")
@@ -1713,7 +1763,8 @@ fun ResultMakerWorkspace(
                                 NavSection.TABULATION,
                                 NavSection.ADMIT_CARD,
                                 NavSection.TESTIMONIAL,
-                                NavSection.MONTHLY_RETURN -> WorkspaceSecondaryToolSection(
+                                NavSection.MONTHLY_RETURN,
+                                NavSection.CHILD_SURVEY -> WorkspaceSecondaryToolSection(
                                     section = targetSection,
                                     vm = vm,
                                     ctx = ctx,
@@ -1765,6 +1816,15 @@ fun ResultMakerWorkspace(
                                     onLaunchMonthlyReturnPdf = { resolved, fileName ->
                                         pendingMonthlyReturnPdf = resolved
                                         monthlyReturnPdfLauncher.launch(fileName)
+                                    },
+                                    academicSessions = multiYearState.sessions,
+                                    onLaunchChildSurveyPdf = { payload ->
+                                        pendingChildSurveyPdf = payload
+                                        childSurveyPdfLauncher.launch("Child_Survey_${payload.tables.surveyYear}.pdf")
+                                    },
+                                    onLaunchChildSurveyCsv = { fileName, csv ->
+                                        pendingChildSurveyCsv = csv
+                                        childSurveyCsvLauncher.launch(fileName)
                                     }
                                 )
 
@@ -2889,7 +2949,10 @@ private fun WorkspaceSecondaryToolSection(
     onLaunchTabulationPdf: (List<TabulationPageSpec>, String) -> Unit,
     onLaunchAdmitPdf: (List<AdmitCardPageSpec>, Bitmap?, String) -> Unit,
     onLaunchTestimonialPdf: (List<TestimonialPageSpec>, Bitmap?, TestimonialCustomAssets, String) -> Unit,
-    onLaunchMonthlyReturnPdf: (ResolvedMonthlyReturn, String) -> Unit
+    onLaunchMonthlyReturnPdf: (ResolvedMonthlyReturn, String) -> Unit,
+    academicSessions: List<AcademicYearSession> = emptyList(),
+    onLaunchChildSurveyPdf: (ChildSurveyPdfPayload) -> Unit = {},
+    onLaunchChildSurveyCsv: (String, String) -> Unit = { _, _ -> }
 ) {
     when (section) {
         NavSection.STUDIO -> if (!permissions.canExportPdf) {
@@ -3281,6 +3344,28 @@ private fun WorkspaceSecondaryToolSection(
                         modifier = Modifier.fillMaxSize()
                     )
                 }
+            }
+        }
+
+        NavSection.CHILD_SURVEY -> Column(
+            modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Box(Modifier.widthIn(max = 960.dp).fillMaxSize()) {
+                ChildSurveyScreen(
+                    students = students,
+                    settings = settings,
+                    academicSessions = academicSessions,
+                    canExportPdf = permissions.canExportPdf,
+                    onExportPdf = { payload ->
+                        if (!permissions.canExportPdf) {
+                            vm.showMessage("PDF তৈরি করার অনুমতি আপনার নেই")
+                        } else {
+                            onLaunchChildSurveyPdf(payload)
+                        }
+                    },
+                    onExportCsv = onLaunchChildSurveyCsv
+                )
             }
         }
 

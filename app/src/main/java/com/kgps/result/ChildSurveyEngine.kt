@@ -1,0 +1,1008 @@
+package com.kgps.result
+
+import java.util.Locale
+import kotlin.math.roundToInt
+
+data class SurveyBgCount(
+    val boys: Int = 0,
+    val girls: Int = 0
+) {
+    val total: Int get() = boys + girls
+    operator fun plus(other: SurveyBgCount) = SurveyBgCount(boys + other.boys, girls + other.girls)
+}
+
+data class SurveyTable1AgeRow(
+    val ageLabel: String,
+    val ageYears: Int,
+    val surveyedGeneral: SurveyBgCount = SurveyBgCount(),
+    val prePrimary: SurveyBgCount = SurveyBgCount(),
+    val cls1: SurveyBgCount = SurveyBgCount(),
+    val cls2: SurveyBgCount = SurveyBgCount(),
+    val cls3: SurveyBgCount = SurveyBgCount(),
+    val cls4: SurveyBgCount = SurveyBgCount(),
+    val cls5: SurveyBgCount = SurveyBgCount()
+) {
+    val total1To5: SurveyBgCount get() = cls1 + cls2 + cls3 + cls4 + cls5
+}
+
+data class SurveyTable2AgeRow(
+    val ageLabel: String,
+    val ageYears: Int,
+    val surveyedCwsn: SurveyBgCount = SurveyBgCount(),
+    val mildEligible: SurveyBgCount = SurveyBgCount(),
+    val severeIneligible: SurveyBgCount = SurveyBgCount(),
+    val cls1: SurveyBgCount = SurveyBgCount(),
+    val cls2: SurveyBgCount = SurveyBgCount(),
+    val cls3: SurveyBgCount = SurveyBgCount(),
+    val cls4: SurveyBgCount = SurveyBgCount(),
+    val cls5: SurveyBgCount = SurveyBgCount()
+) {
+    val total1To5: SurveyBgCount get() = cls1 + cls2 + cls3 + cls4 + cls5
+}
+
+data class SurveyMovementAgeRow(
+    val ageLabel: String,
+    val ageYears: Int,
+    val surveyed: SurveyBgCount = SurveyBgCount(),
+    val ownSchool: SurveyBgCount = SurveyBgCount(),
+    val otherSchool: SurveyBgCount = SurveyBgCount(),
+    val notEnrolled: SurveyBgCount = SurveyBgCount(),
+    val dropoutThisYear: SurveyBgCount = SurveyBgCount(),
+    val fromOutsideSurvey: SurveyBgCount = SurveyBgCount()
+)
+
+data class SurveyDropoutCohortSummary(
+    val enrolled5YearsAgo: SurveyBgCount = SurveyBgCount(),
+    val appearedLastYearFinal: SurveyBgCount = SurveyBgCount(),
+    val repeaters: SurveyBgCount = SurveyBgCount(),
+    val transferred5Years: SurveyBgCount = SurveyBgCount(),
+    val droppedOut: SurveyBgCount = SurveyBgCount()
+) {
+    val dropoutRateBoysPct: Double?
+        get() = if (enrolled5YearsAgo.boys > 0) (droppedOut.boys * 100.0) / enrolled5YearsAgo.boys else null
+    val dropoutRateGirlsPct: Double?
+        get() = if (enrolled5YearsAgo.girls > 0) (droppedOut.girls * 100.0) / enrolled5YearsAgo.girls else null
+    val dropoutRateTotalPct: Double?
+        get() = if (enrolled5YearsAgo.total > 0) (droppedOut.total * 100.0) / enrolled5YearsAgo.total else null
+}
+
+data class SurveyResolvedTables(
+    val surveyYear: Int,
+    val config: SurveyYearConfig,
+    val table1Rows: List<SurveyTable1AgeRow>,
+    val table1Total: SurveyTable1AgeRow,
+    val table2Rows: List<SurveyTable2AgeRow>,
+    val table2Total: SurveyTable2AgeRow,
+    val movementRows: List<SurveyMovementAgeRow>,
+    val movementTotal: SurveyMovementAgeRow,
+    val dropoutSummary: SurveyDropoutCohortSummary
+)
+
+data class SurveyResolvedItem(
+    val child: SurveyChildRecord,
+    val snapshot: SurveyYearSnapshot,
+    val household: SurveyHousehold?,
+    val resolvedAgeYears: Int?,
+    val ageBucketLabel: String,
+    val matchedStudent: Student? = null
+)
+
+data class SurveyStudentMatchSuggestion(
+    val child: SurveyChildRecord,
+    val snapshot: SurveyYearSnapshot?,
+    val student: Student,
+    val studentAgeYears: Int?,
+    val studentClassLabel: String,
+    val matchReasonBn: String,
+    val hasClassChange: Boolean,
+    val hasAgeChange: Boolean,
+    val isAlreadyOwnSchoolLinked: Boolean
+)
+
+data class SurveyInstitutionGroup(
+    val institutionName: String,
+    val isOwnSchool: Boolean,
+    val status: SurveyEducationStatus,
+    val items: List<SurveyResolvedItem>,
+    val boys: Int,
+    val girls: Int,
+    val other: Int
+)
+
+data class SurveyHouseholdSummary(
+    val household: SurveyHousehold,
+    val items: List<SurveyResolvedItem>,
+    val ownSchoolCount: Int,
+    val otherSchoolCount: Int,
+    val notEnrolledCount: Int,
+    val dropoutCount: Int
+)
+
+data class SurveyAuditReport(
+    val missingDobCount: Int,
+    val unknownGenderCount: Int,
+    val age6PlusNotEnrolledCount: Int,
+    val ownSchoolMissingClassCount: Int,
+    val unlinkedCount: Int
+)
+
+data class SurveyRolloverResult(
+    val updatedDb: ChildSurveyDatabase,
+    val carriedCount: Int,
+    val skippedExistingCount: Int
+)
+
+object ChildSurveyEngine {
+
+    private val MONTH_ABBR_MAP = mapOf(
+        "jan" to 1, "feb" to 2, "mar" to 3, "apr" to 4,
+        "may" to 5, "jun" to 6, "jul" to 7, "aug" to 8,
+        "sep" to 9, "sept" to 9, "oct" to 10, "nov" to 11, "dec" to 12
+    )
+
+    fun parseSurveyDate(raw: String, preferMonthFirst: Boolean = false): SimpleCalendarDate? {
+        val ascii = fromBn(raw).trim()
+        if (ascii.isEmpty()) return null
+
+        // Handle dd-MMM-yyyy e.g. 31-Dec-2025
+        val alphaParts = ascii.split('/', '-', '.', ' ').map { it.trim() }.filter { it.isNotEmpty() }
+        if (alphaParts.size == 3) {
+            val midMonth = MONTH_ABBR_MAP[alphaParts[1].lowercase(Locale.ROOT)]
+            if (midMonth != null) {
+                val d = alphaParts[0].toIntOrNull()
+                val y = alphaParts[2].toIntOrNull()
+                if (d != null && y != null && y in 1950..2100 && d in 1..31) {
+                    return SimpleCalendarDate(year = y, month = midMonth, day = d)
+                }
+            }
+        }
+
+        val parts = ascii.split('/', '-', '.').map { it.trim() }.filter { it.isNotEmpty() }
+        if (parts.size != 3) return null
+        val p0 = parts[0].toIntOrNull() ?: return null
+        val p1 = parts[1].toIntOrNull() ?: return null
+        val p2 = parts[2].toIntOrNull() ?: return null
+
+        val (day, month, year) = when {
+            parts[0].length == 4 -> Triple(p2, p1, p0) // yyyy-MM-dd
+            parts[2].length == 4 -> {
+                when {
+                    p1 > 12 && p0 in 1..12 -> Triple(p1, p0, p2) // M/d/yyyy
+                    p0 > 12 && p1 in 1..12 -> Triple(p0, p1, p2) // d/M/yyyy
+                    preferMonthFirst -> Triple(p1, p0, p2)
+                    else -> Triple(p0, p1, p2)
+                }
+            }
+            else -> return null
+        }
+
+        if (year !in 1950..2100 || month !in 1..12 || day !in 1..31) return null
+        return SimpleCalendarDate(year = year, month = month, day = day)
+    }
+
+    fun resolveAgeYears(
+        child: SurveyChildRecord,
+        snapshot: SurveyYearSnapshot?,
+        cutoffDateRaw: String,
+        surveyYear: Int
+    ): Int? {
+        val cutoff = parseSurveyDate(cutoffDateRaw) ?: SimpleCalendarDate(surveyYear - 1, 12, 31)
+        val dobDate = parseSurveyDate(child.dob)
+        if (dobDate != null) {
+            val info = StudentProfileHelper.calculateStudentAge(dobDate.toAsciiDdMmYyyy(), cutoff)
+            if (info != null) return info.years
+        }
+        return snapshot?.ageYearsOverride
+    }
+
+    fun ageBucketLabel(ageYears: Int?): String = when {
+        ageYears == null -> "বয়স নেই"
+        ageYears < 0 -> "বয়স নেই"
+        ageYears <= 3 -> "${bn(ageYears.toString())} বছর (০–৩+)"
+        ageYears in 4..15 -> "${ageYears}+"
+        else -> "15+"
+    }
+
+    fun normalizeClassRank(rawClass: String): Int? {
+        val c = fromBn(rawClass).trim().lowercase(Locale.ROOT)
+        if (c.isEmpty()) return null
+        if (c.contains("প্রাক") || c.contains("শিশু") || c.contains("pre") || c == "0") return 0
+        val leadingNum = Regex("^(\\d+)").find(c)?.groupValues?.getOrNull(1)?.toIntOrNull()
+        if (leadingNum != null && leadingNum in 1..12) return leadingNum
+        return when {
+            c.contains("প্রথম") || c.contains("1st") -> 1
+            c.contains("দ্বিত") || c.contains("2nd") -> 2
+            c.contains("তৃত") || c.contains("3rd") -> 3
+            c.contains("চতু") || c.contains("4th") -> 4
+            c.contains("পঞ্চ") || c.contains("5th") -> 5
+            c.contains("ষষ্ঠ") || c.contains("6th") -> 6
+            c.contains("সপ্ত") || c.contains("7th") -> 7
+            c.contains("অষ্ট") || c.contains("8th") -> 8
+            c.contains("নবম") || c.contains("9th") -> 9
+            c.contains("দশম") || c.contains("10th") -> 10
+            else -> null
+        }
+    }
+
+    fun surveyClassLabelForStudent(studentCls: Int, settings: Settings): String = when (studentCls) {
+        1 -> "১ম"
+        2 -> "২য়"
+        3 -> "৩য়"
+        4 -> "৪র্থ"
+        5 -> "৫ম"
+        prePrimaryClassIdFor(settings.customClasses), 0 -> "প্রাক-প্রাথমিক"
+        else -> classNameBn(studentCls, settings)
+    }
+
+    fun nextYearSuggestedClass(currentClassLabel: String): String {
+        return when (normalizeClassRank(currentClassLabel)) {
+            0 -> "১ম"
+            1 -> "২য়"
+            2 -> "৩য়"
+            3 -> "৪র্থ"
+            4 -> "৫ম"
+            5 -> "Hold"
+            in 6..9 -> {
+                val next = normalizeClassRank(currentClassLabel)!! + 1
+                "${bn(next.toString())}ম/ষ্ঠ"
+            }
+            else -> currentClassLabel
+        }
+    }
+
+    fun normalizePersonToken(raw: String): String {
+        var s = raw.trim().lowercase(Locale.ROOT)
+        val prefixes = listOf(
+            "মোছাঃ", "মোছা.", "মোছা:", "মোছাম্মৎ", "মোসাম্মৎ", "মিসেস",
+            "মোঃ", "মো.", "মো:", "মোহাম্মদ", "মোহাম্মাদ", "মৃত", "হাজী", "আলহাজ্ব"
+        )
+        prefixes.forEach { p -> s = s.replace(p, " ") }
+        return s.replace(Regex("[^\\p{L}\\p{N}]"), "")
+    }
+
+    fun resolveStudentBirthRegNo(student: Student, settings: Settings): String {
+        val brnCustomKey = settings.customFields.firstOrNull { cf ->
+            val low = "${cf.label} ${cf.key}".lowercase(Locale.ROOT)
+            low.contains("নিবন্ধন") || low.contains("brn") || low.contains("registration")
+        }?.key
+        if (brnCustomKey != null) {
+            val v = student.x[brnCustomKey]?.trim().orEmpty()
+            if (v.isNotEmpty()) return v
+        }
+        return student.x.entries.firstOrNull { (k, v) ->
+            val low = k.lowercase(Locale.ROOT)
+            v.isNotBlank() && (low.contains("নিবন্ধন") || low.contains("brn") || low.contains("registration"))
+        }?.value?.trim().orEmpty()
+    }
+
+    fun resolveStudentGender(student: Student): SurveyGender {
+        val raw = listOf(
+            student.x["GENDER"],
+            student.x["SEX"],
+            student.x["gender"],
+            student.x["sex"],
+            student.x["লিঙ্গ"]
+        ).firstOrNull { !it.isNullOrBlank() }
+        return if (raw != null) {
+            SurveyGender.fromIdOrLabel(raw)
+        } else if (MonthlyReturnPlanner.isStudentGirl(student)) {
+            SurveyGender.GIRL
+        } else {
+            SurveyGender.UNKNOWN
+        }
+    }
+
+    fun resolveStudentSpecialNeeds(student: Student): SurveySpecialNeedsType {
+        return if (student.isSpecialNeeds) SurveySpecialNeedsType.MILD_ELIGIBLE else SurveySpecialNeedsType.NONE
+    }
+
+    fun resolveItemsForYear(
+        db: ChildSurveyDatabase,
+        year: Int,
+        students: List<Student>,
+        settings: Settings
+    ): List<SurveyResolvedItem> {
+        val cfg = db.configForYear(year, settings)
+        val hhById = db.households.associateBy { it.id }
+        val stuById = students.associateBy { it.id }
+        val snapByChildId = db.snapshots
+            .filter { it.surveyYear == year }
+            .associateBy { it.childId }
+
+        return db.children.mapNotNull { child ->
+            val snap = snapByChildId[child.id] ?: return@mapNotNull null
+            val age = resolveAgeYears(child, snap, cfg.ageCutoffDate, year)
+            val linked = child.linkedStudentId.takeIf { it.isNotBlank() }?.let { stuById[it] }
+            SurveyResolvedItem(
+                child = child,
+                snapshot = snap,
+                household = child.householdId.takeIf { it.isNotBlank() }?.let { hhById[it] },
+                resolvedAgeYears = age,
+                ageBucketLabel = ageBucketLabel(age),
+                matchedStudent = linked
+            )
+        }
+    }
+
+    fun findStudentMatches(
+        db: ChildSurveyDatabase,
+        surveyYear: Int,
+        students: List<Student>,
+        settings: Settings
+    ): List<SurveyStudentMatchSuggestion> {
+        if (students.isEmpty() || db.children.isEmpty()) return emptyList()
+        val cfg = db.configForYear(surveyYear, settings)
+        val cutoff = parseSurveyDate(cfg.ageCutoffDate) ?: SimpleCalendarDate(surveyYear - 1, 12, 31)
+        val snapByChildId = db.snapshots.filter { it.surveyYear == surveyYear }.associateBy { it.childId }
+        val stuById = students.associateBy { it.id }
+
+        val stuByBrn = mutableMapOf<String, Student>()
+        val stuByNameFather = mutableMapOf<String, MutableList<Student>>()
+        val stuByNameOnly = mutableMapOf<String, MutableList<Student>>()
+
+        students.forEach { st ->
+            val brn = fromBn(resolveStudentBirthRegNo(st, settings)).filter { it.isDigit() }
+            if (brn.length >= 10) stuByBrn[brn] = st
+            val nTok = normalizePersonToken(st.name)
+            val fTok = normalizePersonToken(StudentProfileHelper.resolveFatherName(st, settings))
+            if (nTok.isNotEmpty() && fTok.isNotEmpty()) {
+                stuByNameFather.getOrPut("$nTok|$fTok") { mutableListOf() }.add(st)
+            }
+            if (nTok.isNotEmpty()) {
+                stuByNameOnly.getOrPut(nTok) { mutableListOf() }.add(st)
+            }
+        }
+
+        val suggestions = mutableListOf<SurveyStudentMatchSuggestion>()
+        db.children.forEach { child ->
+            val snap = snapByChildId[child.id]
+            var matched: Student? = child.linkedStudentId.takeIf { it.isNotBlank() }?.let { stuById[it] }
+            var reason = if (matched != null) "পূর্বের লিংককৃত শিক্ষার্থী" else ""
+
+            if (matched == null) {
+                val cBrn = fromBn(child.birthRegNo).filter { it.isDigit() }
+                if (cBrn.length >= 10) {
+                    val found = stuByBrn[cBrn]
+                    if (found != null) {
+                        matched = found
+                        reason = "জন্মনিবন্ধন নম্বর মিলেছে"
+                    }
+                }
+            }
+
+            if (matched == null) {
+                val nTok = normalizePersonToken(child.name)
+                val fTok = normalizePersonToken(child.fatherName)
+                if (nTok.isNotEmpty() && fTok.isNotEmpty()) {
+                    val candidates = stuByNameFather["$nTok|$fTok"].orEmpty()
+                    if (candidates.size == 1) {
+                        matched = candidates.first()
+                        reason = "নাম ও পিতার নাম মিলেছে"
+                    } else if (candidates.size > 1) {
+                        val cMob = fromBn(child.mobile).filter { it.isDigit() }.takeLast(8)
+                        val mTok = normalizePersonToken(child.motherName)
+                        matched = candidates.firstOrNull { st ->
+                            val sMob = fromBn(st.mobile).filter { it.isDigit() }.takeLast(8)
+                            val sMother = normalizePersonToken(StudentProfileHelper.resolveMotherName(st, settings))
+                            (cMob.length >= 6 && cMob == sMob) || (mTok.isNotEmpty() && mTok == sMother)
+                        } ?: candidates.first()
+                        reason = "নাম, পিতা ও অভিভাবকের তথ্য মিলেছে"
+                    }
+                }
+            }
+
+            if (matched == null) {
+                val nTok = normalizePersonToken(child.name)
+                val cMob = fromBn(child.mobile).filter { it.isDigit() }.takeLast(8)
+                val cDob = parseSurveyDate(child.dob)
+                if (nTok.isNotEmpty()) {
+                    val candidates = stuByNameOnly[nTok].orEmpty()
+                    val best = candidates.firstOrNull { st ->
+                        val sMob = fromBn(st.mobile).filter { it.isDigit() }.takeLast(8)
+                        val sDob = parseSurveyDate(StudentProfileHelper.resolveDob(st, settings))
+                        (cMob.length >= 8 && cMob == sMob) || (cDob != null && cDob == sDob)
+                    }
+                    if (best != null) {
+                        matched = best
+                        reason = "নাম ও জন্মতারিখ/মোবাইল মিলেছে"
+                    }
+                }
+            }
+
+            if (matched != null) {
+                val stDob = StudentProfileHelper.resolveDob(matched, settings)
+                val effectiveDob = stDob.ifBlank { child.dob }
+                val stAge = parseSurveyDate(effectiveDob)?.let {
+                    StudentProfileHelper.calculateStudentAge(it.toAsciiDdMmYyyy(), cutoff)?.years
+                }
+                val currentSurveyAge = resolveAgeYears(child, snap, cfg.ageCutoffDate, surveyYear)
+                val stClassLabel = surveyClassLabelForStudent(matched.cls, settings)
+                val snapClassRank = snap?.classLabel?.let(::normalizeClassRank)
+                val stClassRank = normalizeClassRank(stClassLabel)
+                val classChanged = snap == null ||
+                    snap.educationStatus != SurveyEducationStatus.OWN_SCHOOL ||
+                    (stClassRank != null && stClassRank != snapClassRank) ||
+                    (snap.rollNo != matched.roll.toString() && matched.roll > 0)
+                val ageChanged = stAge != null && stAge != currentSurveyAge
+
+                suggestions += SurveyStudentMatchSuggestion(
+                    child = child,
+                    snapshot = snap,
+                    student = matched,
+                    studentAgeYears = stAge,
+                    studentClassLabel = stClassLabel,
+                    matchReasonBn = reason,
+                    hasClassChange = classChanged,
+                    hasAgeChange = ageChanged,
+                    isAlreadyOwnSchoolLinked = child.linkedStudentId == matched.id &&
+                        snap?.educationStatus == SurveyEducationStatus.OWN_SCHOOL
+                )
+            }
+        }
+        return suggestions.sortedWith(compareByDescending<SurveyStudentMatchSuggestion> { it.hasClassChange || it.hasAgeChange }.thenBy { it.student.cls }.thenBy { it.student.roll })
+    }
+
+    fun findUnlistedSchoolStudents(
+        db: ChildSurveyDatabase,
+        surveyYear: Int,
+        students: List<Student>,
+        settings: Settings
+    ): List<Student> {
+        val matches = findStudentMatches(db, surveyYear, students, settings)
+        val matchedStudentIds = matches.mapTo(HashSet()) { it.student.id }
+        val linkedIds = db.children.mapNotNullTo(HashSet()) { it.linkedStudentId.takeIf { id -> id.isNotBlank() } }
+        return students
+            .filter { it.id !in matchedStudentIds && it.id !in linkedIds }
+            .sortedWith(compareBy({ classSortOrder(it.cls, settings) }, { it.roll }))
+    }
+
+    fun applyStudentMatchUpdate(
+        db: ChildSurveyDatabase,
+        suggestion: SurveyStudentMatchSuggestion,
+        surveyYear: Int,
+        settings: Settings,
+        updateClassAndRoll: Boolean,
+        updateAgeFromStudentDob: Boolean
+    ): ChildSurveyDatabase {
+        val st = suggestion.student
+        val schoolName = settings.school.trim().ifBlank { "নিজ বিদ্যালয়" }
+        val stDob = StudentProfileHelper.resolveDob(st, settings)
+        val nextChild = suggestion.child.copy(
+            linkedStudentId = st.id,
+            dob = if (updateAgeFromStudentDob && stDob.isNotBlank()) stDob else suggestion.child.dob,
+            birthRegNo = suggestion.child.birthRegNo.ifBlank { resolveStudentBirthRegNo(st, settings) },
+            gender = if (suggestion.child.gender == SurveyGender.UNKNOWN) resolveStudentGender(st) else suggestion.child.gender,
+            specialNeeds = if (st.isSpecialNeeds && !suggestion.child.specialNeeds.isSpecialNeeds) {
+                SurveySpecialNeedsType.MILD_ELIGIBLE
+            } else {
+                suggestion.child.specialNeeds
+            },
+            updatedAtMs = System.currentTimeMillis()
+        )
+
+        val existingSnap = db.snapshots.firstOrNull {
+            it.childId == nextChild.id && it.surveyYear == surveyYear
+        }
+        val nextSnap = if (updateClassAndRoll) {
+            (existingSnap ?: SurveyYearSnapshot(
+                snapshotId = "${surveyYear}_${nextChild.id}",
+                childId = nextChild.id,
+                surveyYear = surveyYear
+            )).copy(
+                ageYearsOverride = if (updateAgeFromStudentDob) suggestion.studentAgeYears else existingSnap?.ageYearsOverride,
+                educationStatus = SurveyEducationStatus.OWN_SCHOOL,
+                institutionName = schoolName,
+                classLabel = suggestion.studentClassLabel,
+                rollNo = if (st.roll > 0) st.roll.toString() else existingSnap?.rollNo.orEmpty(),
+                confirmedAtMs = System.currentTimeMillis(),
+                updatedAtMs = System.currentTimeMillis()
+            )
+        } else {
+            (existingSnap ?: SurveyYearSnapshot(
+                snapshotId = "${surveyYear}_${nextChild.id}",
+                childId = nextChild.id,
+                surveyYear = surveyYear
+            )).copy(
+                ageYearsOverride = if (updateAgeFromStudentDob) suggestion.studentAgeYears else existingSnap?.ageYearsOverride,
+                confirmedAtMs = System.currentTimeMillis(),
+                updatedAtMs = System.currentTimeMillis()
+            )
+        }
+
+        val nextChildren = db.children.map { if (it.id == nextChild.id) nextChild else it }
+        val nextSnapshots = db.snapshots.filterNot {
+            it.childId == nextChild.id && it.surveyYear == surveyYear
+        } + nextSnap
+
+        return db.copy(
+            children = nextChildren,
+            snapshots = nextSnapshots,
+            updatedAtMs = System.currentTimeMillis()
+        )
+    }
+
+    fun addSchoolStudentToSurvey(
+        db: ChildSurveyDatabase,
+        student: Student,
+        surveyYear: Int,
+        settings: Settings,
+        enrollmentSource: SurveyEnrollmentSource
+    ): ChildSurveyDatabase {
+        val cfg = db.configForYear(surveyYear, settings)
+        val cutoff = parseSurveyDate(cfg.ageCutoffDate) ?: SimpleCalendarDate(surveyYear - 1, 12, 31)
+        val father = StudentProfileHelper.resolveFatherName(student, settings)
+        val mother = StudentProfileHelper.resolveMotherName(student, settings)
+        val dob = StudentProfileHelper.resolveDob(student, settings)
+        val brn = resolveStudentBirthRegNo(student, settings)
+        val age = parseSurveyDate(dob)?.let {
+            StudentProfileHelper.calculateStudentAge(it.toAsciiDdMmYyyy(), cutoff)?.years
+        }
+        val childId = generateSurveyId(db.children)
+        val householdId = findOrCreateHouseholdId(
+            existing = db.households,
+            fatherName = father,
+            motherName = mother,
+            mobile = student.mobile,
+            village = student.village
+        )
+        val nextHouseholds = if (db.households.any { it.id == householdId }) {
+            db.households
+        } else {
+            db.households + SurveyHousehold(
+                id = householdId,
+                headName = father.ifBlank { mother }.ifBlank { student.name },
+                village = student.village.trim(),
+                union = student.union.trim(),
+                upazila = student.upazila.ifBlank { DEFAULT_UPAZILA },
+                district = student.district.ifBlank { DEFAULT_DISTRICT },
+                mobile = student.mobile.trim(),
+                totalFamilyMembers = 4,
+                isCatchmentArea = enrollmentSource == SurveyEnrollmentSource.IN_CATCHMENT_SURVEY
+            )
+        }
+        val newChild = SurveyChildRecord(
+            id = childId,
+            householdId = householdId,
+            name = student.name.trim(),
+            fatherName = father,
+            motherName = mother,
+            dob = dob,
+            birthRegNo = brn,
+            gender = resolveStudentGender(student),
+            specialNeeds = resolveStudentSpecialNeeds(student),
+            religion = student.religion,
+            village = student.village.trim(),
+            mobile = student.mobile.trim(),
+            linkedStudentId = student.id,
+            createdYear = surveyYear
+        )
+        val snap = SurveyYearSnapshot(
+            snapshotId = "${surveyYear}_$childId",
+            childId = childId,
+            surveyYear = surveyYear,
+            ageYearsOverride = age,
+            educationStatus = SurveyEducationStatus.OWN_SCHOOL,
+            institutionName = settings.school.trim().ifBlank { "নিজ বিদ্যালয়" },
+            classLabel = surveyClassLabelForStudent(student.cls, settings),
+            rollNo = if (student.roll > 0) student.roll.toString() else "",
+            enrollmentSource = enrollmentSource,
+            confirmedAtMs = System.currentTimeMillis()
+        )
+        return db.copy(
+            households = nextHouseholds,
+            children = db.children + newChild,
+            snapshots = db.snapshots + snap,
+            updatedAtMs = System.currentTimeMillis()
+        )
+    }
+
+    fun rolloverFromYear(
+        db: ChildSurveyDatabase,
+        sourceYear: Int,
+        targetYear: Int,
+        settings: Settings
+    ): SurveyRolloverResult {
+        if (sourceYear == targetYear) {
+            return SurveyRolloverResult(db, 0, 0)
+        }
+        val existingTargetChildIds = db.snapshots
+            .filter { it.surveyYear == targetYear }
+            .mapTo(HashSet()) { it.childId }
+        val sourceSnapshots = db.snapshots.filter { it.surveyYear == sourceYear }
+        val childById = db.children.associateBy { it.id }
+        val targetCfg = db.configForYear(targetYear, settings)
+        val cutoff = parseSurveyDate(targetCfg.ageCutoffDate) ?: SimpleCalendarDate(targetYear - 1, 12, 31)
+
+        var carried = 0
+        var skipped = 0
+        val newSnaps = mutableListOf<SurveyYearSnapshot>()
+        sourceSnapshots.forEach { src ->
+            if (src.childId in existingTargetChildIds) {
+                skipped++
+                return@forEach
+            }
+            val child = childById[src.childId]
+            val newAge = if (child != null && child.dob.isNotBlank()) {
+                parseSurveyDate(child.dob)?.let {
+                    StudentProfileHelper.calculateStudentAge(it.toAsciiDdMmYyyy(), cutoff)?.years
+                }
+            } else {
+                src.ageYearsOverride?.let { it + (targetYear - sourceYear) }
+            }
+
+            val suggestedClass = when (src.educationStatus) {
+                SurveyEducationStatus.OWN_SCHOOL, SurveyEducationStatus.OTHER_SCHOOL -> nextYearSuggestedClass(src.classLabel)
+                else -> src.classLabel
+            }
+            val suggestedStatus = when {
+                src.educationStatus == SurveyEducationStatus.OWN_SCHOOL && normalizeClassRank(src.classLabel) == 5 ->
+                    SurveyEducationStatus.HOLD_OR_COMPLETED
+                else -> src.educationStatus
+            }
+
+            newSnaps += src.copy(
+                snapshotId = "${targetYear}_${src.childId}",
+                surveyYear = targetYear,
+                ageYearsOverride = newAge,
+                educationStatus = suggestedStatus,
+                classLabel = suggestedClass,
+                rollNo = if (suggestedStatus == SurveyEducationStatus.HOLD_OR_COMPLETED) src.rollNo else "",
+                isRepeater = false,
+                confirmedAtMs = 0L,
+                updatedAtMs = System.currentTimeMillis()
+            )
+            carried++
+        }
+
+        val nextConfigs = db.yearConfigs.toMutableMap()
+        if (!nextConfigs.containsKey(targetYear)) {
+            val prevCfg = db.configForYear(sourceYear, settings)
+            nextConfigs[targetYear] = prevCfg.copy(
+                surveyYear = targetYear,
+                ageCutoffDate = "31/12/${targetYear - 1}",
+                dropoutCohort = SurveyDropoutCohortOverride()
+            )
+        }
+
+        val nextDb = db.copy(
+            activeYear = targetYear,
+            snapshots = db.snapshots + newSnaps,
+            yearConfigs = nextConfigs,
+            updatedAtMs = System.currentTimeMillis()
+        )
+        return SurveyRolloverResult(nextDb, carried, skipped)
+    }
+
+    fun computeSurveyTables(
+        db: ChildSurveyDatabase,
+        surveyYear: Int,
+        students: List<Student>,
+        settings: Settings,
+        academicSessions: List<AcademicYearSession> = emptyList()
+    ): SurveyResolvedTables {
+        val cfg = db.configForYear(surveyYear, settings)
+        val items = resolveItemsForYear(db, surveyYear, students, settings)
+
+        fun bgDelta(gender: SurveyGender): SurveyBgCount = when (gender) {
+            SurveyGender.GIRL -> SurveyBgCount(0, 1)
+            SurveyGender.BOY -> SurveyBgCount(1, 0)
+            else -> SurveyBgCount(0, 0)
+        }
+
+        val t1Buckets = (4..15).associateWith {
+            SurveyTable1AgeRow(ageLabel = "${it}+", ageYears = it)
+        }.toMutableMap()
+        val t2Buckets = (4..15).associateWith {
+            SurveyTable2AgeRow(ageLabel = "${it}+", ageYears = it)
+        }.toMutableMap()
+        val mvBuckets = (4..10).associateWith {
+            SurveyMovementAgeRow(ageLabel = "${it}+", ageYears = it)
+        }.toMutableMap()
+
+        items.forEach { item ->
+            val rawAge = item.resolvedAgeYears ?: return@forEach
+            if (rawAge < 4) return@forEach
+            val ageKey = rawAge.coerceIn(4, 15)
+            val delta = bgDelta(item.child.gender)
+            if (delta.total == 0) return@forEach
+
+            val isInSurvey = item.snapshot.enrollmentSource == SurveyEnrollmentSource.IN_CATCHMENT_SURVEY
+            val isOwnSchool = item.snapshot.educationStatus == SurveyEducationStatus.OWN_SCHOOL
+            val clsRank = normalizeClassRank(item.snapshot.classLabel)
+
+            if (!item.child.specialNeeds.isSpecialNeeds) {
+                var row = t1Buckets[ageKey]!!
+                if (isInSurvey) {
+                    row = row.copy(surveyedGeneral = row.surveyedGeneral + delta)
+                }
+                if (isOwnSchool) {
+                    row = when (clsRank) {
+                        0 -> row.copy(prePrimary = row.prePrimary + delta)
+                        1 -> row.copy(cls1 = row.cls1 + delta)
+                        2 -> row.copy(cls2 = row.cls2 + delta)
+                        3 -> row.copy(cls3 = row.cls3 + delta)
+                        4 -> row.copy(cls4 = row.cls4 + delta)
+                        5 -> row.copy(cls5 = row.cls5 + delta)
+                        else -> row
+                    }
+                }
+                t1Buckets[ageKey] = row
+            } else {
+                var row = t2Buckets[ageKey]!!
+                if (isInSurvey) {
+                    row = row.copy(surveyedCwsn = row.surveyedCwsn + delta)
+                    row = when (item.child.specialNeeds) {
+                        SurveySpecialNeedsType.MILD_ELIGIBLE -> row.copy(mildEligible = row.mildEligible + delta)
+                        SurveySpecialNeedsType.SEVERE_INELIGIBLE -> row.copy(severeIneligible = row.severeIneligible + delta)
+                        SurveySpecialNeedsType.NONE -> row
+                    }
+                }
+                if (isOwnSchool) {
+                    row = when (clsRank) {
+                        1 -> row.copy(cls1 = row.cls1 + delta)
+                        2 -> row.copy(cls2 = row.cls2 + delta)
+                        3 -> row.copy(cls3 = row.cls3 + delta)
+                        4 -> row.copy(cls4 = row.cls4 + delta)
+                        5 -> row.copy(cls5 = row.cls5 + delta)
+                        else -> row
+                    }
+                }
+                t2Buckets[ageKey] = row
+            }
+
+            if (rawAge in 4..10) {
+                var mv = mvBuckets[rawAge]!!
+                if (isInSurvey) {
+                    mv = mv.copy(surveyed = mv.surveyed + delta)
+                    mv = when (item.snapshot.educationStatus) {
+                        SurveyEducationStatus.OWN_SCHOOL -> mv.copy(ownSchool = mv.ownSchool + delta)
+                        SurveyEducationStatus.OTHER_SCHOOL -> mv.copy(otherSchool = mv.otherSchool + delta)
+                        SurveyEducationStatus.NOT_ENROLLED -> mv.copy(notEnrolled = mv.notEnrolled + delta)
+                        SurveyEducationStatus.DROPOUT -> mv.copy(dropoutThisYear = mv.dropoutThisYear + delta)
+                        SurveyEducationStatus.HOLD_OR_COMPLETED -> mv
+                    }
+                } else if (isOwnSchool) {
+                    mv = mv.copy(fromOutsideSurvey = mv.fromOutsideSurvey + delta)
+                }
+                mvBuckets[rawAge] = mv
+            }
+        }
+
+        val t1Rows = (4..15).map { t1Buckets[it]!! }
+        val t1Total = t1Rows.fold(SurveyTable1AgeRow("মোট", -1)) { acc, r ->
+            SurveyTable1AgeRow(
+                ageLabel = "মোট",
+                ageYears = -1,
+                surveyedGeneral = acc.surveyedGeneral + r.surveyedGeneral,
+                prePrimary = acc.prePrimary + r.prePrimary,
+                cls1 = acc.cls1 + r.cls1,
+                cls2 = acc.cls2 + r.cls2,
+                cls3 = acc.cls3 + r.cls3,
+                cls4 = acc.cls4 + r.cls4,
+                cls5 = acc.cls5 + r.cls5
+            )
+        }
+
+        val t2Rows = (4..15).map { t2Buckets[it]!! }
+        val t2Total = t2Rows.fold(SurveyTable2AgeRow("মোট", -1)) { acc, r ->
+            SurveyTable2AgeRow(
+                ageLabel = "মোট",
+                ageYears = -1,
+                surveyedCwsn = acc.surveyedCwsn + r.surveyedCwsn,
+                mildEligible = acc.mildEligible + r.mildEligible,
+                severeIneligible = acc.severeIneligible + r.severeIneligible,
+                cls1 = acc.cls1 + r.cls1,
+                cls2 = acc.cls2 + r.cls2,
+                cls3 = acc.cls3 + r.cls3,
+                cls4 = acc.cls4 + r.cls4,
+                cls5 = acc.cls5 + r.cls5
+            )
+        }
+
+        val mvRows = (4..10).map { mvBuckets[it]!! }
+        val mvTotal = mvRows.fold(SurveyMovementAgeRow("মোট", -1)) { acc, r ->
+            SurveyMovementAgeRow(
+                ageLabel = "মোট",
+                ageYears = -1,
+                surveyed = acc.surveyed + r.surveyed,
+                ownSchool = acc.ownSchool + r.ownSchool,
+                otherSchool = acc.otherSchool + r.otherSchool,
+                notEnrolled = acc.notEnrolled + r.notEnrolled,
+                dropoutThisYear = acc.dropoutThisYear + r.dropoutThisYear,
+                fromOutsideSurvey = acc.fromOutsideSurvey + r.fromOutsideSurvey
+            )
+        }
+
+        val cohort = resolveDropoutCohort(cfg, items, academicSessions, surveyYear)
+
+        return SurveyResolvedTables(
+            surveyYear = surveyYear,
+            config = cfg,
+            table1Rows = t1Rows,
+            table1Total = t1Total,
+            table2Rows = t2Rows,
+            table2Total = t2Total,
+            movementRows = mvRows,
+            movementTotal = mvTotal,
+            dropoutSummary = cohort
+        )
+    }
+
+    private fun resolveDropoutCohort(
+        cfg: SurveyYearConfig,
+        items: List<SurveyResolvedItem>,
+        academicSessions: List<AcademicYearSession>,
+        surveyYear: Int
+    ): SurveyDropoutCohortSummary {
+        val ov = cfg.dropoutCohort
+        val targetCohortKey = AcademicYearEngine.canonicalYearKey((surveyYear - 4).toString())
+        val cohortSession = academicSessions.firstOrNull { it.canonicalKey == targetCohortKey }
+
+        var autoEnrolledB = 0
+        var autoEnrolledG = 0
+        cohortSession?.students?.filter { it.cls == 1 }?.forEach { st ->
+            if (MonthlyReturnPlanner.isStudentGirl(st)) autoEnrolledG++ else autoEnrolledB++
+        }
+
+        var autoRepeaterB = 0
+        var autoRepeaterG = 0
+        var autoDropoutB = 0
+        var autoDropoutG = 0
+        items.forEach { item ->
+            val isGirl = item.child.gender == SurveyGender.GIRL
+            val isBoy = item.child.gender == SurveyGender.BOY
+            if (item.snapshot.isRepeater) {
+                if (isGirl) autoRepeaterG++ else if (isBoy) autoRepeaterB++
+            }
+            if (item.snapshot.educationStatus == SurveyEducationStatus.DROPOUT) {
+                if (isGirl) autoDropoutG++ else if (isBoy) autoDropoutB++
+            }
+        }
+
+        return SurveyDropoutCohortSummary(
+            enrolled5YearsAgo = SurveyBgCount(
+                boys = ov.enrolled5YearsAgoBoys ?: autoEnrolledB,
+                girls = ov.enrolled5YearsAgoGirls ?: autoEnrolledG
+            ),
+            appearedLastYearFinal = SurveyBgCount(
+                boys = ov.appearedLastYearFinalBoys ?: 0,
+                girls = ov.appearedLastYearFinalGirls ?: 0
+            ),
+            repeaters = SurveyBgCount(
+                boys = ov.repeaterBoys ?: autoRepeaterB,
+                girls = ov.repeaterGirls ?: autoRepeaterG
+            ),
+            transferred5Years = SurveyBgCount(
+                boys = ov.transferred5YearsBoys ?: 0,
+                girls = ov.transferred5YearsGirls ?: 0
+            ),
+            droppedOut = SurveyBgCount(
+                boys = ov.droppedOutBoys ?: autoDropoutB,
+                girls = ov.droppedOutGirls ?: autoDropoutG
+            )
+        )
+    }
+
+    fun groupByInstitution(
+        items: List<SurveyResolvedItem>,
+        ownSchoolName: String
+    ): List<SurveyInstitutionGroup> {
+        val defaultOwn = ownSchoolName.trim().ifBlank { "নিজ বিদ্যালয়" }
+        val grouped = items.groupBy { item ->
+            when (item.snapshot.educationStatus) {
+                SurveyEducationStatus.OWN_SCHOOL ->
+                    Pair(item.snapshot.institutionName.trim().ifBlank { defaultOwn }, SurveyEducationStatus.OWN_SCHOOL)
+                SurveyEducationStatus.OTHER_SCHOOL ->
+                    Pair(item.snapshot.institutionName.trim().ifBlank { "অন্য বিদ্যালয় (নামহীন)" }, SurveyEducationStatus.OTHER_SCHOOL)
+                SurveyEducationStatus.NOT_ENROLLED ->
+                    Pair("অভর্তি (বিদ্যালয়ের বাইরে)", SurveyEducationStatus.NOT_ENROLLED)
+                SurveyEducationStatus.DROPOUT ->
+                    Pair("ঝরে পড়া", SurveyEducationStatus.DROPOUT)
+                SurveyEducationStatus.HOLD_OR_COMPLETED ->
+                    Pair(item.snapshot.institutionName.trim().ifBlank { "প্রাক্তন / Hold" }, SurveyEducationStatus.HOLD_OR_COMPLETED)
+            }
+        }
+        return grouped.map { (key, groupItems) ->
+            SurveyInstitutionGroup(
+                institutionName = key.first,
+                isOwnSchool = key.second == SurveyEducationStatus.OWN_SCHOOL,
+                status = key.second,
+                items = groupItems.sortedWith(compareBy({ normalizeClassRank(it.snapshot.classLabel) ?: 99 }, { it.child.name })),
+                boys = groupItems.count { it.child.gender == SurveyGender.BOY },
+                girls = groupItems.count { it.child.gender == SurveyGender.GIRL },
+                other = groupItems.count { it.child.gender != SurveyGender.BOY && it.child.gender != SurveyGender.GIRL }
+            )
+        }.sortedWith(compareBy<SurveyInstitutionGroup> {
+            when (it.status) {
+                SurveyEducationStatus.OWN_SCHOOL -> 0
+                SurveyEducationStatus.OTHER_SCHOOL -> 1
+                SurveyEducationStatus.NOT_ENROLLED -> 2
+                SurveyEducationStatus.DROPOUT -> 3
+                SurveyEducationStatus.HOLD_OR_COMPLETED -> 4
+            }
+        }.thenByDescending { it.items.size })
+    }
+
+    fun summarizeHouseholds(
+        db: ChildSurveyDatabase,
+        items: List<SurveyResolvedItem>
+    ): List<SurveyHouseholdSummary> {
+        val itemsByHh = items.filter { it.child.householdId.isNotBlank() }.groupBy { it.child.householdId }
+        return db.households.map { hh ->
+            val list = itemsByHh[hh.id].orEmpty()
+            SurveyHouseholdSummary(
+                household = hh,
+                items = list,
+                ownSchoolCount = list.count { it.snapshot.educationStatus == SurveyEducationStatus.OWN_SCHOOL },
+                otherSchoolCount = list.count { it.snapshot.educationStatus == SurveyEducationStatus.OTHER_SCHOOL },
+                notEnrolledCount = list.count { it.snapshot.educationStatus == SurveyEducationStatus.NOT_ENROLLED },
+                dropoutCount = list.count { it.snapshot.educationStatus == SurveyEducationStatus.DROPOUT }
+            )
+        }.sortedWith(compareBy({ it.household.village.ifBlank { "zzz" } }, { it.household.headName }))
+    }
+
+    fun buildAuditReport(items: List<SurveyResolvedItem>): SurveyAuditReport {
+        return SurveyAuditReport(
+            missingDobCount = items.count { it.child.dob.isBlank() && it.snapshot.ageYearsOverride == null },
+            unknownGenderCount = items.count { it.child.gender == SurveyGender.UNKNOWN },
+            age6PlusNotEnrolledCount = items.count {
+                (it.resolvedAgeYears ?: 0) >= 6 &&
+                    it.snapshot.educationStatus == SurveyEducationStatus.NOT_ENROLLED
+            },
+            ownSchoolMissingClassCount = items.count {
+                it.snapshot.educationStatus == SurveyEducationStatus.OWN_SCHOOL &&
+                    it.snapshot.classLabel.isBlank()
+            },
+            unlinkedCount = items.count {
+                it.snapshot.educationStatus == SurveyEducationStatus.OWN_SCHOOL &&
+                    it.child.linkedStudentId.isBlank()
+            }
+        )
+    }
+
+    fun generateSurveyId(existing: List<SurveyChildRecord>): String {
+        val used = existing.mapTo(HashSet()) { it.id }
+        var n = existing.size + 4400
+        while ("srv$n" in used) n++
+        return "srv$n"
+    }
+
+    fun findOrCreateHouseholdId(
+        existing: List<SurveyHousehold>,
+        fatherName: String,
+        motherName: String,
+        mobile: String,
+        village: String
+    ): String {
+        val fTok = normalizePersonToken(fatherName)
+        val mTok = normalizePersonToken(motherName)
+        val mobDigits = fromBn(mobile).filter { it.isDigit() }.takeLast(8)
+        val vTok = normalizePersonToken(village)
+
+        val matched = existing.firstOrNull { hh ->
+            val hhMob = fromBn(hh.mobile).filter { it.isDigit() }.takeLast(8)
+            val hhHead = normalizePersonToken(hh.headName)
+            val hhVil = normalizePersonToken(hh.village)
+            val sameMob = mobDigits.length >= 8 && mobDigits == hhMob
+            val sameParent = fTok.isNotEmpty() && fTok == hhHead && (vTok.isEmpty() || hhVil.isEmpty() || vTok == hhVil)
+            when {
+                sameMob && fTok.isNotEmpty() && hhHead.isNotEmpty() -> sameParent || hhHead == mTok
+                sameMob -> true
+                sameParent && mobDigits.isEmpty() -> true
+                else -> false
+            }
+        }
+        if (matched != null) return matched.id
+        val used = existing.mapTo(HashSet()) { it.id }
+        var idx = existing.size + 1
+        while ("hh_${idx.toString().padStart(4, '0')}" in used) idx++
+        return "hh_${idx.toString().padStart(4, '0')}"
+    }
+
+    fun formatPctBn(pct: Double?): String {
+        if (pct == null || !pct.isFinite()) return "-"
+        val rounded = (pct * 10.0).roundToInt() / 10.0
+        val str = if (rounded % 1.0 == 0.0) "${rounded.toInt()}%" else "$rounded%"
+        return bn(str)
+    }
+}

@@ -25,6 +25,7 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.EventSeat
+import androidx.compose.material.icons.rounded.FamilyRestroom
 import androidx.compose.material.icons.rounded.LibraryBooks
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Print
@@ -115,6 +116,7 @@ fun OfficeHubScreen(
     onOpenBlankSheetPdf: () -> Unit,
     onOpenMonthlyReturnPdf: () -> Unit,
     onOpenTestimonialPdf: () -> Unit,
+    onOpenChildSurvey: () -> Unit = {},
     onPrintBatch: (List<Student>, String, com.kgps.result.BatchPdfStepOptions) -> Unit,
     onExportBatchPdf: (List<Student>, String, com.kgps.result.BatchPdfStepOptions) -> Unit,
     onOpenSettings: () -> Unit,
@@ -208,7 +210,7 @@ fun OfficeHubScreen(
         )
     }
 
-    val adminModules = remember(canPrint, onOpenMonthlyReturnPdf, onOpenTestimonialPdf, onOpenSettings) {
+    val adminModules = remember(canPrint, onOpenMonthlyReturnPdf, onOpenTestimonialPdf, onOpenChildSurvey, onOpenSettings) {
         listOf(
             OfficeModuleItem(
                 title = "মাসিক রিটার্ন",
@@ -220,6 +222,17 @@ fun OfficeHubScreen(
                 enabled = canPrint,
                 testTag = "office_monthly_return_btn",
                 onClick = onOpenMonthlyReturnPdf
+            ),
+            OfficeModuleItem(
+                title = "শিশু জরিপ",
+                subtitle = "খানা, বয়স+ ও সরকারি জরিপ ছক",
+                badgeText = "জরিপ",
+                icon = Icons.Rounded.FamilyRestroom,
+                accent = TealPrimary,
+                softBg = TealSoft,
+                enabled = true,
+                testTag = "office_child_survey_btn",
+                onClick = onOpenChildSurvey
             ),
             OfficeModuleItem(
                 title = "প্রশংসাপত্র মেকার",

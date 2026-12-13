@@ -1,0 +1,212 @@
+package com.kgps.result
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ChildSurveyEngineTest {
+
+    @Test
+    fun parseSurveyDate_supportsMonthFirstAndMonthAbbr() {
+        val d1 = ChildSurveyEngine.parseSurveyDate("7/24/2015", preferMonthFirst = false)
+        assertNotNull(d1)
+        assertEquals(2015, d1!!.year)
+        assertEquals(7, d1.month)
+        assertEquals(24, d1.day)
+
+        val d2 = ChildSurveyEngine.parseSurveyDate("31-Dec-2025")
+        assertNotNull(d2)
+        assertEquals(2025, d2!!.year)
+        assertEquals(12, d2.month)
+        assertEquals(31, d2.day)
+    }
+
+    @Test
+    fun findStudentMatches_matchesByNameAndFather_withoutMutatingStudent() {
+        val student = Student(
+            id = "stu_1",
+            cls = 4,
+            roll = 7,
+            name = "তানভীর শেখ",
+            guardian = "সোহেল শেখ",
+            village = "কটুরাকান্দি",
+            mobile = "01729842364",
+            x = mapOf("DOB" to "03/02/2017", "GENDER" to "বালক")
+        )
+        val hh = SurveyHousehold(
+            id = "hh_1",
+            headName = "মোঃ সোহেল শেখ",
+            village = "কটুরাকান্দি",
+            mobile = "01729842364",
+            totalFamilyMembers = 5
+        )
+        val child = SurveyChildRecord(
+            id = "hhfx4530",
+            householdId = "hh_1",
+            name = "তানভীর শেখ",
+            fatherName = "মোঃ সোহেল শেখ",
+            dob = "03/02/2017",
+            gender = SurveyGender.BOY,
+            createdYear = 2025
+        )
+        val snap = SurveyYearSnapshot(
+            snapshotId = "2026_hhfx4530",
+            childId = "hhfx4530",
+            surveyYear = 2026,
+            educationStatus = SurveyEducationStatus.OWN_SCHOOL,
+            classLabel = "৩য়",
+            rollNo = "33"
+        )
+        val db = ChildSurveyDatabase(
+            activeYear = 2026,
+            households = listOf(hh),
+            children = listOf(child),
+            snapshots = listOf(snap)
+        )
+
+        val matches = ChildSurveyEngine.findStudentMatches(db, 2026, listOf(student), DEFAULT_SETTINGS)
+        assertEquals(1, matches.size)
+        val suggestion = matches.first()
+        assertTrue(suggestion.hasClassChange)
+        assertEquals("৪র্থ", suggestion.studentClassLabel)
+
+        val updatedAgeOnly = ChildSurveyEngine.applyStudentMatchUpdate(
+            db = db,
+            suggestion = suggestion,
+            surveyYear = 2026,
+            settings = DEFAULT_SETTINGS,
+            updateClassAndRoll = false,
+            updateAgeFromStudentDob = true
+        )
+        assertEquals("৩য়", updatedAgeOnly.snapshots.first().classLabel)
+        assertEquals(8, updatedAgeOnly.snapshots.first().ageYearsOverride)
+
+        val updatedBoth = ChildSurveyEngine.applyStudentMatchUpdate(
+            db = db,
+            suggestion = suggestion,
+            surveyYear = 2026,
+            settings = DEFAULT_SETTINGS,
+            updateClassAndRoll = true,
+            updateAgeFromStudentDob = true
+        )
+        assertEquals("৪র্থ", updatedBoth.snapshots.first().classLabel)
+        assertEquals("7", updatedBoth.snapshots.first().rollNo)
+        // Student object stays untouched
+        assertEquals(4, student.cls)
+        assertEquals(7, student.roll)
+    }
+
+    @Test
+    fun rollover_carriesNonSchoolChildrenForwardAndUpdatesAge() {
+        val childNotEnrolled = SurveyChildRecord(
+            id = "srv_10",
+            householdId = "hh_1",
+            name = "আয়েশা",
+            dob = "01/01/2020",
+            gender = SurveyGender.GIRL
+        )
+        val childOtherSchool = SurveyChildRecord(
+            id = "srv_11",
+            householdId = "hh_1",
+            name = "করিম",
+            dob = "01/01/2017",
+            gender = SurveyGender.BOY
+        )
+        val snaps = listOf(
+            SurveyYearSnapshot(
+                snapshotId = "2025_srv_10",
+                childId = "srv_10",
+                surveyYear = 2025,
+                educationStatus = SurveyEducationStatus.NOT_ENROLLED
+            ),
+            SurveyYearSnapshot(
+                snapshotId = "2025_srv_11",
+                childId = "srv_11",
+                surveyYear = 2025,
+                educationStatus = SurveyEducationStatus.OTHER_SCHOOL,
+                institutionName = "আলফাডাঙ্গা মাদ্রাসা",
+                classLabel = "২য়"
+            )
+        )
+        val db = ChildSurveyDatabase(
+            activeYear = 2025,
+            children = listOf(childNotEnrolled, childOtherSchool),
+            snapshots = snaps
+        )
+
+        val rollover = ChildSurveyEngine.rolloverFromYear(db, 2025, 2026, DEFAULT_SETTINGS)
+        assertEquals(2, rollover.carriedCount)
+        val nextSnaps = rollover.updatedDb.snapshots.filter { it.surveyYear == 2026 }.associateBy { it.childId }
+        assertEquals(SurveyEducationStatus.NOT_ENROLLED, nextSnaps["srv_10"]!!.educationStatus)
+        assertEquals(5, nextSnaps["srv_10"]!!.ageYearsOverride)
+        assertEquals("৩য়", nextSnaps["srv_11"]!!.classLabel)
+        assertEquals("আলফাডাঙ্গা মাদ্রাসা", nextSnaps["srv_11"]!!.institutionName)
+    }
+
+    @Test
+    fun computeSurveyTables_populatesTable1Table2MovementAndCohort() {
+        val hh = SurveyHousehold(id = "hh1", headName = "লিয়াকত", totalFamilyMembers = 6)
+        val cGeneral = SurveyChildRecord(
+            id = "c1", householdId = "hh1", name = "রোহান", dob = "10/05/2019",
+            gender = SurveyGender.BOY, specialNeeds = SurveySpecialNeedsType.NONE
+        )
+        val cCwsn = SurveyChildRecord(
+            id = "c2", householdId = "hh1", name = "মীম", dob = "10/05/2018",
+            gender = SurveyGender.GIRL, specialNeeds = SurveySpecialNeedsType.MILD_ELIGIBLE
+        )
+        val cOutside = SurveyChildRecord(
+            id = "c3", householdId = "hh1", name = "রাফি", dob = "10/05/2019",
+            gender = SurveyGender.BOY, specialNeeds = SurveySpecialNeedsType.NONE
+        )
+        val snaps = listOf(
+            SurveyYearSnapshot("2026_c1", "c1", 2026, educationStatus = SurveyEducationStatus.OWN_SCHOOL, classLabel = "১ম", enrollmentSource = SurveyEnrollmentSource.IN_CATCHMENT_SURVEY),
+            SurveyYearSnapshot("2026_c2", "c2", 2026, educationStatus = SurveyEducationStatus.OWN_SCHOOL, classLabel = "২য়", enrollmentSource = SurveyEnrollmentSource.IN_CATCHMENT_SURVEY),
+            SurveyYearSnapshot("2026_c3", "c3", 2026, educationStatus = SurveyEducationStatus.OWN_SCHOOL, classLabel = "১ম", enrollmentSource = SurveyEnrollmentSource.OUTSIDE_SURVEY)
+        )
+        val cfg = SurveyYearConfig(
+            surveyYear = 2026,
+            ageCutoffDate = "31/12/2025",
+            dropoutCohort = SurveyDropoutCohortOverride(
+                enrolled5YearsAgoBoys = 10,
+                enrolled5YearsAgoGirls = 10,
+                droppedOutBoys = 1,
+                droppedOutGirls = 1
+            )
+        )
+        val db = ChildSurveyDatabase(
+            activeYear = 2026,
+            households = listOf(hh),
+            children = listOf(cGeneral, cCwsn, cOutside),
+            snapshots = snaps,
+            yearConfigs = mapOf(2026 to cfg)
+        )
+
+        val tables = ChildSurveyEngine.computeSurveyTables(db, 2026, emptyList(), DEFAULT_SETTINGS)
+        assertEquals(1, tables.table1Total.surveyedGeneral.total)
+        assertEquals(2, tables.table1Total.cls1.total)
+        assertEquals(1, tables.table2Total.surveyedCwsn.total)
+        assertEquals(1, tables.table2Total.mildEligible.total)
+        assertEquals(1, tables.table2Total.cls2.total)
+        assertEquals(1, tables.movementTotal.fromOutsideSurvey.total)
+        assertEquals(10.0, tables.dropoutSummary.dropoutRateTotalPct!!, 0.01)
+    }
+
+    @Test
+    fun importDelimitedText_clustersSiblingsAndRoundTripsJson() {
+        val tsv = """
+            Unique ID	শ্রেণি	রোল নম্বর	নাম	পিতার নাম	মাতার নাম	জন্মতারিখ	বয়স	মোবাইল নম্বর	গ্রাম	শিক্ষাবর্ষ	ঠিকানা	জন্মনিবন্ধন নম্বর	লিঙ্গ	বিশেষ চাহিদা সম্পন্ন কিনা?
+            hhfx4397	৩য়	23	রোহান শেখ	মোঃ লিয়াকত শেখ	হীরা খাতুন	10/21/2016		01323407475	হেলেঞ্চাহাটি	2,026			বালক	না
+            hhfx4376	৫ম	10	সিনথিয়া পারভীন	মোঃ লিয়াকত শেখ	হীরা খাতুন	8/21/2015		01323407475	হেলেঞ্চাহাটি	2,026			বালিকা	না
+        """.trimIndent()
+
+        val outcome = ChildSurveyImportExport.importDelimitedText(ChildSurveyDatabase(), tsv, 2026, DEFAULT_SETTINGS)
+        assertEquals(2, outcome.importedChildrenCount)
+        assertEquals(1, outcome.updatedDb.households.size)
+
+        val roundTripped = ChildSurveyDatabase.fromJsonObject(outcome.updatedDb.toJsonObject())
+        assertEquals(2, roundTripped.children.size)
+        assertEquals(1, roundTripped.households.size)
+        assertEquals(2, roundTripped.snapshots.size)
+    }
+}
