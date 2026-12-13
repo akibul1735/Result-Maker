@@ -8,6 +8,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -29,6 +31,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
@@ -85,8 +88,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -234,6 +239,7 @@ fun ChildSurveyScreen(
 
     Scaffold(
         containerColor = SlateBg,
+        contentWindowInsets = WindowInsets(0.dp),
         floatingActionButton = {
             if (selectedTab == 0) {
                 FloatingActionButton(
@@ -265,7 +271,7 @@ fun ChildSurveyScreen(
                 .fillMaxSize()
                 .padding(innerPad)
         ) {
-            // Top Controls & Year Bar
+            // Compact Top Controls & KPI Strip
             Surface(
                 color = MaterialTheme.colorScheme.surface,
                 border = BorderStroke(1.dp, SlateOutline)
@@ -273,8 +279,8 @@ fun ChildSurveyScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -285,115 +291,105 @@ fun ChildSurveyScreen(
                             modifier = Modifier
                                 .weight(1f)
                                 .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             years.forEach { yr ->
                                 val yrSel = selectedYear == yr
-                                FilterChip(
+                                SurveyCompactPill(
+                                    label = bn(yr.toString()),
                                     selected = yrSel,
+                                    accent = TealPrimary,
+                                    showCheck = yrSel,
                                     onClick = {
                                         selectedYear = yr
                                         if (db.activeYear != yr) {
                                             db = ChildSurveyLocalStore.save(ctx, db.copy(activeYear = yr), emitSignal = false)
                                         }
                                     },
-                                    leadingIcon = if (yrSel) {
-                                        { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(14.dp)) }
-                                    } else null,
-                                    label = {
-                                        Text(
-                                            "${bn(yr.toString())} সাল",
-                                            fontSize = 12.sp,
-                                            fontWeight = if (yrSel) FontWeight.Bold else FontWeight.SemiBold
-                                        )
-                                    },
-                                    colors = surveyFilterChipColors(),
-                                    border = surveyFilterChipBorder(yrSel),
                                     modifier = Modifier.testTag("survey_year_chip_$yr")
                                 )
+                            }
+
+                            Box(
+                                modifier = Modifier
+                                    .padding(horizontal = 2.dp)
+                                    .width(1.dp)
+                                    .height(20.dp)
+                                    .background(SlateOutline)
+                            )
+
+                            if (onOpenBirthCertScanner != null) {
+                                Surface(
+                                    onClick = {
+                                        onOpenBirthCertScanner { cert, rel, mob, matchedStu ->
+                                            pendingBirthCertPrefill = ChildSurveySmartAssist.fromExtractedBirthCert(
+                                                cert = cert,
+                                                religion = rel,
+                                                mobile = mob,
+                                                matchedStudentId = matchedStu?.id
+                                            )
+                                            presetHouseholdForNewChild = null
+                                            editingChildPair = Pair(null, null)
+                                        }
+                                    },
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = TealSoft,
+                                    border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.35f)),
+                                    modifier = Modifier.heightIn(min = 32.dp).testTag("survey_open_birth_cert_btn")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.QrCodeScanner, contentDescription = "জন্ম নিবন্ধন থেকে এন্ট্রি", tint = TealPrimary, modifier = Modifier.size(14.dp))
+                                        Text("জন্ম সনদ", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = TealPrimary)
+                                    }
+                                }
+                            }
+                            Surface(
+                                onClick = { showImportDialog = true },
+                                shape = RoundedCornerShape(8.dp),
+                                color = IndigoSoft,
+                                border = BorderStroke(1.dp, IndigoOffice.copy(alpha = 0.35f)),
+                                modifier = Modifier.heightIn(min = 32.dp).testTag("survey_open_import_btn")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(Icons.Rounded.UploadFile, contentDescription = "Excel/CSV আমদানি", tint = IndigoOffice, modifier = Modifier.size(14.dp))
+                                    Text("CSV", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = IndigoOffice)
+                                }
+                            }
+                            Surface(
+                                onClick = { showRolloverDialog = true },
+                                shape = RoundedCornerShape(8.dp),
+                                color = MaterialTheme.colorScheme.surface,
+                                border = BorderStroke(1.dp, SlateOutline),
+                                modifier = Modifier.heightIn(min = 32.dp).testTag("survey_open_rollover_btn")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(Icons.Rounded.Sync, contentDescription = "নতুন বছর চালু করুন", tint = TealPrimary, modifier = Modifier.size(14.dp))
+                                    Text("নতুন বছর", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = SlateText)
+                                }
                             }
                         }
                         IconButton(
                             onClick = { showYearConfigDialog = true },
-                            modifier = Modifier.size(48.dp).testTag("survey_open_config_btn")
+                            modifier = Modifier.size(38.dp).testTag("survey_open_config_btn")
                         ) {
-                            Icon(Icons.Rounded.Settings, contentDescription = "জরিপ সেটিংস", tint = SlateText)
+                            Icon(Icons.Rounded.Settings, contentDescription = "জরিপ সেটিংস", tint = SlateText, modifier = Modifier.size(19.dp))
                         }
                     }
 
-                    // Labelled quick actions strip (easy to recognize)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        if (onOpenBirthCertScanner != null) {
-                            Surface(
-                                onClick = {
-                                    onOpenBirthCertScanner { cert, rel, mob, matchedStu ->
-                                        pendingBirthCertPrefill = ChildSurveySmartAssist.fromExtractedBirthCert(
-                                            cert = cert,
-                                            religion = rel,
-                                            mobile = mob,
-                                            matchedStudentId = matchedStu?.id
-                                        )
-                                        presetHouseholdForNewChild = null
-                                        editingChildPair = Pair(null, null)
-                                    }
-                                },
-                                shape = RoundedCornerShape(9.dp),
-                                color = TealSoft,
-                                border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.35f)),
-                                modifier = Modifier.heightIn(min = 36.dp).testTag("survey_open_birth_cert_btn")
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                                ) {
-                                    Icon(Icons.Rounded.QrCodeScanner, contentDescription = "জন্ম নিবন্ধন থেকে এন্ট্রি", tint = TealPrimary, modifier = Modifier.size(16.dp))
-                                    Text("জন্ম নিবন্ধন", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = TealPrimary)
-                                }
-                            }
-                        }
-                        Surface(
-                            onClick = { showImportDialog = true },
-                            shape = RoundedCornerShape(9.dp),
-                            color = IndigoSoft,
-                            border = BorderStroke(1.dp, IndigoOffice.copy(alpha = 0.35f)),
-                            modifier = Modifier.heightIn(min = 36.dp).testTag("survey_open_import_btn")
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
-                            ) {
-                                Icon(Icons.Rounded.UploadFile, contentDescription = "Excel/CSV আমদানি", tint = IndigoOffice, modifier = Modifier.size(16.dp))
-                                Text("CSV আমদানি", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = IndigoOffice)
-                            }
-                        }
-                        Surface(
-                            onClick = { showRolloverDialog = true },
-                            shape = RoundedCornerShape(9.dp),
-                            color = MaterialTheme.colorScheme.surface,
-                            border = BorderStroke(1.dp, SlateOutline),
-                            modifier = Modifier.heightIn(min = 36.dp).testTag("survey_open_rollover_btn")
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
-                            ) {
-                                Icon(Icons.Rounded.Sync, contentDescription = "নতুন বছর চালু করুন", tint = TealPrimary, modifier = Modifier.size(16.dp))
-                                Text("নতুন বছর", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = SlateText)
-                            }
-                        }
-                    }
-
-                    // Interactive Compact KPI Row (tap to jump/filter)
+                    // Compact 1-Line KPI Strip (tap to jump/filter)
                     val totalMembers = householdSummaries.sumOf { it.household.totalFamilyMembers }
                     val ownCnt = resolvedItems.count { it.snapshot.educationStatus == SurveyEducationStatus.OWN_SCHOOL }
                     val otherCnt = resolvedItems.count { it.snapshot.educationStatus == SurveyEducationStatus.OTHER_SCHOOL }
@@ -405,10 +401,10 @@ fun ChildSurveyScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
                         SurveyKpiPill(
-                            label = "মোট শিশু",
+                            label = "মোট",
                             value = bn(resolvedItems.size.toString()),
                             bg = TealSoft,
                             fg = TealPrimary,
@@ -416,7 +412,7 @@ fun ChildSurveyScreen(
                             onClick = { selectedTab = 0; statusFilter = null }
                         )
                         SurveyKpiPill(
-                            label = "নিজ স্কুল",
+                            label = "নিজ",
                             value = bn(ownCnt.toString()),
                             bg = EmeraldSoft,
                             fg = EmeraldGrade,
@@ -424,7 +420,7 @@ fun ChildSurveyScreen(
                             onClick = { selectedTab = 0; statusFilter = SurveyEducationStatus.OWN_SCHOOL }
                         )
                         SurveyKpiPill(
-                            label = "অন্য স্কুল",
+                            label = "অন্য",
                             value = bn(otherCnt.toString()),
                             bg = IndigoSoft,
                             fg = IndigoOffice,
@@ -432,7 +428,7 @@ fun ChildSurveyScreen(
                             onClick = { selectedTab = 0; statusFilter = SurveyEducationStatus.OTHER_SCHOOL }
                         )
                         SurveyKpiPill(
-                            label = "অভর্তি/ঝরে পড়া",
+                            label = "অভর্তি",
                             value = bn(outCnt.toString()),
                             bg = AmberBg,
                             fg = AmberNotice,
@@ -440,8 +436,8 @@ fun ChildSurveyScreen(
                             onClick = { selectedTab = 0; statusFilter = SurveyEducationStatus.NOT_ENROLLED }
                         )
                         SurveyKpiPill(
-                            label = "খানা (${bn(householdSummaries.size.toString())})",
-                            value = "সদস্য ${bn(totalMembers.toString())}",
+                            label = "খানা",
+                            value = "${bn(householdSummaries.size.toString())}/${bn(totalMembers.toString())}",
                             bg = SkySoft,
                             fg = SkyInfo,
                             isSelected = selectedTab == 1,
@@ -449,31 +445,33 @@ fun ChildSurveyScreen(
                         )
                     }
 
-                    // Match prompt bar when actionable matches or unlisted school students exist
+                    // Slim match prompt bar when actionable matches or unlisted school students exist
                     val pendingChanges = matchSuggestions.count { it.hasAgeChange || it.hasClassChange }
                     if (pendingChanges > 0 || unlistedStudents.isNotEmpty()) {
                         Surface(
                             onClick = { showMatchDialog = true },
-                            shape = RoundedCornerShape(10.dp),
+                            shape = RoundedCornerShape(8.dp),
                             color = TealSoft,
                             border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.35f)),
                             modifier = Modifier.fillMaxWidth().testTag("survey_match_banner_btn")
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Text(
-                                    "স্কুল শিক্ষার্থীর সাথে মিল: আপডেটযোগ্য ${bn(pendingChanges.toString())}টি | জরিপে নেই ${bn(unlistedStudents.size.toString())} জন",
-                                    fontSize = 12.sp,
+                                    "স্কুল মিল: আপডেট ${bn(pendingChanges.toString())} • জরিপে নেই ${bn(unlistedStudents.size.toString())} জন",
+                                    fontSize = 11.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = TealPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f)
                                 )
                                 Text(
                                     "মিলাও",
-                                    fontSize = 12.sp,
+                                    fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = TealPrimary
                                 )
@@ -487,26 +485,26 @@ fun ChildSurveyScreen(
                 Tab(
                     selected = selectedTab == 0,
                     onClick = { selectedTab = 0 },
-                    text = { Text("জরিপ (${bn(resolvedItems.size.toString())})", fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    modifier = Modifier.testTag("survey_tab_children")
+                    modifier = Modifier.height(38.dp).testTag("survey_tab_children"),
+                    text = { Text("জরিপ (${bn(resolvedItems.size.toString())})", fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 )
                 Tab(
                     selected = selectedTab == 1,
                     onClick = { selectedTab = 1 },
-                    text = { Text("খানা (${bn(householdSummaries.size.toString())})", fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    modifier = Modifier.testTag("survey_tab_households")
+                    modifier = Modifier.height(38.dp).testTag("survey_tab_households"),
+                    text = { Text("খানা (${bn(householdSummaries.size.toString())})", fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 )
                 Tab(
                     selected = selectedTab == 2,
                     onClick = { selectedTab = 2 },
-                    text = { Text("বিভাগ", fontSize = 12.sp, maxLines = 1) },
-                    modifier = Modifier.testTag("survey_tab_breakdown")
+                    modifier = Modifier.height(38.dp).testTag("survey_tab_breakdown"),
+                    text = { Text("বিভাগ", fontSize = 11.5.sp, maxLines = 1) }
                 )
                 Tab(
                     selected = selectedTab == 3,
                     onClick = { selectedTab = 3 },
-                    text = { Text("ছক ও PDF", fontSize = 12.sp, maxLines = 1) },
-                    modifier = Modifier.testTag("survey_tab_tables")
+                    modifier = Modifier.height(38.dp).testTag("survey_tab_tables"),
+                    text = { Text("ছক ও PDF", fontSize = 11.5.sp, maxLines = 1) }
                 )
             }
 
@@ -824,6 +822,100 @@ fun ChildSurveyScreen(
 }
 
 @Composable
+private fun SurveyCompactPill(
+    label: String,
+    selected: Boolean,
+    accent: Color = TealPrimary,
+    showCheck: Boolean = false,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val selectedFill = surveySelectedFillColor(accent)
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(8.dp),
+        color = if (selected) selectedFill else MaterialTheme.colorScheme.surface,
+        border = BorderStroke(
+            width = if (selected) 1.5.dp else 1.dp,
+            color = if (selected) selectedFill else SlateOutline
+        ),
+        modifier = modifier.heightIn(min = 30.dp)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            if (showCheck) {
+                Icon(Icons.Rounded.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(13.dp))
+            }
+            Text(
+                label,
+                fontSize = 11.5.sp,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                color = if (selected) Color.White else SlateText,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+private fun SurveyCompactSearchBar(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, SlateOutline),
+        modifier = modifier.height(38.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Icon(Icons.Rounded.Search, contentDescription = null, tint = SlateMuted, modifier = Modifier.size(17.dp))
+            Box(
+                modifier = Modifier.weight(1f),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                if (value.isEmpty()) {
+                    Text(
+                        placeholder,
+                        fontSize = 12.sp,
+                        color = SlateMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                BasicTextField(
+                    value = value,
+                    onValueChange = onValueChange,
+                    singleLine = true,
+                    textStyle = TextStyle(fontSize = 13.sp, color = SlateText),
+                    cursorBrush = SolidColor(TealPrimary),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            if (value.isNotEmpty()) {
+                IconButton(
+                    onClick = { onValueChange("") },
+                    modifier = Modifier.size(30.dp)
+                ) {
+                    Icon(Icons.Rounded.Close, contentDescription = "খোঁজা মুছুন", tint = SlateMuted, modifier = Modifier.size(16.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun SurveyKpiPill(
     label: String,
     value: String,
@@ -832,18 +924,20 @@ private fun SurveyKpiPill(
     isSelected: Boolean = false,
     onClick: () -> Unit = {}
 ) {
+    val selectedFill = surveySelectedFillColor(fg)
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(11.dp),
-        color = if (isSelected) surveySelectedFillColor(fg) else bg,
-        border = BorderStroke(if (isSelected) 1.5.dp else 1.dp, if (isSelected) surveySelectedFillColor(fg) else fg.copy(alpha = 0.28f))
+        shape = RoundedCornerShape(8.dp),
+        color = if (isSelected) selectedFill else bg,
+        border = BorderStroke(1.dp, if (isSelected) selectedFill else fg.copy(alpha = 0.25f))
     ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            Text(value, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = if (isSelected) Color.White else fg)
-            Text(label, fontSize = 10.sp, color = if (isSelected) Color.White.copy(alpha = 0.92f) else SlateText)
+            Text(label, fontSize = 11.sp, color = if (isSelected) Color.White.copy(alpha = 0.92f) else SlateText, maxLines = 1)
+            Text(value, fontWeight = FontWeight.Bold, fontSize = 11.5.sp, color = if (isSelected) Color.White else fg, maxLines = 1)
         }
     }
 }
@@ -889,90 +983,63 @@ private fun SurveyChildrenTab(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(horizontal = 10.dp, vertical = 5.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                OutlinedTextField(
+                SurveyCompactSearchBar(
                     value = searchQuery,
                     onValueChange = onSearchChange,
-                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = SlateMuted) },
-                    trailingIcon = {
-                        if (searchQuery.isNotEmpty()) {
-                            IconButton(
-                                onClick = { onSearchChange("") },
-                                modifier = Modifier.defaultMinSize(minWidth = 44.dp, minHeight = 44.dp)
-                            ) {
-                                Icon(Icons.Rounded.Close, contentDescription = "খোঁজা মুছুন", modifier = Modifier.size(18.dp))
-                            }
-                        }
-                    },
-                    placeholder = { Text("নাম, পিতা, গ্রাম, মোবাইল, শ্রেণি বা স্কুল...") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
+                    placeholder = "নাম, পিতা, গ্রাম, মোবাইল, শ্রেণি...",
                     modifier = Modifier.weight(1f).testTag("survey_search_input")
                 )
-                OutlinedButton(
+                Surface(
                     onClick = onOpenRegisterPdf,
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.height(52.dp).testTag("survey_open_register_form_btn")
+                    shape = RoundedCornerShape(10.dp),
+                    color = TealSoft,
+                    border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.35f)),
+                    modifier = Modifier.height(38.dp).testTag("survey_open_register_form_btn")
                 ) {
-                    Icon(Icons.Rounded.Description, contentDescription = null, modifier = Modifier.size(18.dp), tint = TealPrimary)
-                    Spacer(Modifier.width(4.dp))
-                    Text(
-                        if (todayEntryCount > 0) "ফর্ম (${bn(todayEntryCount.toString())})" else "ফর্ম PDF",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = TealPrimary
-                    )
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(Icons.Rounded.Description, contentDescription = null, modifier = Modifier.size(16.dp), tint = TealPrimary)
+                        Text(
+                            if (todayEntryCount > 0) "ফর্ম (${bn(todayEntryCount.toString())})" else "ফর্ম PDF",
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = TealPrimary
+                        )
+                    }
                 }
             }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 val allSel = statusFilter == null
-                FilterChip(
+                SurveyCompactPill(
+                    label = "সব (${bn(items.size.toString())})",
                     selected = allSel,
-                    onClick = { onStatusFilterChange(null) },
-                    leadingIcon = if (allSel) {
-                        { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(14.dp)) }
-                    } else null,
-                    label = {
-                        Text(
-                            "সব (${bn(items.size.toString())})",
-                            fontSize = 12.sp,
-                            fontWeight = if (allSel) FontWeight.Bold else FontWeight.Normal
-                        )
-                    },
-                    colors = surveyFilterChipColors(),
-                    border = surveyFilterChipBorder(allSel)
+                    showCheck = allSel,
+                    onClick = { onStatusFilterChange(null) }
                 )
                 SurveyEducationStatus.entries.forEach { st ->
                     val cnt = items.count { it.snapshot.educationStatus == st }
                     val stSel = statusFilter == st
-                    FilterChip(
+                    SurveyCompactPill(
+                        label = "${st.shortBn} (${bn(cnt.toString())})",
                         selected = stSel,
-                        onClick = { onStatusFilterChange(if (stSel) null else st) },
-                        leadingIcon = if (stSel) {
-                            { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(14.dp)) }
-                        } else null,
-                        label = {
-                            Text(
-                                "${st.shortBn} (${bn(cnt.toString())})",
-                                fontSize = 12.sp,
-                                fontWeight = if (stSel) FontWeight.Bold else FontWeight.Normal
-                            )
-                        },
-                        colors = surveyFilterChipColors(),
-                        border = surveyFilterChipBorder(stSel)
+                        showCheck = stSel,
+                        onClick = { onStatusFilterChange(if (stSel) null else st) }
                     )
                 }
             }
@@ -1209,95 +1276,72 @@ private fun SurveyHouseholdsTab(
 
     Column(modifier = Modifier.fillMaxSize()) {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 5.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp)
         ) {
-            // Summary 3-column card
+            // Compact 1-line 3-metric summary strip
             Surface(
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(9.dp),
                 color = IndigoSoft.copy(alpha = 0.72f),
                 border = BorderStroke(1.dp, IndigoOffice.copy(alpha = 0.22f)),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 5.dp),
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
-                        Text(bn(filtered.size.toString()), fontWeight = FontWeight.Bold, fontSize = 15.sp, color = IndigoOffice)
-                        Text("মোট খানা", fontSize = 10.5.sp, color = SlateText)
-                    }
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
-                        Text(bn(totalMembers.toString()), fontWeight = FontWeight.Bold, fontSize = 15.sp, color = TealPrimary)
-                        Text("মোট সদস্য", fontSize = 10.5.sp, color = SlateText)
-                    }
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
-                        Text(bn(totalChildren.toString()), fontWeight = FontWeight.Bold, fontSize = 15.sp, color = EmeraldGrade)
-                        Text("জরিপে শিশু", fontSize = 10.5.sp, color = SlateText)
-                    }
+                    Text(
+                        "মোট খানা: ${bn(filtered.size.toString())}",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 11.5.sp,
+                        color = IndigoOffice
+                    )
+                    Text("•", fontSize = 11.sp, color = SlateMuted)
+                    Text(
+                        "সদস্য: ${bn(totalMembers.toString())}",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 11.5.sp,
+                        color = TealPrimary
+                    )
+                    Text("•", fontSize = 11.sp, color = SlateMuted)
+                    Text(
+                        "জরিপে শিশু: ${bn(totalChildren.toString())}",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 11.5.sp,
+                        color = EmeraldGrade
+                    )
                 }
             }
 
-            OutlinedTextField(
+            SurveyCompactSearchBar(
                 value = searchQuery,
                 onValueChange = onSearchChange,
-                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = SlateMuted) },
-                trailingIcon = {
-                    if (searchQuery.isNotEmpty()) {
-                        IconButton(
-                            onClick = { onSearchChange("") },
-                            modifier = Modifier.defaultMinSize(minWidth = 44.dp, minHeight = 44.dp)
-                        ) {
-                            Icon(Icons.Rounded.Close, contentDescription = "খোঁজা মুছুন", modifier = Modifier.size(18.dp))
-                        }
-                    }
-                },
-                placeholder = { Text("খানা প্রধান, বাড়ি নং, গ্রাম বা শিশুর নাম...") },
-                singleLine = true,
-                shape = RoundedCornerShape(12.dp),
+                placeholder = "খানা প্রধান, বাড়ি নং, গ্রাম বা শিশুর নাম...",
                 modifier = Modifier.fillMaxWidth().testTag("survey_hh_search_input")
             )
 
             if (villages.isNotEmpty()) {
                 Row(
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     val allSel = villageFilter.isBlank()
-                    FilterChip(
+                    SurveyCompactPill(
+                        label = "সব গ্রাম",
                         selected = allSel,
-                        onClick = { onVillageFilterChange("") },
-                        leadingIcon = if (allSel) {
-                            { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(14.dp)) }
-                        } else null,
-                        label = {
-                            Text(
-                                "সব গ্রাম",
-                                fontSize = 12.sp,
-                                fontWeight = if (allSel) FontWeight.Bold else FontWeight.Normal
-                            )
-                        },
-                        colors = surveyFilterChipColors(accent = IndigoOffice),
-                        border = surveyFilterChipBorder(allSel, accent = IndigoOffice)
+                        accent = IndigoOffice,
+                        showCheck = allSel,
+                        onClick = { onVillageFilterChange("") }
                     )
                     villages.forEach { v ->
                         val vSel = villageFilter == v
-                        FilterChip(
+                        SurveyCompactPill(
+                            label = v,
                             selected = vSel,
-                            onClick = { onVillageFilterChange(if (vSel) "" else v) },
-                            leadingIcon = if (vSel) {
-                                { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(14.dp)) }
-                            } else null,
-                            label = {
-                                Text(
-                                    v,
-                                    fontSize = 12.sp,
-                                    fontWeight = if (vSel) FontWeight.Bold else FontWeight.Normal
-                                )
-                            },
-                            colors = surveyFilterChipColors(accent = IndigoOffice),
-                            border = surveyFilterChipBorder(vSel, accent = IndigoOffice)
+                            accent = IndigoOffice,
+                            showCheck = vSel,
+                            onClick = { onVillageFilterChange(if (vSel) "" else v) }
                         )
                     }
                 }
