@@ -42,6 +42,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Church
@@ -155,6 +156,7 @@ import com.kgps.result.ai.ExtractedBirthCertificate
 import com.kgps.result.bn
 import com.kgps.result.fromBn
 import com.kgps.result.ui.components.BiometricDeleteConfirmDialog
+import com.kgps.result.ui.components.launchStudentDial
 import com.kgps.result.ui.theme.AmberBg
 import com.kgps.result.ui.theme.AmberBorder
 import com.kgps.result.ui.theme.AmberNotice
@@ -1612,6 +1614,7 @@ private fun SurveyChildrenTab(
     onOpenBirthCert: (() -> Unit)? = null,
     onOpenRegisterPdf: () -> Unit
 ) {
+    val ctx = LocalContext.current
     val statusCounts = remember(items) {
         SurveyEducationStatus.entries.associateWith { st ->
             items.count { it.snapshot.educationStatus == st }
@@ -2001,15 +2004,57 @@ private fun SurveyChildrenTab(
                                 )
                             }
 
-                            // Left Line 2: Village & Mobile
-                            if (model.addressMobileLine.isNotBlank()) {
-                                Text(
-                                    text = model.addressMobileLine,
-                                    fontSize = 12.sp,
-                                    color = SlateMuted,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                            // Left Line 2: Village & Mobile + Call Button
+                            if (model.addressMobileLine.isNotBlank() || item.child.mobile.isNotBlank()) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = model.addressMobileLine,
+                                        fontSize = 12.sp,
+                                        color = SlateMuted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f).padding(end = 6.dp)
+                                    )
+                                    if (item.child.mobile.isNotBlank()) {
+                                        Surface(
+                                            onClick = {
+                                                launchStudentDial(ctx, fromBn(item.child.mobile)) { msg ->
+                                                    Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show()
+                                                }
+                                            },
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = EmeraldSoft,
+                                            border = BorderStroke(1.dp, EmeraldGrade.copy(alpha = 0.4f)),
+                                            modifier = Modifier
+                                                .heightIn(min = 28.dp)
+                                                .testTag("survey_call_child_${item.child.id}")
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                            ) {
+                                                Icon(
+                                                    Icons.Rounded.Call,
+                                                    contentDescription = "কল করুন",
+                                                    tint = EmeraldGrade,
+                                                    modifier = Modifier.size(13.dp)
+                                                )
+                                                Text(
+                                                    text = "কল",
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = EmeraldGrade,
+                                                    maxLines = 1
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                             }
 
                             // Left Line 3: Class / Other School Tag / Dropout-NotEnrolled Reason
@@ -2241,6 +2286,26 @@ private fun SurveyChildrenTab(
     }
 }
 
+private data class SurveyHouseholdMemberDisplayModel(
+    val item: SurveyResolvedItem,
+    val briefInfo: String,
+    val incompleteReason: String?,
+    val accentColor: Color,
+    val ageMissing: Boolean
+)
+
+private data class SurveyHouseholdCardDisplayModel(
+    val summary: com.kgps.result.SurveyHouseholdSummary,
+    val motherName: String,
+    val villageLine: String,
+    val mobileDisplay: String,
+    val members: List<SurveyHouseholdMemberDisplayModel>,
+    val incompleteCount: Int,
+    val hasWarningBorder: Boolean,
+    val searchText: String,
+    val searchAscii: String
+)
+
 @Composable
 private fun SurveyHouseholdsTab(
     summaries: List<com.kgps.result.SurveyHouseholdSummary>,
@@ -2252,25 +2317,102 @@ private fun SurveyHouseholdsTab(
     onAddChildToHousehold: (SurveyHousehold) -> Unit,
     onEditChild: (SurveyResolvedItem) -> Unit
 ) {
+    val ctx = LocalContext.current
     val villages = remember(summaries) {
         summaries.mapNotNull { it.household.village.trim().takeIf { v -> v.isNotEmpty() } }.distinct().sorted()
     }
-    val filtered = remember(summaries, villageFilter, searchQuery) {
-        val q = searchQuery.trim().lowercase()
-        summaries.filter { sum ->
+    val cardModels = remember(summaries) {
+        summaries.map { sum ->
             val hh = sum.household
-            val okVillage = villageFilter.isBlank() || hh.village.equals(villageFilter, ignoreCase = true)
-            val okQuery = q.isEmpty() ||
-                hh.headName.lowercase().contains(q) ||
-                hh.houseNo.lowercase().contains(q) ||
-                hh.village.lowercase().contains(q) ||
-                hh.mobile.lowercase().contains(q) ||
-                sum.items.any { it.child.name.lowercase().contains(q) }
-            okVillage && okQuery
+            val motherName = sum.items.firstOrNull { it.child.motherName.isNotBlank() }?.child?.motherName?.trim().orEmpty()
+            val villageLine = hh.village.trim().takeIf { it.isNotEmpty() }?.let { "গ্রাম: $it" }.orEmpty()
+            val mobileDisplay = hh.mobile.trim().takeIf { it.isNotEmpty() }?.let(::bn).orEmpty()
+            val members = sum.items.map { childItem ->
+                val status = childItem.snapshot.educationStatus
+                val incReason = surveyIncompleteReason(childItem)
+                val accent = surveyStatusAccentColor(status)
+                val cls = childItem.snapshot.classLabel.trim()
+                val briefInfo = when (status) {
+                    SurveyEducationStatus.OWN_SCHOOL -> buildList {
+                        if (cls.isNotEmpty()) add("শ্রেণি: $cls")
+                        add("নিজ বিদ্যালয়")
+                        if (childItem.snapshot.rollNo.isNotBlank()) add("রোল: ${bn(childItem.snapshot.rollNo)}")
+                    }.joinToString(" · ")
+                    SurveyEducationStatus.OTHER_SCHOOL -> buildList {
+                        if (cls.isNotEmpty()) add("শ্রেণি: $cls")
+                        add(childItem.snapshot.institutionName.trim().ifBlank { "অন্য বিদ্যালয়" })
+                    }.joinToString(" · ")
+                    SurveyEducationStatus.NOT_ENROLLED,
+                    SurveyEducationStatus.DROPOUT -> {
+                        val reason = childItem.snapshot.dropoutReason.trim()
+                            .ifBlank { childItem.snapshot.remarks.trim() }
+                            .ifBlank { if (status == SurveyEducationStatus.DROPOUT) "পড়াশোনা বন্ধ" else "ভর্তি নয়" }
+                        "${status.shortBn} · $reason"
+                    }
+                    SurveyEducationStatus.HOLD_OR_COMPLETED -> buildList {
+                        if (cls.isNotEmpty()) add("শ্রেণি: $cls")
+                        add(status.shortBn)
+                    }.joinToString(" · ")
+                }
+                SurveyHouseholdMemberDisplayModel(
+                    item = childItem,
+                    briefInfo = briefInfo,
+                    incompleteReason = incReason,
+                    accentColor = accent,
+                    ageMissing = childItem.resolvedAgeYears == null || childItem.resolvedAgeYears < 0
+                )
+            }
+            val incompleteCount = members.count { it.incompleteReason != null }
+            val searchable = buildList {
+                add(hh.headName)
+                add(motherName)
+                add(hh.houseNo)
+                add(hh.village)
+                add(hh.mobile)
+                sum.items.forEach {
+                    add(it.child.name)
+                    add(it.child.motherName)
+                    add(it.snapshot.classLabel)
+                }
+            }.joinToString(" ").lowercase()
+            SurveyHouseholdCardDisplayModel(
+                summary = sum,
+                motherName = motherName,
+                villageLine = villageLine,
+                mobileDisplay = mobileDisplay,
+                members = members,
+                incompleteCount = incompleteCount,
+                hasWarningBorder = members.isEmpty() || incompleteCount > 0,
+                searchText = searchable,
+                searchAscii = fromBn(searchable)
+            )
         }
     }
-    val totalMembers = filtered.sumOf { it.household.totalFamilyMembers }
-    val totalChildren = filtered.sumOf { it.items.size }
+    val filtered by remember(cardModels, villageFilter, searchQuery) {
+        derivedStateOf {
+            val q = searchQuery.trim().lowercase()
+            val qAscii = fromBn(q)
+            cardModels.filter { model ->
+                val hh = model.summary.household
+                val okVillage = villageFilter.isBlank() || hh.village.equals(villageFilter, ignoreCase = true)
+                val okQuery = q.isEmpty() ||
+                    model.searchText.contains(q) ||
+                    (qAscii.isNotEmpty() && model.searchAscii.contains(qAscii))
+                okVillage && okQuery
+            }
+        }
+    }
+    val totalMembers by remember(filtered) {
+        derivedStateOf { filtered.sumOf { it.summary.household.totalFamilyMembers } }
+    }
+    val totalChildren by remember(filtered) {
+        derivedStateOf { filtered.sumOf { it.members.size } }
+    }
+    val incompleteBorderColor = if (AppThemeState.isDark) {
+        Color(0xFFF59E0B).copy(alpha = 0.6f)
+    } else {
+        Color(0xFFE5A93B)
+    }
 
     Column(modifier = Modifier.fillMaxSize()) {
         Column(
@@ -2279,7 +2421,7 @@ private fun SurveyHouseholdsTab(
         ) {
             // Compact 1-line 3-metric summary strip
             Surface(
-                shape = RoundedCornerShape(9.dp),
+                shape = RoundedCornerShape(10.dp),
                 color = IndigoSoft.copy(alpha = 0.72f),
                 border = BorderStroke(1.dp, IndigoOffice.copy(alpha = 0.22f)),
                 modifier = Modifier.fillMaxWidth()
@@ -2292,21 +2434,21 @@ private fun SurveyHouseholdsTab(
                     Text(
                         "মোট খানা: ${bn(filtered.size.toString())}",
                         fontWeight = FontWeight.Bold,
-                        fontSize = 11.5.sp,
+                        fontSize = 12.sp,
                         color = IndigoOffice
                     )
-                    Text("•", fontSize = 11.sp, color = SlateMuted)
+                    Text("•", fontSize = 12.sp, color = SlateMuted)
                     Text(
                         "সদস্য: ${bn(totalMembers.toString())}",
                         fontWeight = FontWeight.Bold,
-                        fontSize = 11.5.sp,
+                        fontSize = 12.sp,
                         color = TealPrimary
                     )
-                    Text("•", fontSize = 11.sp, color = SlateMuted)
+                    Text("•", fontSize = 12.sp, color = SlateMuted)
                     Text(
                         "জরিপে শিশু: ${bn(totalChildren.toString())}",
                         fontWeight = FontWeight.Bold,
-                        fontSize = 11.5.sp,
+                        fontSize = 12.sp,
                         color = EmeraldGrade
                     )
                 }
@@ -2315,7 +2457,7 @@ private fun SurveyHouseholdsTab(
             SurveyCompactSearchBar(
                 value = searchQuery,
                 onValueChange = onSearchChange,
-                placeholder = "খানা প্রধান, বাড়ি নং, গ্রাম বা শিশুর নাম...",
+                placeholder = "খানা প্রধান, মাতা, বাড়ি নং, গ্রাম বা শিশুর নাম...",
                 modifier = Modifier.fillMaxWidth().testTag("survey_hh_search_input")
             )
 
@@ -2359,45 +2501,62 @@ private fun SurveyHouseholdsTab(
         } else {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 84.dp),
+                contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 2.dp, bottom = 84.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                items(filtered, key = { it.household.id }) { sum ->
+                items(filtered, key = { it.summary.household.id }) { model ->
+                    val sum = model.summary
                     val hh = sum.household
                     Card(
                         onClick = { onEditHousehold(hh) },
                         colors = CardDefaults.cardColors(containerColor = SurveyThemeTokens.cardSurface()),
-                        border = BorderStroke(1.dp, SurveyThemeTokens.cardBorder()),
+                        border = BorderStroke(
+                            1.dp,
+                            if (model.hasWarningBorder) incompleteBorderColor else SurveyThemeTokens.cardBorder()
+                        ),
                         shape = RoundedCornerShape(12.dp),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+                        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+                        modifier = Modifier.testTag("survey_household_card_${hh.id}")
                     ) {
                         Column(
-                            modifier = Modifier.fillMaxWidth().padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 11.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(7.dp)
                         ) {
+                            // Top Section: Head Name + Mother's Name (Left) | Member Count + Call Button (Right)
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.Top
                             ) {
                                 Row(
-                                    modifier = Modifier.weight(1f),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    modifier = Modifier.weight(1f).padding(end = 8.dp),
+                                    verticalAlignment = Alignment.Top,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     Surface(
-                                        shape = RoundedCornerShape(10.dp),
+                                        shape = RoundedCornerShape(9.dp),
                                         color = IndigoSoft,
-                                        modifier = Modifier.size(38.dp)
+                                        modifier = Modifier.size(34.dp)
                                     ) {
                                         Box(contentAlignment = Alignment.Center) {
-                                            Icon(Icons.Rounded.Home, contentDescription = null, tint = IndigoOffice, modifier = Modifier.size(20.dp))
+                                            Icon(
+                                                Icons.Rounded.Home,
+                                                contentDescription = "খানা",
+                                                tint = IndigoOffice,
+                                                modifier = Modifier.size(18.dp)
+                                            )
                                         }
                                     }
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                        ) {
                                             Text(
-                                                hh.headName.ifBlank { hh.id },
+                                                text = hh.headName.ifBlank { hh.id },
                                                 fontWeight = FontWeight.Medium,
                                                 fontSize = 14.sp,
                                                 color = SlateText,
@@ -2406,102 +2565,366 @@ private fun SurveyHouseholdsTab(
                                                 modifier = Modifier.weight(1f, fill = false)
                                             )
                                             if (hh.houseNo.isNotBlank()) {
-                                                Surface(shape = RoundedCornerShape(5.dp), color = SlateBg, border = BorderStroke(1.dp, SlateOutline)) {
+                                                Surface(
+                                                    shape = RoundedCornerShape(5.dp),
+                                                    color = SlateBg,
+                                                    border = BorderStroke(1.dp, SlateOutline)
+                                                ) {
                                                     Text(
-                                                        "খানা ${bn(hh.houseNo)}",
-                                                        fontSize = 12.sp,
+                                                        text = "বাড়ি ${bn(hh.houseNo)}",
+                                                        fontSize = 11.sp,
                                                         fontWeight = FontWeight.SemiBold,
                                                         color = SlateText,
+                                                        maxLines = 1,
                                                         modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
                                                     )
                                                 }
                                             }
                                         }
-                                        Text(
-                                            listOfNotNull(
-                                                hh.village.takeIf { it.isNotBlank() },
-                                                hh.mobile.takeIf { it.isNotBlank() }?.let(::bn),
-                                                if (hh.isCatchmentArea) "জরিপ এলাকা" else "বাহিরের এলাকা"
-                                            ).joinToString(" • "),
-                                            fontSize = 12.sp,
-                                            color = SlateMuted
-                                        )
-                                    }
-                                }
-                                Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = surveySelectedFillColor(IndigoOffice)
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                    ) {
-                                        Icon(Icons.Rounded.FamilyRestroom, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
-                                        Text(
-                                            "সদস্য ${bn(hh.totalFamilyMembers.toString())}",
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = Color.White
-                                        )
-                                    }
-                                }
-                            }
-
-                            Text(
-                                "জরিপে শিশু: ${bn(sum.items.size.toString())} জন (নিজ ${bn(sum.ownSchoolCount.toString())}, অন্য ${bn(sum.otherSchoolCount.toString())}, অভর্তি ${bn(sum.notEnrolledCount.toString())})",
-                                fontSize = 12.sp,
-                                color = SlateText
-                            )
-                            if (sum.items.isNotEmpty()) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .blockParentHorizontalPagerSwipe()
-                                        .horizontalScroll(rememberScrollState()),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    sum.items.forEach { childItem ->
-                                        Surface(
-                                            onClick = { onEditChild(childItem) },
-                                            shape = RoundedCornerShape(8.dp),
-                                            color = TealSoft,
-                                            border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.25f))
-                                        ) {
+                                        if (model.motherName.isNotBlank()) {
                                             Text(
-                                                "${childItem.child.name} (${childItem.ageBucketLabel} • ${childItem.snapshot.educationStatus.shortBn})",
-                                                fontSize = 11.sp,
-                                                fontWeight = FontWeight.Medium,
-                                                color = TealPrimary,
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                                text = "মাতা: ${model.motherName}",
+                                                fontSize = 12.sp,
+                                                color = SlateMuted,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
                                             )
+                                        }
+                                        val villageMobileText = listOfNotNull(
+                                            model.villageLine.takeIf { it.isNotEmpty() },
+                                            model.mobileDisplay.takeIf { it.isNotEmpty() }
+                                        ).joinToString(" • ")
+                                        if (villageMobileText.isNotEmpty()) {
+                                            Text(
+                                                text = villageMobileText,
+                                                fontSize = 12.sp,
+                                                color = SlateMuted,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                }
+
+                                Column(
+                                    horizontalAlignment = Alignment.End,
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Surface(
+                                        shape = RoundedCornerShape(7.dp),
+                                        color = surveySelectedFillColor(IndigoOffice)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                        ) {
+                                            Icon(
+                                                Icons.Rounded.FamilyRestroom,
+                                                contentDescription = null,
+                                                tint = Color.White,
+                                                modifier = Modifier.size(13.dp)
+                                            )
+                                            Text(
+                                                text = "সদস্য ${bn(hh.totalFamilyMembers.toString())}",
+                                                fontSize = 11.5.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color.White,
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
+                                    if (hh.mobile.isNotBlank()) {
+                                        Surface(
+                                            onClick = {
+                                                launchStudentDial(ctx, fromBn(hh.mobile)) { msg ->
+                                                    Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show()
+                                                }
+                                            },
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = EmeraldSoft,
+                                            border = BorderStroke(1.dp, EmeraldGrade.copy(alpha = 0.4f)),
+                                            modifier = Modifier
+                                                .heightIn(min = 28.dp)
+                                                .testTag("survey_call_hh_${hh.id}")
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                            ) {
+                                                Icon(
+                                                    Icons.Rounded.Call,
+                                                    contentDescription = "কল করুন",
+                                                    tint = EmeraldGrade,
+                                                    modifier = Modifier.size(13.dp)
+                                                )
+                                                Text(
+                                                    text = "কল",
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = EmeraldGrade,
+                                                    maxLines = 1
+                                                )
+                                            }
                                         }
                                     }
                                 }
                             }
 
+                            // Area badge & summary count line
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                                horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                FilledTonalButton(
-                                    onClick = { onAddChildToHousehold(hh) },
-                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                                    modifier = Modifier.defaultMinSize(minHeight = 40.dp)
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = if (hh.isCatchmentArea) TealSoft else IndigoSoft,
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (hh.isCatchmentArea) TealPrimary.copy(alpha = 0.25f) else IndigoOffice.copy(alpha = 0.25f)
+                                    )
                                 ) {
-                                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(4.dp))
-                                    Text("এই খানায় শিশু যোগ", fontSize = 12.sp)
+                                    Text(
+                                        text = if (hh.isCatchmentArea) "জরিপ এলাকা" else "বাহিরের এলাকা",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (hh.isCatchmentArea) TealPrimary else IndigoOffice,
+                                        maxLines = 1,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
                                 }
-                                OutlinedButton(
-                                    onClick = { onEditHousehold(hh) },
-                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                                    modifier = Modifier.defaultMinSize(minHeight = 40.dp)
+                                Text(
+                                    text = "শিশু ${bn(model.members.size.toString())} · নিজ ${bn(sum.ownSchoolCount.toString())} · অন্য ${bn(sum.otherSchoolCount.toString())} · অভর্তি ${bn(sum.notEnrolledCount.toString())}",
+                                    fontSize = 11.5.sp,
+                                    color = SlateMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(start = 6.dp)
+                                )
+                            }
+
+                            // Vertical Member List with Brief Info
+                            if (model.members.isEmpty()) {
+                                Surface(
+                                    onClick = { onAddChildToHousehold(hh) },
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = AmberBg,
+                                    border = BorderStroke(1.dp, AmberBorder),
+                                    modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(15.dp))
-                                    Spacer(Modifier.width(4.dp))
-                                    Text("সম্পাদনা", fontSize = 12.sp)
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 9.dp, vertical = 6.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Icon(
+                                                Icons.Rounded.WarningAmber,
+                                                contentDescription = null,
+                                                tint = AmberNotice,
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                            Text(
+                                                text = "এই খানায় কোনো জরিপের শিশু যুক্ত নেই",
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                color = AmberNotice,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        Text(
+                                            text = "যোগ করুন",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = AmberNotice
+                                        )
+                                    }
+                                }
+                            } else {
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = SurveyThemeTokens.cardTonalSurface(),
+                                    border = BorderStroke(1.dp, SurveyThemeTokens.cardBorder().copy(alpha = 0.7f)),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(modifier = Modifier.fillMaxWidth()) {
+                                        model.members.forEachIndexed { idx, member ->
+                                            val childItem = member.item
+                                            val genderBadge = surveyGenderBadgeSpec(childItem.child.gender)
+                                            val religionBadge = surveyReligionBadgeSpec(childItem.child.religion)
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .combinedClickable(
+                                                        onClick = { onEditChild(childItem) }
+                                                    )
+                                                    .padding(horizontal = 9.dp, vertical = 7.dp)
+                                                    .testTag("survey_hh_member_${childItem.child.id}"),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Column(
+                                                    modifier = Modifier.weight(1f).padding(end = 8.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                                ) {
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                                    ) {
+                                                        if (genderBadge != null) {
+                                                            Icon(
+                                                                imageVector = genderBadge.first,
+                                                                contentDescription = childItem.child.gender.labelBn,
+                                                                tint = genderBadge.second,
+                                                                modifier = Modifier.size(14.dp)
+                                                            )
+                                                        }
+                                                        Text(
+                                                            text = childItem.child.name,
+                                                            fontSize = 13.sp,
+                                                            fontWeight = FontWeight.Medium,
+                                                            color = SlateText,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                            modifier = Modifier.weight(1f, fill = false)
+                                                        )
+                                                        if (religionBadge != null) {
+                                                            Icon(
+                                                                imageVector = religionBadge.first,
+                                                                contentDescription = childItem.child.religion,
+                                                                tint = religionBadge.second,
+                                                                modifier = Modifier.size(12.dp)
+                                                            )
+                                                        }
+                                                    }
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                                    ) {
+                                                        Text(
+                                                            text = member.briefInfo,
+                                                            fontSize = 12.sp,
+                                                            color = if (childItem.snapshot.educationStatus == SurveyEducationStatus.OTHER_SCHOOL) {
+                                                                IndigoOffice
+                                                            } else if (childItem.snapshot.educationStatus == SurveyEducationStatus.DROPOUT || childItem.snapshot.educationStatus == SurveyEducationStatus.NOT_ENROLLED) {
+                                                                member.accentColor
+                                                            } else {
+                                                                SlateMuted
+                                                            },
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                            modifier = Modifier.weight(1f, fill = false)
+                                                        )
+                                                        if (member.incompleteReason != null) {
+                                                            Text(
+                                                                text = "• ${member.incompleteReason}",
+                                                                fontSize = 11.5.sp,
+                                                                fontWeight = FontWeight.SemiBold,
+                                                                color = AmberNotice,
+                                                                maxLines = 1
+                                                            )
+                                                        }
+                                                    }
+                                                }
+
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                                ) {
+                                                    Surface(
+                                                        shape = RoundedCornerShape(6.dp),
+                                                        color = if (member.ageMissing) AmberBg else TealSoft,
+                                                        border = BorderStroke(
+                                                            1.dp,
+                                                            if (member.ageMissing) AmberNotice.copy(alpha = 0.4f) else TealPrimary.copy(alpha = 0.25f)
+                                                        )
+                                                    ) {
+                                                        Text(
+                                                            text = childItem.ageBucketLabel,
+                                                            fontSize = 11.5.sp,
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = if (member.ageMissing) AmberNotice else TealPrimary,
+                                                            maxLines = 1,
+                                                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                                        )
+                                                    }
+                                                    Surface(
+                                                        shape = RoundedCornerShape(6.dp),
+                                                        color = member.accentColor.copy(alpha = 0.14f),
+                                                        border = BorderStroke(1.dp, member.accentColor.copy(alpha = 0.3f))
+                                                    ) {
+                                                        Text(
+                                                            text = childItem.snapshot.educationStatus.shortBn,
+                                                            fontSize = 11.sp,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            color = member.accentColor,
+                                                            maxLines = 1,
+                                                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                            if (idx < model.members.lastIndex) {
+                                                HorizontalDivider(
+                                                    thickness = 0.75.dp,
+                                                    color = SurveyThemeTokens.cardBorder().copy(alpha = 0.6f)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Compact Action Row
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Surface(
+                                    onClick = { onAddChildToHousehold(hh) },
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = TealSoft,
+                                    border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.3f)),
+                                    modifier = Modifier
+                                        .heightIn(min = 30.dp)
+                                        .testTag("survey_hh_add_child_${hh.id}")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.Add, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(14.dp))
+                                        Text("শিশু যোগ", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = TealPrimary, maxLines = 1)
+                                    }
+                                }
+                                Surface(
+                                    onClick = { onEditHousehold(hh) },
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = IndigoSoft,
+                                    border = BorderStroke(1.dp, IndigoOffice.copy(alpha = 0.25f)),
+                                    modifier = Modifier
+                                        .heightIn(min = 30.dp)
+                                        .testTag("survey_hh_edit_${hh.id}")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.Edit, contentDescription = null, tint = IndigoOffice, modifier = Modifier.size(13.dp))
+                                        Text("সম্পাদনা", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = IndigoOffice, maxLines = 1)
+                                    }
                                 }
                             }
                         }
