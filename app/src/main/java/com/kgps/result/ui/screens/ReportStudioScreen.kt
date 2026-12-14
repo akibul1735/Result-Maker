@@ -45,6 +45,7 @@ import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.LibraryBooks
 import androidx.compose.material.icons.rounded.Print
@@ -290,8 +291,10 @@ fun ReportStudioScreen(
     onOpenSignatureHub: (Int) -> Unit = {},
     onPrintStudent: (Student) -> Unit,
     onExportPdf: (Student) -> Unit,
+    onEmailStudent: (Student) -> Unit = {},
     onPrintBatch: (List<Student>, String, com.kgps.result.BatchPdfStepOptions) -> Unit = { list, _, _ -> list.firstOrNull()?.let(onPrintStudent) },
     onExportBatchPdf: (List<Student>, String, com.kgps.result.BatchPdfStepOptions) -> Unit = { list, _, _ -> list.firstOrNull()?.let(onExportPdf) },
+    onEmailBatchPdf: (List<Student>, String, com.kgps.result.BatchPdfStepOptions) -> Unit = { list, _, _ -> list.firstOrNull()?.let(onEmailStudent) },
     statusMessage: String? = null,
     onBack: () -> Unit
 ) {
@@ -1424,30 +1427,40 @@ fun ReportStudioScreen(
                         onClick = { showBatchDialog = true },
                         shape = RoundedCornerShape(8.dp),
                         border = BorderStroke(1.dp, TealPrimary),
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                        modifier = Modifier.weight(1.1f).testTag("studio_batch_btn")
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
+                        modifier = Modifier.weight(0.9f).testTag("studio_batch_btn")
                     ) {
-                        Icon(Icons.Rounded.LibraryBooks, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(15.dp))
-                        Text(" ব্যাচ/সব", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = TealPrimary, maxLines = 1)
+                        Icon(Icons.Rounded.LibraryBooks, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(14.dp))
+                        Text(" ব্যাচ", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = TealPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     OutlinedButton(
                         onClick = { onPrintStudent(active) },
                         shape = RoundedCornerShape(8.dp),
                         border = BorderStroke(1.dp, SlateOutline),
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                        modifier = Modifier.weight(0.9f).testTag("studio_print_btn")
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
+                        modifier = Modifier.weight(0.95f).testTag("studio_print_btn")
                     ) {
-                        Icon(Icons.Rounded.Print, contentDescription = null, modifier = Modifier.size(15.dp))
-                        Text(" প্রিন্ট", fontSize = 11.5.sp, maxLines = 1)
+                        Icon(Icons.Rounded.Print, contentDescription = null, modifier = Modifier.size(14.dp))
+                        Text(" প্রিন্ট", fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    OutlinedButton(
+                        onClick = { onEmailStudent(active) },
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.65f)),
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
+                        modifier = Modifier.weight(1.0f).testTag("studio_email_btn")
+                    ) {
+                        Icon(Icons.Rounded.Email, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(14.dp))
+                        Text(" ইমেইল", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = TealPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     Button(
                         onClick = { onExportPdf(active) },
                         shape = RoundedCornerShape(8.dp),
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                        modifier = Modifier.weight(0.95f).testTag("studio_download_pdf_btn")
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
+                        modifier = Modifier.weight(0.85f).testTag("studio_download_pdf_btn")
                     ) {
-                        Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(15.dp))
-                        Text(" PDF", fontSize = 11.5.sp, maxLines = 1)
+                        Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(14.dp))
+                        Text(" PDF", fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
@@ -1471,6 +1484,7 @@ fun ReportStudioScreen(
             onUpdateSummaryColumns = onUpdateSummaryColumns,
             onPrintBatch = onPrintBatch,
             onExportBatchPdf = onExportBatchPdf,
+            onEmailBatchPdf = onEmailBatchPdf,
             statusMessage = statusMessage,
             onDismiss = { showBatchDialog = false }
         )

@@ -45,6 +45,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
@@ -126,6 +127,7 @@ fun TabulationPdfScreen(
     initialClass: Int,
     onExportPdf: (pages: List<TabulationPageSpec>, fileName: String) -> Unit,
     onPrint: (pages: List<TabulationPageSpec>, jobName: String) -> Unit,
+    onEmailPdf: (pages: List<TabulationPageSpec>, fileName: String) -> Unit = { _, _ -> },
     onBack: (() -> Unit)? = null,
     launchOverride: TabulationLaunchOverride? = null,
     modifier: Modifier = Modifier
@@ -314,11 +316,23 @@ fun TabulationPdfScreen(
                     IconButton(
                         onClick = { onPrint(pages, "ফলাফল টেবিল (${classShortBn(config.selectedClass, settings)})") },
                         enabled = pages.isNotEmpty(),
-                        modifier = Modifier.size(38.dp).testTag("tabulation_print_btn")
+                        modifier = Modifier.size(36.dp).testTag("tabulation_print_btn")
                     ) {
                         Icon(
                             Icons.Rounded.Print,
                             contentDescription = "প্রিন্ট করুন",
+                            tint = if (pages.isNotEmpty()) TealPrimary else SlateMuted.copy(alpha = 0.45f),
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = { onEmailPdf(pages, exportName) },
+                        enabled = pages.isNotEmpty(),
+                        modifier = Modifier.size(36.dp).testTag("tabulation_email_btn")
+                    ) {
+                        Icon(
+                            Icons.Rounded.Email,
+                            contentDescription = "ইমেইল করুন",
                             tint = if (pages.isNotEmpty()) TealPrimary else SlateMuted.copy(alpha = 0.45f),
                             modifier = Modifier.size(18.dp)
                         )

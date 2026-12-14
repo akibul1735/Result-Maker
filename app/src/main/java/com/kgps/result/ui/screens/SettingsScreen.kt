@@ -267,6 +267,7 @@ fun SettingsScreen(
     onRestoreBackupJson: (String) -> Unit,
     onBuildBackupJson: (() -> String)? = null,
     onExportAllPdf: () -> Unit,
+    onEmailAllPdf: () -> Unit = {},
     onResetSampleData: () -> Unit,
     onClearAllStudents: () -> Unit,
     onExecuteDataReset: (DataResetRequest) -> Unit,
@@ -2272,6 +2273,7 @@ fun SettingsScreen(
                     onSelectCsvHeaderStyle = onSelectCsvHeaderStyle,
                     onInstantCsvExport = { showInstantExportDialog = true },
                     onExportAllPdf = onExportAllPdf,
+                    onEmailAllPdf = onEmailAllPdf,
                     onExportAllCsvSingleFile = {
                         pendingCsvExportCls = null
                         csvExportLauncher.launch("ResultMaker_AllClasses.csv")

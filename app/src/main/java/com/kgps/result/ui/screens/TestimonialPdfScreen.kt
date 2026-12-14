@@ -50,6 +50,7 @@ import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -147,7 +148,7 @@ private val TESTIMONIAL_BOTTOM_TABS = listOf(
     TestimonialBottomTabItem(3, "ডিজাইন ও ফন্ট", "মুড়ি, বর্ডার ও ফন্ট", Icons.Rounded.Tune, Icons.Outlined.Tune)
 )
 
-private enum class TestimonialExportAction { PDF, PRINT }
+private enum class TestimonialExportAction { PDF, PRINT, EMAIL }
 
 @Composable
 fun TestimonialPdfScreen(
@@ -157,6 +158,7 @@ fun TestimonialPdfScreen(
     initialClass: Int,
     onExportPdf: (pages: List<TestimonialPageSpec>, signatureBitmap: Bitmap?, customAssets: TestimonialCustomAssets, fileName: String) -> Unit,
     onPrint: (pages: List<TestimonialPageSpec>, signatureBitmap: Bitmap?, customAssets: TestimonialCustomAssets, jobName: String) -> Unit,
+    onEmailPdf: (pages: List<TestimonialPageSpec>, signatureBitmap: Bitmap?, customAssets: TestimonialCustomAssets, fileName: String) -> Unit = { _, _, _, _ -> },
     onSaveStudentProfiles: (updatedStudents: List<Student>, nextSettings: Settings) -> Unit = { _, _ -> },
     isAdmin: Boolean = true,
     onSaveClassTeacher: ((clsId: Int, teacherName: String) -> Unit)? = null,
@@ -510,11 +512,23 @@ fun TestimonialPdfScreen(
                     IconButton(
                         onClick = { pendingExportAction = TestimonialExportAction.PRINT },
                         enabled = previewPages.isNotEmpty(),
-                        modifier = Modifier.size(38.dp).testTag("testimonial_print_btn")
+                        modifier = Modifier.size(36.dp).testTag("testimonial_print_btn")
                     ) {
                         Icon(
                             Icons.Rounded.Print,
                             contentDescription = "প্রিন্ট করুন",
+                            tint = if (previewPages.isNotEmpty()) TealPrimary else SlateMuted.copy(alpha = 0.45f),
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = { pendingExportAction = TestimonialExportAction.EMAIL },
+                        enabled = previewPages.isNotEmpty(),
+                        modifier = Modifier.size(36.dp).testTag("testimonial_email_btn")
+                    ) {
+                        Icon(
+                            Icons.Rounded.Email,
+                            contentDescription = "ইমেইল করুন",
                             tint = if (previewPages.isNotEmpty()) TealPrimary else SlateMuted.copy(alpha = 0.45f),
                             modifier = Modifier.size(18.dp)
                         )
@@ -1173,7 +1187,11 @@ fun TestimonialPdfScreen(
     }
 
     pendingExportAction?.let { action ->
-        val actionTitle = if (action == TestimonialExportAction.PDF) "PDF সংরক্ষণ" else "প্রিন্ট করুন"
+        val actionTitle = when (action) {
+            TestimonialExportAction.PDF -> "PDF সংরক্ষণ"
+            TestimonialExportAction.PRINT -> "প্রিন্ট করুন"
+            TestimonialExportAction.EMAIL -> "ইমেইল করুন"
+        }
         val classSummary = config.resolvedSelectedClasses.joinToString(", ") { classShortBn(it, settings) }
         val scopeSummary = when (config.selectionMode) {
             TestimonialSelectionMode.SINGLE_STUDENT -> {
@@ -1215,10 +1233,10 @@ fun TestimonialPdfScreen(
                         pendingExportAction = null
                         val titleSlug = cleanBannerTitle.replace(Regex("[/\\\\:*?\"<>|\\s]+"), "_")
                         val fileName = "${titleSlug}_${fileSlug}.pdf"
-                        if (action == TestimonialExportAction.PDF) {
-                            onExportPdf(previewPages, signatureBitmap, customAssets, fileName)
-                        } else {
-                            onPrint(previewPages, signatureBitmap, customAssets, cleanBannerTitle)
+                        when (action) {
+                            TestimonialExportAction.PDF -> onExportPdf(previewPages, signatureBitmap, customAssets, fileName)
+                            TestimonialExportAction.PRINT -> onPrint(previewPages, signatureBitmap, customAssets, cleanBannerTitle)
+                            TestimonialExportAction.EMAIL -> onEmailPdf(previewPages, signatureBitmap, customAssets, fileName)
                         }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = TealPrimary)

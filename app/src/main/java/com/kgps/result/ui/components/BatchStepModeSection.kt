@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.FormatListNumbered
 import androidx.compose.material.icons.rounded.Print
 import androidx.compose.material.icons.rounded.RestartAlt
@@ -106,6 +107,7 @@ internal fun BatchStepModeSection(
     onDeleteCustomStep: (String) -> Unit,
     onPrintSingleStep: (EvaluatedBatchStepGroup) -> Unit,
     onExportSingleStepPdf: (EvaluatedBatchStepGroup) -> Unit,
+    onEmailSingleStep: (EvaluatedBatchStepGroup) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     Column(modifier = modifier.fillMaxSize()) {
@@ -164,7 +166,8 @@ internal fun BatchStepModeSection(
                     onEditCustom = { onRequestEditCustomStep(group.step) },
                     onDeleteCustom = { onDeleteCustomStep(group.step.id) },
                     onPrintStep = { onPrintSingleStep(group) },
-                    onExportStepPdf = { onExportSingleStepPdf(group) }
+                    onExportStepPdf = { onExportSingleStepPdf(group) },
+                    onEmailStep = { onEmailSingleStep(group) }
                 )
             }
 
@@ -462,7 +465,8 @@ private fun BatchStepRowCard(
     onEditCustom: () -> Unit,
     onDeleteCustom: () -> Unit,
     onPrintStep: () -> Unit,
-    onExportStepPdf: () -> Unit
+    onExportStepPdf: () -> Unit,
+    onEmailStep: () -> Unit = {}
 ) {
     val step = group.step
     val active = step.enabled
@@ -581,7 +585,7 @@ private fun BatchStepRowCard(
                     )
                 }
 
-                // Row 3: Paper color picker chip + Move Up/Down + Single-step Print/PDF + Custom Edit/Delete
+                // Row 3: Paper color picker chip + Move Up/Down + Single-step Print/Email/PDF + Custom Edit/Delete
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -589,99 +593,121 @@ private fun BatchStepRowCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Surface(
-                        onClick = onPickColor,
-                        color = step.paperColor.softBg(),
-                        border = BorderStroke(1.dp, step.paperColor.borderColor()),
-                        shape = RoundedCornerShape(6.dp),
-                        modifier = Modifier.height(27.dp).testTag("batch_step_color_btn_${step.id}")
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .horizontalScroll(rememberScrollState()),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(7.dp)
-                                    .clip(CircleShape)
-                                    .background(step.paperColor.swatchColor())
-                            )
-                            val colorCode = step.pdfInitialCode()
-                            val chipLabel = if (pdfMarkerMode == BatchPdfStepMarkerMode.COLOR_INITIAL && colorCode.isNotEmpty()) {
-                                "${step.colorDisplayLabelBn()} · $colorCode"
-                            } else {
-                                step.colorDisplayLabelBn()
-                            }
-                            Text(
-                                text = chipLabel,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = step.paperColor.fgColor(),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-
-                    if (step.isCustom) {
                         Surface(
-                            onClick = onEditCustom,
-                            color = SlateBg,
-                            border = BorderStroke(1.dp, SlateOutline),
+                            onClick = onPickColor,
+                            color = step.paperColor.softBg(),
+                            border = BorderStroke(1.dp, step.paperColor.borderColor()),
                             shape = RoundedCornerShape(6.dp),
-                            modifier = Modifier.size(27.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(Icons.Rounded.Edit, contentDescription = "সম্পাদনা", tint = TealPrimary, modifier = Modifier.size(13.dp))
-                            }
-                        }
-                        Surface(
-                            onClick = onDeleteCustom,
-                            color = SlateBg,
-                            border = BorderStroke(1.dp, SlateOutline),
-                            shape = RoundedCornerShape(6.dp),
-                            modifier = Modifier.size(27.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(Icons.Rounded.DeleteOutline, contentDescription = "মুছুন", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(13.dp))
-                            }
-                        }
-                    }
-
-                    Spacer(Modifier.weight(1f))
-
-                    if (hasStudents) {
-                        Surface(
-                            onClick = onPrintStep,
-                            color = TealSoft,
-                            border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.3f)),
-                            shape = RoundedCornerShape(6.dp),
-                            modifier = Modifier.height(27.dp).testTag("batch_step_print_${step.id}")
+                            modifier = Modifier.height(27.dp).testTag("batch_step_color_btn_${step.id}")
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 6.dp),
+                                modifier = Modifier.padding(horizontal = 7.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                Icon(Icons.Rounded.Print, contentDescription = "এই ধাপ প্রিন্ট", tint = TealDark, modifier = Modifier.size(12.dp))
-                                Text("প্রিন্ট", fontSize = 9.5.sp, fontWeight = FontWeight.Bold, color = TealDark)
+                                Box(
+                                    modifier = Modifier
+                                        .size(7.dp)
+                                        .clip(CircleShape)
+                                        .background(step.paperColor.swatchColor())
+                                )
+                                val colorCode = step.pdfInitialCode()
+                                val chipLabel = if (pdfMarkerMode == BatchPdfStepMarkerMode.COLOR_INITIAL && colorCode.isNotEmpty()) {
+                                    "${step.colorDisplayLabelBn()} · $colorCode"
+                                } else {
+                                    step.colorDisplayLabelBn()
+                                }
+                                Text(
+                                    text = chipLabel,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = step.paperColor.fgColor(),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                         }
-                        Surface(
-                            onClick = onExportStepPdf,
-                            color = TealSoft,
-                            border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.3f)),
-                            shape = RoundedCornerShape(6.dp),
-                            modifier = Modifier.height(27.dp).testTag("batch_step_pdf_${step.id}")
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+
+                        if (step.isCustom) {
+                            Surface(
+                                onClick = onEditCustom,
+                                color = SlateBg,
+                                border = BorderStroke(1.dp, SlateOutline),
+                                shape = RoundedCornerShape(6.dp),
+                                modifier = Modifier.size(27.dp)
                             ) {
-                                Icon(Icons.Rounded.Download, contentDescription = "এই ধাপ PDF", tint = TealDark, modifier = Modifier.size(12.dp))
-                                Text("PDF", fontSize = 9.5.sp, fontWeight = FontWeight.Bold, color = TealDark)
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(Icons.Rounded.Edit, contentDescription = "সম্পাদনা", tint = TealPrimary, modifier = Modifier.size(13.dp))
+                                }
+                            }
+                            Surface(
+                                onClick = onDeleteCustom,
+                                color = SlateBg,
+                                border = BorderStroke(1.dp, SlateOutline),
+                                shape = RoundedCornerShape(6.dp),
+                                modifier = Modifier.size(27.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(Icons.Rounded.DeleteOutline, contentDescription = "মুছুন", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(13.dp))
+                                }
+                            }
+                        }
+
+                        if (hasStudents) {
+                            Surface(
+                                onClick = onPrintStep,
+                                color = TealSoft,
+                                border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.3f)),
+                                shape = RoundedCornerShape(6.dp),
+                                modifier = Modifier.height(27.dp).testTag("batch_step_print_${step.id}")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Icon(Icons.Rounded.Print, contentDescription = "এই ধাপ প্রিন্ট", tint = TealDark, modifier = Modifier.size(12.dp))
+                                    Text("প্রিন্ট", fontSize = 9.5.sp, fontWeight = FontWeight.Bold, color = TealDark)
+                                }
+                            }
+                            Surface(
+                                onClick = onEmailStep,
+                                color = TealSoft,
+                                border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.3f)),
+                                shape = RoundedCornerShape(6.dp),
+                                modifier = Modifier.height(27.dp).testTag("batch_step_email_${step.id}")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Icon(Icons.Rounded.Email, contentDescription = "এই ধাপ ইমেইল", tint = TealDark, modifier = Modifier.size(12.dp))
+                                    Text("ইমেইল", fontSize = 9.5.sp, fontWeight = FontWeight.Bold, color = TealDark)
+                                }
+                            }
+                            Surface(
+                                onClick = onExportStepPdf,
+                                color = TealSoft,
+                                border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.3f)),
+                                shape = RoundedCornerShape(6.dp),
+                                modifier = Modifier.height(27.dp).testTag("batch_step_pdf_${step.id}")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Icon(Icons.Rounded.Download, contentDescription = "এই ধাপ PDF", tint = TealDark, modifier = Modifier.size(12.dp))
+                                    Text("PDF", fontSize = 9.5.sp, fontWeight = FontWeight.Bold, color = TealDark)
+                                }
                             }
                         }
                     }

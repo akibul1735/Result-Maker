@@ -45,6 +45,7 @@ import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.EventSeat
 import androidx.compose.material.icons.rounded.FormatSize
 import androidx.compose.material.icons.rounded.Fullscreen
@@ -138,6 +139,7 @@ fun SeatPlanPdfScreen(
     initialClass: Int,
     onExportPdf: (pages: List<SeatPlanPageSpec>, fileName: String) -> Unit,
     onPrint: (pages: List<SeatPlanPageSpec>, jobName: String) -> Unit,
+    onEmailPdf: (pages: List<SeatPlanPageSpec>, fileName: String) -> Unit = { _, _ -> },
     onBack: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
@@ -327,11 +329,23 @@ fun SeatPlanPdfScreen(
                     IconButton(
                         onClick = { pendingExportAction = AdmitExportAction.PRINT },
                         enabled = allowedClasses.isNotEmpty(),
-                        modifier = Modifier.size(38.dp).testTag("seat_plan_print_btn")
+                        modifier = Modifier.size(36.dp).testTag("seat_plan_print_btn")
                     ) {
                         Icon(
                             Icons.Rounded.Print,
                             contentDescription = "প্রিন্ট করুন",
+                            tint = if (allowedClasses.isNotEmpty()) TealPrimary else SlateMuted.copy(alpha = 0.45f),
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = { pendingExportAction = AdmitExportAction.EMAIL },
+                        enabled = allowedClasses.isNotEmpty(),
+                        modifier = Modifier.size(36.dp).testTag("seat_plan_email_btn")
+                    ) {
+                        Icon(
+                            Icons.Rounded.Email,
+                            contentDescription = "ইমেইল করুন",
                             tint = if (allowedClasses.isNotEmpty()) TealPrimary else SlateMuted.copy(alpha = 0.45f),
                             modifier = Modifier.size(18.dp)
                         )
@@ -801,10 +815,10 @@ fun SeatPlanPdfScreen(
             onConfirm = { updatedCfg, exportPages, fileNameOrJob ->
                 config = updatedCfg
                 pendingExportAction = null
-                if (exportAction == AdmitExportAction.PDF) {
-                    onExportPdf(exportPages, fileNameOrJob)
-                } else {
-                    onPrint(exportPages, fileNameOrJob)
+                when (exportAction) {
+                    AdmitExportAction.PDF -> onExportPdf(exportPages, fileNameOrJob)
+                    AdmitExportAction.PRINT -> onPrint(exportPages, fileNameOrJob)
+                    AdmitExportAction.EMAIL -> onEmailPdf(exportPages, fileNameOrJob)
                 }
             }
         )

@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ContactPhone
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.EventAvailable
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Home
@@ -146,6 +147,7 @@ fun StudentEditorScreen(
     onBack: () -> Unit,
     onPreview: (Student) -> Unit,
     onPdf: (Student) -> Unit,
+    onEmailPdf: (Student) -> Unit = {},
     onDraftRemark: (Student, Int, (String) -> Unit) -> Unit,
     onShowMessage: (String) -> Unit
 ) {
@@ -323,12 +325,25 @@ fun StudentEditorScreen(
                         onClick = {
                             if (s.name.isNotBlank()) {
                                 if (canEditAnything && s != initialStudent) onUpsertStudent(s)
+                                onEmailPdf(s)
+                            } else {
+                                onShowMessage("প্রথমে শিক্ষার্থীর নাম লিখুন")
+                            }
+                        },
+                        modifier = Modifier.size(44.dp).testTag("editor_email_pdf_btn")
+                    ) {
+                        Icon(Icons.Rounded.Email, contentDescription = "PDF ইমেইল করুন", tint = TealPrimary)
+                    }
+                    IconButton(
+                        onClick = {
+                            if (s.name.isNotBlank()) {
+                                if (canEditAnything && s != initialStudent) onUpsertStudent(s)
                                 onPdf(s)
                             } else {
                                 onShowMessage("প্রথমে শিক্ষার্থীর নাম লিখুন")
                             }
                         },
-                        modifier = Modifier.size(48.dp).testTag("editor_pdf_btn")
+                        modifier = Modifier.size(44.dp).testTag("editor_pdf_btn")
                     ) {
                         Icon(Icons.Rounded.Description, contentDescription = "PDF তৈরি করুন", tint = TealPrimary)
                     }

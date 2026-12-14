@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.Print
 import androidx.compose.material3.AlertDialog
@@ -332,7 +333,7 @@ internal fun CopyRoutineToClassesDialog(
     )
 }
 
-internal enum class AdmitExportAction { PDF, PRINT }
+internal enum class AdmitExportAction { PDF, PRINT, EMAIL }
 
 @Composable
 internal fun AdmitMultiClassExportDialog(
@@ -389,13 +390,21 @@ internal fun AdmitMultiClassExportDialog(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Icon(
-                    imageVector = if (action == AdmitExportAction.PDF) Icons.Rounded.PictureAsPdf else Icons.Rounded.Print,
+                    imageVector = when (action) {
+                        AdmitExportAction.PDF -> Icons.Rounded.PictureAsPdf
+                        AdmitExportAction.PRINT -> Icons.Rounded.Print
+                        AdmitExportAction.EMAIL -> Icons.Rounded.Email
+                    },
                     contentDescription = null,
                     tint = TealPrimary,
                     modifier = Modifier.size(20.dp)
                 )
                 Text(
-                    text = if (action == AdmitExportAction.PDF) "PDF-এর জন্য শ্রেণি বাছুন" else "প্রিন্টের জন্য শ্রেণি বাছুন",
+                    text = when (action) {
+                        AdmitExportAction.PDF -> "PDF-এর জন্য শ্রেণি বাছুন"
+                        AdmitExportAction.PRINT -> "প্রিন্টের জন্য শ্রেণি বাছুন"
+                        AdmitExportAction.EMAIL -> "ইমেইলের জন্য শ্রেণি বাছুন"
+                    },
                     fontWeight = FontWeight.Bold,
                     fontSize = 15.5.sp
                 )
@@ -532,7 +541,7 @@ internal fun AdmitMultiClassExportDialog(
                         orderedSelection.size == nonEmptyClasses.size && orderedSelection.size > 1 -> "প্রবেশপত্র-সকল-শ্রেণি.pdf"
                         else -> "প্রবেশপত্র-${bn(orderedSelection.size.toString())}-শ্রেণি.pdf"
                     }
-                    val finalArg = if (action == AdmitExportAction.PDF) label else label.removeSuffix(".pdf")
+                    val finalArg = if (action == AdmitExportAction.PRINT) label.removeSuffix(".pdf") else label
                     onConfirm(selectedClasses, combinedPages, finalArg)
                 },
                 enabled = combinedPages.isNotEmpty(),
@@ -540,16 +549,20 @@ internal fun AdmitMultiClassExportDialog(
                 modifier = Modifier.heightIn(min = 48.dp).testTag("admit_export_confirm_btn")
             ) {
                 Icon(
-                    imageVector = if (action == AdmitExportAction.PDF) Icons.Rounded.PictureAsPdf else Icons.Rounded.Print,
+                    imageVector = when (action) {
+                        AdmitExportAction.PDF -> Icons.Rounded.PictureAsPdf
+                        AdmitExportAction.PRINT -> Icons.Rounded.Print
+                        AdmitExportAction.EMAIL -> Icons.Rounded.Email
+                    },
                     contentDescription = null,
                     modifier = Modifier.size(16.dp)
                 )
                 Spacer(Modifier.width(5.dp))
                 Text(
-                    if (action == AdmitExportAction.PDF) {
-                        "PDF তৈরি (${bn(combinedPages.size.toString())} পৃষ্ঠা)"
-                    } else {
-                        "প্রিন্ট (${bn(combinedPages.size.toString())} পৃষ্ঠা)"
+                    when (action) {
+                        AdmitExportAction.PDF -> "PDF তৈরি (${bn(combinedPages.size.toString())} পৃষ্ঠা)"
+                        AdmitExportAction.PRINT -> "প্রিন্ট (${bn(combinedPages.size.toString())} পৃষ্ঠা)"
+                        AdmitExportAction.EMAIL -> "ইমেইল (${bn(combinedPages.size.toString())} পৃষ্ঠা)"
                     }
                 )
             }

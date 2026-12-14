@@ -170,6 +170,7 @@ fun DashboardScreen(
     onOpenChildSurvey: () -> Unit = {},
     onPrintBatch: (List<Student>, String, com.kgps.result.BatchPdfStepOptions) -> Unit,
     onExportBatchPdf: (List<Student>, String, com.kgps.result.BatchPdfStepOptions) -> Unit,
+    onEmailBatchPdf: (List<Student>, String, com.kgps.result.BatchPdfStepOptions) -> Unit = { _, _, _ -> },
     onBackupNowAll: () -> Unit,
     onOpenStudent: (Student) -> Unit,
     onPreviewStudent: (Student) -> Unit,
@@ -728,6 +729,7 @@ fun DashboardScreen(
             onUpdateSummaryColumns = onUpdateSummaryColumns,
             onPrintBatch = onPrintBatch,
             onExportBatchPdf = onExportBatchPdf,
+            onEmailBatchPdf = onEmailBatchPdf,
             statusMessage = statusMessage,
             onDismiss = { showBatchDialog = false }
         )

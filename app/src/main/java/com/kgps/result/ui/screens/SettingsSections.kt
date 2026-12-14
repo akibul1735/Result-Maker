@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -29,6 +30,7 @@ import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.Folder
@@ -1753,6 +1755,7 @@ internal fun SettingsCsvJsonContent(
     onSelectCsvHeaderStyle: (CsvHeaderStyle) -> Unit,
     onInstantCsvExport: () -> Unit,
     onExportAllPdf: () -> Unit,
+    onEmailAllPdf: () -> Unit = {},
     onExportAllCsvSingleFile: () -> Unit,
     onExportExcelMultiTab: () -> Unit,
     onExportCsvForClass: (Int) -> Unit,
@@ -1774,13 +1777,38 @@ internal fun SettingsCsvJsonContent(
     TreeBranchItem(isLast = true) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (permissions.canExportPdf) {
-                Button(
-                    onClick = onExportAllPdf,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("settings_all_pdf_btn"),
-                    shape = RoundedCornerShape(50)
-                ) { Text("সব শ্রেণির সব শিক্ষার্থীর PDF ডাউনলোড", fontSize = 12.sp) }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        onClick = onExportAllPdf,
+                        modifier = Modifier
+                            .weight(1.25f)
+                            .heightIn(min = 48.dp)
+                            .testTag("settings_all_pdf_btn"),
+                        shape = RoundedCornerShape(50),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+                    ) {
+                        Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("সব শিক্ষার্থীর PDF", fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    OutlinedButton(
+                        onClick = onEmailAllPdf,
+                        modifier = Modifier
+                            .weight(0.9f)
+                            .heightIn(min = 48.dp)
+                            .testTag("settings_all_email_pdf_btn"),
+                        shape = RoundedCornerShape(50),
+                        border = BorderStroke(1.dp, TealPrimary),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+                    ) {
+                        Icon(Icons.Rounded.Email, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("ইমেইল", fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
             }
 
             Surface(

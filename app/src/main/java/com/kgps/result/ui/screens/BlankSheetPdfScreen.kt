@@ -52,6 +52,7 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
@@ -147,6 +148,7 @@ fun BlankSheetPdfScreen(
     initialClass: Int,
     onExportPdf: (pages: List<BlankSheetPageSpec>, orientation: BlankSheetOrientation, fileName: String) -> Unit,
     onPrint: (pages: List<BlankSheetPageSpec>, orientation: BlankSheetOrientation, jobName: String) -> Unit,
+    onEmailPdf: (pages: List<BlankSheetPageSpec>, orientation: BlankSheetOrientation, fileName: String) -> Unit = { _, _, _ -> },
     onCacheTemplates: (List<BlankSheetPageSpec>) -> Unit = {},
     savedCustomForms: List<SavedCustomFormRecord> = emptyList(),
     onSyncCustomFormToResultCard: (String) -> Unit = {},
@@ -567,26 +569,39 @@ fun BlankSheetPdfScreen(
                             ).show()
                         },
                         enabled = pages.isNotEmpty(),
-                        modifier = Modifier.size(38.dp).testTag("blank_sheet_copy_ai_prompt_btn")
+                        modifier = Modifier.size(34.dp).testTag("blank_sheet_copy_ai_prompt_btn")
                     ) {
                         Icon(
                             Icons.Rounded.AutoAwesome,
                             contentDescription = "AI প্রম্পট কপি",
                             tint = if (pages.isNotEmpty()) TealPrimary else SlateMuted.copy(alpha = 0.45f),
-                            modifier = Modifier.size(17.dp)
+                            modifier = Modifier.size(16.dp)
                         )
                     }
 
                     IconButton(
                         onClick = { pendingExportAction = AdmitExportAction.PRINT },
                         enabled = allowedClasses.isNotEmpty(),
-                        modifier = Modifier.size(38.dp).testTag("blank_sheet_print_btn")
+                        modifier = Modifier.size(34.dp).testTag("blank_sheet_print_btn")
                     ) {
                         Icon(
                             Icons.Rounded.Print,
                             contentDescription = "প্রিন্ট করুন",
                             tint = if (allowedClasses.isNotEmpty()) TealPrimary else SlateMuted.copy(alpha = 0.45f),
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(17.dp)
+                        )
+                    }
+
+                    IconButton(
+                        onClick = { pendingExportAction = AdmitExportAction.EMAIL },
+                        enabled = allowedClasses.isNotEmpty(),
+                        modifier = Modifier.size(34.dp).testTag("blank_sheet_email_btn")
+                    ) {
+                        Icon(
+                            Icons.Rounded.Email,
+                            contentDescription = "ইমেইল করুন",
+                            tint = if (allowedClasses.isNotEmpty()) TealPrimary else SlateMuted.copy(alpha = 0.45f),
+                            modifier = Modifier.size(17.dp)
                         )
                     }
 
@@ -595,7 +610,7 @@ fun BlankSheetPdfScreen(
                         enabled = allowedClasses.isNotEmpty(),
                         colors = ButtonDefaults.buttonColors(containerColor = TealPrimary),
                         shape = RoundedCornerShape(8.dp),
-                        contentPadding = PaddingValues(horizontal = 9.dp, vertical = 0.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                         modifier = Modifier.height(34.dp).testTag("blank_sheet_export_pdf_btn")
                     ) {
                         Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(15.dp))
@@ -1104,10 +1119,10 @@ fun BlankSheetPdfScreen(
                         selectedClasses = chosenClasses
                     )
                 }
-                if (exportAction == AdmitExportAction.PDF) {
-                    onExportPdf(exportPages, config.orientation, fileNameOrJob)
-                } else {
-                    onPrint(exportPages, config.orientation, fileNameOrJob)
+                when (exportAction) {
+                    AdmitExportAction.PDF -> onExportPdf(exportPages, config.orientation, fileNameOrJob)
+                    AdmitExportAction.PRINT -> onPrint(exportPages, config.orientation, fileNameOrJob)
+                    AdmitExportAction.EMAIL -> onEmailPdf(exportPages, config.orientation, fileNameOrJob)
                 }
             }
         )

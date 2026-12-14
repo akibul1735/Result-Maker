@@ -56,6 +56,7 @@ import androidx.compose.material.icons.rounded.DocumentScanner
 import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.EditNote
+import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SwapHoriz
@@ -293,6 +294,7 @@ fun BulkSheetScreen(
     onPatchStudentField: (studentId: String, fieldPath: String, value: Any?) -> Unit,
     onOpenStudent: (Student) -> Unit,
     onClassPdf: () -> Unit,
+    onEmailClassPdf: () -> Unit = {},
     onBatchEdit: (Int) -> Unit = {},
     onBatchPatchTraits: (studentIds: Set<String>, xKeys: Set<String>, value: String?) -> Unit = { _, _, _ -> },
     onBatchPatchAttendance: (studentIds: Set<String>, term: Int, workingDays: Int?, presentDays: Int?) -> Unit = { _, _, _, _ -> },
@@ -1368,6 +1370,22 @@ fun BulkSheetScreen(
                     }
 
                     if (permissions.canExportPdf) {
+                        Surface(
+                            onClick = onEmailClassPdf,
+                            shape = RoundedCornerShape(7.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, SlateOutline),
+                            modifier = Modifier.size(28.dp).testTag("sheet_email_btn")
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    Icons.Rounded.Email,
+                                    contentDescription = "শ্রেণির PDF ইমেইল",
+                                    tint = TealPrimary,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            }
+                        }
                         Surface(
                             onClick = onClassPdf,
                             shape = RoundedCornerShape(7.dp),

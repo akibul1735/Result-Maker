@@ -57,6 +57,7 @@ import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.EditNote
+import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Fullscreen
@@ -183,6 +184,7 @@ fun MonthlyReturnScreen(
     settings: Settings,
     onExportPdf: (resolved: ResolvedMonthlyReturn, fileName: String) -> Unit,
     onPrint: (resolved: ResolvedMonthlyReturn, jobName: String) -> Unit,
+    onEmailPdf: (resolved: ResolvedMonthlyReturn, fileName: String) -> Unit = { _, _ -> },
     onShowMessage: (String) -> Unit = {},
     onBack: () -> Unit = {},
     modifier: Modifier = Modifier
@@ -436,14 +438,28 @@ fun MonthlyReturnScreen(
                         IconButton(
                             onClick = { onPrint(resolved, "Monthly_Return_${report.monthKey}") },
                             modifier = Modifier
-                                .size(42.dp)
+                                .size(38.dp)
                                 .testTag("monthly_return_print_btn")
                         ) {
                             Icon(
                                 Icons.Rounded.Print,
                                 contentDescription = "প্রিন্ট করুন",
                                 tint = TealPrimary,
-                                modifier = Modifier.size(21.dp)
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+
+                        IconButton(
+                            onClick = { onEmailPdf(resolved, "Monthly_Return_${report.monthKey}.pdf") },
+                            modifier = Modifier
+                                .size(38.dp)
+                                .testTag("monthly_return_email_btn")
+                        ) {
+                            Icon(
+                                Icons.Rounded.Email,
+                                contentDescription = "ইমেইল করুন",
+                                tint = TealPrimary,
+                                modifier = Modifier.size(20.dp)
                             )
                         }
 

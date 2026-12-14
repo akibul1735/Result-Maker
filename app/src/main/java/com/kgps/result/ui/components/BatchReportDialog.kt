@@ -41,6 +41,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.FormatListNumbered
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.LibraryBooks
@@ -136,6 +137,7 @@ fun BatchReportDialog(
     onUpdateSummaryColumns: (List<ReportSummaryColumn>) -> Unit = {},
     onPrintBatch: (students: List<Student>, jobName: String, stepOptions: BatchPdfStepOptions) -> Unit,
     onExportBatchPdf: (students: List<Student>, fileName: String, stepOptions: BatchPdfStepOptions) -> Unit,
+    onEmailBatchPdf: (students: List<Student>, fileName: String, stepOptions: BatchPdfStepOptions) -> Unit = { _, _, _ -> },
     statusMessage: String? = null,
     onDismiss: () -> Unit
 ) {
@@ -716,6 +718,18 @@ fun BatchReportDialog(
                                                 )
                                                 onExportBatchPdf(list, "$cleanTitle-${list.size}জন.pdf", singleStepOpts)
                                             }
+                                        },
+                                        onEmailSingleStep = { group ->
+                                            val list = group.students.map { it.student }
+                                            if (list.isNotEmpty()) {
+                                                val cleanTitle = group.step.titleBn.replace(" ", "-")
+                                                val singleStepOpts = BatchReportPlanner.buildSingleGroupPdfStepOptions(
+                                                    group = group,
+                                                    markerMode = pdfMarkerMode,
+                                                    settings = settings
+                                                )
+                                                onEmailBatchPdf(list, "$cleanTitle-${list.size}জন.pdf", singleStepOpts)
+                                            }
                                         }
                                     )
                                 }
@@ -935,48 +949,71 @@ fun BatchReportDialog(
                                     }
                                 }
 
-                                // Primary Print / PDF Buttons
+                                // Primary Print / Email / PDF Buttons
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     OutlinedButton(
                                         onClick = { onPrintBatch(targetStudents, printJobName, currentStepOptions) },
                                         enabled = targetStudents.isNotEmpty(),
                                         shape = RoundedCornerShape(10.dp),
                                         border = BorderStroke(1.dp, if (targetStudents.isNotEmpty()) TealPrimary else SlateOutline),
-                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 10.dp),
                                         modifier = Modifier
                                             .weight(1f)
                                             .heightIn(min = 48.dp)
                                             .testTag("batch_print_confirm_btn")
                                     ) {
-                                        Icon(Icons.Rounded.Print, contentDescription = null, modifier = Modifier.size(17.dp))
-                                        Spacer(Modifier.width(5.dp))
+                                        Icon(Icons.Rounded.Print, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
                                         Text(
-                                            text = if (mode == BatchReportMode.STEPS) "সব ধাপ প্রিন্ট" else "প্রিন্ট করুন",
-                                            fontSize = 12.5.sp,
+                                            text = if (mode == BatchReportMode.STEPS) "সব প্রিন্ট" else "প্রিন্ট",
+                                            fontSize = 11.5.sp,
                                             fontWeight = FontWeight.SemiBold,
-                                            maxLines = 1
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    OutlinedButton(
+                                        onClick = { onEmailBatchPdf(targetStudents, pdfFileName, currentStepOptions) },
+                                        enabled = targetStudents.isNotEmpty(),
+                                        shape = RoundedCornerShape(10.dp),
+                                        border = BorderStroke(1.dp, if (targetStudents.isNotEmpty()) TealPrimary else SlateOutline),
+                                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 10.dp),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 48.dp)
+                                            .testTag("batch_email_confirm_btn")
+                                    ) {
+                                        Icon(Icons.Rounded.Email, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(
+                                            text = if (mode == BatchReportMode.STEPS) "সব ইমেইল" else "ইমেইল",
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
                                     Button(
                                         onClick = { onExportBatchPdf(targetStudents, pdfFileName, currentStepOptions) },
                                         enabled = targetStudents.isNotEmpty(),
                                         shape = RoundedCornerShape(10.dp),
-                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 10.dp),
                                         modifier = Modifier
-                                            .weight(1.1f)
+                                            .weight(1.05f)
                                             .heightIn(min = 48.dp)
                                             .testTag("batch_pdf_confirm_btn")
                                     ) {
-                                        Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(17.dp))
-                                        Spacer(Modifier.width(5.dp))
+                                        Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
                                         Text(
-                                            text = if (mode == BatchReportMode.STEPS) "সব ধাপ PDF" else "PDF তৈরি",
-                                            fontSize = 12.5.sp,
+                                            text = if (mode == BatchReportMode.STEPS) "সব PDF" else "PDF",
+                                            fontSize = 11.5.sp,
                                             fontWeight = FontWeight.Bold,
-                                            maxLines = 1
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
                                 }

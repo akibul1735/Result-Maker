@@ -54,6 +54,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Draw
+import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.EventNote
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.Groups
@@ -163,6 +164,7 @@ fun AdmitCardPdfScreen(
     initialClass: Int,
     onExportPdf: (pages: List<AdmitCardPageSpec>, signatureBitmap: Bitmap?, fileName: String) -> Unit,
     onPrint: (pages: List<AdmitCardPageSpec>, signatureBitmap: Bitmap?, jobName: String) -> Unit,
+    onEmailPdf: (pages: List<AdmitCardPageSpec>, signatureBitmap: Bitmap?, fileName: String) -> Unit = { _, _, _ -> },
     signatureVersion: Int = 0,
     onOpenSignatureHub: (Int) -> Unit = {},
     onBack: (() -> Unit)? = null,
@@ -607,11 +609,23 @@ fun AdmitCardPdfScreen(
                     IconButton(
                         onClick = { pendingExportAction = AdmitExportAction.PRINT },
                         enabled = allowedClasses.isNotEmpty(),
-                        modifier = Modifier.size(38.dp).testTag("admit_card_print_btn")
+                        modifier = Modifier.size(36.dp).testTag("admit_card_print_btn")
                     ) {
                         Icon(
                             Icons.Rounded.Print,
                             contentDescription = "প্রিন্ট করুন",
+                            tint = if (allowedClasses.isNotEmpty()) TealPrimary else SlateMuted.copy(alpha = 0.45f),
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = { pendingExportAction = AdmitExportAction.EMAIL },
+                        enabled = allowedClasses.isNotEmpty(),
+                        modifier = Modifier.size(36.dp).testTag("admit_card_email_btn")
+                    ) {
+                        Icon(
+                            Icons.Rounded.Email,
+                            contentDescription = "ইমেইল করুন",
                             tint = if (allowedClasses.isNotEmpty()) TealPrimary else SlateMuted.copy(alpha = 0.45f),
                             modifier = Modifier.size(18.dp)
                         )
@@ -1308,10 +1322,10 @@ fun AdmitCardPdfScreen(
             onConfirm = { chosenClasses, combinedPages, fileNameOrJob ->
                 selectedExportClasses = chosenClasses
                 pendingExportAction = null
-                if (exportAction == AdmitExportAction.PDF) {
-                    onExportPdf(combinedPages, signatureBitmap, fileNameOrJob)
-                } else {
-                    onPrint(combinedPages, signatureBitmap, fileNameOrJob)
+                when (exportAction) {
+                    AdmitExportAction.PDF -> onExportPdf(combinedPages, signatureBitmap, fileNameOrJob)
+                    AdmitExportAction.PRINT -> onPrint(combinedPages, signatureBitmap, fileNameOrJob)
+                    AdmitExportAction.EMAIL -> onEmailPdf(combinedPages, signatureBitmap, fileNameOrJob)
                 }
             }
         )

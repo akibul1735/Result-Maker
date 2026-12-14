@@ -50,6 +50,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Print
 import androidx.compose.material.icons.rounded.Remove
@@ -99,6 +100,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -1399,7 +1401,8 @@ fun ChildSurveyPdfPreviewDialog(
     payload: ChildSurveyPdfPayload,
     onDismiss: () -> Unit,
     onExportPdf: () -> Unit,
-    onPrintPdf: () -> Unit
+    onPrintPdf: () -> Unit,
+    onEmailPdf: () -> Unit = {}
 ) {
     val ctx = LocalContext.current
     val totalPages = remember(payload) { ChildSurveyPdfGen.pageCount(payload) }
@@ -1435,9 +1438,11 @@ fun ChildSurveyPdfPreviewDialog(
         },
         exportTag = "survey_preview_export_btn",
         printTag = "survey_preview_print_btn",
+        emailTag = "survey_preview_email_btn",
         onDismiss = onDismiss,
         onExportPdf = onExportPdf,
-        onPrintPdf = onPrintPdf
+        onPrintPdf = onPrintPdf,
+        onEmailPdf = onEmailPdf
     )
 }
 
@@ -1457,7 +1462,8 @@ fun ChildSurveyRegisterPdfOptionsDialog(
     onDismiss: () -> Unit,
     onPreview: (ChildSurveyRegisterPdfPayload, String) -> Unit,
     onExportPdf: (ChildSurveyRegisterPdfPayload, String) -> Unit,
-    onPrintPdf: (ChildSurveyRegisterPdfPayload, String) -> Unit
+    onPrintPdf: (ChildSurveyRegisterPdfPayload, String) -> Unit,
+    onEmailPdf: (ChildSurveyRegisterPdfPayload, String) -> Unit = { _, _ -> }
 ) {
     val todayStr = remember { ChildSurveyEngine.todayEntryDateStr() }
     val availableDates = remember(items) { ChildSurveyEngine.distinctEntryDates(items) }
@@ -1695,35 +1701,56 @@ fun ChildSurveyRegisterPdfOptionsDialog(
                     }
                 }
                 HorizontalDivider(color = SurveyThemeTokens.cardBorder())
-                Row(
+                Column(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    OutlinedButton(
-                        onClick = { onPreview(payload, suggestedFileName) },
-                        modifier = Modifier.weight(1f).defaultMinSize(minHeight = 46.dp).testTag("survey_register_preview_btn")
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("প্রিভিউ", fontSize = 12.sp)
+                        OutlinedButton(
+                            onClick = { onPreview(payload, suggestedFileName) },
+                            modifier = Modifier.weight(1f).defaultMinSize(minHeight = 46.dp).testTag("survey_register_preview_btn")
+                        ) {
+                            Text("প্রিভিউ", fontSize = 12.sp)
+                        }
+                        OutlinedButton(
+                            onClick = { onPrintPdf(payload, suggestedFileName) },
+                            enabled = canExportPdf,
+                            modifier = Modifier.weight(1f).defaultMinSize(minHeight = 46.dp).testTag("survey_register_print_btn")
+                        ) {
+                            Icon(Icons.Rounded.Print, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("প্রিন্ট", fontSize = 12.sp)
+                        }
                     }
-                    OutlinedButton(
-                        onClick = { onPrintPdf(payload, suggestedFileName) },
-                        enabled = canExportPdf,
-                        modifier = Modifier.weight(1f).defaultMinSize(minHeight = 46.dp).testTag("survey_register_print_btn")
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.Rounded.Print, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("প্রিন্ট", fontSize = 12.sp)
-                    }
-                    Button(
-                        onClick = { onExportPdf(payload, suggestedFileName) },
-                        enabled = canExportPdf,
-                        colors = ButtonDefaults.buttonColors(containerColor = surveySelectedFillColor()),
-                        modifier = Modifier.weight(1.2f).defaultMinSize(minHeight = 46.dp).testTag("survey_register_download_btn")
-                    ) {
-                        Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(17.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("ডাউনলোড", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        OutlinedButton(
+                            onClick = { onEmailPdf(payload, suggestedFileName) },
+                            enabled = canExportPdf,
+                            border = BorderStroke(1.dp, if (canExportPdf) TealPrimary else SlateOutline),
+                            modifier = Modifier.weight(1f).defaultMinSize(minHeight = 46.dp).testTag("survey_register_email_btn")
+                        ) {
+                            Icon(Icons.Rounded.Email, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("ইমেইল", fontSize = 12.sp)
+                        }
+                        Button(
+                            onClick = { onExportPdf(payload, suggestedFileName) },
+                            enabled = canExportPdf,
+                            colors = ButtonDefaults.buttonColors(containerColor = surveySelectedFillColor()),
+                            modifier = Modifier.weight(1.1f).defaultMinSize(minHeight = 46.dp).testTag("survey_register_download_btn")
+                        ) {
+                            Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(17.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("ডাউনলোড", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
             }
@@ -1736,7 +1763,8 @@ fun ChildSurveyRegisterPreviewDialog(
     payload: ChildSurveyRegisterPdfPayload,
     onDismiss: () -> Unit,
     onExportPdf: () -> Unit,
-    onPrintPdf: () -> Unit
+    onPrintPdf: () -> Unit,
+    onEmailPdf: () -> Unit = {}
 ) {
     val ctx = LocalContext.current
     val totalPages = remember(payload) { ChildSurveyRegisterPdfGen.pageCount(payload) }
@@ -1772,9 +1800,11 @@ fun ChildSurveyRegisterPreviewDialog(
         },
         exportTag = "survey_register_preview_export_btn",
         printTag = "survey_register_preview_print_btn",
+        emailTag = "survey_register_preview_email_btn",
         onDismiss = onDismiss,
         onExportPdf = onExportPdf,
-        onPrintPdf = onPrintPdf
+        onPrintPdf = onPrintPdf,
+        onEmailPdf = onEmailPdf
     )
 }
 
@@ -1807,9 +1837,11 @@ private fun SurveyFullscreenPdfPreviewShell(
     renderRegionPage: suspend (pageIdx: Int, u0: Float, v0: Float, u1: Float, v1: Float, scale: Float) -> android.graphics.Bitmap?,
     exportTag: String,
     printTag: String,
+    emailTag: String = "",
     onDismiss: () -> Unit,
     onExportPdf: () -> Unit,
-    onPrintPdf: () -> Unit
+    onPrintPdf: () -> Unit,
+    onEmailPdf: (() -> Unit)? = null
 ) {
     val scope = rememberCoroutineScope()
     val safeTotal = totalPages.coerceAtLeast(1)
@@ -1919,9 +1951,11 @@ private fun SurveyFullscreenPdfPreviewShell(
                         Text(
                             text = "$titlePrefix • পৃষ্ঠা ${bn((pagerState.currentPage + 1).toString())}/${bn(safeTotal.toString())}",
                             color = Color.White,
-                            fontSize = 11.5.sp,
+                            fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
                         )
                     }
 
@@ -1941,25 +1975,25 @@ private fun SurveyFullscreenPdfPreviewShell(
                                         if (next <= 1.01f) panOffset = Offset.Zero
                                     },
                                     enabled = zoomScale > 1.02f,
-                                    modifier = Modifier.size(38.dp)
+                                    modifier = Modifier.size(34.dp)
                                 ) {
-                                    Icon(Icons.Rounded.ZoomOut, contentDescription = "জুম আউট", tint = Color.White, modifier = Modifier.size(18.dp))
+                                    Icon(Icons.Rounded.ZoomOut, contentDescription = "জুম আউট", tint = Color.White, modifier = Modifier.size(17.dp))
                                 }
                                 Text(
                                     text = "${bn((zoomScale * 100f).roundToInt().toString())}%",
                                     color = Color.White,
-                                    fontSize = 11.sp,
+                                    fontSize = 10.5.sp,
                                     fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 4.dp)
+                                    modifier = Modifier.padding(horizontal = 2.dp)
                                 )
                                 IconButton(
                                     onClick = {
                                         zoomScale = (zoomScale + 0.6f).coerceIn(1f, 6f)
                                     },
                                     enabled = zoomScale < 5.95f,
-                                    modifier = Modifier.size(38.dp)
+                                    modifier = Modifier.size(34.dp)
                                 ) {
-                                    Icon(Icons.Rounded.ZoomIn, contentDescription = "জুম ইন", tint = Color.White, modifier = Modifier.size(18.dp))
+                                    Icon(Icons.Rounded.ZoomIn, contentDescription = "জুম ইন", tint = Color.White, modifier = Modifier.size(17.dp))
                                 }
                             }
                         }
@@ -1967,20 +2001,31 @@ private fun SurveyFullscreenPdfPreviewShell(
                         IconButton(
                             onClick = onPrintPdf,
                             modifier = Modifier
-                                .size(42.dp)
+                                .size(38.dp)
                                 .background(Color.White.copy(alpha = 0.15f), RoundedCornerShape(999.dp))
                                 .testTag(printTag)
                         ) {
-                            Icon(Icons.Rounded.Print, contentDescription = "প্রিন্ট", tint = Color.White, modifier = Modifier.size(19.dp))
+                            Icon(Icons.Rounded.Print, contentDescription = "প্রিন্ট", tint = Color.White, modifier = Modifier.size(18.dp))
+                        }
+                        if (onEmailPdf != null) {
+                            IconButton(
+                                onClick = onEmailPdf,
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .background(Color.White.copy(alpha = 0.15f), RoundedCornerShape(999.dp))
+                                    .let { m -> if (emailTag.isNotEmpty()) m.testTag(emailTag) else m }
+                            ) {
+                                Icon(Icons.Rounded.Email, contentDescription = "ইমেইল", tint = Color.White, modifier = Modifier.size(18.dp))
+                            }
                         }
                         IconButton(
                             onClick = onDismiss,
                             modifier = Modifier
-                                .size(42.dp)
+                                .size(38.dp)
                                 .background(Color.White.copy(alpha = 0.18f), RoundedCornerShape(999.dp))
                                 .testTag("survey_preview_close_btn")
                         ) {
-                            Icon(Icons.Rounded.Close, contentDescription = "বন্ধ করুন", tint = Color.White, modifier = Modifier.size(20.dp))
+                            Icon(Icons.Rounded.Close, contentDescription = "বন্ধ করুন", tint = Color.White, modifier = Modifier.size(19.dp))
                         }
                     }
                 }

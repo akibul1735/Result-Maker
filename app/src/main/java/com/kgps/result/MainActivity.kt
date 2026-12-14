@@ -41,6 +41,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -78,6 +79,7 @@ import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.EditNote
+import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.GridOn
 import androidx.compose.material.icons.rounded.Home
@@ -111,6 +113,7 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Snackbar
@@ -1313,6 +1316,84 @@ fun ResultMakerWorkspace(
         }
     }
 
+    val emailReportsByDesign: (List<Student>, String, BatchPdfStepOptions) -> Unit = { list, fileName, stepOptions ->
+        if (!permissions.canExportPdf) {
+            vm.showMessage("PDF ইমেইল করার অনুমতি আপনার নেই")
+        } else if (list.isEmpty()) {
+            vm.showMessage("ইমেইল করার জন্য কোনো শিক্ষার্থী নেই")
+        } else {
+            val effectiveFileName = if (reportDesign == ReportCardDesign.SINGLE_TERM_PORTRAIT && !fileName.contains("প্রান্তিক")) {
+                val stem = fileName.removeSuffix(".pdf")
+                "$stem-${termNameBn(singleTermReportTerm)}.pdf"
+            } else {
+                fileName
+            }
+            val recipientEmail = if (list.size == 1) {
+                StudentProfileHelper.resolveEmail(list.first(), settings)
+            } else {
+                ""
+            }
+            val emailTitle = if (list.size == 1) {
+                "${list.first().name.ifBlank { "শিক্ষার্থী" }} এর ফলাফল প্রতিবেদন"
+            } else {
+                "ফলাফল প্রতিবেদন (${bn(list.size.toString())} জন)"
+            }
+            pendingPdfStudents = list
+            pendingPdfStepOptions = stepOptions
+            pdfExportingCount = list.size
+            workspaceScope.launch {
+                try {
+                    PdfEmailHelper.exportAndEmailPdf(
+                        context = ctx,
+                        fileName = effectiveFileName,
+                        subject = PdfEmailHelper.buildPdfEmailSubject(emailTitle, settings.school),
+                        body = PdfEmailHelper.buildPdfEmailBody(
+                            titleBn = emailTitle,
+                            detailLines = listOf("শিক্ষার্থী সংখ্যা: ${bn(list.size.toString())} জন"),
+                            schoolName = settings.school
+                        ),
+                        recipientEmail = recipientEmail,
+                        onFeedback = vm::showMessage
+                    ) { out ->
+                        if (reportDesign == ReportCardDesign.SINGLE_TERM_PORTRAIT) {
+                            SingleTermReportPdfGen.write(
+                                ctx = ctx,
+                                students = list,
+                                st = settings,
+                                out = out,
+                                term = singleTermReportTerm,
+                                allStudents = students,
+                                establishedYear = singleTermEstablishedYear,
+                                showHeadmasterSignature = singleTermShowHeadmasterSignature,
+                                watermarkConfig = singleTermWatermarkConfig,
+                                showClassTeacherSignature = singleTermShowClassTeacherSignature,
+                                fontConfig = singleTermFontConfig,
+                                stepOptions = stepOptions
+                            )
+                        } else {
+                            PdfGen.write(
+                                ctx = ctx,
+                                students = list,
+                                st = settings,
+                                out = out,
+                                allStudents = students,
+                                showClassHighest = includeClassHighest,
+                                showSummaryTable = includeSummaryTable,
+                                summaryColumns = summaryColumns,
+                                showCoverAddress = showCoverAddress,
+                                showHeadmasterSignature = bookletShowHeadmasterSignature,
+                                showClassTeacherSignature = bookletShowClassTeacherSignature,
+                                stepOptions = stepOptions
+                            )
+                        }
+                    }
+                } finally {
+                    pdfExportingCount = null
+                }
+            }
+        }
+    }
+
     val requestPdfWithOption: (List<Student>, String) -> Unit = { list, fileName ->
         if (!permissions.canExportPdf) {
             vm.showMessage("PDF তৈরি করার অনুমতি আপনার নেই")
@@ -1660,6 +1741,9 @@ fun ResultMakerWorkspace(
                                     onExportBatchPdf = { batchList, fileName, stepOptions ->
                                         makePdf(batchList, fileName, stepOptions)
                                     },
+                                    onEmailBatchPdf = { batchList, fileName, stepOptions ->
+                                        emailReportsByDesign(batchList, fileName, stepOptions)
+                                    },
                                     onBackupNowAll = vm::backupNowAll,
                                     onOpenStudent = { vm.openEditor(it, NavSection.DASHBOARD) },
                                     onPreviewStudent = { vm.openStudio(it.id) },
@@ -1729,6 +1813,13 @@ fun ResultMakerWorkspace(
                                             "শ্রেণি-$cls-প্রতিবেদন.pdf"
                                         )
                                     },
+                                    onEmailClassPdf = {
+                                        emailReportsByDesign(
+                                            students.filter { it.cls == cls }.sortedBy { it.roll },
+                                            "শ্রেণি-$cls-প্রতিবেদন.pdf",
+                                            BatchPdfStepOptions()
+                                        )
+                                    },
                                     onBatchEdit = { targetCls -> vm.openBatchEdit(targetCls) },
                                     onBatchPatchTraits = vm::batchUpdateTraits,
                                     onBatchPatchAttendance = vm::batchUpdateAttendance,
@@ -1780,6 +1871,9 @@ fun ResultMakerWorkspace(
                                     onExportBatchPdf = { batchList, fileName, stepOptions ->
                                         makePdf(batchList, fileName, stepOptions)
                                     },
+                                    onEmailBatchPdf = { batchList, fileName, stepOptions ->
+                                        emailReportsByDesign(batchList, fileName, stepOptions)
+                                    },
                                     onOpenSettings = { vm.navigate(NavSection.SETTINGS) },
                                     statusMessage = snackbarMessage
                                 )
@@ -1818,40 +1912,221 @@ fun ResultMakerWorkspace(
                                     signatureVersion = signatureVersion,
                                     onPrintReportsByDesign = printReportsByDesign,
                                     onMakePdf = makePdf,
+                                    onEmailReportsByDesign = emailReportsByDesign,
                                     statusMessage = snackbarMessage,
                                     onLaunchBlankPdf = { pages, orientation, fileName ->
                                         pendingBlankPdfPages = pages
                                         pendingBlankPdfOrientation = orientation
                                         blankPdfLauncher.launch(fileName)
                                     },
+                                    onEmailBlankPdf = { pages, orientation, fileName ->
+                                        workspaceScope.launch {
+                                            PdfEmailHelper.exportAndEmailPdf(
+                                                context = ctx,
+                                                fileName = fileName,
+                                                subject = PdfEmailHelper.buildPdfEmailSubject("ফাঁকা ফর্ম / শিট PDF", settings.school),
+                                                body = PdfEmailHelper.buildPdfEmailBody(
+                                                    titleBn = "ফাঁকা ফর্ম / শিট",
+                                                    detailLines = listOf("মোট পৃষ্ঠা: ${bn(pages.size.toString())}টি"),
+                                                    schoolName = settings.school
+                                                ),
+                                                onFeedback = vm::showMessage
+                                            ) { out ->
+                                                BlankSheetPdfGen.write(
+                                                    ctx = ctx,
+                                                    pages = pages,
+                                                    settings = settings,
+                                                    orientation = orientation,
+                                                    out = out
+                                                )
+                                            }
+                                        }
+                                    },
                                     onLaunchSeatPlanPdf = { pages, fileName ->
                                         pendingSeatPlanPdfPages = pages
                                         seatPlanPdfLauncher.launch(fileName)
+                                    },
+                                    onEmailSeatPlanPdf = { pages, fileName ->
+                                        workspaceScope.launch {
+                                            PdfEmailHelper.exportAndEmailPdf(
+                                                context = ctx,
+                                                fileName = fileName,
+                                                subject = PdfEmailHelper.buildPdfEmailSubject("আসন বিন্যাস PDF", settings.school),
+                                                body = PdfEmailHelper.buildPdfEmailBody(
+                                                    titleBn = "পরীক্ষার আসন বিন্যাস",
+                                                    detailLines = listOf("মোট পৃষ্ঠা: ${bn(pages.size.toString())}টি"),
+                                                    schoolName = settings.school
+                                                ),
+                                                onFeedback = vm::showMessage
+                                            ) { out ->
+                                                SeatPlanPdfGen.write(
+                                                    ctx = ctx,
+                                                    pages = pages,
+                                                    settings = settings,
+                                                    out = out
+                                                )
+                                            }
+                                        }
                                     },
                                     onLaunchTabulationPdf = { pages, fileName ->
                                         pendingTabulationPdfPages = pages
                                         tabulationPdfLauncher.launch(fileName)
                                     },
+                                    onEmailTabulationPdf = { pages, fileName ->
+                                        workspaceScope.launch {
+                                            PdfEmailHelper.exportAndEmailPdf(
+                                                context = ctx,
+                                                fileName = fileName,
+                                                subject = PdfEmailHelper.buildPdfEmailSubject("ফলাফল টেবিল (ট্যাবুলেশন) PDF", settings.school),
+                                                body = PdfEmailHelper.buildPdfEmailBody(
+                                                    titleBn = "ফলাফল টেবিল (ট্যাবুলেশন শিট)",
+                                                    detailLines = listOf("মোট পৃষ্ঠা: ${bn(pages.size.toString())}টি"),
+                                                    schoolName = settings.school
+                                                ),
+                                                onFeedback = vm::showMessage
+                                            ) { out ->
+                                                TabulationPdfGen.write(
+                                                    ctx = ctx,
+                                                    pages = pages,
+                                                    settings = settings,
+                                                    out = out
+                                                )
+                                            }
+                                        }
+                                    },
                                     onLaunchAdmitPdf = { pages, sigBmp, fileName ->
                                         pendingAdmitCardPdf = pages to sigBmp
                                         admitCardPdfLauncher.launch(fileName)
+                                    },
+                                    onEmailAdmitPdf = { pages, sigBmp, fileName ->
+                                        workspaceScope.launch {
+                                            PdfEmailHelper.exportAndEmailPdf(
+                                                context = ctx,
+                                                fileName = fileName,
+                                                subject = PdfEmailHelper.buildPdfEmailSubject("প্রবেশপত্র PDF", settings.school),
+                                                body = PdfEmailHelper.buildPdfEmailBody(
+                                                    titleBn = "প্রবেশপত্র (Admit Card)",
+                                                    detailLines = listOf("মোট পৃষ্ঠা: ${bn(pages.size.toString())}টি"),
+                                                    schoolName = settings.school
+                                                ),
+                                                onFeedback = vm::showMessage
+                                            ) { out ->
+                                                AdmitCardPdfGen.write(
+                                                    ctx = ctx,
+                                                    pages = pages,
+                                                    settings = settings,
+                                                    signatureBitmap = sigBmp,
+                                                    out = out
+                                                )
+                                            }
+                                        }
                                     },
                                     onLaunchTestimonialPdf = { pages, sigBmp, customAssets, fileName ->
                                         pendingTestimonialPdf = Triple(pages, sigBmp, customAssets)
                                         testimonialPdfLauncher.launch(fileName)
                                     },
+                                    onEmailTestimonialPdf = { pages, sigBmp, customAssets, fileName ->
+                                        workspaceScope.launch {
+                                            PdfEmailHelper.exportAndEmailPdf(
+                                                context = ctx,
+                                                fileName = fileName,
+                                                subject = PdfEmailHelper.buildPdfEmailSubject("প্রশংসাপত্র / প্রত্যয়নপত্র PDF", settings.school),
+                                                body = PdfEmailHelper.buildPdfEmailBody(
+                                                    titleBn = "প্রশংসাপত্র / প্রত্যয়নপত্র",
+                                                    detailLines = listOf("মোট পৃষ্ঠা: ${bn(pages.size.toString())}টি"),
+                                                    schoolName = settings.school
+                                                ),
+                                                onFeedback = vm::showMessage
+                                            ) { out ->
+                                                TestimonialPdfGen.write(
+                                                    ctx = ctx,
+                                                    pages = pages,
+                                                    settings = settings,
+                                                    students = students,
+                                                    signatureBitmap = sigBmp,
+                                                    out = out,
+                                                    customAssets = customAssets
+                                                )
+                                            }
+                                        }
+                                    },
                                     onLaunchMonthlyReturnPdf = { resolved, fileName ->
                                         pendingMonthlyReturnPdf = resolved
                                         monthlyReturnPdfLauncher.launch(fileName)
+                                    },
+                                    onEmailMonthlyReturnPdf = { resolved, fileName ->
+                                        workspaceScope.launch {
+                                            PdfEmailHelper.exportAndEmailPdf(
+                                                context = ctx,
+                                                fileName = fileName,
+                                                subject = PdfEmailHelper.buildPdfEmailSubject("মাসিক রিটার্ন PDF", settings.school),
+                                                body = PdfEmailHelper.buildPdfEmailBody(
+                                                    titleBn = "বিদ্যালয়ের মাসিক বিবরণী (রিটার্ন)",
+                                                    detailLines = listOf("মোট পৃষ্ঠা: ২ পৃষ্ঠা (Legal)"),
+                                                    schoolName = settings.school
+                                                ),
+                                                onFeedback = vm::showMessage
+                                            ) { out ->
+                                                MonthlyReturnPdfGen.write(
+                                                    ctx = ctx,
+                                                    resolved = resolved,
+                                                    out = out
+                                                )
+                                            }
+                                        }
                                     },
                                     academicSessions = multiYearState.sessions,
                                     onLaunchChildSurveyPdf = { payload ->
                                         pendingChildSurveyPdf = payload
                                         childSurveyPdfLauncher.launch("Child_Survey_${payload.tables.surveyYear}.pdf")
                                     },
+                                    onEmailChildSurveyPdf = { payload ->
+                                        val yr = payload.tables.surveyYear
+                                        workspaceScope.launch {
+                                            PdfEmailHelper.exportAndEmailPdf(
+                                                context = ctx,
+                                                fileName = "Child_Survey_$yr.pdf",
+                                                subject = PdfEmailHelper.buildPdfEmailSubject("বার্ষিক শিশু জরিপ PDF (${bn(yr.toString())})", settings.school),
+                                                body = PdfEmailHelper.buildPdfEmailBody(
+                                                    titleBn = "বার্ষিক শিশু জরিপ সরকারি ছক (${bn(yr.toString())})",
+                                                    detailLines = listOf("মোট পৃষ্ঠা: ${bn(ChildSurveyPdfGen.pageCount(payload).toString())}টি"),
+                                                    schoolName = settings.school
+                                                ),
+                                                onFeedback = vm::showMessage
+                                            ) { out ->
+                                                ChildSurveyPdfGen.write(
+                                                    ctx = ctx,
+                                                    payload = payload,
+                                                    out = out
+                                                )
+                                            }
+                                        }
+                                    },
                                     onLaunchChildSurveyRegisterPdf = { payload, fileName ->
                                         pendingChildSurveyRegisterPdf = payload
                                         childSurveyRegisterPdfLauncher.launch(fileName)
+                                    },
+                                    onEmailChildSurveyRegisterPdf = { payload, fileName ->
+                                        val yr = payload.surveyYear
+                                        workspaceScope.launch {
+                                            PdfEmailHelper.exportAndEmailPdf(
+                                                context = ctx,
+                                                fileName = fileName,
+                                                subject = PdfEmailHelper.buildPdfEmailSubject("শিশু জরিপ তালিকা ফর্ম PDF (${bn(yr.toString())})", settings.school),
+                                                body = PdfEmailHelper.buildPdfEmailBody(
+                                                    titleBn = "১৩ কলাম শিশু জরিপ ফর্ম (${bn(yr.toString())})",
+                                                    detailLines = listOf("মোট পৃষ্ঠা: ${bn(ChildSurveyRegisterPdfGen.pageCount(payload).toString())}টি"),
+                                                    schoolName = settings.school
+                                                ),
+                                                onFeedback = vm::showMessage
+                                            ) { out ->
+                                                ChildSurveyRegisterPdfGen.write(
+                                                    ctx = ctx,
+                                                    payload = payload,
+                                                    out = out
+                                                )
+                                            }
+                                        }
                                     },
                                     onLaunchChildSurveyCsv = { fileName, csv ->
                                         pendingChildSurveyCsv = csv
@@ -1889,6 +2164,14 @@ fun ResultMakerWorkspace(
                                         requestPdfWithOption(
                                             students.filter { it.cls in allowedCls }.sortedWith(compareBy({ classSortOrder(it.cls, settings) }, { it.roll })),
                                             "সব-শ্রেণির-প্রতিবেদন.pdf"
+                                        )
+                                    },
+                                    onEmailAllPdf = {
+                                        val allowedCls = permissions.effectiveClasses().toSet()
+                                        emailReportsByDesign(
+                                            students.filter { it.cls in allowedCls }.sortedWith(compareBy({ classSortOrder(it.cls, settings) }, { it.roll })),
+                                            "সব-শ্রেণির-প্রতিবেদন.pdf",
+                                            BatchPdfStepOptions()
                                         )
                                     },
                                     signatureVersion = signatureVersion,
@@ -1938,6 +2221,13 @@ fun ResultMakerWorkspace(
                                         onBack = vm::closeEditor,
                                         onPreview = { saved -> vm.openStudio(saved.id) },
                                         onPdf = { s -> requestPdfWithOption(listOf(s), "${s.name.ifBlank { "student" }}.pdf") },
+                                        onEmailPdf = { s ->
+                                            emailReportsByDesign(
+                                                listOf(s),
+                                                "${s.name.ifBlank { "student" }}.pdf",
+                                                BatchPdfStepOptions()
+                                            )
+                                        },
                                         onDraftRemark = vm::draftRemark,
                                         onShowMessage = vm::showMessage
                                     )
@@ -2217,14 +2507,32 @@ fun ResultMakerWorkspace(
                 }
             },
             confirmButton = {
-                Button(
-                    onClick = {
-                        pendingPdfOptionPrompt = null
-                        makePdf(targetList, targetFileName, BatchPdfStepOptions())
-                    },
-                    modifier = Modifier.testTag("pdf_prompt_confirm_btn")
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("PDF তৈরি করুন")
+                    OutlinedButton(
+                        onClick = {
+                            pendingPdfOptionPrompt = null
+                            emailReportsByDesign(targetList, targetFileName, BatchPdfStepOptions())
+                        },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                        modifier = Modifier.heightIn(min = 44.dp).testTag("pdf_prompt_email_btn")
+                    ) {
+                        Icon(Icons.Rounded.Email, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("ইমেইল")
+                    }
+                    Button(
+                        onClick = {
+                            pendingPdfOptionPrompt = null
+                            makePdf(targetList, targetFileName, BatchPdfStepOptions())
+                        },
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                        modifier = Modifier.heightIn(min = 44.dp).testTag("pdf_prompt_confirm_btn")
+                    ) {
+                        Text("PDF তৈরি")
+                    }
                 }
             },
             dismissButton = {
@@ -2988,16 +3296,25 @@ private fun WorkspaceSecondaryToolSection(
     signatureVersion: Int,
     onPrintReportsByDesign: (List<Student>, String, BatchPdfStepOptions) -> Unit,
     onMakePdf: (List<Student>, String, BatchPdfStepOptions) -> Unit,
+    onEmailReportsByDesign: (List<Student>, String, BatchPdfStepOptions) -> Unit = { _, _, _ -> },
     statusMessage: String? = null,
     onLaunchBlankPdf: (List<BlankSheetPageSpec>, BlankSheetOrientation, String) -> Unit,
+    onEmailBlankPdf: (List<BlankSheetPageSpec>, BlankSheetOrientation, String) -> Unit = { _, _, _ -> },
     onLaunchSeatPlanPdf: (List<SeatPlanPageSpec>, String) -> Unit,
+    onEmailSeatPlanPdf: (List<SeatPlanPageSpec>, String) -> Unit = { _, _ -> },
     onLaunchTabulationPdf: (List<TabulationPageSpec>, String) -> Unit,
+    onEmailTabulationPdf: (List<TabulationPageSpec>, String) -> Unit = { _, _ -> },
     onLaunchAdmitPdf: (List<AdmitCardPageSpec>, Bitmap?, String) -> Unit,
+    onEmailAdmitPdf: (List<AdmitCardPageSpec>, Bitmap?, String) -> Unit = { _, _, _ -> },
     onLaunchTestimonialPdf: (List<TestimonialPageSpec>, Bitmap?, TestimonialCustomAssets, String) -> Unit,
+    onEmailTestimonialPdf: (List<TestimonialPageSpec>, Bitmap?, TestimonialCustomAssets, String) -> Unit = { _, _, _, _ -> },
     onLaunchMonthlyReturnPdf: (ResolvedMonthlyReturn, String) -> Unit,
+    onEmailMonthlyReturnPdf: (ResolvedMonthlyReturn, String) -> Unit = { _, _ -> },
     academicSessions: List<AcademicYearSession> = emptyList(),
     onLaunchChildSurveyPdf: (ChildSurveyPdfPayload) -> Unit = {},
+    onEmailChildSurveyPdf: (ChildSurveyPdfPayload) -> Unit = {},
     onLaunchChildSurveyRegisterPdf: (ChildSurveyRegisterPdfPayload, String) -> Unit = { _, _ -> },
+    onEmailChildSurveyRegisterPdf: (ChildSurveyRegisterPdfPayload, String) -> Unit = { _, _ -> },
     onLaunchChildSurveyCsv: (String, String) -> Unit = { _, _ -> },
     onOpenChildSurveyBirthCertScanner: (((ExtractedBirthCertificate, String, String, Student?) -> Unit) -> Unit)? = null
 ) {
@@ -3056,6 +3373,10 @@ private fun WorkspaceSecondaryToolSection(
                     val suffix = if (reportDesign == ReportCardDesign.SINGLE_TERM_PORTRAIT) "-${termNameBn(singleTermReportTerm)}.pdf" else "-report.pdf"
                     onMakePdf(listOf(s), "${s.name.ifBlank { "student" }}$suffix", BatchPdfStepOptions())
                 },
+                onEmailStudent = { s ->
+                    val suffix = if (reportDesign == ReportCardDesign.SINGLE_TERM_PORTRAIT) "-${termNameBn(singleTermReportTerm)}.pdf" else "-report.pdf"
+                    onEmailReportsByDesign(listOf(s), "${s.name.ifBlank { "student" }}$suffix", BatchPdfStepOptions())
+                },
                 onPrintBatch = { batchList, jobName, stepOptions ->
                     if (batchList.isEmpty()) {
                         vm.showMessage("প্রিন্ট করার জন্য কোনো শিক্ষার্থী নির্বাচিত নেই")
@@ -3065,6 +3386,9 @@ private fun WorkspaceSecondaryToolSection(
                 },
                 onExportBatchPdf = { batchList, fileName, stepOptions ->
                     onMakePdf(batchList, fileName, stepOptions)
+                },
+                onEmailBatchPdf = { batchList, fileName, stepOptions ->
+                    onEmailReportsByDesign(batchList, fileName, stepOptions)
                 },
                 statusMessage = statusMessage,
                 onBack = { vm.navigateBackFromTool() }
@@ -3117,6 +3441,16 @@ private fun WorkspaceSecondaryToolSection(
                                     orientation = orientation,
                                     jobName = jobName
                                 )
+                            }
+                        },
+                        onEmailPdf = { pages, orientation, fileName ->
+                            if (!permissions.canExportPdf) {
+                                vm.showMessage("PDF ইমেইল করার অনুমতি আপনার নেই")
+                            } else if (pages.isEmpty()) {
+                                vm.showMessage("ইমেইল করার জন্য কোনো পৃষ্ঠা নেই")
+                            } else {
+                                vm.syncBlankSheetTemplates(pages)
+                                onEmailBlankPdf(pages, orientation, fileName)
                             }
                         },
                         onCacheTemplates = vm::cacheBlankSheetTemplatesLocally,
@@ -3174,6 +3508,15 @@ private fun WorkspaceSecondaryToolSection(
                                 )
                             }
                         },
+                        onEmailPdf = { pages, fileName ->
+                            if (!permissions.canExportPdf) {
+                                vm.showMessage("PDF ইমেইল করার অনুমতি আপনার নেই")
+                            } else if (pages.isEmpty()) {
+                                vm.showMessage("ইমেইল করার জন্য কোনো পৃষ্ঠা নেই")
+                            } else {
+                                onEmailSeatPlanPdf(pages, fileName)
+                            }
+                        },
                         onBack = { vm.navigateBackFromTool() },
                         modifier = Modifier.fillMaxSize()
                     )
@@ -3223,6 +3566,15 @@ private fun WorkspaceSecondaryToolSection(
                                     settings = settings,
                                     jobName = jobName
                                 )
+                            }
+                        },
+                        onEmailPdf = { pages, fileName ->
+                            if (!permissions.canExportPdf) {
+                                vm.showMessage("PDF ইমেইল করার অনুমতি আপনার নেই")
+                            } else if (pages.isEmpty()) {
+                                vm.showMessage("ইমেইল করার জন্য কোনো পৃষ্ঠা নেই")
+                            } else {
+                                onEmailTabulationPdf(pages, fileName)
                             }
                         },
                         onBack = { vm.navigateBackFromTool() },
@@ -3276,6 +3628,15 @@ private fun WorkspaceSecondaryToolSection(
                                     signatureBitmap = sigBmp,
                                     jobName = jobName
                                 )
+                            }
+                        },
+                        onEmailPdf = { pages, sigBmp, fileName ->
+                            if (!permissions.canExportPdf) {
+                                vm.showMessage("PDF ইমেইল করার অনুমতি আপনার নেই")
+                            } else if (pages.isEmpty()) {
+                                vm.showMessage("ইমেইল করার জন্য কোনো পৃষ্ঠা নেই")
+                            } else {
+                                onEmailAdmitPdf(pages, sigBmp, fileName)
                             }
                         },
                         signatureVersion = signatureVersion,
@@ -3334,6 +3695,15 @@ private fun WorkspaceSecondaryToolSection(
                                 )
                             }
                         },
+                        onEmailPdf = { pages, sigBmp, customAssets, fileName ->
+                            if (!permissions.canExportPdf) {
+                                vm.showMessage("PDF ইমেইল করার অনুমতি আপনার নেই")
+                            } else if (pages.isEmpty()) {
+                                vm.showMessage("ইমেইল করার জন্য কোনো পৃষ্ঠা নেই")
+                            } else {
+                                onEmailTestimonialPdf(pages, sigBmp, customAssets, fileName)
+                            }
+                        },
                         onSaveStudentProfiles = vm::saveTestimonialStudentProfiles,
                         isAdmin = activeSchool?.isAdmin(vm.currentUserId) ?: true,
                         onSaveClassTeacher = { clsId, teacherName ->
@@ -3386,6 +3756,13 @@ private fun WorkspaceSecondaryToolSection(
                                 )
                             }
                         },
+                        onEmailPdf = { resolved, fileName ->
+                            if (!permissions.canExportPdf) {
+                                vm.showMessage("PDF ইমেইল করার অনুমতি আপনার নেই")
+                            } else {
+                                onEmailMonthlyReturnPdf(resolved, fileName)
+                            }
+                        },
                         onShowMessage = vm::showMessage,
                         onBack = { vm.navigateBackFromTool() },
                         modifier = Modifier.fillMaxSize()
@@ -3416,6 +3793,20 @@ private fun WorkspaceSecondaryToolSection(
                             vm.showMessage("PDF তৈরি করার অনুমতি আপনার নেই")
                         } else {
                             onLaunchChildSurveyRegisterPdf(payload, fileName)
+                        }
+                    },
+                    onEmailPdf = { payload ->
+                        if (!permissions.canExportPdf) {
+                            vm.showMessage("PDF ইমেইল করার অনুমতি আপনার নেই")
+                        } else {
+                            onEmailChildSurveyPdf(payload)
+                        }
+                    },
+                    onEmailRegisterPdf = { payload, fileName ->
+                        if (!permissions.canExportPdf) {
+                            vm.showMessage("PDF ইমেইল করার অনুমতি আপনার নেই")
+                        } else {
+                            onEmailChildSurveyRegisterPdf(payload, fileName)
                         }
                     },
                     onExportCsv = onLaunchChildSurveyCsv,
@@ -3542,6 +3933,7 @@ private fun WorkspaceSettingsSection(
     onSelectAppEnglishFont: (String) -> Unit,
     onSelectAppThemeMode: (AppThemeMode) -> Unit,
     onExportAllPdf: () -> Unit,
+    onEmailAllPdf: () -> Unit = {},
     signatureVersion: Int,
     settingsFocusRequest: SettingsFocusRequest?,
     onSignOut: () -> Unit
@@ -3616,6 +4008,7 @@ private fun WorkspaceSettingsSection(
         onRestoreBackupJson = vm::restoreBackupJson,
         onBuildBackupJson = vm::buildFullBackupJson,
         onExportAllPdf = onExportAllPdf,
+        onEmailAllPdf = onEmailAllPdf,
         onResetSampleData = vm::resetSampleData,
         onClearAllStudents = vm::clearAllStudents,
         onExecuteDataReset = vm::executeDataReset,

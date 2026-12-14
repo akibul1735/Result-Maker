@@ -60,6 +60,7 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.FamilyRestroom
@@ -259,6 +260,8 @@ fun ChildSurveyScreen(
     canExportPdf: Boolean = true,
     onExportPdf: (ChildSurveyPdfPayload) -> Unit,
     onExportRegisterPdf: (ChildSurveyRegisterPdfPayload, suggestedFileName: String) -> Unit = { _, _ -> },
+    onEmailPdf: (ChildSurveyPdfPayload) -> Unit = {},
+    onEmailRegisterPdf: (ChildSurveyRegisterPdfPayload, suggestedFileName: String) -> Unit = { _, _ -> },
     onExportCsv: (fileName: String, csvContent: String) -> Unit,
     onOpenBirthCertScanner: ((onExtracted: (ExtractedBirthCertificate, String, String, Student?) -> Unit) -> Unit)? = null,
     onBack: (() -> Unit)? = null
@@ -1249,6 +1252,7 @@ fun ChildSurveyScreen(
                         canExportPdf = canExportPdf,
                         onPreviewPdf = { showPdfPreview = true },
                         onExportPdf = { onExportPdf(pdfPayload) },
+                        onEmailPdf = { onEmailPdf(pdfPayload) },
                         onPrintPdf = {
                             ChildSurveyPdfGen.print(ctx, pdfPayload, "Child_Survey_$selectedYear")
                         },
@@ -1623,6 +1627,10 @@ fun ChildSurveyScreen(
             },
             onPrintPdf = {
                 ChildSurveyPdfGen.print(ctx, pdfPayload, "Child_Survey_$selectedYear")
+            },
+            onEmailPdf = {
+                showPdfPreview = false
+                onEmailPdf(pdfPayload)
             }
         )
     }
@@ -1645,6 +1653,10 @@ fun ChildSurveyScreen(
             onPrintPdf = { payload, fileName ->
                 showRegisterPdfOptions = false
                 ChildSurveyRegisterPdfGen.print(ctx, payload, fileName.removeSuffix(".pdf"))
+            },
+            onEmailPdf = { payload, fileName ->
+                showRegisterPdfOptions = false
+                onEmailRegisterPdf(payload, fileName)
             }
         )
     }
@@ -1659,6 +1671,10 @@ fun ChildSurveyScreen(
             },
             onPrintPdf = {
                 ChildSurveyRegisterPdfGen.print(ctx, payload, fileName.removeSuffix(".pdf"))
+            },
+            onEmailPdf = {
+                registerPreviewPair = null
+                onEmailRegisterPdf(payload, fileName)
             }
         )
     }
@@ -3641,6 +3657,7 @@ private fun SurveyPdfTab(
     canExportPdf: Boolean,
     onPreviewPdf: () -> Unit,
     onExportPdf: () -> Unit,
+    onEmailPdf: () -> Unit = {},
     onPrintPdf: () -> Unit,
     onOpenRegisterPdf: () -> Unit,
     onExportCsv: () -> Unit
@@ -3684,7 +3701,7 @@ private fun SurveyPdfTab(
                         Column {
                             Text("দৈনিক ও পূর্ণ শিশু জরিপ ফর্ম (১৩ কলাম PDF)", fontWeight = FontWeight.Bold, color = SlateText)
                             Text(
-                                "প্রতিদিনের এন্ট্রি, নির্দিষ্ট তারিখ বা পূর্ণ তালিকা অফিসিয়াল ১৩ কলাম ফর্মে ডাউনলোড ও প্রিন্ট করুন।",
+                                "প্রতিদিনের এন্ট্রি, নির্দিষ্ট তারিখ বা পূর্ণ তালিকা অফিসিয়াল ১৩ কলাম ফর্মে ডাউনলোড, ইমেইল ও প্রিন্ট করুন।",
                                 fontSize = 12.sp,
                                 color = SlateMuted
                             )
@@ -3728,6 +3745,27 @@ private fun SurveyPdfTab(
                             Spacer(Modifier.width(6.dp))
                             Text("প্রিভিউ", fontSize = 12.sp)
                         }
+                        OutlinedButton(
+                            onClick = onPrintPdf,
+                            enabled = canExportPdf,
+                            modifier = Modifier.weight(1f).testTag("survey_print_pdf_btn")
+                        ) {
+                            Icon(Icons.Rounded.Print, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("প্রিন্ট", fontSize = 12.sp)
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = onEmailPdf,
+                            enabled = canExportPdf,
+                            border = BorderStroke(1.dp, if (canExportPdf) TealPrimary else SlateOutline),
+                            modifier = Modifier.weight(1f).testTag("survey_email_pdf_btn")
+                        ) {
+                            Icon(Icons.Rounded.Email, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("ইমেইল", fontSize = 12.sp)
+                        }
                         Button(
                             onClick = onExportPdf,
                             enabled = canExportPdf,
@@ -3738,24 +3776,13 @@ private fun SurveyPdfTab(
                             Text("PDF সেভ", fontSize = 12.sp)
                         }
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(
-                            onClick = onPrintPdf,
-                            enabled = canExportPdf,
-                            modifier = Modifier.weight(1f).testTag("survey_print_pdf_btn")
-                        ) {
-                            Icon(Icons.Rounded.Print, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("প্রিন্ট", fontSize = 12.sp)
-                        }
-                        OutlinedButton(
-                            onClick = onExportCsv,
-                            modifier = Modifier.weight(1f).testTag("survey_export_csv_btn")
-                        ) {
-                            Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("CSV এক্সপোর্ট", fontSize = 12.sp)
-                        }
+                    OutlinedButton(
+                        onClick = onExportCsv,
+                        modifier = Modifier.fillMaxWidth().testTag("survey_export_csv_btn")
+                    ) {
+                        Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("CSV এক্সপোর্ট", fontSize = 12.sp)
                     }
                 }
             }
