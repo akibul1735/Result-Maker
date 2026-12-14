@@ -354,4 +354,83 @@ class ChildSurveyEngineTest {
         assertEquals("মোঃ করিম শেখ", imported.updatedDb.households.first().headName)
         assertEquals(4, imported.updatedDb.households.first().totalFamilyMembers)
     }
+
+    @Test
+    fun pruneEmptyHouseholds_andSummarizeHouseholds_excludesChildlessHouseholdsAndAssignsSerials() {
+        val hhWithChild = SurveyHousehold(id = "hh_active", headName = "মোঃ করিম", village = "কটুরাকান্দি", houseNo = "12")
+        val hhSecond = SurveyHousehold(id = "hh_second", headName = "মোঃ রহিম", village = "আব্দুল্লাহপুর", houseNo = "3")
+        val hhEmpty = SurveyHousehold(id = "hh_empty", headName = "শূন্য খানা", village = "কটুরাকান্দি", houseNo = "1")
+
+        val c1 = SurveyChildRecord(id = "c_1", householdId = "hh_active", name = "তানভীর")
+        val c2 = SurveyChildRecord(id = "c_2", householdId = "hh_second", name = "সাদিয়া")
+        val snaps = listOf(
+            SurveyYearSnapshot("2026_c_1", "c_1", 2026, educationStatus = SurveyEducationStatus.OWN_SCHOOL),
+            SurveyYearSnapshot("2026_c_2", "c_2", 2026, educationStatus = SurveyEducationStatus.OWN_SCHOOL)
+        )
+        val cfg = SurveyYearConfig(
+            surveyYear = 2026,
+            householdSerialStyle = SurveyHouseholdSerialStyle.KHANA_PREFIX,
+            householdSerialOrder = SurveyHouseholdSerialOrder.HOUSE_NO,
+            householdSerialStart = 1,
+            householdSerialUseEnglishDigits = false
+        )
+        val db = ChildSurveyDatabase(
+            activeYear = 2026,
+            households = listOf(hhWithChild, hhSecond, hhEmpty),
+            children = listOf(c1, c2),
+            snapshots = snaps,
+            yearConfigs = mapOf(2026 to cfg)
+        )
+
+        val pruned = ChildSurveyEngine.pruneEmptyHouseholds(db)
+        assertEquals(listOf("hh_active", "hh_second"), pruned.households.map { it.id })
+
+        val resolved = ChildSurveyEngine.resolveItemsForYear(pruned, 2026, emptyList(), DEFAULT_SETTINGS)
+        val summaries = ChildSurveyEngine.summarizeHouseholds(pruned, resolved, cfg)
+        assertEquals(2, summaries.size)
+        // Sorted by houseNo (3 before 12)
+        assertEquals("hh_second", summaries[0].household.id)
+        assertEquals("খানা-০১", summaries[0].serialLabel)
+        assertEquals("hh_active", summaries[1].household.id)
+        assertEquals("খানা-০২", summaries[1].serialLabel)
+
+        // When resolved items omit c_2 (e.g. a different year without snapshot), hh_second is excluded
+        val singleYearSummaries = ChildSurveyEngine.summarizeHouseholds(pruned, resolved.filter { it.child.id == "c_1" }, cfg)
+        assertEquals(1, singleYearSummaries.size)
+        assertEquals("hh_active", singleYearSummaries.first().household.id)
+        assertEquals("খানা-০১", singleYearSummaries.first().serialLabel)
+    }
+
+    @Test
+    fun householdSerialConfig_formatsAllStylesAndRoundTripsJson() {
+        val customCfg = SurveyYearConfig(
+            surveyYear = 2026,
+            householdSerialStyle = SurveyHouseholdSerialStyle.CUSTOM_PREFIX,
+            householdSerialPrefix = "H-",
+            householdSerialOrder = SurveyHouseholdSerialOrder.ENTRY_ORDER,
+            householdSerialStart = 5,
+            householdSerialUseEnglishDigits = true
+        )
+        assertEquals("H-05", ChildSurveyEngine.formatHouseholdSerial(customCfg, 5))
+
+        val bariCfg = customCfg.copy(
+            householdSerialStyle = SurveyHouseholdSerialStyle.BARI_PREFIX,
+            householdSerialUseEnglishDigits = false
+        )
+        assertEquals("বাড়ি-০৫", ChildSurveyEngine.formatHouseholdSerial(bariCfg, 5))
+
+        val padded3Cfg = customCfg.copy(
+            householdSerialStyle = SurveyHouseholdSerialStyle.PADDED_3,
+            householdSerialUseEnglishDigits = false
+        )
+        assertEquals("০০৫", ChildSurveyEngine.formatHouseholdSerial(padded3Cfg, 5))
+
+        val parsed = SurveyYearConfig.fromJsonObject(customCfg.toJsonObject())
+        assertNotNull(parsed)
+        assertEquals(SurveyHouseholdSerialStyle.CUSTOM_PREFIX, parsed!!.householdSerialStyle)
+        assertEquals("H-", parsed.householdSerialPrefix)
+        assertEquals(SurveyHouseholdSerialOrder.ENTRY_ORDER, parsed.householdSerialOrder)
+        assertEquals(5, parsed.householdSerialStart)
+        assertEquals(true, parsed.householdSerialUseEnglishDigits)
+    }
 }

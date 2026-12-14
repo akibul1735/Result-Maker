@@ -115,7 +115,9 @@ data class SurveyHouseholdSummary(
     val ownSchoolCount: Int,
     val otherSchoolCount: Int,
     val notEnrolledCount: Int,
-    val dropoutCount: Int
+    val dropoutCount: Int,
+    val serialNumber: Int = 0,
+    val serialLabel: String = ""
 )
 
 data class SurveyAuditReport(
@@ -977,13 +979,60 @@ object ChildSurveyEngine {
         }.thenByDescending { it.items.size })
     }
 
+    fun pruneEmptyHouseholds(db: ChildSurveyDatabase): ChildSurveyDatabase {
+        val activeHouseholdIds = db.children
+            .mapNotNull { it.householdId.trim().takeIf { id -> id.isNotEmpty() } }
+            .toSet()
+        val keptHouseholds = db.households.filter { it.id in activeHouseholdIds }
+        return if (keptHouseholds.size == db.households.size) db else db.copy(households = keptHouseholds)
+    }
+
+    fun formatHouseholdSerial(
+        config: SurveyYearConfig,
+        serialNumber: Int
+    ): String {
+        val safeNum = serialNumber.coerceAtLeast(1)
+        val rawDigits = when (config.householdSerialStyle) {
+            SurveyHouseholdSerialStyle.PLAIN_NUMBER,
+            SurveyHouseholdSerialStyle.NO_SUFFIX -> safeNum.toString()
+            SurveyHouseholdSerialStyle.PADDED_2,
+            SurveyHouseholdSerialStyle.KHANA_PREFIX,
+            SurveyHouseholdSerialStyle.BARI_PREFIX,
+            SurveyHouseholdSerialStyle.CUSTOM_PREFIX -> safeNum.toString().padStart(2, '0')
+            SurveyHouseholdSerialStyle.PADDED_3 -> safeNum.toString().padStart(3, '0')
+        }
+        val numText = if (config.householdSerialUseEnglishDigits) rawDigits else bn(rawDigits)
+        return when (config.householdSerialStyle) {
+            SurveyHouseholdSerialStyle.PLAIN_NUMBER,
+            SurveyHouseholdSerialStyle.PADDED_2,
+            SurveyHouseholdSerialStyle.PADDED_3 -> numText
+            SurveyHouseholdSerialStyle.KHANA_PREFIX -> "খানা-$numText"
+            SurveyHouseholdSerialStyle.BARI_PREFIX -> "বাড়ি-$numText"
+            SurveyHouseholdSerialStyle.NO_SUFFIX -> "$numText নং খানা"
+            SurveyHouseholdSerialStyle.CUSTOM_PREFIX -> {
+                val pfx = config.householdSerialPrefix.trim().ifBlank { "খানা-" }
+                "$pfx$numText"
+            }
+        }
+    }
+
+    private fun houseNoSortRank(houseNo: String): Int {
+        val ascii = fromBn(houseNo).trim()
+        val digits = ascii.takeWhile { it.isDigit() }.ifEmpty {
+            ascii.filter { it.isDigit() }
+        }
+        return digits.toIntOrNull() ?: Int.MAX_VALUE
+    }
+
     fun summarizeHouseholds(
         db: ChildSurveyDatabase,
-        items: List<SurveyResolvedItem>
+        items: List<SurveyResolvedItem>,
+        config: SurveyYearConfig = db.configForYear(db.activeYear)
     ): List<SurveyHouseholdSummary> {
         val itemsByHh = items.filter { it.child.householdId.isNotBlank() }.groupBy { it.child.householdId }
-        return db.households.map { hh ->
+        val nonEmpty = db.households.mapNotNull { hh ->
             val list = itemsByHh[hh.id].orEmpty()
+            if (list.isEmpty()) return@mapNotNull null
             SurveyHouseholdSummary(
                 household = hh,
                 items = list,
@@ -992,7 +1041,32 @@ object ChildSurveyEngine {
                 notEnrolledCount = list.count { it.snapshot.educationStatus == SurveyEducationStatus.NOT_ENROLLED },
                 dropoutCount = list.count { it.snapshot.educationStatus == SurveyEducationStatus.DROPOUT }
             )
-        }.sortedWith(compareBy({ it.household.village.ifBlank { "zzz" } }, { it.household.headName }))
+        }
+        val ordered = when (config.householdSerialOrder) {
+            SurveyHouseholdSerialOrder.ENTRY_ORDER -> nonEmpty
+            SurveyHouseholdSerialOrder.VILLAGE_HEAD -> nonEmpty.sortedWith(
+                compareBy({ it.household.village.ifBlank { "zzz" } }, { it.household.headName.ifBlank { "zzz" } })
+            )
+            SurveyHouseholdSerialOrder.HOUSE_NO -> nonEmpty.sortedWith(
+                compareBy(
+                    { houseNoSortRank(it.household.houseNo) },
+                    { it.household.houseNo.ifBlank { "zzz" } },
+                    { it.household.village.ifBlank { "zzz" } },
+                    { it.household.headName.ifBlank { "zzz" } }
+                )
+            )
+            SurveyHouseholdSerialOrder.HEAD_NAME -> nonEmpty.sortedWith(
+                compareBy({ it.household.headName.ifBlank { "zzz" } }, { it.household.village.ifBlank { "zzz" } })
+            )
+        }
+        val start = config.householdSerialStart.coerceIn(1, 99999)
+        return ordered.mapIndexed { idx, sum ->
+            val num = start + idx
+            sum.copy(
+                serialNumber = num,
+                serialLabel = formatHouseholdSerial(config, num)
+            )
+        }
     }
 
     fun buildAuditReport(items: List<SurveyResolvedItem>): SurveyAuditReport {

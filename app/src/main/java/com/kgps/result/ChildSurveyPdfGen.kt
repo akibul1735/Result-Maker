@@ -628,23 +628,25 @@ object ChildSurveyPdfGen {
             ctx, c, "২. খানা ও পরিবারের সদস্য বিবরণ (প্রথম ${bn(payload.households.take(26).size.toString())}টি খানা)",
             rx0, curY, rightW, 14f, 8.5f, bold = true, align = Paint.Align.LEFT, bnFont = bnFont, enFont = enFont, style = style
         )
-        val rw = floatArrayOf(rightW * 0.34f, rightW * 0.20f, rightW * 0.14f, rightW * 0.14f, rightW * 0.18f)
+        val rw = floatArrayOf(rightW * 0.14f, rightW * 0.28f, rightW * 0.17f, rightW * 0.12f, rightW * 0.11f, rightW * 0.18f)
         c.drawRect(rx0, ly0, rx0 + rightW, ly0 + 18f, style.headerBg)
-        listOf("খানা প্রধান", "গ্রাম", "সদস্য", "শিশু", "নিজ/অন্য/অভর্তি").forEachIndexed { idx, h ->
+        listOf("সিরিয়াল", "খানা প্রধান", "গ্রাম", "সদস্য", "শিশু", "নিজ/অন্য/অভর্তি").forEachIndexed { idx, h ->
             val cx = rx0 + rw.take(idx).sum()
-            cell(ctx, c, h, cx, ly0, rw[idx], 18f, 6.6f, true, bnFont = bnFont, enFont = enFont, style = style)
+            cell(ctx, c, h, cx, ly0, rw[idx], 18f, 6.5f, true, bnFont = bnFont, enFont = enFont, style = style)
         }
         var ry = ly0 + 18f
         payload.households.take(26).forEachIndexed { idx, hhSum ->
             if (idx % 2 == 1) c.drawRect(rx0, ry, rx0 + rightW, ry + rowH, style.zebraBg)
             val hh = hhSum.household
+            val serialTxt = hhSum.serialLabel.ifBlank { bn((idx + 1).toString()) }
             val headTxt = if (hh.houseNo.isNotBlank()) "${hh.houseNo}: ${hh.headName}" else hh.headName.ifBlank { hh.id }
             val splitTxt = "${bn(hhSum.ownSchoolCount.toString())}/${bn(hhSum.otherSchoolCount.toString())}/${bn(hhSum.notEnrolledCount.toString())}"
-            cell(ctx, c, headTxt, rx0, ry, rw[0], rowH, 6.6f, false, Paint.Align.LEFT, bnFont, enFont, style = style)
-            cell(ctx, c, hh.village.ifBlank { "-" }, rx0 + rw[0], ry, rw[1], rowH, 6.5f, false, Paint.Align.LEFT, bnFont, enFont, style = style)
-            cell(ctx, c, "${bn(hh.totalFamilyMembers.toString())} জন", rx0 + rw[0] + rw[1], ry, rw[2], rowH, 6.7f, true, Paint.Align.CENTER, bnFont, enFont, style = style)
-            cell(ctx, c, bn(hhSum.items.size.toString()), rx0 + rw[0] + rw[1] + rw[2], ry, rw[3], rowH, 6.7f, false, Paint.Align.CENTER, bnFont, enFont, style = style)
-            cell(ctx, c, splitTxt, rx0 + rw[0] + rw[1] + rw[2] + rw[3], ry, rw[4], rowH, 6.6f, false, Paint.Align.CENTER, bnFont, enFont, style = style)
+            cell(ctx, c, serialTxt, rx0, ry, rw[0], rowH, 6.4f, true, Paint.Align.CENTER, bnFont, enFont, style = style)
+            cell(ctx, c, headTxt, rx0 + rw[0], ry, rw[1], rowH, 6.5f, false, Paint.Align.LEFT, bnFont, enFont, style = style)
+            cell(ctx, c, hh.village.ifBlank { "-" }, rx0 + rw[0] + rw[1], ry, rw[2], rowH, 6.4f, false, Paint.Align.LEFT, bnFont, enFont, style = style)
+            cell(ctx, c, "${bn(hh.totalFamilyMembers.toString())} জন", rx0 + rw[0] + rw[1] + rw[2], ry, rw[3], rowH, 6.6f, true, Paint.Align.CENTER, bnFont, enFont, style = style)
+            cell(ctx, c, bn(hhSum.items.size.toString()), rx0 + rw[0] + rw[1] + rw[2] + rw[3], ry, rw[4], rowH, 6.6f, false, Paint.Align.CENTER, bnFont, enFont, style = style)
+            cell(ctx, c, splitTxt, rx0 + rw[0] + rw[1] + rw[2] + rw[3] + rw[4], ry, rw[5], rowH, 6.5f, false, Paint.Align.CENTER, bnFont, enFont, style = style)
             ry += rowH
         }
         c.drawRect(rx0, ly0, rx0 + rightW, ry, style.thickBorderPaint)

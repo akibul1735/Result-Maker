@@ -28,7 +28,7 @@ object ChildSurveyLocalStore {
         }
         return runCatching {
             val raw = file.readText(Charsets.UTF_8)
-            ChildSurveyDatabase.fromJsonObject(JSONObject(raw))
+            ChildSurveyEngine.pruneEmptyHouseholds(ChildSurveyDatabase.fromJsonObject(JSONObject(raw)))
         }.getOrElse {
             val defaultYear = settings?.let {
                 StudentProfileHelper.resolveAcademicYearNumber(it)
@@ -40,7 +40,7 @@ object ChildSurveyLocalStore {
     fun save(ctx: Context, db: ChildSurveyDatabase, emitSignal: Boolean = true): ChildSurveyDatabase {
         val appCtx = ctx.applicationContext
         val nowMs = System.currentTimeMillis()
-        val normalized = db.copy(updatedAtMs = nowMs)
+        val normalized = ChildSurveyEngine.pruneEmptyHouseholds(db).copy(updatedAtMs = nowMs)
         val encoded = normalized.toJsonObject().toString()
         val file = dbFile(appCtx)
         val tmp = File(file.parentFile, "$DB_FILE_NAME.tmp")

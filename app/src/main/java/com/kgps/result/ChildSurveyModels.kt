@@ -361,6 +361,33 @@ data class SurveyDropoutCohortOverride(
     }
 }
 
+enum class SurveyHouseholdSerialStyle(val id: String, val labelBn: String) {
+    KHANA_PREFIX("khana_prefix", "খানা-০১, খানা-০২"),
+    PLAIN_NUMBER("plain_number", "১, ২, ৩"),
+    PADDED_2("padded_2", "০১, ০২, ০৩"),
+    PADDED_3("padded_3", "০০১, ০০২, ০০৩"),
+    BARI_PREFIX("bari_prefix", "বাড়ি-০১, বাড়ি-০২"),
+    NO_SUFFIX("no_suffix", "১ নং খানা"),
+    CUSTOM_PREFIX("custom_prefix", "নিজস্ব প্রিফিক্স");
+
+    companion object {
+        fun fromId(raw: String?): SurveyHouseholdSerialStyle =
+            entries.firstOrNull { it.id == raw?.trim()?.lowercase() } ?: KHANA_PREFIX
+    }
+}
+
+enum class SurveyHouseholdSerialOrder(val id: String, val labelBn: String) {
+    VILLAGE_HEAD("village_head", "গ্রাম ও প্রধান অনুযায়ী"),
+    ENTRY_ORDER("entry_order", "এন্ট্রির ক্রম অনুযায়ী"),
+    HOUSE_NO("house_no", "বাড়ি নং অনুযায়ী"),
+    HEAD_NAME("head_name", "প্রধানের নাম অনুযায়ী");
+
+    companion object {
+        fun fromId(raw: String?): SurveyHouseholdSerialOrder =
+            entries.firstOrNull { it.id == raw?.trim()?.lowercase() } ?: VILLAGE_HEAD
+    }
+}
+
 data class SurveyYearConfig(
     val surveyYear: Int,
     val ageCutoffDate: String = "31/12/${surveyYear - 1}",
@@ -372,7 +399,12 @@ data class SurveyYearConfig(
     val catchmentVillages: List<String> = emptyList(),
     val headmasterName: String = "",
     val dropoutCohort: SurveyDropoutCohortOverride = SurveyDropoutCohortOverride(),
-    val customFields: List<CustomFieldDef> = emptyList()
+    val customFields: List<CustomFieldDef> = emptyList(),
+    val householdSerialStyle: SurveyHouseholdSerialStyle = SurveyHouseholdSerialStyle.KHANA_PREFIX,
+    val householdSerialPrefix: String = "",
+    val householdSerialOrder: SurveyHouseholdSerialOrder = SurveyHouseholdSerialOrder.VILLAGE_HEAD,
+    val householdSerialStart: Int = 1,
+    val householdSerialUseEnglishDigits: Boolean = false
 ) {
     fun effectiveOwnSchoolName(settings: Settings? = null): String =
         ownSchoolName.trim().ifBlank { settings?.school?.trim().orEmpty() }.ifBlank { "নিজ বিদ্যালয়" }
@@ -405,6 +437,11 @@ data class SurveyYearConfig(
                 }
             })
         }
+        put("householdSerialStyle", householdSerialStyle.id)
+        if (householdSerialPrefix.isNotBlank()) put("householdSerialPrefix", householdSerialPrefix)
+        put("householdSerialOrder", householdSerialOrder.id)
+        put("householdSerialStart", householdSerialStart.coerceIn(1, 99999))
+        put("householdSerialUseEnglishDigits", householdSerialUseEnglishDigits)
     }
 
     companion object {
@@ -455,7 +492,12 @@ data class SurveyYearConfig(
                 catchmentVillages = villages,
                 headmasterName = obj.optString("headmasterName").trim(),
                 dropoutCohort = SurveyDropoutCohortOverride.fromJsonObject(obj.optJSONObject("dropoutCohort")),
-                customFields = customFields
+                customFields = customFields,
+                householdSerialStyle = SurveyHouseholdSerialStyle.fromId(obj.optString("householdSerialStyle")),
+                householdSerialPrefix = obj.optString("householdSerialPrefix").trim(),
+                householdSerialOrder = SurveyHouseholdSerialOrder.fromId(obj.optString("householdSerialOrder")),
+                householdSerialStart = obj.optInt("householdSerialStart", 1).coerceIn(1, 99999),
+                householdSerialUseEnglishDigits = obj.optBoolean("householdSerialUseEnglishDigits", false)
             )
         }
     }

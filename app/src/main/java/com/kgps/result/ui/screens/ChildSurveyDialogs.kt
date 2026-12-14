@@ -121,6 +121,8 @@ import com.kgps.result.Settings
 import com.kgps.result.Student
 import com.kgps.result.SurveyEnrollmentSource
 import com.kgps.result.SurveyHousehold
+import com.kgps.result.SurveyHouseholdSerialOrder
+import com.kgps.result.SurveyHouseholdSerialStyle
 import com.kgps.result.SurveyResolvedItem
 import com.kgps.result.SurveyStudentMatchSuggestion
 import com.kgps.result.SurveyYearConfig
@@ -312,6 +314,13 @@ fun ChildSurveyHouseholdDialog(
                         Text("ক্যাচমেন্ট / জরিপ এলাকার খানা?", fontSize = 13.sp, color = SlateText)
                         Switch(checked = isCatchment, onCheckedChange = { isCatchment = it })
                     }
+                    if (initialHousehold == null) {
+                        Text(
+                            text = "কোনো শিক্ষার্থী ছাড়া খানা থাকবে না — পরবর্তী ধাপে কমপক্ষে ১ জন শিশু যোগ করলে খানাটি সংরক্ষিত হবে।",
+                            fontSize = 11.5.sp,
+                            color = TealDark
+                        )
+                    }
                 }
 
                 HorizontalDivider(color = SlateOutline)
@@ -351,7 +360,10 @@ fun ChildSurveyHouseholdDialog(
                             .defaultMinSize(minHeight = 48.dp)
                             .testTag("survey_save_hh_btn")
                     ) {
-                        Text("সংরক্ষণ করুন", fontWeight = FontWeight.Bold)
+                        Text(
+                            if (initialHousehold == null) "পরবর্তী: শিশু যোগ" else "সংরক্ষণ করুন",
+                            fontWeight = FontWeight.Bold
+                        )
                     }
                 }
             }
@@ -776,6 +788,33 @@ fun ChildSurveyYearConfigDialog(
     var villagesText by remember { mutableStateOf(initialConfig.catchmentVillages.joinToString(", ")) }
     var customFields by remember { mutableStateOf(initialConfig.customFields) }
     var newCustomFieldLabel by remember { mutableStateOf("") }
+    var householdSerialStyle by remember { mutableStateOf(initialConfig.householdSerialStyle) }
+    var householdSerialPrefix by remember { mutableStateOf(initialConfig.householdSerialPrefix) }
+    var householdSerialOrder by remember { mutableStateOf(initialConfig.householdSerialOrder) }
+    var householdSerialStartText by remember { mutableStateOf(initialConfig.householdSerialStart.coerceIn(1, 99999).toString()) }
+    var householdSerialUseEnglishDigits by remember { mutableStateOf(initialConfig.householdSerialUseEnglishDigits) }
+
+    val parsedSerialStart = remember(householdSerialStartText) {
+        fromBn(householdSerialStartText).filter { it.isDigit() }.toIntOrNull()?.coerceIn(1, 99999) ?: 1
+    }
+    val serialPreviewText = remember(
+        householdSerialStyle,
+        householdSerialPrefix,
+        householdSerialOrder,
+        parsedSerialStart,
+        householdSerialUseEnglishDigits
+    ) {
+        val previewCfg = initialConfig.copy(
+            householdSerialStyle = householdSerialStyle,
+            householdSerialPrefix = householdSerialPrefix,
+            householdSerialOrder = householdSerialOrder,
+            householdSerialStart = parsedSerialStart,
+            householdSerialUseEnglishDigits = householdSerialUseEnglishDigits
+        )
+        (0..2).joinToString(", ") { offset ->
+            ChildSurveyEngine.formatHouseholdSerial(previewCfg, parsedSerialStart + offset)
+        }
+    }
 
     val parsedAdmissionAges = remember(admissionAgesText) {
         fromBn(admissionAgesText)
@@ -1028,6 +1067,148 @@ fun ChildSurveyYearConfigDialog(
                                 modifier = Modifier.padding(10.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        "খানার সিরিয়াল সেটিংস",
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.5.sp,
+                                        color = IndigoOffice
+                                    )
+                                    Surface(
+                                        shape = RoundedCornerShape(7.dp),
+                                        color = SurveyThemeTokens.pillSurface(),
+                                        border = BorderStroke(1.dp, IndigoOffice.copy(alpha = 0.28f)),
+                                        modifier = Modifier.testTag("survey_serial_preview_pill")
+                                    ) {
+                                        Text(
+                                            text = "নমুনা: $serialPreviewText",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = IndigoOffice,
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                                        )
+                                    }
+                                }
+
+                                Text("সিরিয়ালের ধরন", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = SlateText)
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    SurveyHouseholdSerialStyle.entries.forEach { style ->
+                                        val isSelected = householdSerialStyle == style
+                                        FilterChip(
+                                            selected = isSelected,
+                                            onClick = { householdSerialStyle = style },
+                                            label = { Text(style.labelBn, fontSize = 11.sp) },
+                                            leadingIcon = if (isSelected) {
+                                                { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(13.dp)) }
+                                            } else null,
+                                            colors = surveyFilterChipColors(IndigoOffice),
+                                            border = surveyFilterChipBorder(isSelected, IndigoOffice),
+                                            modifier = Modifier.testTag("survey_serial_style_${style.id}")
+                                        )
+                                    }
+                                }
+
+                                if (householdSerialStyle == SurveyHouseholdSerialStyle.CUSTOM_PREFIX) {
+                                    OutlinedTextField(
+                                        value = householdSerialPrefix,
+                                        onValueChange = { householdSerialPrefix = it },
+                                        label = { Text("নিজস্ব প্রিফিক্স (যেমন: খ-, H-, ওয়ার্ড ১-)") },
+                                        placeholder = { Text("খানা-") },
+                                        singleLine = true,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("survey_serial_custom_prefix_input")
+                                    )
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    OutlinedTextField(
+                                        value = householdSerialStartText,
+                                        onValueChange = { raw ->
+                                            householdSerialStartText = fromBn(raw).filter { it.isDigit() }.take(5)
+                                        },
+                                        label = { Text("শুরুর সংখ্যা") },
+                                        placeholder = { Text("1") },
+                                        singleLine = true,
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                        modifier = Modifier
+                                            .weight(0.9f)
+                                            .testTag("survey_serial_start_input")
+                                    )
+                                    Row(
+                                        modifier = Modifier.weight(1.3f),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        FilterChip(
+                                            selected = !householdSerialUseEnglishDigits,
+                                            onClick = { householdSerialUseEnglishDigits = false },
+                                            label = { Text("বাংলা (০১)", fontSize = 11.sp) },
+                                            leadingIcon = if (!householdSerialUseEnglishDigits) {
+                                                { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(13.dp)) }
+                                            } else null,
+                                            colors = surveyFilterChipColors(IndigoOffice),
+                                            border = surveyFilterChipBorder(!householdSerialUseEnglishDigits, IndigoOffice),
+                                            modifier = Modifier.testTag("survey_serial_digits_bn")
+                                        )
+                                        FilterChip(
+                                            selected = householdSerialUseEnglishDigits,
+                                            onClick = { householdSerialUseEnglishDigits = true },
+                                            label = { Text("English (01)", fontSize = 11.sp) },
+                                            leadingIcon = if (householdSerialUseEnglishDigits) {
+                                                { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(13.dp)) }
+                                            } else null,
+                                            colors = surveyFilterChipColors(IndigoOffice),
+                                            border = surveyFilterChipBorder(householdSerialUseEnglishDigits, IndigoOffice),
+                                            modifier = Modifier.testTag("survey_serial_digits_en")
+                                        )
+                                    }
+                                }
+
+                                Text("সিরিয়ালের ক্রম (কোন হিসাবে সাজবে)", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = SlateText)
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    SurveyHouseholdSerialOrder.entries.forEach { order ->
+                                        val isSelected = householdSerialOrder == order
+                                        FilterChip(
+                                            selected = isSelected,
+                                            onClick = { householdSerialOrder = order },
+                                            label = { Text(order.labelBn, fontSize = 11.sp) },
+                                            leadingIcon = if (isSelected) {
+                                                { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(13.dp)) }
+                                            } else null,
+                                            colors = surveyFilterChipColors(TealPrimary),
+                                            border = surveyFilterChipBorder(isSelected, TealPrimary),
+                                            modifier = Modifier.testTag("survey_serial_order_${order.id}")
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = SurveyThemeTokens.cardSurface(),
+                            border = BorderStroke(1.dp, SurveyThemeTokens.cardBorder()),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
                                 Text(
                                     "কাস্টম ফিল্ড তৈরি (এন্ট্রি ফর্মের গ্রুপ ৪-এ দেখাবে)",
                                     fontWeight = FontWeight.Bold,
@@ -1139,7 +1320,12 @@ fun ChildSurveyYearConfigDialog(
                                     districtName = district.trim().ifBlank { DEFAULT_DISTRICT },
                                     headmasterName = hmName.trim(),
                                     catchmentVillages = vList,
-                                    customFields = customFields
+                                    customFields = customFields,
+                                    householdSerialStyle = householdSerialStyle,
+                                    householdSerialPrefix = householdSerialPrefix.trim(),
+                                    householdSerialOrder = householdSerialOrder,
+                                    householdSerialStart = parsedSerialStart,
+                                    householdSerialUseEnglishDigits = householdSerialUseEnglishDigits
                                 )
                             )
                         },

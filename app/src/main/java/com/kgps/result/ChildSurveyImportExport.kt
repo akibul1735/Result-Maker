@@ -255,12 +255,14 @@ object ChildSurveyImportExport {
             } else hh
         }
 
-        val nextDb = db.copy(
-            activeYear = lastYearSeen,
-            households = syncedHouseholds,
-            children = allChildrenList,
-            snapshots = snapshotsByKey.values.toList(),
-            updatedAtMs = System.currentTimeMillis()
+        val nextDb = ChildSurveyEngine.pruneEmptyHouseholds(
+            db.copy(
+                activeYear = lastYearSeen,
+                households = syncedHouseholds,
+                children = allChildrenList,
+                snapshots = snapshotsByKey.values.toList(),
+                updatedAtMs = System.currentTimeMillis()
+            )
         )
         return SurveyCsvImportOutcome(
             updatedDb = nextDb,

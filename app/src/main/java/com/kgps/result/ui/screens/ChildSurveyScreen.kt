@@ -276,6 +276,7 @@ fun ChildSurveyScreen(
     var pendingBirthCertPrefill by remember { mutableStateOf<SurveyBirthCertPrefill?>(null) }
     var pendingSiblingPrefill by remember { mutableStateOf<SurveySiblingFamilyPrefill?>(null) }
     var presetHouseholdForNewChild by remember { mutableStateOf<String?>(null) }
+    var pendingNewHousehold by remember { mutableStateOf<SurveyHousehold?>(null) }
     var editDialogNonce by remember { mutableIntStateOf(0) }
     var editingHousehold by remember { mutableStateOf<Pair<Boolean, SurveyHousehold?>?>(null) }
     var showTopMenu by remember { mutableStateOf(false) }
@@ -309,7 +310,7 @@ fun ChildSurveyScreen(
     }
 
     fun persistDb(next: ChildSurveyDatabase, message: String? = null) {
-        db = ChildSurveyLocalStore.save(ctx, next)
+        db = ChildSurveyLocalStore.save(ctx, ChildSurveyEngine.pruneEmptyHouseholds(next))
         if (!message.isNullOrBlank()) {
             Toast.makeText(ctx, message, Toast.LENGTH_SHORT).show()
         }
@@ -403,8 +404,11 @@ fun ChildSurveyScreen(
     val institutionGroups = remember(resolvedItems, effectiveOwnSchoolName) {
         ChildSurveyEngine.groupByInstitution(resolvedItems, effectiveOwnSchoolName)
     }
-    val householdSummaries = remember(db, resolvedItems) {
-        ChildSurveyEngine.summarizeHouseholds(db, resolvedItems)
+    val householdSummaries = remember(db, resolvedItems, tables.config) {
+        ChildSurveyEngine.summarizeHouseholds(db, resolvedItems, tables.config)
+    }
+    val householdSerialById = remember(householdSummaries) {
+        householdSummaries.associate { it.household.id to it.serialLabel }
     }
     val auditReport = remember(resolvedItems) {
         ChildSurveyEngine.buildAuditReport(resolvedItems)
@@ -1046,6 +1050,7 @@ fun ChildSurveyScreen(
                         items = resolvedItems,
                         progressionByChildId = progressionByChildId,
                         customFieldDefs = tables.config.customFields,
+                        householdSerialById = householdSerialById,
                         listState = childrenListState,
                         isHeaderCollapsed = isHeaderCollapsed,
                         selectedChildIds = selectedChildIds,
@@ -1181,13 +1186,16 @@ fun ChildSurveyScreen(
 
     // Dialogs
     editingChildPair?.let { (ch, sn) ->
+        val dialogHouseholds = remember(db.households, pendingNewHousehold) {
+            (db.households + listOfNotNull(pendingNewHousehold)).distinctBy { it.id }
+        }
         key(editDialogNonce) {
             ChildSurveyEditChildDialog(
                 initialChild = ch,
                 initialSnapshot = sn,
                 presetHouseholdId = presetHouseholdForNewChild,
                 surveyYear = selectedYear,
-                households = db.households,
+                households = dialogHouseholds,
                 settings = settings,
                 surveyDb = db,
                 students = students,
@@ -1207,6 +1215,7 @@ fun ChildSurveyScreen(
                         it.childId == dup.id && it.surveyYear == selectedYear
                     }
                     presetHouseholdForNewChild = null
+                    pendingNewHousehold = null
                     pendingBirthCertPrefill = null
                     pendingSiblingPrefill = null
                     editDialogNonce++
@@ -1216,6 +1225,7 @@ fun ChildSurveyScreen(
                 onDismiss = {
                     editingChildPair = null
                     presetHouseholdForNewChild = null
+                    pendingNewHousehold = null
                     pendingBirthCertPrefill = null
                     pendingSiblingPrefill = null
                 },
@@ -1223,6 +1233,7 @@ fun ChildSurveyScreen(
                     if (saveSurveyEntry(nextChild, nextSnap, hhObj, ch?.id, "শিশুর তথ্য সংরক্ষিত হয়েছে")) {
                         editingChildPair = null
                         presetHouseholdForNewChild = null
+                        pendingNewHousehold = null
                         pendingBirthCertPrefill = null
                         pendingSiblingPrefill = null
                     }
@@ -1237,6 +1248,7 @@ fun ChildSurveyScreen(
                         )
                     ) {
                         pendingBirthCertPrefill = null
+                        pendingNewHousehold = null
                         pendingSiblingPrefill = nextSiblingPrefill
                         presetHouseholdForNewChild = nextChild.householdId
                         editDialogNonce++
@@ -1253,9 +1265,19 @@ fun ChildSurveyScreen(
                 initialHousehold = hh,
                 onDismiss = { editingHousehold = null },
                 onSave = { savedHh ->
-                    val nextHh = db.households.filterNot { it.id == savedHh.id } + savedHh
-                    persistDb(db.copy(households = nextHh), "খানার তথ্য সংরক্ষিত হয়েছে")
-                    editingHousehold = null
+                    if (hh == null) {
+                        editingHousehold = null
+                        pendingNewHousehold = savedHh
+                        pendingBirthCertPrefill = null
+                        pendingSiblingPrefill = ChildSurveySmartAssist.familyPrefillFromHousehold(db, savedHh)
+                        presetHouseholdForNewChild = savedHh.id
+                        editDialogNonce++
+                        editingChildPair = Pair(null, null)
+                    } else {
+                        val nextHh = db.households.filterNot { it.id == savedHh.id } + savedHh
+                        persistDb(db.copy(households = nextHh), "খানার তথ্য সংরক্ষিত হয়েছে")
+                        editingHousehold = null
+                    }
                 }
             )
         }
@@ -1754,6 +1776,7 @@ private fun SurveyChildrenTab(
     items: List<SurveyResolvedItem>,
     progressionByChildId: Map<String, SurveyClassProgressionInfo>,
     customFieldDefs: List<com.kgps.result.CustomFieldDef>,
+    householdSerialById: Map<String, String>,
     listState: LazyListState,
     isHeaderCollapsed: Boolean,
     selectedChildIds: Set<String>,
@@ -1782,7 +1805,7 @@ private fun SurveyChildrenTab(
     val todayEntryCount = remember(items, todayEntryStr) {
         items.count { ChildSurveyEngine.resolveSnapshotEntryDate(it.snapshot) == todayEntryStr }
     }
-    val cardModels = remember(items, progressionByChildId, customFieldDefs) {
+    val cardModels = remember(items, progressionByChildId, customFieldDefs, householdSerialById) {
         items.map { item ->
             val progression = progressionByChildId[item.child.id]
             val incomplete = surveyIncompleteReason(item)
@@ -1841,7 +1864,14 @@ private fun SurveyChildrenTab(
                         }
                     }
                 }
-                item.household?.let { add("খানা: ${bn(it.totalFamilyMembers.toString())} জন") }
+                item.household?.let { hh ->
+                    val hhSerial = householdSerialById[hh.id].orEmpty()
+                    if (hhSerial.isNotEmpty()) {
+                        add("$hhSerial (${bn(hh.totalFamilyMembers.toString())} জন)")
+                    } else {
+                        add("খানা: ${bn(hh.totalFamilyMembers.toString())} জন")
+                    }
+                }
                 addAll(customSummary)
             }.joinToString(" • ")
 
@@ -2462,6 +2492,7 @@ private fun SurveyHouseholdsTab(
             }
             val incompleteCount = members.count { it.incompleteReason != null }
             val searchable = buildList {
+                add(sum.serialLabel)
                 add(hh.headName)
                 add(motherName)
                 add(hh.houseNo)
@@ -2602,7 +2633,7 @@ private fun SurveyHouseholdsTab(
         if (filtered.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize().padding(20.dp), contentAlignment = Alignment.Center) {
                 Text(
-                    if (summaries.isEmpty()) "কোনো খানার তথ্য নেই। '+' বাটনে চাপ দিয়ে যোগ করুন।" else "খোঁজার সাথে কোনো খানা মেলেনি",
+                    if (summaries.isEmpty()) "কোনো খানার তথ্য নেই। শিশু যোগ করলে খানা যুক্ত হবে।" else "খোঁজার সাথে কোনো খানা মেলেনি",
                     color = SlateMuted
                 )
             }
@@ -2633,7 +2664,7 @@ private fun SurveyHouseholdsTab(
                                 .padding(horizontal = 8.dp, vertical = 5.dp),
                             verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
-                            // Top Row: Inline Home Icon + Head Name + House No (Left) | Member Count (Right)
+                            // Top Row: Serial + Head Name + Optional House No (Left) | Member Count (Right)
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -2644,12 +2675,30 @@ private fun SurveyHouseholdsTab(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
-                                    Icon(
-                                        Icons.Rounded.Home,
-                                        contentDescription = "খানা",
-                                        tint = IndigoOffice,
-                                        modifier = Modifier.size(14.dp)
-                                    )
+                                    if (sum.serialLabel.isNotBlank()) {
+                                        Surface(
+                                            shape = RoundedCornerShape(5.dp),
+                                            color = IndigoSoft,
+                                            border = BorderStroke(1.dp, IndigoOffice.copy(alpha = 0.3f)),
+                                            modifier = Modifier.testTag("survey_hh_serial_${hh.id}")
+                                        ) {
+                                            Text(
+                                                text = sum.serialLabel,
+                                                fontSize = 10.5.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = IndigoOffice,
+                                                maxLines = 1,
+                                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 0.5.dp)
+                                            )
+                                        }
+                                    } else {
+                                        Icon(
+                                            Icons.Rounded.Home,
+                                            contentDescription = "খানা",
+                                            tint = IndigoOffice,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                    }
                                     Text(
                                         text = hh.headName.ifBlank { hh.id },
                                         fontWeight = FontWeight.Medium,
