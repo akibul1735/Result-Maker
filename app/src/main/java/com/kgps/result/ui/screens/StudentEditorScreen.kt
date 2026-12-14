@@ -28,7 +28,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ContactPhone
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Description
-import androidx.compose.material.icons.rounded.Email
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.EventAvailable
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Home
@@ -332,7 +332,7 @@ fun StudentEditorScreen(
                         },
                         modifier = Modifier.size(44.dp).testTag("editor_email_pdf_btn")
                     ) {
-                        Icon(Icons.Rounded.Email, contentDescription = "PDF ইমেইল করুন", tint = TealPrimary)
+                        Icon(Icons.Rounded.Share, contentDescription = "PDF শেয়ার / ইমেইল করুন", tint = TealPrimary)
                     }
                     IconButton(
                         onClick = {

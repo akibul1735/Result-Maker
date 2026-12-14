@@ -50,7 +50,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.Email
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Print
 import androidx.compose.material.icons.rounded.Remove
@@ -1737,7 +1737,7 @@ fun ChildSurveyRegisterPdfOptionsDialog(
                             border = BorderStroke(1.dp, if (canExportPdf) TealPrimary else SlateOutline),
                             modifier = Modifier.weight(1f).defaultMinSize(minHeight = 46.dp).testTag("survey_register_email_btn")
                         ) {
-                            Icon(Icons.Rounded.Email, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
                             Text("ইমেইল", fontSize = 12.sp)
                         }
@@ -2015,7 +2015,7 @@ private fun SurveyFullscreenPdfPreviewShell(
                                     .background(Color.White.copy(alpha = 0.15f), RoundedCornerShape(999.dp))
                                     .let { m -> if (emailTag.isNotEmpty()) m.testTag(emailTag) else m }
                             ) {
-                                Icon(Icons.Rounded.Email, contentDescription = "ইমেইল", tint = Color.White, modifier = Modifier.size(18.dp))
+                                Icon(Icons.Rounded.Share, contentDescription = "শেয়ার / ইমেইল", tint = Color.White, modifier = Modifier.size(18.dp))
                             }
                         }
                         IconButton(

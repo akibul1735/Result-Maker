@@ -56,7 +56,7 @@ import androidx.compose.material.icons.rounded.DocumentScanner
 import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.EditNote
-import androidx.compose.material.icons.rounded.Email
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SwapHoriz
@@ -1379,8 +1379,8 @@ fun BulkSheetScreen(
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
-                                    Icons.Rounded.Email,
-                                    contentDescription = "শ্রেণির PDF ইমেইল",
+                                    Icons.Rounded.Share,
+                                    contentDescription = "শ্রেণির PDF শেয়ার / ইমেইল",
                                     tint = TealPrimary,
                                     modifier = Modifier.size(15.dp)
                                 )

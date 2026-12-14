@@ -60,7 +60,7 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.Email
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.FamilyRestroom
@@ -3762,7 +3762,7 @@ private fun SurveyPdfTab(
                             border = BorderStroke(1.dp, if (canExportPdf) TealPrimary else SlateOutline),
                             modifier = Modifier.weight(1f).testTag("survey_email_pdf_btn")
                         ) {
-                            Icon(Icons.Rounded.Email, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
                             Text("ইমেইল", fontSize = 12.sp)
                         }

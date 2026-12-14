@@ -19,7 +19,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Email
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.Print
 import androidx.compose.material3.AlertDialog
@@ -393,7 +393,7 @@ internal fun AdmitMultiClassExportDialog(
                     imageVector = when (action) {
                         AdmitExportAction.PDF -> Icons.Rounded.PictureAsPdf
                         AdmitExportAction.PRINT -> Icons.Rounded.Print
-                        AdmitExportAction.EMAIL -> Icons.Rounded.Email
+                        AdmitExportAction.EMAIL -> Icons.Rounded.Share
                     },
                     contentDescription = null,
                     tint = TealPrimary,
@@ -552,7 +552,7 @@ internal fun AdmitMultiClassExportDialog(
                     imageVector = when (action) {
                         AdmitExportAction.PDF -> Icons.Rounded.PictureAsPdf
                         AdmitExportAction.PRINT -> Icons.Rounded.Print
-                        AdmitExportAction.EMAIL -> Icons.Rounded.Email
+                        AdmitExportAction.EMAIL -> Icons.Rounded.Share
                     },
                     contentDescription = null,
                     modifier = Modifier.size(16.dp)

@@ -45,7 +45,7 @@ import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.Email
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.LibraryBooks
 import androidx.compose.material.icons.rounded.Print
@@ -1450,7 +1450,7 @@ fun ReportStudioScreen(
                         contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
                         modifier = Modifier.weight(1.0f).testTag("studio_email_btn")
                     ) {
-                        Icon(Icons.Rounded.Email, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(14.dp))
+                        Icon(Icons.Rounded.Share, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(14.dp))
                         Text(" ইমেইল", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = TealPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     Button(

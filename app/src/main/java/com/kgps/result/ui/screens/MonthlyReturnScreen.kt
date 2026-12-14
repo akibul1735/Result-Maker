@@ -57,7 +57,7 @@ import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.EditNote
-import androidx.compose.material.icons.rounded.Email
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Fullscreen
@@ -456,8 +456,8 @@ fun MonthlyReturnScreen(
                                 .testTag("monthly_return_email_btn")
                         ) {
                             Icon(
-                                Icons.Rounded.Email,
-                                contentDescription = "ইমেইল করুন",
+                                Icons.Rounded.Share,
+                                contentDescription = "শেয়ার / ইমেইল করুন",
                                 tint = TealPrimary,
                                 modifier = Modifier.size(20.dp)
                             )

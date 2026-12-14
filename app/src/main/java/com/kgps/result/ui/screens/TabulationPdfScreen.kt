@@ -45,7 +45,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.Email
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
@@ -331,8 +331,8 @@ fun TabulationPdfScreen(
                         modifier = Modifier.size(36.dp).testTag("tabulation_email_btn")
                     ) {
                         Icon(
-                            Icons.Rounded.Email,
-                            contentDescription = "ইমেইল করুন",
+                            Icons.Rounded.Share,
+                            contentDescription = "শেয়ার / ইমেইল করুন",
                             tint = if (pages.isNotEmpty()) TealPrimary else SlateMuted.copy(alpha = 0.45f),
                             modifier = Modifier.size(18.dp)
                         )

@@ -54,7 +54,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Draw
-import androidx.compose.material.icons.rounded.Email
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.EventNote
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.Groups
@@ -624,8 +624,8 @@ fun AdmitCardPdfScreen(
                         modifier = Modifier.size(36.dp).testTag("admit_card_email_btn")
                     ) {
                         Icon(
-                            Icons.Rounded.Email,
-                            contentDescription = "ইমেইল করুন",
+                            Icons.Rounded.Share,
+                            contentDescription = "শেয়ার / ইমেইল করুন",
                             tint = if (allowedClasses.isNotEmpty()) TealPrimary else SlateMuted.copy(alpha = 0.45f),
                             modifier = Modifier.size(18.dp)
                         )

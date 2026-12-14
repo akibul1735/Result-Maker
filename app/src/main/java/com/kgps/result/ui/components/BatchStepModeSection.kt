@@ -33,7 +33,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.Email
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.FormatListNumbered
 import androidx.compose.material.icons.rounded.Print
 import androidx.compose.material.icons.rounded.RestartAlt
@@ -689,7 +689,7 @@ private fun BatchStepRowCard(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(3.dp)
                                 ) {
-                                    Icon(Icons.Rounded.Email, contentDescription = "এই ধাপ ইমেইল", tint = TealDark, modifier = Modifier.size(12.dp))
+                                    Icon(Icons.Rounded.Share, contentDescription = "এই ধাপ শেয়ার / ইমেইল", tint = TealDark, modifier = Modifier.size(12.dp))
                                     Text("ইমেইল", fontSize = 9.5.sp, fontWeight = FontWeight.Bold, color = TealDark)
                                 }
                             }

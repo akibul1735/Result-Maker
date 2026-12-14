@@ -104,7 +104,7 @@ object PdfEmailHelper {
         }.getOrDefault(emptyList())
 
         val targetIntent = if (emailHandlers.isNotEmpty()) emailOnlyIntent else baseSendIntent
-        return Intent.createChooser(targetIntent, "ইমেইলে PDF পাঠান").apply {
+        return Intent.createChooser(targetIntent, "PDF শেয়ার / ইমেইল করুন").apply {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             if (context !is Activity) {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -179,7 +179,7 @@ object PdfEmailHelper {
                     clipData = ClipData.newRawUri(safeFileName, pdfUri)
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 },
-                "ইমেইলে PDF পাঠান"
+                "PDF শেয়ার / ইমেইল করুন"
             ).apply {
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 if (context !is Activity) {

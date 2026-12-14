@@ -45,7 +45,7 @@ import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.Email
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.EventSeat
 import androidx.compose.material.icons.rounded.FormatSize
 import androidx.compose.material.icons.rounded.Fullscreen
@@ -344,8 +344,8 @@ fun SeatPlanPdfScreen(
                         modifier = Modifier.size(36.dp).testTag("seat_plan_email_btn")
                     ) {
                         Icon(
-                            Icons.Rounded.Email,
-                            contentDescription = "ইমেইল করুন",
+                            Icons.Rounded.Share,
+                            contentDescription = "শেয়ার / ইমেইল করুন",
                             tint = if (allowedClasses.isNotEmpty()) TealPrimary else SlateMuted.copy(alpha = 0.45f),
                             modifier = Modifier.size(18.dp)
                         )
