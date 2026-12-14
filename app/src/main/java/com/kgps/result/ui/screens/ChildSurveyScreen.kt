@@ -49,6 +49,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.Check
@@ -183,6 +184,7 @@ import com.kgps.result.ui.theme.SlateBg
 import com.kgps.result.ui.theme.SlateMuted
 import com.kgps.result.ui.theme.SlateOutline
 import com.kgps.result.ui.theme.SlateText
+import com.kgps.result.ui.theme.TealDark
 import com.kgps.result.ui.theme.TealPrimary
 import com.kgps.result.ui.theme.TealSoft
 
@@ -257,7 +259,8 @@ fun ChildSurveyScreen(
     onExportPdf: (ChildSurveyPdfPayload) -> Unit,
     onExportRegisterPdf: (ChildSurveyRegisterPdfPayload, suggestedFileName: String) -> Unit = { _, _ -> },
     onExportCsv: (fileName: String, csvContent: String) -> Unit,
-    onOpenBirthCertScanner: ((onExtracted: (ExtractedBirthCertificate, String, String, Student?) -> Unit) -> Unit)? = null
+    onOpenBirthCertScanner: ((onExtracted: (ExtractedBirthCertificate, String, String, Student?) -> Unit) -> Unit)? = null,
+    onBack: (() -> Unit)? = null
 ) {
     val ctx = LocalContext.current
     var db by remember { mutableStateOf(ChildSurveyLocalStore.load(ctx, settings)) }
@@ -667,11 +670,37 @@ fun ChildSurveyScreen(
                         Row(
                             modifier = Modifier.weight(1f),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
+                            if (onBack != null) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable(onClick = onBack)
+                                        .testTag("child_survey_back_btn")
+                                ) {
+                                    Surface(
+                                        color = TealSoft,
+                                        border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.28f)),
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier.size(34.dp)
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                                contentDescription = "ফিরে যান",
+                                                tint = TealDark,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                             Text(
                                 "বার্ষিক শিশু জরিপ ও খানা",
-                                fontSize = 13.5.sp,
+                                fontSize = 15.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = SlateText,
                                 maxLines = 1,

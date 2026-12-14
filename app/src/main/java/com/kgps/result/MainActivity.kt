@@ -1373,7 +1373,7 @@ fun ResultMakerWorkspace(
         Scaffold(
             containerColor = SlateBg,
             topBar = {
-                if (!isEditing && !isSettings) {
+                if (!isEditing && !isSettings && !isChildSurvey) {
                     ResultMakerTopBar(
                         settings = settings,
                         activeSchool = activeSchool,
@@ -3419,7 +3419,8 @@ private fun WorkspaceSecondaryToolSection(
                         }
                     },
                     onExportCsv = onLaunchChildSurveyCsv,
-                    onOpenBirthCertScanner = onOpenChildSurveyBirthCertScanner
+                    onOpenBirthCertScanner = onOpenChildSurveyBirthCertScanner,
+                    onBack = vm::navigateBackFromTool
                 )
             }
         }
