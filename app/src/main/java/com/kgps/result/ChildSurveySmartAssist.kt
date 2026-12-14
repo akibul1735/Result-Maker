@@ -7,7 +7,8 @@ enum class SurveyCandidateSourceKind(val labelBn: String) {
     CURRENT_STUDENT("বর্তমান সেশন"),
     PAST_SESSION_STUDENT("পূর্বের সেশন"),
     ARCHIVED_LEAVER("প্রাক্তন/অন্যত্র"),
-    SURVEY_RECORD("পূর্বের জরিপ")
+    SURVEY_RECORD("পূর্বের জরিপ"),
+    FORMER_REFERENCE("প্রাক্তন (সার্চ/প্রি-ফিল)")
 }
 
 data class SurveyCrossSessionCandidate(
@@ -505,7 +506,7 @@ object ChildSurveySmartAssist {
             )
         }
 
-        // 4. Registered Former Students in ChildSurveyDatabase (জরিপ নয়, শুধু রেফারেন্স ও ভাই/বোন অটো-ফিল)
+        // 4. Registered Former Students in ChildSurveyDatabase (জরিপ নয়, শুধু সার্চ ও ফর্ম প্রি-ফিল রেফারেন্স)
         db.formerStudents.forEach { fs ->
             val exitYearInt = extractYearInt(fs.exitYear)
             val matchedHhId = ChildSurveyEngine.findMatchingHouseholdIdForPartialFamily(
@@ -547,16 +548,16 @@ object ChildSurveySmartAssist {
                 sessionYearLabel = fs.exitYear.trim(),
                 sessionYearInt = exitYearInt,
                 isCurrentActiveSession = false,
-                isArchivedLeaver = true,
-                leaverCategory = LeaverCategory.ALUMNI,
-                educationStatus = SurveyEducationStatus.HOLD_OR_COMPLETED,
-                institutionName = currentSettings.school.trim(),
+                isArchivedLeaver = false,
+                leaverCategory = null,
+                educationStatus = null,
+                institutionName = "",
                 householdId = matchedHh?.id.orEmpty(),
                 householdNo = matchedHh?.houseNo.orEmpty(),
                 householdMembers = matchedHh?.totalFamilyMembers,
                 householdHeadName = matchedHh?.headName.orEmpty(),
                 linkedStudentId = fs.linkedStudentId.trim(),
-                sourceKind = SurveyCandidateSourceKind.ARCHIVED_LEAVER,
+                sourceKind = SurveyCandidateSourceKind.FORMER_REFERENCE,
                 extraSearchText = fs.currentStatusNote.trim()
             )
         }
@@ -570,6 +571,7 @@ object ChildSurveySmartAssist {
                     SurveyCandidateSourceKind.SURVEY_RECORD -> 1
                     SurveyCandidateSourceKind.PAST_SESSION_STUDENT -> 2
                     SurveyCandidateSourceKind.ARCHIVED_LEAVER -> 3
+                    SurveyCandidateSourceKind.FORMER_REFERENCE -> 4
                 }
             }.thenByDescending { it.sessionYearInt ?: 0 }
                 .thenBy { it.name }
@@ -653,6 +655,7 @@ object ChildSurveySmartAssist {
                         SurveyCandidateSourceKind.SURVEY_RECORD -> 1
                         SurveyCandidateSourceKind.PAST_SESSION_STUDENT -> 2
                         SurveyCandidateSourceKind.ARCHIVED_LEAVER -> 3
+                        SurveyCandidateSourceKind.FORMER_REFERENCE -> 4
                     }
                 }.thenByDescending { it.sessionYearInt ?: 0 }
                     .thenBy { it.name }
@@ -1132,13 +1135,13 @@ object ChildSurveySmartAssist {
             }
         }
         db.formerStudents.forEach { fs ->
-            bump(villageCounts, fs.village, 2)
-            bump(unionCounts, fs.union, 2)
-            bump(postCounts, fs.post, 2)
-            bump(upazilaCounts, fs.upazila, 2)
-            bump(districtCounts, fs.district, 2)
-            bump(birthPlaceCounts, fs.birthPlace, 2)
-            voteVillageAddress(fs.village, fs.post, fs.union, fs.upazila, fs.district, weight = 2)
+            bump(villageCounts, fs.village, 1)
+            bump(unionCounts, fs.union, 1)
+            bump(postCounts, fs.post, 1)
+            bump(upazilaCounts, fs.upazila, 1)
+            bump(districtCounts, fs.district, 1)
+            bump(birthPlaceCounts, fs.birthPlace, 1)
+            voteVillageAddress(fs.village, fs.post, fs.union, fs.upazila, fs.district, weight = 1)
         }
 
         val defaultDropouts = listOf("বয়স ৬ বছরের কম", "আর্থিক অসচ্ছলতা", "স্থানান্তর", "কাজে যোগদান", "অনাগ্রহ", "অসুস্থতা")
@@ -1213,6 +1216,14 @@ object ChildSurveySmartAssist {
         val resolvedAttends: String
 
         when {
+            candidate.sourceKind == SurveyCandidateSourceKind.FORMER_REFERENCE -> {
+                // প্রাক্তন তালিকা শুধু সার্চ ও প্রি-ফিলের জন্য — জরিপের শ্রেণি বা Hold অবস্থা জোর করে পরিবর্তন করবে না
+                resolvedStatus = currentStatus
+                resolvedInstitution = currentInstitutionName
+                resolvedClass = currentClassLabel
+                resolvedRoll = currentRollNo
+                resolvedAttends = currentAttendsRegularly
+            }
             candidate.leaverCategory == LeaverCategory.ALUMNI -> {
                 resolvedStatus = SurveyEducationStatus.HOLD_OR_COMPLETED
                 resolvedInstitution = ownSchoolName
@@ -1327,23 +1338,38 @@ object ChildSurveySmartAssist {
             (candidate.resolvedAgeYears + diff).takeIf { it in 0..25 }
         } else null
 
-        val sourceLabel = buildList {
-            if (candidate.sessionYearLabel.isNotBlank()) add("${bn(candidate.sessionYearLabel)} সেশন")
-            if (candidate.classLabel.isNotBlank()) add("${candidate.classLabel} শ্রেণি")
-            add(candidate.sourceKind.labelBn)
-        }.joinToString(" • ")
+        val isFormerReference = candidate.sourceKind == SurveyCandidateSourceKind.FORMER_REFERENCE
 
-        val wasPromotedFromCandidateClass = candidate.classLabel.isNotBlank() &&
+        val sourceLabel = if (isFormerReference) {
+            buildList {
+                add("প্রাক্তন রেফারেন্স (সার্চ ও প্রি-ফিল)")
+                if (candidate.sessionYearLabel.isNotBlank()) add("${bn(candidate.sessionYearLabel)} সাল")
+                if (candidate.classLabel.isNotBlank()) add("শেষ শ্রেণি: ${candidate.classLabel}")
+            }.joinToString(" • ")
+        } else {
+            buildList {
+                if (candidate.sessionYearLabel.isNotBlank()) add("${bn(candidate.sessionYearLabel)} সেশন")
+                if (candidate.classLabel.isNotBlank()) add("${candidate.classLabel} শ্রেণি")
+                add(candidate.sourceKind.labelBn)
+            }.joinToString(" • ")
+        }
+
+        val wasPromotedFromCandidateClass = !isFormerReference &&
+            candidate.classLabel.isNotBlank() &&
             resolvedClass.isNotBlank() &&
             !resolvedClass.equals(candidate.classLabel.trim(), ignoreCase = true)
 
-        val excludedNote = if (wasPromotedFromCandidateClass) {
-            "পূর্বের শ্রেণি (${candidate.classLabel.trim()}) থেকে পরবর্তী শ্রেণি ($resolvedClass) অটো আপডেট হয়েছে; পুরনো রোল, মন্তব্য ও এন্ট্রি তারিখ বাদ রাখা হয়েছে।"
-        } else {
-            "পূর্বের সেশনের রোল, পুরনো মন্তব্য, ঝরে পড়ার কারণ ও এন্ট্রি তারিখ অটো-ফিল করা হয়নি।"
+        val excludedNote = when {
+            isFormerReference ->
+                "শুধু ব্যক্তিগত, অভিভাবক ও ঠিকানার তথ্য প্রি-ফিল হয়েছে; প্রাক্তন তালিকা জরিপে যুক্ত হয় না — শিক্ষা অবস্থা ও শ্রেণি প্রয়োজনমতো বাছুন।"
+            wasPromotedFromCandidateClass ->
+                "পূর্বের শ্রেণি (${candidate.classLabel.trim()}) থেকে পরবর্তী শ্রেণি ($resolvedClass) অটো আপডেট হয়েছে; পুরনো রোল, মন্তব্য ও এন্ট্রি তারিখ বাদ রাখা হয়েছে।"
+            else ->
+                "পূর্বের সেশনের রোল, পুরনো মন্তব্য, ঝরে পড়ার কারণ ও এন্ট্রি তারিখ অটো-ফিল করা হয়নি।"
         }
 
         val resolvedPrevClassLabel = when {
+            isFormerReference -> ""
             wasPromotedFromCandidateClass -> candidate.classLabel.trim()
             candidate.previousClassLabel.isNotBlank() -> candidate.previousClassLabel
             !sameYear && candidate.classLabel.isNotBlank() -> candidate.classLabel.trim()
@@ -1371,7 +1397,7 @@ object ChildSurveySmartAssist {
             birthPlace = candidate.birthPlace,
             mobile = candidate.mobile,
             addressNote = candidate.addressNote,
-            linkedStudentId = candidate.linkedStudentId,
+            linkedStudentId = if (isFormerReference) "" else candidate.linkedStudentId,
             educationStatus = resolvedStatus,
             institutionName = resolvedInstitution,
             classLabel = resolvedClass,

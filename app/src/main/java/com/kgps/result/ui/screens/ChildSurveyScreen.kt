@@ -941,9 +941,9 @@ fun ChildSurveyScreen(
                                     text = {
                                         Text(
                                             if (db.formerStudents.isNotEmpty()) {
-                                                "প্রাক্তন শিক্ষার্থী — জরিপ নয় (${bn(db.formerStudents.size.toString())})"
+                                                "প্রাক্তন তথ্য — সার্চ ও প্রি-ফিল (${bn(db.formerStudents.size.toString())})"
                                             } else {
-                                                "প্রাক্তন শিক্ষার্থী (জরিপ নয়)"
+                                                "প্রাক্তন তথ্য (সার্চ ও প্রি-ফিল)"
                                             }
                                         )
                                     },
@@ -3444,13 +3444,13 @@ private fun SurveyBreakdownTab(
                         Icon(Icons.Rounded.HistoryEdu, contentDescription = null, tint = IndigoOffice, modifier = Modifier.size(24.dp))
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
-                                "প্রাক্তন শিক্ষার্থী ডেটাবেজ (${bn(formerStudentsCount.toString())} জন)",
+                                "প্রাক্তন শিক্ষার্থী — সার্চ ও প্রি-ফিল (${bn(formerStudentsCount.toString())} জন)",
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 13.5.sp,
                                 color = SlateText
                             )
                             Text(
-                                "জরিপ বা খানা গণনায় যুক্ত হয় না — শুধু তথ্য সংরক্ষণ ও ভাই/বোন অটো-ফিল",
+                                "জরিপ বা কোনো ছকে যুক্ত হয় না — শুধু সার্চ ও ফর্ম প্রি-ফিলের কাজে ব্যবহৃত হয়",
                                 fontSize = 11.5.sp,
                                 color = SlateMuted
                             )

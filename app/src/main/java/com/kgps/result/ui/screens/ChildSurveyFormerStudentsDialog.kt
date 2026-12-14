@@ -292,7 +292,7 @@ fun ChildSurveyFormerStudentsDialog(
                                     color = SlateText
                                 )
                                 Text(
-                                    "শুধু ডেটা সংরক্ষণ — শিশু জরিপ বা খানা গণনায় যুক্ত হবে না",
+                                    "শুধু সার্চ ও প্রি-ফিল কাজের জন্য — জরিপ বা কোনো ছকে যুক্ত হবে না",
                                     fontSize = 11.sp,
                                     color = IndigoOffice,
                                     fontWeight = FontWeight.Medium
@@ -472,7 +472,7 @@ fun ChildSurveyFormerStudentsDialog(
                                 color = SlateText
                             )
                             Text(
-                                "এখানে যোগ করা প্রাক্তন শিক্ষার্থীরা জরিপ, খানা বা ছক সংখ্যায় গণনা হবে না — কেবল তথ্য সংরক্ষণ ও ভাই/বোন অটো-ফিলের জন্য ব্যবহৃত হবে।",
+                                "এখানে যোগ বা আমদানি করা প্রাক্তন শিক্ষার্থীর তথ্য শুধু মাত্র সার্চ ও ফর্ম প্রি-ফিলের (নিজ বা ভাই/বোনের তথ্য) কাজে ব্যবহৃত হবে — জরিপ, খানা বা কোনো ছক সংখ্যায় গণনা হবে না।",
                                 fontSize = 12.sp,
                                 color = SlateMuted
                             )
@@ -668,7 +668,7 @@ fun ChildSurveyFormerStudentsDialog(
                                                 ) {
                                                     Icon(Icons.Rounded.Add, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(12.dp))
                                                     Icon(Icons.Rounded.FamilyRestroom, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(12.dp))
-                                                    Text("ভাই/বোন জরিপে", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = TealPrimary)
+                                                    Text("ভাই/বোন প্রি-ফিল", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = TealPrimary)
                                                 }
                                             }
                                         }
@@ -786,7 +786,7 @@ private fun ChildSurveyEditFormerStudentDialog(
     var dob by remember(initial) { mutableStateOf(initial?.dob.orEmpty()) }
     var birthRegNo by remember(initial) { mutableStateOf(initial?.birthRegNo.orEmpty()) }
     var mobile by remember(initial) { mutableStateOf(initial?.mobile.orEmpty()) }
-    var lastClassLabel by remember(initial) { mutableStateOf(initial?.lastClassLabel ?: "৫ম") }
+    var lastClassLabel by remember(initial) { mutableStateOf(initial?.lastClassLabel.orEmpty()) }
     var exitYear by remember(initial) { mutableStateOf(initial?.exitYear?.ifBlank { defaultExitYear } ?: defaultExitYear) }
     var lastRollNo by remember(initial) { mutableStateOf(initial?.lastRollNo.orEmpty()) }
     var currentStatusNote by remember(initial) { mutableStateOf(initial?.currentStatusNote.orEmpty()) }
@@ -837,7 +837,7 @@ private fun ChildSurveyEditFormerStudentDialog(
                                 color = SlateText
                             )
                             Text(
-                                "জরিপ তালিকায় যুক্ত হবে না — শুধু প্রাক্তন রেকর্ড",
+                                "শুধু সার্চ ও প্রি-ফিল রেফারেন্স — জরিপ তালিকায় যুক্ত হবে না",
                                 fontSize = 11.sp,
                                 color = IndigoOffice
                             )
@@ -931,7 +931,8 @@ private fun ChildSurveyEditFormerStudentDialog(
                         SurveySuggestionComboField(
                             value = lastClassLabel,
                             onValueChange = { lastClassLabel = it },
-                            label = "শেষ শ্রেণি",
+                            label = "শেষ শ্রেণি (ঐচ্ছিক)",
+                            placeholder = "যেমন: ৫ম",
                             suggestions = classOptions,
                             modifier = Modifier.weight(1f)
                         )
@@ -1159,7 +1160,7 @@ fun ChildSurveyFormerImportDialog(
                                 color = SlateText
                             )
                             Text(
-                                "আংশিক বা পূর্ণ যেকোনো তথ্য আমদানি করুন — অটো-ডিটেক্ট ও ম্যানুয়াল হেডার ম্যাপিং",
+                                "শুধু সার্চ ও প্রি-ফিলের জন্য • আংশিক বা পূর্ণ তথ্য অটো/ম্যানুয়াল হেডারে আমদানি",
                                 fontSize = 11.sp,
                                 color = IndigoOffice
                             )
@@ -1285,7 +1286,7 @@ fun ChildSurveyFormerImportPanel(
                         modifier = Modifier.size(18.dp).padding(top = 1.dp)
                     )
                     Text(
-                        "আংশিক তথ্য (যেমন শুধু নাম ও মোবাইল বা নাম, পিতা ও গ্রাম) থাকলেও আমদানি করা যাবে। কলাম হেডার স্বয়ংক্রিয়ভাবে শনাক্ত হবে এবং প্রয়োজনে আপনি প্রতিটি কলাম ম্যানুয়ালি বদলে নিতে পারবেন।",
+                        "এই তথ্য শুধু মাত্র সার্চ ও প্রি-ফিল কাজের জন্য ব্যবহৃত হবে (জরিপ বা কোনো ছকে যুক্ত হবে না)। আংশিক তথ্য থাকলেও আমদানি হবে; কলাম হেডার স্বয়ংক্রিয়ভাবে শনাক্ত হবে বা আপনি ম্যানুয়ালি ঠিক করে নিতে পারবেন।",
                         fontSize = 11.5.sp,
                         color = SlateText
                     )

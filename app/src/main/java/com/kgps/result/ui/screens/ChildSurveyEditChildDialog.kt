@@ -1440,7 +1440,7 @@ fun ChildSurveyEditChildDialog(
                                     Row(
                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
                                         Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = IndigoOffice, modifier = Modifier.size(16.dp))
                                         Column(Modifier.weight(1f)) {
@@ -1453,10 +1453,24 @@ fun ChildSurveyEditChildDialog(
                                             Text(liveExactMatch.formatSuggestionLine(), fontSize = 11.sp, color = SlateText)
                                         }
                                         TextButton(
-                                            onClick = { applyCandidateAutoFill(liveExactMatch) },
+                                            onClick = {
+                                                applySiblingFamilyPrefill(
+                                                    ChildSurveySmartAssist.familyPrefillFromCandidate(liveExactMatch),
+                                                    keepExistingPersonal = false,
+                                                    clearSearchedName = true
+                                                )
+                                            },
+                                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
                                             modifier = Modifier.defaultMinSize(minHeight = 40.dp)
                                         ) {
-                                            Text("অটো-ফিল", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                                            Text("ভাই/বোন", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = IndigoOffice)
+                                        }
+                                        TextButton(
+                                            onClick = { applyCandidateAutoFill(liveExactMatch) },
+                                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                                            modifier = Modifier.defaultMinSize(minHeight = 40.dp)
+                                        ) {
+                                            Text("প্রি-ফিল", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
                                         }
                                         IconButton(
                                             onClick = { dismissedAutoMatchKey = liveExactMatch.key },

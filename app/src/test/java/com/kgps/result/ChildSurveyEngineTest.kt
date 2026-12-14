@@ -674,7 +674,34 @@ class ChildSurveyEngineTest {
         )
         val formerCandidate = candidates.firstOrNull { it.key.startsWith("FORMER_") }
         assertNotNull(formerCandidate)
-        assertEquals("", formerCandidate!!.classLabel)
+        assertEquals(SurveyCandidateSourceKind.FORMER_REFERENCE, formerCandidate!!.sourceKind)
+        assertEquals("", formerCandidate.classLabel)
         assertTrue(ChildSurveySmartAssist.searchCandidates(candidates, "মাদ্রাসায়").any { it.key == formerCandidate.key })
+
+        // Selecting a former student for prefill MUST NOT force Hold status, classLabel="Hold", ownSchoolName, or linkedStudentId
+        val formerPrefillPlan = ChildSurveySmartAssist.buildAutoFillPlan(
+            candidate = formerCandidate,
+            targetSurveyYear = 2026,
+            ownSchoolName = DEFAULT_SETTINGS.school,
+            currentClassLabel = "১ম",
+            currentRollNo = "",
+            currentStatus = SurveyEducationStatus.OTHER_SCHOOL,
+            currentInstitutionName = "নূরানী মাদ্রাসা",
+            currentAttendsRegularly = "হ্যাঁ"
+        )
+        assertEquals("সালমা আক্তার", formerPrefillPlan.name)
+        assertEquals("মোঃ হারুন শেখ", formerPrefillPlan.fatherName)
+        assertEquals("01755667788", formerPrefillPlan.mobile)
+        assertEquals("hh_p1", formerPrefillPlan.householdId)
+        assertEquals(SurveyEducationStatus.OTHER_SCHOOL, formerPrefillPlan.educationStatus)
+        assertEquals("নূরানী মাদ্রাসা", formerPrefillPlan.institutionName)
+        assertEquals("১ম", formerPrefillPlan.classLabel)
+        assertEquals("", formerPrefillPlan.linkedStudentId)
+
+        // Ensure former student pool still never affects survey items or tables
+        val items = ChildSurveyEngine.resolveItemsForYear(dbWithFamily, 2026, emptyList(), DEFAULT_SETTINGS)
+        assertTrue(items.isEmpty())
+        val tables = ChildSurveyEngine.computeSurveyTables(dbWithFamily, 2026, emptyList(), DEFAULT_SETTINGS)
+        assertEquals(0, tables.table1Total.surveyedGeneral.total)
     }
 }

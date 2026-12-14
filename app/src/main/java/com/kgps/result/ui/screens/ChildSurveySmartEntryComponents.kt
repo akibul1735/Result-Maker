@@ -183,6 +183,7 @@ private fun sourceKindColors(kind: SurveyCandidateSourceKind): Pair<Color, Color
     SurveyCandidateSourceKind.PAST_SESSION_STUDENT -> IndigoSoft to IndigoOffice
     SurveyCandidateSourceKind.ARCHIVED_LEAVER -> AmberBg to AmberNotice
     SurveyCandidateSourceKind.SURVEY_RECORD -> TealSoft to TealDark
+    SurveyCandidateSourceKind.FORMER_REFERENCE -> IndigoSoft to IndigoOffice
 }
 
 @Composable
@@ -249,6 +250,15 @@ private fun SurveyCandidateInfoRows(
                 dividerColor = dividerColor
             )
         }
+        if (candidate.sourceKind == SurveyCandidateSourceKind.FORMER_REFERENCE && candidate.extraSearchText.isNotBlank()) {
+            Text(
+                text = "নোট: ${candidate.extraSearchText}",
+                fontSize = (detailFontSize.value - 1f).sp,
+                color = IndigoOffice,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }
 
@@ -305,7 +315,7 @@ fun ChildSurveyCandidatePickerDialog(
                             color = SlateText
                         )
                         Text(
-                            "পিতা, মাতা, মোবাইল, গ্রাম বা বড় ভাই-বোনের নামে খুঁজুন — পুরো তথ্য বা শুধু পরিবার নিন",
+                            "পিতা, মাতা, মোবাইল, গ্রাম বা প্রাক্তন/ভাই-বোনের নামে খুঁজুন — প্রাক্তন তথ্য শুধু সার্চ ও প্রি-ফিলের জন্য",
                             fontSize = 11.sp,
                             color = SlateMuted
                         )
@@ -594,7 +604,7 @@ fun SurveyInlineSuggestionCard(
                         modifier = Modifier.size(15.dp)
                     )
                     Text(
-                        "সকল সেশন ও জরিপ থেকে সাজেশন (${bn(totalMatchCount.toString())} জন)",
+                        "সেশন, জরিপ ও প্রাক্তন থেকে সাজেশন (${bn(totalMatchCount.toString())} জন)",
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         color = TealDark
