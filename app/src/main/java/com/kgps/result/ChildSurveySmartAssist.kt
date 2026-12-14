@@ -47,7 +47,8 @@ data class SurveyCrossSessionCandidate(
     val householdHeadName: String = "",
     val linkedStudentId: String = "",
     val sourceKind: SurveyCandidateSourceKind = SurveyCandidateSourceKind.CURRENT_STUDENT,
-    val previousClassLabel: String = ""
+    val previousClassLabel: String = "",
+    val extraSearchText: String = ""
 ) {
     val searchHaystack: String by lazy {
         val rawParts = listOf(
@@ -74,6 +75,7 @@ data class SurveyCrossSessionCandidate(
             householdHeadName,
             religion,
             addressNote,
+            extraSearchText,
             linkedStudentId,
             resolvedAgeYears?.toString().orEmpty(),
             leaverCategory?.labelBn.orEmpty(),
@@ -506,12 +508,13 @@ object ChildSurveySmartAssist {
         // 4. Registered Former Students in ChildSurveyDatabase (জরিপ নয়, শুধু রেফারেন্স ও ভাই/বোন অটো-ফিল)
         db.formerStudents.forEach { fs ->
             val exitYearInt = extractYearInt(fs.exitYear)
-            val matchedHhId = ChildSurveyEngine.findMatchingHouseholdIdByFamily(
+            val matchedHhId = ChildSurveyEngine.findMatchingHouseholdIdForPartialFamily(
                 existing = db.households,
                 children = db.children,
                 fatherName = fs.fatherName,
                 motherName = fs.motherName,
-                village = fs.village
+                village = fs.village,
+                mobile = fs.mobile
             )
             val matchedHh = matchedHhId?.let { hhById[it] }
             val computedAge = ChildSurveyEngine.parseSurveyDate(fs.dob)?.let {
@@ -539,7 +542,7 @@ object ChildSurveySmartAssist {
                 birthPlace = fs.birthPlace.trim(),
                 mobile = fs.mobile.trim(),
                 addressNote = fs.addressNote.trim(),
-                classLabel = fs.lastClassLabel.ifBlank { "৫ম" },
+                classLabel = fs.lastClassLabel.trim(),
                 rollNo = fs.lastRollNo.trim(),
                 sessionYearLabel = fs.exitYear.trim(),
                 sessionYearInt = exitYearInt,
@@ -553,7 +556,8 @@ object ChildSurveySmartAssist {
                 householdMembers = matchedHh?.totalFamilyMembers,
                 householdHeadName = matchedHh?.headName.orEmpty(),
                 linkedStudentId = fs.linkedStudentId.trim(),
-                sourceKind = SurveyCandidateSourceKind.ARCHIVED_LEAVER
+                sourceKind = SurveyCandidateSourceKind.ARCHIVED_LEAVER,
+                extraSearchText = fs.currentStatusNote.trim()
             )
         }
 
@@ -1228,7 +1232,6 @@ object ChildSurveySmartAssist {
             }
             candidate.sourceKind == SurveyCandidateSourceKind.CURRENT_STUDENT -> {
                 // জরিপ ফর্ম পূরণের সময় শিক্ষার্থী যে শ্রেণিতে আছে সেখান থেকে পরবর্তী শ্রেণিতে অটো আপডেট হবে
-                val srcRank = ChildSurveyEngine.normalizeClassRank(candidate.classLabel)
                 val canPromote = candidate.sessionYearInt == null || candidate.sessionYearInt <= targetSurveyYear
                 val diffYears = if (canPromote) {
                     (targetSurveyYear - (candidate.sessionYearInt ?: targetSurveyYear)).coerceAtLeast(1)
@@ -1238,7 +1241,7 @@ object ChildSurveySmartAssist {
                 } else {
                     candidate.classLabel.ifBlank { currentClassLabel }
                 }
-                if ((srcRank == 5 && diffYears >= 1) || promoted.equals("Hold", ignoreCase = true)) {
+                if (promoted.equals("Hold", ignoreCase = true)) {
                     resolvedStatus = SurveyEducationStatus.HOLD_OR_COMPLETED
                     resolvedInstitution = ownSchoolName
                     resolvedClass = "Hold"
@@ -1253,10 +1256,9 @@ object ChildSurveySmartAssist {
                 }
             }
             candidate.sourceKind == SurveyCandidateSourceKind.PAST_SESSION_STUDENT -> {
-                val srcRank = ChildSurveyEngine.normalizeClassRank(candidate.classLabel)
                 val diffYears = (targetSurveyYear - (candidate.sessionYearInt ?: (targetSurveyYear - 1))).coerceAtLeast(1)
                 val promoted = promoteClassByYears(candidate.classLabel, diffYears)
-                if ((srcRank == 5 && diffYears >= 1) || promoted.equals("Hold", ignoreCase = true)) {
+                if (promoted.equals("Hold", ignoreCase = true)) {
                     resolvedStatus = SurveyEducationStatus.HOLD_OR_COMPLETED
                     resolvedInstitution = ownSchoolName
                     resolvedClass = "Hold"
@@ -1529,35 +1531,82 @@ object ChildSurveySmartAssist {
         former: SurveyFormerStudent,
         db: ChildSurveyDatabase
     ): SurveySiblingFamilyPrefill {
-        val matchedHhId = ChildSurveyEngine.findMatchingHouseholdIdByFamily(
+        val matchedHhId = ChildSurveyEngine.findMatchingHouseholdIdForPartialFamily(
             existing = db.households,
             children = db.children,
             fatherName = former.fatherName,
             motherName = former.motherName,
-            village = former.village
+            village = former.village,
+            mobile = former.mobile
         )
         val matchedHh = matchedHhId?.let { id -> db.households.firstOrNull { it.id == id } }
+        val hhSampleChild = matchedHhId?.let { id ->
+            db.children.firstOrNull { it.householdId == id }
+        }
+        val resolvedVillage = former.village
+            .ifBlank { matchedHh?.village.orEmpty() }
+            .ifBlank { hhSampleChild?.village.orEmpty() }
+            .trim()
+        val villageProfile = if (resolvedVillage.isNotBlank()) {
+            val sug = buildFieldSuggestions(
+                db = db,
+                surveyYear = db.activeYear,
+                currentStudents = emptyList(),
+                currentSettings = DEFAULT_SETTINGS,
+                academicSessions = emptyList()
+            )
+            resolveAddressForVillage(resolvedVillage, sug)
+        } else null
+
         val cleanName = former.name.trim()
+        val resolvedFather = former.fatherName
+            .ifBlank { hhSampleChild?.fatherName.orEmpty() }
+            .ifBlank { matchedHh?.headName.orEmpty() }
+            .trim()
+        val resolvedMother = former.motherName
+            .ifBlank { hhSampleChild?.motherName.orEmpty() }
+            .trim()
         return SurveySiblingFamilyPrefill(
             sourceChildName = cleanName,
-            fatherName = former.fatherName.trim(),
-            fatherEn = former.fatherEn.trim(),
-            motherName = former.motherName.trim(),
-            motherEn = former.motherEn.trim(),
-            religion = former.religion.trim().ifBlank { "ইসলাম" },
-            mobile = former.mobile.ifBlank { matchedHh?.mobile.orEmpty() }.trim(),
-            village = former.village.ifBlank { matchedHh?.village.orEmpty() }.trim(),
-            post = former.post.trim(),
-            union = former.union.ifBlank { matchedHh?.union.orEmpty() }.trim(),
-            upazila = former.upazila.ifBlank { matchedHh?.upazila.orEmpty() }.trim(),
-            district = former.district.ifBlank { matchedHh?.district.orEmpty() }.trim(),
-            addressNote = former.addressNote.ifBlank { matchedHh?.addressNote.orEmpty() }.trim(),
+            fatherName = resolvedFather,
+            fatherEn = former.fatherEn.ifBlank { hhSampleChild?.fatherEn.orEmpty() }.trim(),
+            motherName = resolvedMother,
+            motherEn = former.motherEn.ifBlank { hhSampleChild?.motherEn.orEmpty() }.trim(),
+            religion = former.religion.trim().ifBlank { hhSampleChild?.religion.orEmpty() }.ifBlank { "ইসলাম" },
+            mobile = former.mobile
+                .ifBlank { matchedHh?.mobile.orEmpty() }
+                .ifBlank { hhSampleChild?.mobile.orEmpty() }
+                .trim(),
+            village = resolvedVillage,
+            post = former.post
+                .ifBlank { hhSampleChild?.post.orEmpty() }
+                .ifBlank { villageProfile?.post.orEmpty() }
+                .trim(),
+            union = former.union
+                .ifBlank { matchedHh?.union.orEmpty() }
+                .ifBlank { hhSampleChild?.union.orEmpty() }
+                .ifBlank { villageProfile?.union.orEmpty() }
+                .trim(),
+            upazila = former.upazila
+                .ifBlank { matchedHh?.upazila.orEmpty() }
+                .ifBlank { hhSampleChild?.upazila.orEmpty() }
+                .ifBlank { villageProfile?.upazila.orEmpty() }
+                .trim(),
+            district = former.district
+                .ifBlank { matchedHh?.district.orEmpty() }
+                .ifBlank { hhSampleChild?.district.orEmpty() }
+                .ifBlank { villageProfile?.district.orEmpty() }
+                .trim(),
+            addressNote = former.addressNote
+                .ifBlank { matchedHh?.addressNote.orEmpty() }
+                .ifBlank { hhSampleChild?.addressNote.orEmpty() }
+                .trim(),
             householdId = matchedHh?.id.orEmpty(),
             householdNo = matchedHh?.houseNo.orEmpty(),
             householdMembers = matchedHh?.totalFamilyMembers,
             householdHeadName = matchedHh?.headName.orEmpty(),
             sourceLabelBn = if (cleanName.isNotEmpty()) {
-                "প্রাক্তন শিক্ষার্থী $cleanName-এর পরিবার ও ঠিকানা বসেছে (ভাই/বোন এন্ট্রি)"
+                "প্রাক্তন শিক্ষার্থী $cleanName-এর প্রাপ্ত তথ্য ও ঠিকানা বসেছে (ভাই/বোন এন্ট্রি)"
             } else {
                 "প্রাক্তন শিক্ষার্থীর পরিবার ও ঠিকানা বসেছে (ভাই/বোন এন্ট্রি)"
             }

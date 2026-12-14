@@ -170,6 +170,7 @@ import com.kgps.result.SurveyResolvedItem
 import com.kgps.result.SurveySiblingFamilyPrefill
 import com.kgps.result.SurveyYearSnapshot
 import com.kgps.result.ai.ExtractedBirthCertificate
+import com.kgps.result.backup.XlsxImporter
 import com.kgps.result.bn
 import com.kgps.result.fromBn
 import com.kgps.result.ui.components.BiometricDeleteConfirmDialog
@@ -384,49 +385,23 @@ fun ChildSurveyScreen(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
         if (uri == null) return@rememberLauncherForActivityResult
-        runCatching {
-            ctx.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-        }.onSuccess { text ->
-            if (text.isNotBlank()) {
-                val out = ChildSurveyImportExport.importDelimitedText(db, text, selectedYear, settings)
-                selectedYear = out.detectedYear
-                persistDb(
-                    out.updatedDb,
-                    "আমদানি সম্পন্ন: নতুন ${bn(out.importedChildrenCount.toString())}টি, আপডেট ${bn(out.updatedChildrenCount.toString())}টি"
-                )
-                showImportDialog = false
-            } else {
-                Toast.makeText(ctx, "ফাইলটি খালি পাওয়া গেছে", Toast.LENGTH_SHORT).show()
+        XlsxImporter.readSpreadsheetAsText(ctx.contentResolver, uri)
+            .onSuccess { text ->
+                if (text.isNotBlank()) {
+                    val out = ChildSurveyImportExport.importDelimitedText(db, text, selectedYear, settings)
+                    selectedYear = out.detectedYear
+                    persistDb(
+                        out.updatedDb,
+                        "আমদানি সম্পন্ন: নতুন ${bn(out.importedChildrenCount.toString())}টি, আপডেট ${bn(out.updatedChildrenCount.toString())}টি"
+                    )
+                    showImportDialog = false
+                } else {
+                    Toast.makeText(ctx, "ফাইলটি খালি পাওয়া গেছে", Toast.LENGTH_SHORT).show()
+                }
             }
-        }.onFailure { err ->
-            Toast.makeText(ctx, "ফাইল পড়া যায়নি: ${err.message}", Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    val formerCsvFileLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri: Uri? ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        runCatching {
-            ctx.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-        }.onSuccess { text ->
-            if (text.isNotBlank()) {
-                val out = ChildSurveyImportExport.importFormerStudentsDelimitedText(
-                    db = db,
-                    rawText = text,
-                    defaultExitYear = (selectedYear - 1).toString()
-                )
-                persistDb(
-                    out.updatedDb,
-                    "প্রাক্তন শিক্ষার্থী যুক্ত: নতুন ${bn(out.importedCount.toString())}টি, আপডেট ${bn(out.updatedCount.toString())}টি"
-                )
-                showImportDialog = false
-            } else {
-                Toast.makeText(ctx, "ফাইলটি খালি পাওয়া গেছে", Toast.LENGTH_SHORT).show()
+            .onFailure { err ->
+                Toast.makeText(ctx, "ফাইল পড়া যায়নি: ${err.message}", Toast.LENGTH_SHORT).show()
             }
-        }.onFailure { err ->
-            Toast.makeText(ctx, "ফাইল পড়া যায়নি: ${err.message}", Toast.LENGTH_SHORT).show()
-        }
     }
 
     val years = remember(db, selectedYear) {
@@ -1503,9 +1478,20 @@ fun ChildSurveyScreen(
 
     if (showImportDialog) {
         ChildSurveyImportDialog(
+            db = db,
             targetYear = selectedYear,
             onDismiss = { showImportDialog = false },
-            onPickCsvFile = { csvFileLauncher.launch(arrayOf("text/*", "application/csv", "*/*")) },
+            onPickCsvFile = {
+                csvFileLauncher.launch(
+                    arrayOf(
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        "text/csv",
+                        "text/tab-separated-values",
+                        "text/*",
+                        "*/*"
+                    )
+                )
+            },
             onImportText = { raw ->
                 val out = ChildSurveyImportExport.importDelimitedText(db, raw, selectedYear, settings)
                 selectedYear = out.detectedYear
@@ -1515,13 +1501,7 @@ fun ChildSurveyScreen(
                 )
                 showImportDialog = false
             },
-            onPickFormerCsvFile = { formerCsvFileLauncher.launch(arrayOf("text/*", "application/csv", "*/*")) },
-            onImportFormerText = { raw ->
-                val out = ChildSurveyImportExport.importFormerStudentsDelimitedText(
-                    db = db,
-                    rawText = raw,
-                    defaultExitYear = (selectedYear - 1).toString()
-                )
+            onImportFormerOutcome = { out ->
                 persistDb(
                     out.updatedDb,
                     "প্রাক্তন তালিকায় যুক্ত: নতুন ${bn(out.importedCount.toString())}টি, আপডেট ${bn(out.updatedCount.toString())}টি"
@@ -1579,19 +1559,11 @@ fun ChildSurveyScreen(
                     "${bn(holdIds.size.toString())} জন 'প্রাক্তন/Hold' শিশুকে জরিপ থেকে সরিয়ে প্রাক্তন তালিকায় নেওয়া হয়েছে"
                 )
             },
-            onImportDelimitedText = { raw ->
-                val out = ChildSurveyImportExport.importFormerStudentsDelimitedText(
-                    db = db,
-                    rawText = raw,
-                    defaultExitYear = (selectedYear - 1).toString()
-                )
+            onImportFormerOutcome = { out ->
                 persistDb(
                     out.updatedDb,
                     "প্রাক্তন তালিকায় যুক্ত: নতুন ${bn(out.importedCount.toString())}টি, আপডেট ${bn(out.updatedCount.toString())}টি"
                 )
-            },
-            onPickCsvFileForFormer = {
-                formerCsvFileLauncher.launch(arrayOf("text/*", "application/csv", "*/*"))
             },
             onExportCsv = {
                 val csv = ChildSurveyImportExport.exportFormerStudentsCsv(db.formerStudents)

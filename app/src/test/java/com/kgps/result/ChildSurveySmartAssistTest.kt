@@ -753,7 +753,8 @@ class ChildSurveySmartAssistTest {
 
         // 3. Multi-year class promotion and prior-year carry-over prefill
         assertEquals("৪র্থ", ChildSurveySmartAssist.promoteClassByYears("২য়", 2))
-        assertEquals("Hold", ChildSurveySmartAssist.promoteClassByYears("৪র্থ", 2))
+        assertEquals("৬ষ্ঠ", ChildSurveySmartAssist.promoteClassByYears("৪র্থ", 2))
+        assertEquals("৭ম", ChildSurveySmartAssist.promoteClassByYears("৫ম", 2))
 
         val carryDb = ChildSurveyDatabase(
             activeYear = 2026,
@@ -797,8 +798,8 @@ class ChildSurveySmartAssistTest {
             ownSchoolName = "কেজিপিএস"
         )
         assertNotNull(prefill2)
-        assertEquals(SurveyEducationStatus.HOLD_OR_COMPLETED, prefill2!!.status)
-        assertEquals("Hold", prefill2.classLabel)
+        assertEquals(SurveyEducationStatus.OWN_SCHOOL, prefill2!!.status)
+        assertEquals("৬ষ্ঠ", prefill2.classLabel)
     }
 
     @Test
@@ -985,7 +986,7 @@ class ChildSurveySmartAssistTest {
             currentAttendsRegularly = ""
         )
         assertEquals("৫ম", c5Plan.previousClassLabel)
-        assertEquals("Hold", c5Plan.classLabel)
-        assertEquals(SurveyEducationStatus.HOLD_OR_COMPLETED, c5Plan.educationStatus)
+        assertEquals("৬ষ্ঠ", c5Plan.classLabel)
+        assertEquals(SurveyEducationStatus.OWN_SCHOOL, c5Plan.educationStatus)
     }
 }

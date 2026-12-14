@@ -129,6 +129,7 @@ import com.kgps.result.Settings
 import com.kgps.result.Student
 import com.kgps.result.SurveyEnrollmentSource
 import com.kgps.result.SurveyExternalInstitutionCategory
+import com.kgps.result.SurveyFormerImportOutcome
 import com.kgps.result.SurveyHousehold
 import com.kgps.result.SurveyHouseholdBlockFieldMode
 import com.kgps.result.SurveyHouseholdPdfLayoutMode
@@ -577,12 +578,12 @@ fun ChildSurveyStudentMatchDialog(
 
 @Composable
 fun ChildSurveyImportDialog(
+    db: ChildSurveyDatabase,
     targetYear: Int,
     onDismiss: () -> Unit,
     onPickCsvFile: () -> Unit,
     onImportText: (String) -> Unit,
-    onPickFormerCsvFile: (() -> Unit)? = null,
-    onImportFormerText: ((String) -> Unit)? = null
+    onImportFormerOutcome: ((SurveyFormerImportOutcome) -> Unit)? = null
 ) {
     var importAsFormer by remember { mutableStateOf(false) }
     var rawText by remember { mutableStateOf("") }
@@ -597,8 +598,8 @@ fun ChildSurveyImportDialog(
         Surface(
             modifier = Modifier
                 .fillMaxWidth(0.96f)
-                .widthIn(max = 780.dp)
-                .heightIn(max = 760.dp)
+                .widthIn(max = 840.dp)
+                .heightIn(max = 820.dp)
                 .imePadding(),
             shape = RoundedCornerShape(18.dp),
             color = SurveyThemeTokens.cardTonalSurface(),
@@ -625,7 +626,7 @@ fun ChildSurveyImportDialog(
                                 color = SlateText
                             )
                             Text(
-                                if (importAsFormer) "জরিপে নয় — শুধু প্রাক্তন শিক্ষার্থী ডেটাবেজে যোগ হবে"
+                                if (importAsFormer) "জরিপে নয় — আংশিক তথ্যও আমদানি ও হেডার ম্যাপিং করা যাবে"
                                 else "টার্গেট জরিপ বছর: ${bn(targetYear.toString())}",
                                 fontSize = 11.sp,
                                 color = if (importAsFormer) IndigoOffice else TealDark
@@ -636,7 +637,7 @@ fun ChildSurveyImportDialog(
                         }
                     }
                 }
-                if (onImportFormerText != null) {
+                if (onImportFormerOutcome != null) {
                     TabRow(selectedTabIndex = if (importAsFormer) 1 else 0) {
                         Tab(
                             selected = !importAsFormer,
@@ -651,83 +652,72 @@ fun ChildSurveyImportDialog(
                         )
                     }
                 }
-                Column(
-                    modifier = Modifier
-                        .weight(1f, fill = false)
-                        .fillMaxWidth()
-                        .verticalScroll(rememberScrollState())
-                        .padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Text(
-                        if (importAsFormer) {
-                            "প্রাক্তন শিক্ষার্থীর তালিকা (নাম, পিতা, মাতা, জন্মতারিখ, জন্মনিবন্ধন, মোবাইল, গ্রাম, শেষ শ্রেণি, রোল, বিদায়ের সাল) নিচে পেস্ট করুন অথবা CSV ফাইল নির্বাচন করুন।"
-                        } else {
-                            "এক্সেল বা গুগল শিট থেকে কপি করা সারি (Unique ID, শ্রেণি, রোল, নাম, পিতা, মাতা, জন্মতারিখ, মোবাইল, গ্রাম, শিক্ষাবর্ষ, লিঙ্গ, বিশেষ চাহিদা) সরাসরি নিচে পেস্ট করুন অথবা CSV ফাইল নির্বাচন করুন।"
-                        },
-                        fontSize = 12.sp,
-                        color = SlateMuted
+                if (importAsFormer && onImportFormerOutcome != null) {
+                    ChildSurveyFormerImportPanel(
+                        db = db,
+                        defaultExitYear = (targetYear - 1).toString(),
+                        modifier = Modifier.weight(1f, fill = false),
+                        onDismiss = onDismiss,
+                        onConfirmImport = onImportFormerOutcome
                     )
-                    OutlinedButton(
-                        onClick = {
-                            if (importAsFormer && onPickFormerCsvFile != null) {
-                                onPickFormerCsvFile()
-                            } else {
-                                onPickCsvFile()
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 44.dp).testTag("survey_pick_csv_btn")
+                } else {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("ফোন থেকে CSV / TSV ফাইল বেছে নিন")
-                    }
-                    OutlinedTextField(
-                        value = rawText,
-                        onValueChange = { rawText = it },
-                        label = {
-                            Text(
-                                if (importAsFormer) "প্রাক্তন শিক্ষার্থীর সারি পেস্ট করুন"
-                                else "এখানে পেস্ট করুন (টার্গেট বছর: $targetYear)"
-                            )
-                        },
-                        minLines = 5,
-                        maxLines = 9,
-                        modifier = Modifier.fillMaxWidth().testTag("survey_csv_paste_input")
-                    )
-                    if (previewRows > 0) {
                         Text(
-                            "শনাক্তকৃত লাইন: ${bn(previewRows.toString())}টি",
+                            "এক্সেল বা গুগল শিট থেকে কপি করা সারি (Unique ID, শ্রেণি, রোল, নাম, পিতা, মাতা, জন্মতারিখ, মোবাইল, গ্রাম, শিক্ষাবর্ষ, লিঙ্গ, বিশেষ চাহিদা) সরাসরি নিচে পেস্ট করুন অথবা Excel/CSV ফাইল নির্বাচন করুন।",
                             fontSize = 12.sp,
-                            color = if (importAsFormer) IndigoOffice else TealPrimary,
-                            fontWeight = FontWeight.SemiBold
+                            color = SlateMuted
                         )
+                        OutlinedButton(
+                            onClick = onPickCsvFile,
+                            modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp).testTag("survey_pick_csv_btn")
+                        ) {
+                            Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("ফোন থেকে Excel / CSV / TSV ফাইল বেছে নিন")
+                        }
+                        OutlinedTextField(
+                            value = rawText,
+                            onValueChange = { rawText = it },
+                            label = { Text("এখানে পেস্ট করুন (টার্গেট বছর: $targetYear)") },
+                            minLines = 5,
+                            maxLines = 9,
+                            modifier = Modifier.fillMaxWidth().testTag("survey_csv_paste_input")
+                        )
+                        if (previewRows > 0) {
+                            Text(
+                                "শনাক্তকৃত লাইন: ${bn(previewRows.toString())}টি",
+                                fontSize = 12.sp,
+                                color = TealPrimary,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
                     }
-                }
-                HorizontalDivider(color = SurveyThemeTokens.cardBorder())
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
-                ) {
-                    TextButton(onClick = onDismiss, modifier = Modifier.defaultMinSize(minHeight = 48.dp)) { Text("বাতিল") }
-                    Button(
-                        onClick = {
-                            if (importAsFormer && onImportFormerText != null) {
-                                onImportFormerText(rawText)
-                            } else {
-                                onImportText(rawText)
-                            }
-                        },
-                        enabled = rawText.isNotBlank(),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = surveySelectedFillColor(if (importAsFormer) IndigoOffice else TealPrimary)
-                        ),
-                        modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("survey_confirm_import_btn")
+                    HorizontalDivider(color = SurveyThemeTokens.cardBorder())
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
                     ) {
-                        Text(
-                            if (importAsFormer) "প্রাক্তন তালিকায় যোগ করুন" else "আমদানি করুন",
-                            fontWeight = FontWeight.Bold
-                        )
+                        TextButton(onClick = onDismiss, modifier = Modifier.defaultMinSize(minHeight = 48.dp)) { Text("বাতিল") }
+                        Button(
+                            onClick = { onImportText(rawText) },
+                            enabled = rawText.isNotBlank(),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = surveySelectedFillColor(TealPrimary)
+                            ),
+                            modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("survey_confirm_import_btn")
+                        ) {
+                            Text(
+                                "আমদানি করুন",
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                     }
                 }
             }

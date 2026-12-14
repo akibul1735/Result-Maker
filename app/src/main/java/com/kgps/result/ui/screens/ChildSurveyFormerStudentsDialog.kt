@@ -4,6 +4,8 @@ package com.kgps.result.ui.screens
 
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -32,6 +34,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.DriveFileMove
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Archive
+import androidx.compose.material.icons.rounded.ArrowDropDown
+import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
@@ -50,6 +54,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -59,11 +65,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -82,13 +92,16 @@ import androidx.compose.ui.window.DialogProperties
 import com.kgps.result.AcademicYearSession
 import com.kgps.result.ChildSurveyDatabase
 import com.kgps.result.ChildSurveyEngine
+import com.kgps.result.ChildSurveyImportExport
 import com.kgps.result.ChildSurveySmartAssist
 import com.kgps.result.LeaverCategory
 import com.kgps.result.Settings
 import com.kgps.result.Student
 import com.kgps.result.SurveyEducationStatus
+import com.kgps.result.SurveyFormerImportOutcome
 import com.kgps.result.SurveyFormerStudent
 import com.kgps.result.SurveyGender
+import com.kgps.result.backup.XlsxImporter
 import com.kgps.result.bn
 import com.kgps.result.fromBn
 import com.kgps.result.ui.components.launchStudentDial
@@ -121,14 +134,14 @@ fun ChildSurveyFormerStudentsDialog(
     onDeleteFormerStudent: (SurveyFormerStudent) -> Unit,
     onImportArchivedAlumni: () -> Unit,
     onMoveHoldSurveyChildren: () -> Unit,
-    onImportDelimitedText: (String) -> Unit,
-    onPickCsvFileForFormer: () -> Unit,
+    onImportFormerOutcome: (SurveyFormerImportOutcome) -> Unit,
     onExportCsv: () -> Unit,
     onAddSiblingToSurvey: (SurveyFormerStudent) -> Unit
 ) {
     val ctx = LocalContext.current
     var searchQuery by remember { mutableStateOf("") }
     var selectedYearFilter by remember { mutableStateOf("") }
+    var onlyPartialFilter by remember { mutableStateOf(false) }
     var editingFormer by remember { mutableStateOf<Pair<Boolean, SurveyFormerStudent?>?>(null) }
     var showBulkImportDialog by remember { mutableStateOf(false) }
     var confirmDeleteFormer by remember { mutableStateOf<SurveyFormerStudent?>(null) }
@@ -188,24 +201,35 @@ fun ChildSurveyFormerStudentsDialog(
             .sortedDescending()
     }
 
-    val filteredFormer by remember(db.formerStudents, searchQuery, selectedYearFilter) {
+    val partialCount = remember(db.formerStudents) {
+        db.formerStudents.count { ChildSurveyEngine.isFormerStudentPartial(it) }
+    }
+
+    val filteredFormer by remember(db.formerStudents, searchQuery, selectedYearFilter, onlyPartialFilter) {
         derivedStateOf {
             val q = searchQuery.trim().lowercase()
             val qAscii = fromBn(q)
             db.formerStudents
                 .filter { f ->
                     val okYear = selectedYearFilter.isBlank() || f.exitYear.trim() == selectedYearFilter
+                    val okPartial = !onlyPartialFilter || ChildSurveyEngine.isFormerStudentPartial(f)
                     val okQuery = q.isEmpty() ||
                         f.name.lowercase().contains(q) ||
+                        f.nameEn.lowercase().contains(q) ||
                         f.fatherName.lowercase().contains(q) ||
+                        f.fatherEn.lowercase().contains(q) ||
                         f.motherName.lowercase().contains(q) ||
+                        f.motherEn.lowercase().contains(q) ||
                         f.village.lowercase().contains(q) ||
+                        f.post.lowercase().contains(q) ||
+                        f.union.lowercase().contains(q) ||
+                        f.addressNote.lowercase().contains(q) ||
                         fromBn(f.mobile).lowercase().contains(qAscii) ||
                         fromBn(f.birthRegNo).lowercase().contains(qAscii) ||
                         fromBn(f.exitYear).lowercase().contains(qAscii) ||
                         f.lastClassLabel.lowercase().contains(q) ||
                         f.currentStatusNote.lowercase().contains(q)
-                    okYear && okQuery
+                    okYear && okPartial && okQuery
                 }
                 .sortedWith(
                     compareByDescending<SurveyFormerStudent> { fromBn(it.exitYear).filter { ch -> ch.isDigit() }.toIntOrNull() ?: 0 }
@@ -380,7 +404,7 @@ fun ChildSurveyFormerStudentsDialog(
                         modifier = Modifier.fillMaxWidth().testTag("survey_former_search_input")
                     )
 
-                    if (exitYears.isNotEmpty()) {
+                    if (exitYears.isNotEmpty() || partialCount > 0) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -388,12 +412,25 @@ fun ChildSurveyFormerStudentsDialog(
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             FilterChip(
-                                selected = selectedYearFilter.isBlank(),
-                                onClick = { selectedYearFilter = "" },
+                                selected = selectedYearFilter.isBlank() && !onlyPartialFilter,
+                                onClick = {
+                                    selectedYearFilter = ""
+                                    onlyPartialFilter = false
+                                },
                                 label = { Text("সব (${bn(db.formerStudents.size.toString())})", fontSize = 11.sp) },
                                 colors = surveyFilterChipColors(IndigoOffice),
-                                border = surveyFilterChipBorder(selectedYearFilter.isBlank(), IndigoOffice)
+                                border = surveyFilterChipBorder(selectedYearFilter.isBlank() && !onlyPartialFilter, IndigoOffice)
                             )
+                            if (partialCount > 0) {
+                                FilterChip(
+                                    selected = onlyPartialFilter,
+                                    onClick = { onlyPartialFilter = !onlyPartialFilter },
+                                    label = { Text("আংশিক তথ্য (${bn(partialCount.toString())})", fontSize = 11.sp) },
+                                    colors = surveyFilterChipColors(AmberNotice),
+                                    border = surveyFilterChipBorder(onlyPartialFilter, AmberNotice),
+                                    modifier = Modifier.testTag("survey_former_partial_filter_chip")
+                                )
+                            }
                             exitYears.forEach { yr ->
                                 val isSel = selectedYearFilter == yr
                                 val cnt = db.formerStudents.count { it.exitYear.trim() == yr }
@@ -501,6 +538,21 @@ fun ChildSurveyFormerStudentsDialog(
                                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
+                                            if (ChildSurveyEngine.isFormerStudentPartial(former)) {
+                                                Surface(
+                                                    shape = RoundedCornerShape(6.dp),
+                                                    color = AmberBg,
+                                                    border = BorderStroke(1.dp, AmberBorder)
+                                                ) {
+                                                    Text(
+                                                        "আংশিক তথ্য",
+                                                        fontSize = 10.sp,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        color = AmberNotice,
+                                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                                                    )
+                                                }
+                                            }
                                             if (former.lastClassLabel.isNotBlank() || former.exitYear.isNotBlank()) {
                                                 Surface(
                                                     shape = RoundedCornerShape(6.dp),
@@ -685,14 +737,11 @@ fun ChildSurveyFormerStudentsDialog(
 
     if (showBulkImportDialog) {
         ChildSurveyFormerImportDialog(
+            db = db,
             defaultExitYear = (surveyYear - 1).toString(),
             onDismiss = { showBulkImportDialog = false },
-            onPickCsvFile = {
-                showBulkImportDialog = false
-                onPickCsvFileForFormer()
-            },
-            onImportText = { raw ->
-                onImportDelimitedText(raw)
+            onConfirmImport = { outcome ->
+                onImportFormerOutcome(outcome)
                 showBulkImportDialog = false
             }
         )
@@ -737,7 +786,7 @@ private fun ChildSurveyEditFormerStudentDialog(
     var dob by remember(initial) { mutableStateOf(initial?.dob.orEmpty()) }
     var birthRegNo by remember(initial) { mutableStateOf(initial?.birthRegNo.orEmpty()) }
     var mobile by remember(initial) { mutableStateOf(initial?.mobile.orEmpty()) }
-    var lastClassLabel by remember(initial) { mutableStateOf(initial?.lastClassLabel?.ifBlank { "৫ম" } ?: "৫ম") }
+    var lastClassLabel by remember(initial) { mutableStateOf(initial?.lastClassLabel ?: "৫ম") }
     var exitYear by remember(initial) { mutableStateOf(initial?.exitYear?.ifBlank { defaultExitYear } ?: defaultExitYear) }
     var lastRollNo by remember(initial) { mutableStateOf(initial?.lastRollNo.orEmpty()) }
     var currentStatusNote by remember(initial) { mutableStateOf(initial?.currentStatusNote.orEmpty()) }
@@ -1047,7 +1096,7 @@ private fun ChildSurveyEditFormerStudentDialog(
                                 mobile = mobile.trim(),
                                 addressNote = initial?.addressNote.orEmpty(),
                                 exitYear = exitYear.trim(),
-                                lastClassLabel = lastClassLabel.trim().ifBlank { "৫ম" },
+                                lastClassLabel = lastClassLabel.trim(),
                                 lastRollNo = lastRollNo.trim(),
                                 currentStatusNote = currentStatusNote.trim(),
                                 linkedStudentId = initial?.linkedStudentId.orEmpty(),
@@ -1067,16 +1116,13 @@ private fun ChildSurveyEditFormerStudentDialog(
 }
 
 @Composable
-private fun ChildSurveyFormerImportDialog(
+fun ChildSurveyFormerImportDialog(
+    db: ChildSurveyDatabase,
     defaultExitYear: String,
+    initialRawText: String = "",
     onDismiss: () -> Unit,
-    onPickCsvFile: () -> Unit,
-    onImportText: (String) -> Unit
+    onConfirmImport: (SurveyFormerImportOutcome) -> Unit
 ) {
-    var rawText by remember { mutableStateOf("") }
-    val previewRows = remember(rawText) {
-        if (rawText.isBlank()) 0 else rawText.lines().count { it.isNotBlank() }
-    }
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -1084,9 +1130,9 @@ private fun ChildSurveyFormerImportDialog(
         BackHandler { onDismiss() }
         Surface(
             modifier = Modifier
-                .fillMaxWidth(0.96f)
-                .widthIn(max = 760.dp)
-                .heightIn(max = 740.dp)
+                .fillMaxWidth(0.97f)
+                .widthIn(max = 860.dp)
+                .heightIn(max = 840.dp)
                 .imePadding(),
             shape = RoundedCornerShape(18.dp),
             color = SurveyThemeTokens.cardTonalSurface(),
@@ -1106,74 +1152,611 @@ private fun ChildSurveyFormerImportDialog(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Column(Modifier.weight(1f)) {
-                            Text("প্রাক্তন শিক্ষার্থী Excel / CSV আমদানি", fontWeight = FontWeight.Bold, fontSize = 15.5.sp, color = SlateText)
-                            Text("জরিপে নয় — শুধু প্রাক্তন শিক্ষার্থী তালিকায় যোগ হবে", fontSize = 11.sp, color = IndigoOffice)
+                            Text(
+                                "প্রাক্তন শিক্ষার্থী Excel / CSV আমদানি",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 15.5.sp,
+                                color = SlateText
+                            )
+                            Text(
+                                "আংশিক বা পূর্ণ যেকোনো তথ্য আমদানি করুন — অটো-ডিটেক্ট ও ম্যানুয়াল হেডার ম্যাপিং",
+                                fontSize = 11.sp,
+                                color = IndigoOffice
+                            )
                         }
-                        IconButton(onClick = onDismiss, modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)) {
+                        IconButton(
+                            onClick = onDismiss,
+                            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        ) {
                             Icon(Icons.Rounded.Close, contentDescription = "বন্ধ করুন", tint = SlateMuted)
                         }
                     }
                 }
-                Column(
-                    modifier = Modifier
-                        .weight(1f, fill = false)
-                        .fillMaxWidth()
-                        .verticalScroll(rememberScrollState())
-                        .padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+
+                ChildSurveyFormerImportPanel(
+                    db = db,
+                    defaultExitYear = defaultExitYear,
+                    initialRawText = initialRawText,
+                    modifier = Modifier.weight(1f, fill = false),
+                    onDismiss = onDismiss,
+                    onConfirmImport = onConfirmImport
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun ChildSurveyFormerImportPanel(
+    db: ChildSurveyDatabase,
+    defaultExitYear: String,
+    initialRawText: String = "",
+    modifier: Modifier = Modifier,
+    onDismiss: () -> Unit,
+    onConfirmImport: (SurveyFormerImportOutcome) -> Unit
+) {
+    val ctx = LocalContext.current
+    var rawText by remember(initialRawText) { mutableStateOf(initialRawText) }
+    var exitYearDefault by remember(defaultExitYear) { mutableStateOf(defaultExitYear) }
+    var classDefault by remember { mutableStateOf("") }
+
+    val analysis = remember(rawText) {
+        ChildSurveyImportExport.analyzeFormerStudentDelimitedText(rawText)
+    }
+
+    var hasHeaderRow by remember(analysis) { mutableStateOf(analysis.hasHeaderRow) }
+    var headerRowIndex by remember(analysis) { mutableIntStateOf(analysis.headerRowIndex) }
+    val columnMappings = remember { mutableStateListOf<ChildSurveyImportExport.FormerImportField>() }
+    val columnAutoNotes = remember { mutableStateListOf<String>() }
+    val columnHeaders = remember { mutableStateListOf<String>() }
+    val columnSamples = remember { mutableStateListOf<List<String>>() }
+
+    LaunchedEffect(analysis, hasHeaderRow, headerRowIndex) {
+        val reanalyzed = ChildSurveyImportExport.reanalyzeFormerColumns(
+            rows = analysis.rows,
+            hasHeaderRow = hasHeaderRow,
+            headerRowIndex = headerRowIndex
+        )
+        columnMappings.clear()
+        columnAutoNotes.clear()
+        columnHeaders.clear()
+        columnSamples.clear()
+        reanalyzed.forEach { col ->
+            columnMappings.add(col.detectedField)
+            columnAutoNotes.add(col.autoConfidenceNote)
+            columnHeaders.add(col.headerText)
+            columnSamples.add(col.sampleValues)
+        }
+    }
+
+    val currentMappingsList = columnMappings.toList()
+    val hasNameColumn = currentMappingsList.any {
+        it == ChildSurveyImportExport.FormerImportField.NAME ||
+            it == ChildSurveyImportExport.FormerImportField.NAME_EN
+    }
+    val preview = remember(db.formerStudents, analysis.rows, hasHeaderRow, headerRowIndex, currentMappingsList, exitYearDefault, classDefault) {
+        ChildSurveyImportExport.previewFormerStudentsImport(
+            db = db,
+            rows = analysis.rows,
+            hasHeaderRow = hasHeaderRow,
+            headerRowIndex = headerRowIndex,
+            columnMappings = currentMappingsList,
+            defaultExitYear = exitYearDefault,
+            defaultClassLabel = classDefault,
+            sampleLimit = 4
+        )
+    }
+
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        XlsxImporter.readSpreadsheetAsText(ctx.contentResolver, uri)
+            .onSuccess { loaded ->
+                rawText = loaded
+                Toast.makeText(ctx, "ফাইল লোড হয়েছে — কলাম হেডার যাচাই করে আমদানি করুন", Toast.LENGTH_SHORT).show()
+            }
+            .onFailure { err ->
+                Toast.makeText(ctx, "ফাইল পড়া যায়নি: ${err.message ?: "ত্রুটি"}", Toast.LENGTH_LONG).show()
+            }
+    }
+
+    Column(modifier = modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier
+                .weight(1f, fill = false)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = IndigoSoft.copy(alpha = 0.7f),
+                border = BorderStroke(1.dp, IndigoOffice.copy(alpha = 0.25f))
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.Top
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = AmberBg,
-                        border = BorderStroke(1.dp, AmberBorder)
+                    Icon(
+                        Icons.Rounded.AutoFixHigh,
+                        contentDescription = null,
+                        tint = IndigoOffice,
+                        modifier = Modifier.size(18.dp).padding(top = 1.dp)
+                    )
+                    Text(
+                        "আংশিক তথ্য (যেমন শুধু নাম ও মোবাইল বা নাম, পিতা ও গ্রাম) থাকলেও আমদানি করা যাবে। কলাম হেডার স্বয়ংক্রিয়ভাবে শনাক্ত হবে এবং প্রয়োজনে আপনি প্রতিটি কলাম ম্যানুয়ালি বদলে নিতে পারবেন।",
+                        fontSize = 11.5.sp,
+                        color = SlateText
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedButton(
+                    onClick = {
+                        filePicker.launch(
+                            arrayOf(
+                                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                                "text/csv",
+                                "text/tab-separated-values",
+                                "text/comma-separated-values",
+                                "text/*",
+                                "*/*"
+                            )
+                        )
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .defaultMinSize(minHeight = 48.dp)
+                        .testTag("survey_former_pick_csv_btn")
+                ) {
+                    Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Excel (.xlsx) / CSV / TSV বেছে নিন", fontSize = 12.sp)
+                }
+                if (rawText.isNotBlank()) {
+                    OutlinedButton(
+                        onClick = { rawText = "" },
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                    ) {
+                        Text("মুছুন", fontSize = 12.sp)
+                    }
+                }
+            }
+
+            OutlinedTextField(
+                value = rawText,
+                onValueChange = { rawText = it },
+                label = { Text("এক্সেল / শিট / CSV থেকে কপি করে এখানে পেস্ট করুন") },
+                placeholder = { Text("উদাহরণ: নাম, মোবাইল, গ্রাম\nরফিকুল ইসলাম, 01711223344, কটুরাকান্দি") },
+                minLines = 4,
+                maxLines = 7,
+                modifier = Modifier.fillMaxWidth().testTag("survey_former_csv_paste_input")
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedTextField(
+                    value = exitYearDefault,
+                    onValueChange = { exitYearDefault = fromBn(it).filter { ch -> ch.isDigit() }.take(4) },
+                    label = { Text("ডিফল্ট বিদায়ের সাল (ঐচ্ছিক)") },
+                    placeholder = { Text(defaultExitYear) },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+                OutlinedTextField(
+                    value = classDefault,
+                    onValueChange = { classDefault = it },
+                    label = { Text("ডিফল্ট শ্রেণি (ঐচ্ছিক)") },
+                    placeholder = { Text("ফাঁকা বা ৫ম") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            if (analysis.rows.isNotEmpty()) {
+                // Header toggle + detection metadata
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = SurveyThemeTokens.cardSurface(),
+                    border = BorderStroke(1.dp, SurveyThemeTokens.cardBorder()),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    "হেডার সারি ও ফরম্যাট (${analysis.delimiterLabel})",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.5.sp,
+                                    color = SlateText
+                                )
+                                Text(
+                                    if (hasHeaderRow) {
+                                        "সারি ${bn((headerRowIndex + 1).toString())}-কে হেডার ধরা হয়েছে (${bn(analysis.rows.size.toString())} সারি পাওয়া গেছে)"
+                                    } else {
+                                        "হেডার ছাড়া ডেটা (${bn(analysis.rows.size.toString())} সারি) — তথ্য দেখে কলাম শনাক্ত হয়েছে"
+                                    },
+                                    fontSize = 11.sp,
+                                    color = SlateMuted
+                                )
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text("হেডার আছে", fontSize = 11.5.sp, color = SlateText)
+                                Switch(
+                                    checked = hasHeaderRow,
+                                    onCheckedChange = { checked ->
+                                        hasHeaderRow = checked
+                                        if (checked && headerRowIndex >= analysis.rows.size) {
+                                            headerRowIndex = 0
+                                        }
+                                    },
+                                    modifier = Modifier.testTag("survey_former_has_header_switch")
+                                )
+                            }
+                        }
+
+                        if (hasHeaderRow && analysis.rows.size >= 2) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("হেডার সারি:", fontSize = 11.sp, color = SlateMuted)
+                                val candidateHeaderRows = minOf(4, analysis.rows.lastIndex + 1)
+                                for (rIdx in 0 until candidateHeaderRows) {
+                                    val sel = headerRowIndex == rIdx
+                                    FilterChip(
+                                        selected = sel,
+                                        onClick = { headerRowIndex = rIdx },
+                                        label = { Text("সারি ${bn((rIdx + 1).toString())}", fontSize = 11.sp) },
+                                        colors = surveyFilterChipColors(IndigoOffice),
+                                        border = surveyFilterChipBorder(sel, IndigoOffice)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Auto-Detected & Manual Column Mapping Cards
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            "কলাম ফরম্যাট (হেডারসহ বা হেডার ছাড়া): নাম, পিতা, মাতা, জন্মতারিখ, জন্মনিবন্ধন, মোবাইল, গ্রাম, শেষ শ্রেণি, রোল, বিদায়ের সাল (ফাঁকা থাকলে ${bn(defaultExitYear)} বসবে)",
+                            "কলাম হেডার ম্যাপিং (${bn(columnMappings.size.toString())}টি কলাম)",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.5.sp,
+                            color = SlateText
+                        )
+                        TextButton(
+                            onClick = {
+                                val reset = ChildSurveyImportExport.reanalyzeFormerColumns(
+                                    rows = analysis.rows,
+                                    hasHeaderRow = hasHeaderRow,
+                                    headerRowIndex = headerRowIndex
+                                )
+                                columnMappings.clear()
+                                columnAutoNotes.clear()
+                                reset.forEach {
+                                    columnMappings.add(it.detectedField)
+                                    columnAutoNotes.add(it.autoConfidenceNote)
+                                }
+                            },
+                            modifier = Modifier.defaultMinSize(minHeight = 40.dp)
+                        ) {
+                            Text("অটো-ডিটেক্ট রিসেট", fontSize = 11.sp)
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        columnMappings.forEachIndexed { colIdx, selectedField ->
+                            var menuExpanded by remember(colIdx) { mutableStateOf(false) }
+                            val isIgnored = selectedField == ChildSurveyImportExport.FormerImportField.IGNORE
+                            val hdrLabel = columnHeaders.getOrNull(colIdx).orEmpty()
+                            val samples = columnSamples.getOrNull(colIdx).orEmpty()
+                            val noteText = columnAutoNotes.getOrNull(colIdx).orEmpty()
+                            val accent = if (isIgnored) SlateMuted else IndigoOffice
+
+                            Card(
+                                shape = RoundedCornerShape(10.dp),
+                                colors = CardDefaults.cardColors(
+                                    containerColor = if (isIgnored) SurveyThemeTokens.pillSurface() else SurveyThemeTokens.cardSurface()
+                                ),
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (isIgnored) SurveyThemeTokens.cardBorder() else IndigoOffice.copy(alpha = 0.38f)
+                                ),
+                                modifier = Modifier.width(178.dp)
+                            ) {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth().padding(9.dp),
+                                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            "কলাম ${bn((colIdx + 1).toString())}",
+                                            fontSize = 10.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = accent
+                                        )
+                                        if (hdrLabel.isNotBlank()) {
+                                            Text(
+                                                hdrLabel,
+                                                fontSize = 10.5.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = SlateText,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.widthIn(max = 105.dp)
+                                            )
+                                        }
+                                    }
+
+                                    Box {
+                                        Surface(
+                                            onClick = { menuExpanded = true },
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = if (isIgnored) SurveyThemeTokens.cardSurface() else IndigoSoft,
+                                            border = BorderStroke(1.dp, accent.copy(alpha = 0.4f)),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .defaultMinSize(minHeight = 48.dp)
+                                                .testTag("survey_former_col_map_btn_$colIdx")
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(
+                                                    selectedField.labelBn,
+                                                    fontSize = 11.5.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = if (isIgnored) SlateMuted else IndigoOffice,
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                                Icon(
+                                                    Icons.Rounded.ArrowDropDown,
+                                                    contentDescription = "কলাম হেডার পরিবর্তন করুন",
+                                                    tint = accent,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
+                                        }
+
+                                        DropdownMenu(
+                                            expanded = menuExpanded,
+                                            onDismissRequest = { menuExpanded = false },
+                                            modifier = Modifier.heightIn(max = 320.dp)
+                                        ) {
+                                            ChildSurveyImportExport.FormerImportField.entries.forEach { field ->
+                                                val isChosen = field == selectedField
+                                                DropdownMenuItem(
+                                                    text = {
+                                                        Text(
+                                                            field.labelBn,
+                                                            fontSize = 12.5.sp,
+                                                            fontWeight = if (isChosen) FontWeight.Bold else FontWeight.Normal,
+                                                            color = if (isChosen) IndigoOffice else SlateText
+                                                        )
+                                                    },
+                                                    leadingIcon = if (isChosen) {
+                                                        { Icon(Icons.Rounded.Check, contentDescription = null, tint = IndigoOffice, modifier = Modifier.size(16.dp)) }
+                                                    } else null,
+                                                    onClick = {
+                                                        columnMappings[colIdx] = field
+                                                        if (colIdx < columnAutoNotes.size) {
+                                                            columnAutoNotes[colIdx] = "ম্যানুয়ালি নির্ধারিত"
+                                                        }
+                                                        menuExpanded = false
+                                                    }
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    if (noteText.isNotBlank()) {
+                                        Text(
+                                            noteText,
+                                            fontSize = 9.5.sp,
+                                            color = SlateMuted,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+
+                                    val sampleSummary = if (samples.isEmpty()) "(নমুনা নেই)" else samples.joinToString(" · ")
+                                    Text(
+                                        sampleSummary,
+                                        fontSize = 10.5.sp,
+                                        color = SlateMuted,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (!hasNameColumn) {
+                    Surface(
+                        shape = RoundedCornerShape(9.dp),
+                        color = RoseBg,
+                        border = BorderStroke(1.dp, RoseDanger.copy(alpha = 0.45f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            "কমপক্ষে একটি কলামে 'শিক্ষার্থীর নাম' বা 'নাম (ইংরেজি)' নির্বাচন করুন।",
                             fontSize = 11.5.sp,
-                            color = SlateText,
+                            color = RoseDanger,
+                            fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.padding(10.dp)
                         )
                     }
-                    OutlinedButton(
-                        onClick = onPickCsvFile,
-                        modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 44.dp).testTag("survey_former_pick_csv_btn")
+                } else {
+                    // Live Preview Summary + Sample Rows
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = TealSoft.copy(alpha = 0.65f),
+                        border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.35f)),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("ফোন থেকে CSV / TSV ফাইল বেছে নিন")
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    "প্রিভিউ: নতুন ${bn(preview.readyNewCount.toString())} জন • আপডেট ${bn(preview.readyUpdateCount.toString())} জন",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = TealDark
+                                )
+                                if (preview.partialCount > 0) {
+                                    Surface(
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = AmberBg,
+                                        border = BorderStroke(1.dp, AmberBorder)
+                                    ) {
+                                        Text(
+                                            "আংশিক ${bn(preview.partialCount.toString())}",
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = AmberNotice,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+                            }
+
+                            preview.sampleRows.forEach { sample ->
+                                val r = sample.record
+                                val sub = buildList {
+                                    if (r.fatherName.isNotBlank()) add("পিতা: ${r.fatherName}")
+                                    if (r.motherName.isNotBlank()) add("মাতা: ${r.motherName}")
+                                    if (r.mobile.isNotBlank()) add(bn(r.mobile))
+                                    if (r.village.isNotBlank()) add(r.village)
+                                    if (r.lastClassLabel.isNotBlank()) add(r.lastClassLabel)
+                                    if (r.exitYear.isNotBlank()) add(bn(r.exitYear))
+                                }.joinToString(" • ")
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            r.name,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = SlateText,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        if (sub.isNotBlank()) {
+                                            Text(
+                                                sub,
+                                                fontSize = 10.5.sp,
+                                                color = SlateMuted,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                    Surface(
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = if (sample.isUpdate) IndigoSoft else EmeraldSoft
+                                    ) {
+                                        Text(
+                                            if (sample.isUpdate) "আপডেট" else "নতুন",
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (sample.isUpdate) IndigoOffice else EmeraldGrade,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
-                    OutlinedTextField(
-                        value = rawText,
-                        onValueChange = { rawText = it },
-                        label = { Text("প্রাক্তন শিক্ষার্থীর তালিকা এখানে পেস্ট করুন") },
-                        minLines = 5,
-                        maxLines = 9,
-                        modifier = Modifier.fillMaxWidth().testTag("survey_former_csv_paste_input")
+                }
+            }
+        }
+
+        HorizontalDivider(color = SurveyThemeTokens.cardBorder())
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
+        ) {
+            TextButton(onClick = onDismiss, modifier = Modifier.defaultMinSize(minHeight = 48.dp)) {
+                Text("বাতিল")
+            }
+            Button(
+                onClick = {
+                    val outcome = ChildSurveyImportExport.importFormerStudentsWithMapping(
+                        db = db,
+                        rows = analysis.rows,
+                        hasHeaderRow = hasHeaderRow,
+                        headerRowIndex = headerRowIndex,
+                        columnMappings = columnMappings.toList(),
+                        defaultExitYear = exitYearDefault,
+                        defaultClassLabel = classDefault
                     )
-                    if (previewRows > 0) {
-                        Text(
-                            "শনাক্তকৃত লাইন: ${bn(previewRows.toString())}টি",
-                            fontSize = 12.sp,
-                            color = IndigoOffice,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                }
-                HorizontalDivider(color = SurveyThemeTokens.cardBorder())
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
-                ) {
-                    TextButton(onClick = onDismiss, modifier = Modifier.defaultMinSize(minHeight = 48.dp)) { Text("বাতিল") }
-                    Button(
-                        onClick = { onImportText(rawText) },
-                        enabled = rawText.isNotBlank(),
-                        colors = ButtonDefaults.buttonColors(containerColor = surveySelectedFillColor(IndigoOffice)),
-                        modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("survey_former_confirm_import_btn")
-                    ) {
-                        Text("প্রাক্তন তালিকায় যোগ করুন", fontWeight = FontWeight.Bold)
-                    }
-                }
+                    onConfirmImport(outcome)
+                },
+                enabled = rawText.isNotBlank() && hasNameColumn && (preview.readyNewCount + preview.readyUpdateCount) > 0,
+                colors = ButtonDefaults.buttonColors(containerColor = surveySelectedFillColor(IndigoOffice)),
+                modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("survey_former_confirm_import_btn")
+            ) {
+                Text(
+                    if ((preview.readyNewCount + preview.readyUpdateCount) > 0) {
+                        "প্রাক্তন তালিকায় যোগ (${bn((preview.readyNewCount + preview.readyUpdateCount).toString())})"
+                    } else {
+                        "প্রাক্তন তালিকায় যোগ করুন"
+                    },
+                    fontWeight = FontWeight.Bold
+                )
             }
         }
     }

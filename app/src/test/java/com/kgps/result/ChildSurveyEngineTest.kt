@@ -1,6 +1,7 @@
 package com.kgps.result
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -521,5 +522,159 @@ class ChildSurveyEngineTest {
         assertEquals(1, migrated.formerStudents.size)
         assertEquals("জাহিদ", migrated.formerStudents.first().name)
         assertEquals("৫ম", migrated.formerStudents.first().lastClassLabel)
+    }
+
+    @Test
+    fun formerStudents_partialHeaderedImport_doesNotCorruptColumnsOrFabricateClass() {
+        val csv = """
+            নাম,মোবাইল,গ্রাম
+            জাহিদুল ইসলাম,01711223344,কটুরাকান্দি
+            তাসলিমা খাতুন,1712345678,হেলেঞ্চাহাটি
+        """.trimIndent()
+
+        val outcome = ChildSurveyImportExport.importFormerStudentsDelimitedText(
+            db = ChildSurveyDatabase(activeYear = 2026),
+            rawText = csv,
+            defaultExitYear = ""
+        )
+        assertEquals(2, outcome.importedCount)
+        assertEquals(0, outcome.updatedCount)
+
+        val first = outcome.updatedDb.formerStudents[0]
+        assertEquals("জাহিদুল ইসলাম", first.name)
+        assertEquals("01711223344", first.mobile)
+        assertEquals("কটুরাকান্দি", first.village)
+        assertEquals("", first.fatherName)
+        assertEquals("", first.motherName)
+        assertEquals("", first.dob)
+        assertEquals("", first.lastClassLabel)
+        assertEquals("", first.exitYear)
+        assertTrue(ChildSurveyEngine.isFormerStudentPartial(first))
+
+        val second = outcome.updatedDb.formerStudents[1]
+        assertEquals("01712345678", second.mobile)
+
+        val roundTripped = ChildSurveyDatabase.fromJsonObject(outcome.updatedDb.toJsonObject())
+        assertEquals("", roundTripped.formerStudents[0].lastClassLabel)
+    }
+
+    @Test
+    fun formerStudents_autoDetectHeaderlessAndTitleRow_andManualOverride() {
+        // 1. BOM + title banner row above semicolon-delimited headers
+        val bannerCsv = "\uFEFFপ্রাক্তন তালিকা ২০২৪\nনাম;পিতার নাম;বর্তমান অবস্থান\nআরিফুল ইসলাম;মোঃ জব্বার;৬ষ্ঠ শ্রেণি"
+        val bannerAnalysis = ChildSurveyImportExport.analyzeFormerStudentDelimitedText(bannerCsv)
+        assertTrue(bannerAnalysis.hasHeaderRow)
+        assertEquals(1, bannerAnalysis.headerRowIndex)
+        assertEquals(
+            listOf(
+                ChildSurveyImportExport.FormerImportField.NAME,
+                ChildSurveyImportExport.FormerImportField.FATHER,
+                ChildSurveyImportExport.FormerImportField.NOTE
+            ),
+            bannerAnalysis.columns.map { it.detectedField }
+        )
+
+        // 2. Headerless partial TSV with serial no + name + mobile + exit year
+        val headerlessTsv = """
+            ১	রহিম মিয়া	01799887766	2023
+            ২	করিম মিয়া	01811223344	2024
+        """.trimIndent()
+        val hlAnalysis = ChildSurveyImportExport.analyzeFormerStudentDelimitedText(headerlessTsv)
+        assertFalse(hlAnalysis.hasHeaderRow)
+        assertEquals(
+            listOf(
+                ChildSurveyImportExport.FormerImportField.IGNORE,
+                ChildSurveyImportExport.FormerImportField.NAME,
+                ChildSurveyImportExport.FormerImportField.MOBILE,
+                ChildSurveyImportExport.FormerImportField.EXIT_YEAR
+            ),
+            hlAnalysis.columns.map { it.detectedField }
+        )
+
+        // 3. Manual header mapping override (e.g. English Name + Village)
+        val manualRaw = "Rahim Uddin,Boalmari\nKarim Ali,Alfadanga"
+        val manualAnalysis = ChildSurveyImportExport.analyzeFormerStudentDelimitedText(manualRaw)
+        val manualOutcome = ChildSurveyImportExport.importFormerStudentsWithMapping(
+            db = ChildSurveyDatabase(activeYear = 2026),
+            rows = manualAnalysis.rows,
+            hasHeaderRow = false,
+            headerRowIndex = 0,
+            columnMappings = listOf(
+                ChildSurveyImportExport.FormerImportField.NAME_EN,
+                ChildSurveyImportExport.FormerImportField.POST
+            )
+        )
+        assertEquals(2, manualOutcome.importedCount)
+        assertEquals("Rahim Uddin", manualOutcome.updatedDb.formerStudents.first().name)
+        assertEquals("Rahim Uddin", manualOutcome.updatedDb.formerStudents.first().nameEn)
+        assertEquals("Boalmari", manualOutcome.updatedDb.formerStudents.first().post)
+    }
+
+    @Test
+    fun formerStudents_partialMergeAndSiblingPrefill_enrichesAndWorksWithoutFullData() {
+        val batch1 = "নাম,মোবাইল\nসালমা আক্তার,01755667788"
+        val res1 = ChildSurveyImportExport.importFormerStudentsDelimitedText(
+            db = ChildSurveyDatabase(activeYear = 2026),
+            rawText = batch1
+        )
+        assertEquals(1, res1.importedCount)
+
+        // Second partial import adds fatherName + village, matching via name + mobile
+        val batch2 = "নাম,মোবাইল,পিতার নাম,গ্রাম,বর্তমান অবস্থান\nসালমা আক্তার,01755667788,মোঃ হারুন শেখ,কটুরাকান্দি,মাদ্রাসায় পড়ে"
+        val res2 = ChildSurveyImportExport.importFormerStudentsDelimitedText(
+            db = res1.updatedDb,
+            rawText = batch2
+        )
+        assertEquals(0, res2.importedCount)
+        assertEquals(1, res2.updatedCount)
+        assertEquals(1, res2.updatedDb.formerStudents.size)
+        val merged = res2.updatedDb.formerStudents.first()
+        assertEquals("মোঃ হারুন শেখ", merged.fatherName)
+        assertEquals("01755667788", merged.mobile)
+        assertEquals("কটুরাকান্দি", merged.village)
+
+        // Partial former student matches household by mobile/father and feeds SmartAssist truthfully
+        val hh = SurveyHousehold(
+            id = "hh_p1",
+            houseNo = "১৫",
+            headName = "মোঃ হারুন শেখ",
+            village = "কটুরাকান্দি",
+            union = "গোপালপুর",
+            mobile = "01755667788"
+        )
+        val existingSibling = SurveyChildRecord(
+            id = "c_p1",
+            householdId = "hh_p1",
+            name = "তানহা",
+            fatherName = "মোঃ হারুন শেখ",
+            motherName = "রেহানা বেগম",
+            village = "কটুরাকান্দি",
+            post = "কটুরাকান্দি",
+            union = "গোপালপুর",
+            mobile = "01755667788"
+        )
+        val dbWithFamily = res2.updatedDb.copy(
+            households = listOf(hh),
+            children = listOf(existingSibling)
+        )
+
+        val prefill = ChildSurveySmartAssist.familyPrefillFromFormerStudent(merged, dbWithFamily)
+        assertEquals("hh_p1", prefill.householdId)
+        assertEquals("মোঃ হারুন শেখ", prefill.fatherName)
+        assertEquals("রেহানা বেগম", prefill.motherName)
+        assertEquals("কটুরাকান্দি", prefill.post)
+        assertEquals("গোপালপুর", prefill.union)
+
+        val candidates = ChildSurveySmartAssist.buildCrossSessionCandidates(
+            db = dbWithFamily,
+            targetSurveyYear = 2026,
+            currentStudents = emptyList(),
+            currentSettings = DEFAULT_SETTINGS,
+            academicSessions = emptyList()
+        )
+        val formerCandidate = candidates.firstOrNull { it.key.startsWith("FORMER_") }
+        assertNotNull(formerCandidate)
+        assertEquals("", formerCandidate!!.classLabel)
+        assertTrue(ChildSurveySmartAssist.searchCandidates(candidates, "মাদ্রাসায়").any { it.key == formerCandidate.key })
     }
 }

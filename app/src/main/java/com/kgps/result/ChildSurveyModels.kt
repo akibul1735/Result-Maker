@@ -592,8 +592,8 @@ data class SurveyFormerStudent(
         if (birthPlace.isNotBlank()) put("birthPlace", birthPlace)
         put("mobile", mobile)
         if (addressNote.isNotBlank()) put("addressNote", addressNote)
-        if (exitYear.isNotBlank()) put("exitYear", exitYear)
-        if (lastClassLabel.isNotBlank()) put("lastClassLabel", lastClassLabel)
+        put("exitYear", exitYear)
+        put("lastClassLabel", lastClassLabel)
         if (lastRollNo.isNotBlank()) put("lastRollNo", lastRollNo)
         if (currentStatusNote.isNotBlank()) put("currentStatusNote", currentStatusNote)
         if (linkedStudentId.isNotBlank()) put("linkedStudentId", linkedStudentId)
@@ -604,8 +604,13 @@ data class SurveyFormerStudent(
         fun fromJsonObject(obj: JSONObject?): SurveyFormerStudent? {
             if (obj == null) return null
             val id = obj.optString("id").trim()
-            val name = obj.optString("name").trim()
+            val name = obj.optString("name").trim().ifBlank { obj.optString("nameEn").trim() }
             if (id.isEmpty() || name.isEmpty()) return null
+            val resolvedLastClass = if (obj.has("lastClassLabel")) {
+                obj.optString("lastClassLabel").trim()
+            } else {
+                "৫ম"
+            }
             return SurveyFormerStudent(
                 id = id,
                 name = name,
@@ -628,7 +633,7 @@ data class SurveyFormerStudent(
                 mobile = obj.optString("mobile").trim(),
                 addressNote = obj.optString("addressNote").trim(),
                 exitYear = obj.optString("exitYear").trim(),
-                lastClassLabel = obj.optString("lastClassLabel", "৫ম").trim().ifBlank { "৫ম" },
+                lastClassLabel = resolvedLastClass,
                 lastRollNo = obj.optString("lastRollNo").trim(),
                 currentStatusNote = obj.optString("currentStatusNote").trim(),
                 linkedStudentId = obj.optString("linkedStudentId").trim(),
