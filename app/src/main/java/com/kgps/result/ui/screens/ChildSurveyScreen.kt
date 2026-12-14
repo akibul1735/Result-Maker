@@ -143,6 +143,8 @@ import kotlinx.coroutines.launch
 import com.kgps.result.AcademicYearSession
 import com.kgps.result.ChildSurveyDatabase
 import com.kgps.result.ChildSurveyEngine
+import com.kgps.result.ChildSurveyHouseholdPdfGen
+import com.kgps.result.ChildSurveyHouseholdPdfPayload
 import com.kgps.result.ChildSurveyImportExport
 import com.kgps.result.ChildSurveyLocalStore
 import com.kgps.result.ChildSurveyPdfGen
@@ -260,8 +262,10 @@ fun ChildSurveyScreen(
     canExportPdf: Boolean = true,
     onExportPdf: (ChildSurveyPdfPayload) -> Unit,
     onExportRegisterPdf: (ChildSurveyRegisterPdfPayload, suggestedFileName: String) -> Unit = { _, _ -> },
+    onExportHouseholdPdf: (ChildSurveyHouseholdPdfPayload, suggestedFileName: String) -> Unit = { _, _ -> },
     onEmailPdf: (ChildSurveyPdfPayload) -> Unit = {},
     onEmailRegisterPdf: (ChildSurveyRegisterPdfPayload, suggestedFileName: String) -> Unit = { _, _ -> },
+    onEmailHouseholdPdf: (ChildSurveyHouseholdPdfPayload, suggestedFileName: String) -> Unit = { _, _ -> },
     onExportCsv: (fileName: String, csvContent: String) -> Unit,
     onOpenBirthCertScanner: ((onExtracted: (ExtractedBirthCertificate, String, String, Student?) -> Unit) -> Unit)? = null,
     onBack: (() -> Unit)? = null
@@ -298,6 +302,8 @@ fun ChildSurveyScreen(
     var showPdfPreview by remember { mutableStateOf(false) }
     var showRegisterPdfOptions by remember { mutableStateOf(false) }
     var registerPreviewPair by remember { mutableStateOf<Pair<ChildSurveyRegisterPdfPayload, String>?>(null) }
+    var showHouseholdPdfOptions by remember { mutableStateOf(false) }
+    var householdPreviewPair by remember { mutableStateOf<Pair<ChildSurveyHouseholdPdfPayload, String>?>(null) }
 
     LaunchedEffect(selectedYear) {
         selectedChildIds = emptySet()
@@ -1207,6 +1213,7 @@ fun ChildSurveyScreen(
                         onSearchChange = { householdSearchQuery = it },
                         villageFilter = villageFilter,
                         onVillageFilterChange = { villageFilter = it },
+                        onOpenHouseholdPdf = { showHouseholdPdfOptions = true },
                         onEditHousehold = { hh -> editingHousehold = Pair(true, hh) },
                         onAddChildToHousehold = { hh ->
                             pendingBirthCertPrefill = null
@@ -1257,6 +1264,7 @@ fun ChildSurveyScreen(
                             ChildSurveyPdfGen.print(ctx, pdfPayload, "Child_Survey_$selectedYear")
                         },
                         onOpenRegisterPdf = { showRegisterPdfOptions = true },
+                        onOpenHouseholdPdf = { showHouseholdPdfOptions = true },
                         onExportCsv = {
                             val csv = ChildSurveyImportExport.exportCsvForYear(db, selectedYear, students, settings)
                             onExportCsv("Child_Survey_${selectedYear}.csv", csv)
@@ -1678,6 +1686,51 @@ fun ChildSurveyScreen(
             }
         )
     }
+
+    if (showHouseholdPdfOptions) {
+        ChildSurveyHouseholdPdfOptionsDialog(
+            surveyYear = selectedYear,
+            households = householdSummaries,
+            settings = settings,
+            config = tables.config,
+            canExportPdf = canExportPdf,
+            onDismiss = { showHouseholdPdfOptions = false },
+            onPreview = { payload, fileName ->
+                showHouseholdPdfOptions = false
+                householdPreviewPair = payload to fileName
+            },
+            onExportPdf = { payload, fileName ->
+                showHouseholdPdfOptions = false
+                onExportHouseholdPdf(payload, fileName)
+            },
+            onPrintPdf = { payload, fileName ->
+                showHouseholdPdfOptions = false
+                ChildSurveyHouseholdPdfGen.print(ctx, payload, fileName.removeSuffix(".pdf"))
+            },
+            onEmailPdf = { payload, fileName ->
+                showHouseholdPdfOptions = false
+                onEmailHouseholdPdf(payload, fileName)
+            }
+        )
+    }
+
+    householdPreviewPair?.let { (payload, fileName) ->
+        ChildSurveyHouseholdPreviewDialog(
+            payload = payload,
+            onDismiss = { householdPreviewPair = null },
+            onExportPdf = {
+                householdPreviewPair = null
+                onExportHouseholdPdf(payload, fileName)
+            },
+            onPrintPdf = {
+                ChildSurveyHouseholdPdfGen.print(ctx, payload, fileName.removeSuffix(".pdf"))
+            },
+            onEmailPdf = {
+                householdPreviewPair = null
+                onEmailHouseholdPdf(payload, fileName)
+            }
+        )
+    }
 }
 
 private data class SurveyBottomTabSpec(
@@ -1826,6 +1879,7 @@ private fun SurveyCompactPill(
     selected: Boolean,
     accent: Color = TealPrimary,
     showCheck: Boolean = false,
+    icon: ImageVector? = null,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -1846,7 +1900,14 @@ private fun SurveyCompactPill(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(3.dp)
         ) {
-            if (showCheck) {
+            if (icon != null) {
+                Icon(
+                    icon,
+                    contentDescription = null,
+                    tint = if (selected) Color.White else accent,
+                    modifier = Modifier.size(12.dp)
+                )
+            } else if (showCheck) {
                 Icon(Icons.Rounded.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(12.dp))
             }
             Text(
@@ -2665,6 +2726,7 @@ private fun SurveyHouseholdsTab(
     onSearchChange: (String) -> Unit,
     villageFilter: String,
     onVillageFilterChange: (String) -> Unit,
+    onOpenHouseholdPdf: () -> Unit,
     onEditHousehold: (SurveyHousehold) -> Unit,
     onAddChildToHousehold: (SurveyHousehold) -> Unit,
     onEditChild: (SurveyResolvedItem) -> Unit
@@ -2821,22 +2883,34 @@ private fun SurveyHouseholdsTab(
                         }
                     }
 
-                    if (villages.isNotEmpty()) {
+                    if (summaries.isNotEmpty() || villages.isNotEmpty()) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .blockParentHorizontalPagerSwipe()
                                 .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            val allSel = villageFilter.isBlank()
                             SurveyCompactPill(
-                                label = "সব গ্রাম",
-                                selected = allSel,
-                                accent = IndigoOffice,
-                                showCheck = allSel,
-                                onClick = { onVillageFilterChange("") }
+                                label = "খানা ছক PDF",
+                                selected = true,
+                                accent = TealPrimary,
+                                showCheck = false,
+                                icon = Icons.Rounded.PictureAsPdf,
+                                modifier = Modifier.testTag("survey_hh_open_pdf_btn"),
+                                onClick = onOpenHouseholdPdf
                             )
+                            if (villages.isNotEmpty()) {
+                                val allSel = villageFilter.isBlank()
+                                SurveyCompactPill(
+                                    label = "সব গ্রাম",
+                                    selected = allSel,
+                                    accent = IndigoOffice,
+                                    showCheck = allSel,
+                                    onClick = { onVillageFilterChange("") }
+                                )
+                            }
                             villages.forEach { v ->
                                 val vSel = villageFilter == v
                                 SurveyCompactPill(
@@ -3660,6 +3734,7 @@ private fun SurveyPdfTab(
     onEmailPdf: () -> Unit = {},
     onPrintPdf: () -> Unit,
     onOpenRegisterPdf: () -> Unit,
+    onOpenHouseholdPdf: () -> Unit,
     onExportCsv: () -> Unit
 ) {
     LazyColumn(
@@ -3685,6 +3760,37 @@ private fun SurveyPdfTab(
                         fontWeight = FontWeight.Bold,
                         color = TealPrimary
                     )
+                }
+            }
+        }
+
+        item {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = SurveyThemeTokens.cardSurface()),
+                border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.35f)),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Rounded.Home, contentDescription = null, tint = IndigoOffice)
+                        Column {
+                            Text("খানা-ভিত্তিক শিশু জরিপ ছক (নমুনা ২, ৩, ৪)", fontWeight = FontWeight.Bold, color = SlateText)
+                            Text(
+                                "কমপ্যাক্ট, আল্ট্রা মিনি-কার্ড ও আল্ট্রা অবিচ্ছিন্ন টেবিল ফরম্যাটে গ্রাম/ব্লকসহ প্রিন্ট, শেয়ার ও PDF তৈরি করুন।",
+                                fontSize = 12.sp,
+                                color = SlateMuted
+                            )
+                        }
+                    }
+                    Button(
+                        onClick = onOpenHouseholdPdf,
+                        colors = ButtonDefaults.buttonColors(containerColor = IndigoOffice),
+                        modifier = Modifier.fillMaxWidth().testTag("survey_tab_household_form_btn")
+                    ) {
+                        Icon(Icons.Rounded.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("খানা ছক PDF তৈরি করুন", fontSize = 13.sp)
+                    }
                 }
             }
         }

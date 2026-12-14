@@ -110,6 +110,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.kgps.result.ChildSurveyDatabase
 import com.kgps.result.ChildSurveyEngine
+import com.kgps.result.ChildSurveyHouseholdPdfGen
+import com.kgps.result.ChildSurveyHouseholdPdfPayload
 import com.kgps.result.ChildSurveyPdfGen
 import com.kgps.result.ChildSurveyPdfPayload
 import com.kgps.result.ChildSurveyRegisterPdfGen
@@ -123,8 +125,11 @@ import com.kgps.result.Settings
 import com.kgps.result.Student
 import com.kgps.result.SurveyEnrollmentSource
 import com.kgps.result.SurveyHousehold
+import com.kgps.result.SurveyHouseholdBlockFieldMode
+import com.kgps.result.SurveyHouseholdPdfLayoutMode
 import com.kgps.result.SurveyHouseholdSerialOrder
 import com.kgps.result.SurveyHouseholdSerialStyle
+import com.kgps.result.SurveyHouseholdSummary
 import com.kgps.result.SurveyResolvedItem
 import com.kgps.result.SurveyStudentMatchSuggestion
 import com.kgps.result.SurveyYearConfig
@@ -1801,6 +1806,454 @@ fun ChildSurveyRegisterPreviewDialog(
         exportTag = "survey_register_preview_export_btn",
         printTag = "survey_register_preview_print_btn",
         emailTag = "survey_register_preview_email_btn",
+        onDismiss = onDismiss,
+        onExportPdf = onExportPdf,
+        onPrintPdf = onPrintPdf,
+        onEmailPdf = onEmailPdf
+    )
+}
+
+@Composable
+fun ChildSurveyHouseholdPdfOptionsDialog(
+    surveyYear: Int,
+    households: List<SurveyHouseholdSummary>,
+    settings: Settings,
+    config: SurveyYearConfig,
+    canExportPdf: Boolean,
+    onDismiss: () -> Unit,
+    onPreview: (ChildSurveyHouseholdPdfPayload, String) -> Unit,
+    onExportPdf: (ChildSurveyHouseholdPdfPayload, String) -> Unit,
+    onPrintPdf: (ChildSurveyHouseholdPdfPayload, String) -> Unit,
+    onEmailPdf: (ChildSurveyHouseholdPdfPayload, String) -> Unit = { _, _ -> }
+) {
+    var layoutMode by remember { mutableStateOf(SurveyHouseholdPdfLayoutMode.COMPACT) }
+    var blockFieldMode by remember { mutableStateOf(SurveyHouseholdBlockFieldMode.VILLAGE_NAME) }
+    var customBlockLabel by remember { mutableStateOf("") }
+    var addExtraBlankRow by remember { mutableStateOf(false) }
+    var includeHeadmasterName by remember { mutableStateOf(config.headmasterName.isNotBlank()) }
+
+    val villages = remember(households) {
+        households.mapNotNull { it.household.village.trim().takeIf { v -> v.isNotEmpty() } }.distinct().sorted()
+    }
+    var selectedVillage by remember { mutableStateOf("") }
+    var selectSpecificHouseholds by remember { mutableStateOf(false) }
+    var selectedHouseholdIds by remember(households) {
+        mutableStateOf(households.map { it.household.id }.toSet())
+    }
+
+    val villageFiltered = remember(households, selectedVillage) {
+        households.filter { sum ->
+            selectedVillage.isBlank() || sum.household.village.trim().equals(selectedVillage, ignoreCase = true)
+        }
+    }
+    val finalHouseholds = remember(villageFiltered, selectSpecificHouseholds, selectedHouseholdIds) {
+        if (!selectSpecificHouseholds) {
+            villageFiltered
+        } else {
+            villageFiltered.filter { it.household.id in selectedHouseholdIds }
+        }
+    }
+
+    val payload = remember(
+        surveyYear,
+        finalHouseholds,
+        settings,
+        config,
+        layoutMode,
+        blockFieldMode,
+        customBlockLabel,
+        addExtraBlankRow,
+        includeHeadmasterName,
+        selectedVillage
+    ) {
+        val subNote = buildList {
+            if (selectedVillage.isNotBlank()) add("গ্রাম: $selectedVillage")
+            if (blockFieldMode == SurveyHouseholdBlockFieldMode.CUSTOM_OR_BLANK && customBlockLabel.isNotBlank()) {
+                add("ব্লক: ${customBlockLabel.trim()}")
+            }
+        }.joinToString(" · ")
+
+        ChildSurveyHouseholdPdfPayload(
+            surveyYear = surveyYear,
+            households = finalHouseholds,
+            settings = settings,
+            config = config,
+            layoutMode = layoutMode,
+            blockFieldMode = blockFieldMode,
+            customBlockLabel = customBlockLabel,
+            addExtraBlankRowPerHousehold = addExtraBlankRow,
+            includeHeadmasterNameInSignature = includeHeadmasterName,
+            subtitleNote = subNote
+        )
+    }
+
+    val totalChildren = remember(finalHouseholds) { finalHouseholds.sumOf { it.items.size } }
+    val totalPages = remember(payload) { ChildSurveyHouseholdPdfGen.pageCount(payload) }
+    val suggestedFileName = remember(surveyYear, layoutMode, selectedVillage) {
+        val vSlug = selectedVillage.trim().takeIf { it.isNotEmpty() }?.replace(Regex("\\s+"), "-") ?: "all"
+        "khana-jorip-$surveyYear-${layoutMode.id}-$vSlug.pdf"
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        BackHandler { onDismiss() }
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth(0.97f)
+                .widthIn(max = 820.dp)
+                .heightIn(max = 840.dp)
+                .imePadding(),
+            shape = RoundedCornerShape(18.dp),
+            color = SurveyThemeTokens.cardTonalSurface(),
+            shadowElevation = 12.dp,
+            border = BorderStroke(1.dp, SurveyThemeTokens.cardBorder())
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Surface(
+                    color = SurveyThemeTokens.headerSurface(),
+                    border = BorderStroke(0.5.dp, SurveyThemeTokens.cardBorder())
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("খানা-ভিত্তিক শিশু জরিপ ছক (${bn(surveyYear.toString())})", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = SlateText)
+                            Text("নমুনা ২, ৩ ও ৪ • ${if (layoutMode.isLandscape) "A4 Landscape" else "A4 Portrait"}", fontSize = 11.sp, color = TealDark)
+                        }
+                        IconButton(onClick = onDismiss, modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)) {
+                            Icon(Icons.Rounded.Close, contentDescription = "বন্ধ করুন", tint = SlateMuted)
+                        }
+                    }
+                }
+
+                Column(
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text("ছকের ধরন বাছুন", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = SlateText)
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        SurveyHouseholdPdfLayoutMode.entries.forEach { mode ->
+                            val isSelected = layoutMode == mode
+                            Surface(
+                                onClick = { layoutMode = mode },
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (isSelected) TealSoft else SurveyThemeTokens.cardSurface(),
+                                border = BorderStroke(if (isSelected) 1.5.dp else 1.dp, if (isSelected) TealPrimary else SurveyThemeTokens.cardBorder()),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .testTag("survey_hh_layout_${mode.id}")
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    if (isSelected) {
+                                        Icon(Icons.Rounded.Check, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(18.dp))
+                                    }
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(
+                                            mode.labelBn,
+                                            fontSize = 13.sp,
+                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+                                            color = if (isSelected) TealDark else SlateText
+                                        )
+                                        Text(mode.shortDescBn, fontSize = 11.sp, color = SlateMuted)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Text("ব্লক / গ্রামের ঘর সেটিংস", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = SlateText)
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        SurveyHouseholdBlockFieldMode.entries.forEach { bMode ->
+                            val isSelected = blockFieldMode == bMode
+                            FilterChip(
+                                selected = isSelected,
+                                onClick = { blockFieldMode = bMode },
+                                leadingIcon = if (isSelected) {
+                                    { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(14.dp)) }
+                                } else null,
+                                label = { Text(bMode.labelBn, fontSize = 11.5.sp, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal) },
+                                colors = surveyFilterChipColors(),
+                                border = surveyFilterChipBorder(isSelected),
+                                modifier = Modifier.testTag("survey_hh_block_mode_${bMode.id}")
+                            )
+                        }
+                    }
+                    if (blockFieldMode != SurveyHouseholdBlockFieldMode.VILLAGE_NAME) {
+                        OutlinedTextField(
+                            value = customBlockLabel,
+                            onValueChange = { customBlockLabel = it },
+                            label = {
+                                Text(
+                                    if (blockFieldMode == SurveyHouseholdBlockFieldMode.VILLAGE_AS_BLOCK) {
+                                        "সকল খানার জন্য অভিন্ন ব্লক নাম (ফাঁকা রাখলে গ্রামের নাম)"
+                                    } else {
+                                        "ব্লকের নাম (ফাঁকা রাখলে হাতে লেখার খালি ঘর থাকবে)"
+                                    },
+                                    fontSize = 12.sp
+                                )
+                            },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth().testTag("survey_hh_custom_block_input")
+                        )
+                    }
+
+                    if (villages.isNotEmpty()) {
+                        Text("গ্রাম অনুযায়ী ফিল্টার", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = SlateText)
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            val allV = selectedVillage.isBlank()
+                            FilterChip(
+                                selected = allV,
+                                onClick = { selectedVillage = "" },
+                                label = { Text("সব গ্রাম (${bn(households.size.toString())})", fontSize = 11.sp, fontWeight = if (allV) FontWeight.Bold else FontWeight.Normal) },
+                                colors = surveyFilterChipColors(),
+                                border = surveyFilterChipBorder(allV)
+                            )
+                            villages.forEach { v ->
+                                val vSel = selectedVillage == v
+                                FilterChip(
+                                    selected = vSel,
+                                    onClick = { selectedVillage = if (vSel) "" else v },
+                                    label = { Text(v, fontSize = 11.sp, fontWeight = if (vSel) FontWeight.Bold else FontWeight.Normal) },
+                                    colors = surveyFilterChipColors(),
+                                    border = surveyFilterChipBorder(vSel)
+                                )
+                            }
+                        }
+                    }
+
+                    if (villageFiltered.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            FilterChip(
+                                selected = !selectSpecificHouseholds,
+                                onClick = { selectSpecificHouseholds = false },
+                                label = { Text("সব খানা (${bn(villageFiltered.size.toString())}টি)", fontSize = 11.5.sp) },
+                                colors = surveyFilterChipColors(),
+                                border = surveyFilterChipBorder(!selectSpecificHouseholds)
+                            )
+                            FilterChip(
+                                selected = selectSpecificHouseholds,
+                                onClick = { selectSpecificHouseholds = true },
+                                label = { Text("নির্দিষ্ট খানা বাছুন", fontSize = 11.5.sp) },
+                                colors = surveyFilterChipColors(),
+                                border = surveyFilterChipBorder(selectSpecificHouseholds)
+                            )
+                        }
+                        if (selectSpecificHouseholds) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(max = 170.dp)
+                                    .verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                villageFiltered.forEach { sum ->
+                                    val checked = sum.household.id in selectedHouseholdIds
+                                    Surface(
+                                        onClick = {
+                                            selectedHouseholdIds = if (checked) {
+                                                selectedHouseholdIds - sum.household.id
+                                            } else {
+                                                selectedHouseholdIds + sum.household.id
+                                            }
+                                        },
+                                        shape = RoundedCornerShape(9.dp),
+                                        color = if (checked) TealSoft.copy(alpha = 0.7f) else SurveyThemeTokens.cardSurface(),
+                                        border = BorderStroke(1.dp, if (checked) TealPrimary else SurveyThemeTokens.cardBorder()),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 7.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Text(
+                                                "${sum.serialLabel.ifBlank { bn(sum.serialNumber.toString()) }} · ${sum.household.headName.ifBlank { "খানা" }} (নং ${bn(sum.household.houseNo.ifBlank { "-" })})",
+                                                fontSize = 12.sp,
+                                                fontWeight = if (checked) FontWeight.Bold else FontWeight.Normal,
+                                                color = SlateText,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            Text("${bn(sum.items.size.toString())} শিশু", fontSize = 11.sp, color = TealDark)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = SurveyThemeTokens.cardSurface(),
+                        border = BorderStroke(1.dp, SurveyThemeTokens.cardBorder())
+                    ) {
+                        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("প্রতি খানায় +১টি অতিরিক্ত ফাঁকা সারি রাখুন", fontSize = 12.sp, color = SlateText, modifier = Modifier.weight(1f))
+                                Switch(checked = addExtraBlankRow, onCheckedChange = { addExtraBlankRow = it })
+                            }
+                            if (config.headmasterName.isNotBlank()) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text("স্বাক্ষরে প্রধান শিক্ষকের নাম দেখান", fontSize = 12.sp, color = SlateText, modifier = Modifier.weight(1f))
+                                    Switch(checked = includeHeadmasterName, onCheckedChange = { includeHeadmasterName = it })
+                                }
+                            }
+                        }
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = SurveyThemeTokens.headerSubSurface(),
+                        border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.25f))
+                    ) {
+                        Text(
+                            if (finalHouseholds.isEmpty()) {
+                                "কোনো খানা নির্বাচিত নেই — ১ পৃষ্ঠার ফাঁকা খানা ছক তৈরি হবে।"
+                            } else {
+                                "নির্বাচিত খানা: ${bn(finalHouseholds.size.toString())}টি • মোট শিশু: ${bn(totalChildren.toString())} জন • পৃষ্ঠা: ${bn(totalPages.toString())}টি (${if (layoutMode.isLandscape) "A4 Landscape" else "A4 Portrait"})"
+                            },
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = TealDark,
+                            modifier = Modifier.fillMaxWidth().padding(10.dp)
+                        )
+                    }
+                }
+
+                HorizontalDivider(color = SurveyThemeTokens.cardBorder())
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedButton(
+                            onClick = { onPreview(payload, suggestedFileName) },
+                            modifier = Modifier.weight(1f).defaultMinSize(minHeight = 46.dp).testTag("survey_hh_pdf_preview_btn")
+                        ) {
+                            Text("প্রিভিউ", fontSize = 12.sp)
+                        }
+                        OutlinedButton(
+                            onClick = { onPrintPdf(payload, suggestedFileName) },
+                            enabled = canExportPdf,
+                            modifier = Modifier.weight(1f).defaultMinSize(minHeight = 46.dp).testTag("survey_hh_pdf_print_btn")
+                        ) {
+                            Icon(Icons.Rounded.Print, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("প্রিন্ট", fontSize = 12.sp)
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedButton(
+                            onClick = { onEmailPdf(payload, suggestedFileName) },
+                            enabled = canExportPdf,
+                            border = BorderStroke(1.dp, if (canExportPdf) TealPrimary else SlateOutline),
+                            modifier = Modifier.weight(1f).defaultMinSize(minHeight = 46.dp).testTag("survey_hh_pdf_email_btn")
+                        ) {
+                            Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("ইমেইল", fontSize = 12.sp)
+                        }
+                        Button(
+                            onClick = { onExportPdf(payload, suggestedFileName) },
+                            enabled = canExportPdf,
+                            colors = ButtonDefaults.buttonColors(containerColor = surveySelectedFillColor()),
+                            modifier = Modifier.weight(1.1f).defaultMinSize(minHeight = 46.dp).testTag("survey_hh_pdf_download_btn")
+                        ) {
+                            Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(17.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("ডাউনলোড", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun ChildSurveyHouseholdPreviewDialog(
+    payload: ChildSurveyHouseholdPdfPayload,
+    onDismiss: () -> Unit,
+    onExportPdf: () -> Unit,
+    onPrintPdf: () -> Unit,
+    onEmailPdf: () -> Unit = {}
+) {
+    val ctx = LocalContext.current
+    val totalPages = remember(payload) { ChildSurveyHouseholdPdfGen.pageCount(payload) }
+    val pageW = remember(payload) { ChildSurveyHouseholdPdfGen.pageWidth(payload).toFloat() }
+    val pageH = remember(payload) { ChildSurveyHouseholdPdfGen.pageHeight(payload).toFloat() }
+    val isDark = AppThemeState.isDark
+
+    SurveyFullscreenPdfPreviewShell(
+        titlePrefix = "খানা ছক (${payload.layoutMode.labelBn})",
+        totalPages = totalPages,
+        pageWidthPt = pageW,
+        pageHeightPt = pageH,
+        renderKey = Triple(payload, isDark, totalPages),
+        renderBasePage = { pageIdx, scale ->
+            ChildSurveyHouseholdPdfGen.renderPageBitmap(
+                ctx = ctx,
+                payload = payload,
+                pageIndex = pageIdx,
+                scale = scale,
+                darkPreview = isDark
+            )
+        },
+        renderRegionPage = { pageIdx, u0, v0, u1, v1, scale ->
+            ChildSurveyHouseholdPdfGen.renderPageRegionBitmap(
+                ctx = ctx,
+                payload = payload,
+                pageIndex = pageIdx,
+                srcLeftNorm = u0,
+                srcTopNorm = v0,
+                srcRightNorm = u1,
+                srcBottomNorm = v1,
+                scale = scale,
+                darkPreview = isDark
+            )
+        },
+        exportTag = "survey_hh_preview_export_btn",
+        printTag = "survey_hh_preview_print_btn",
+        emailTag = "survey_hh_preview_email_btn",
         onDismiss = onDismiss,
         onExportPdf = onExportPdf,
         onPrintPdf = onPrintPdf,

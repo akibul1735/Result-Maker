@@ -1183,6 +1183,30 @@ fun ResultMakerWorkspace(
             }
         }
     }
+    var pendingChildSurveyHouseholdPdf by remember { mutableStateOf<ChildSurveyHouseholdPdfPayload?>(null) }
+    val childSurveyHouseholdPdfLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
+        val payload = pendingChildSurveyHouseholdPdf
+        if (uri != null && payload != null) {
+            workspaceScope.launch {
+                val result = runCatching {
+                    withContext(Dispatchers.IO) {
+                        ctx.contentResolver.openOutputStream(uri)?.use { out ->
+                            ChildSurveyHouseholdPdfGen.write(
+                                ctx = ctx,
+                                payload = payload,
+                                out = out
+                            )
+                        }
+                    }
+                }
+                result.onSuccess {
+                    vm.showMessage("খানা-ভিত্তিক শিশু জরিপ PDF সংরক্ষিত হয়েছে (${bn(ChildSurveyHouseholdPdfGen.pageCount(payload).toString())} পৃষ্ঠা)")
+                }.onFailure { e ->
+                    vm.showMessage("PDF তৈরি করা যায়নি: ${e.message ?: "ত্রুটি"}")
+                }
+            }
+        }
+    }
     var pendingChildSurveyCsv by remember { mutableStateOf<String?>(null) }
     val childSurveyCsvLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
         val csvContent = pendingChildSurveyCsv
@@ -2121,6 +2145,35 @@ fun ResultMakerWorkspace(
                                                 onFeedback = vm::showMessage
                                             ) { out ->
                                                 ChildSurveyRegisterPdfGen.write(
+                                                    ctx = ctx,
+                                                    payload = payload,
+                                                    out = out
+                                                )
+                                            }
+                                        }
+                                    },
+                                    onLaunchChildSurveyHouseholdPdf = { payload, fileName ->
+                                        pendingChildSurveyHouseholdPdf = payload
+                                        childSurveyHouseholdPdfLauncher.launch(fileName)
+                                    },
+                                    onEmailChildSurveyHouseholdPdf = { payload, fileName ->
+                                        val yr = payload.surveyYear
+                                        workspaceScope.launch {
+                                            PdfEmailHelper.exportAndEmailPdf(
+                                                context = ctx,
+                                                fileName = fileName,
+                                                subject = PdfEmailHelper.buildPdfEmailSubject("খানা-ভিত্তিক শিশু জরিপ ছক (${bn(yr.toString())})", settings.school),
+                                                body = PdfEmailHelper.buildPdfEmailBody(
+                                                    titleBn = "খানা-ভিত্তিক শিশু জরিপ ছক — ${payload.layoutMode.labelBn} (${bn(yr.toString())})",
+                                                    detailLines = listOf(
+                                                        "মোট খানা: ${bn(payload.households.size.toString())}টি",
+                                                        "মোট পৃষ্ঠা: ${bn(ChildSurveyHouseholdPdfGen.pageCount(payload).toString())}টি"
+                                                    ),
+                                                    schoolName = settings.school
+                                                ),
+                                                onFeedback = vm::showMessage
+                                            ) { out ->
+                                                ChildSurveyHouseholdPdfGen.write(
                                                     ctx = ctx,
                                                     payload = payload,
                                                     out = out
@@ -3315,6 +3368,8 @@ private fun WorkspaceSecondaryToolSection(
     onEmailChildSurveyPdf: (ChildSurveyPdfPayload) -> Unit = {},
     onLaunchChildSurveyRegisterPdf: (ChildSurveyRegisterPdfPayload, String) -> Unit = { _, _ -> },
     onEmailChildSurveyRegisterPdf: (ChildSurveyRegisterPdfPayload, String) -> Unit = { _, _ -> },
+    onLaunchChildSurveyHouseholdPdf: (ChildSurveyHouseholdPdfPayload, String) -> Unit = { _, _ -> },
+    onEmailChildSurveyHouseholdPdf: (ChildSurveyHouseholdPdfPayload, String) -> Unit = { _, _ -> },
     onLaunchChildSurveyCsv: (String, String) -> Unit = { _, _ -> },
     onOpenChildSurveyBirthCertScanner: (((ExtractedBirthCertificate, String, String, Student?) -> Unit) -> Unit)? = null
 ) {
@@ -3795,18 +3850,32 @@ private fun WorkspaceSecondaryToolSection(
                             onLaunchChildSurveyRegisterPdf(payload, fileName)
                         }
                     },
+                    onExportHouseholdPdf = { payload, fileName ->
+                        if (!permissions.canExportPdf) {
+                            vm.showMessage("PDF তৈরি করার অনুমতি আপনার নেই")
+                        } else {
+                            onLaunchChildSurveyHouseholdPdf(payload, fileName)
+                        }
+                    },
                     onEmailPdf = { payload ->
                         if (!permissions.canExportPdf) {
-                            vm.showMessage("PDF ইমেইল করার অনুমতি আপনার নেই")
+                            vm.showMessage("PDF শেয়ার করার অনুমতি আপনার নেই")
                         } else {
                             onEmailChildSurveyPdf(payload)
                         }
                     },
                     onEmailRegisterPdf = { payload, fileName ->
                         if (!permissions.canExportPdf) {
-                            vm.showMessage("PDF ইমেইল করার অনুমতি আপনার নেই")
+                            vm.showMessage("PDF শেয়ার করার অনুমতি আপনার নেই")
                         } else {
                             onEmailChildSurveyRegisterPdf(payload, fileName)
+                        }
+                    },
+                    onEmailHouseholdPdf = { payload, fileName ->
+                        if (!permissions.canExportPdf) {
+                            vm.showMessage("PDF শেয়ার করার অনুমতি আপনার নেই")
+                        } else {
+                            onEmailChildSurveyHouseholdPdf(payload, fileName)
                         }
                     },
                     onExportCsv = onLaunchChildSurveyCsv,
