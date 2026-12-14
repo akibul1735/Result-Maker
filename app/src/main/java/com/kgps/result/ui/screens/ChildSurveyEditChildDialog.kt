@@ -274,7 +274,7 @@ fun ChildSurveyEditChildDialog(
     var specialNeeds by remember { mutableStateOf(initialChild?.specialNeeds ?: SurveySpecialNeedsType.NONE) }
     var linkedStudentId by remember { mutableStateOf(initialChild?.linkedStudentId.orEmpty()) }
 
-    val priorCarryOver = remember(initialChild?.id, initialSnapshot, workingDb, surveyYear, ownSchoolName, academicSessions, settings) {
+    val priorCarryOver = remember(initialChild?.id, initialSnapshot, workingDb, surveyYear, ownSchoolName, academicSessions, settings, students) {
         if (initialChild != null && initialSnapshot == null) {
             ChildSurveySmartAssist.resolvePriorYearPrefillForExistingChild(
                 db = workingDb,
@@ -282,7 +282,8 @@ fun ChildSurveyEditChildDialog(
                 targetSurveyYear = surveyYear,
                 ownSchoolName = ownSchoolName,
                 academicSessions = academicSessions,
-                settings = settings
+                settings = settings,
+                currentStudents = students
             )
         } else null
     }
@@ -384,7 +385,7 @@ fun ChildSurveyEditChildDialog(
     var showCandidatePicker by remember { mutableStateOf(false) }
     var showInlineSuggestions by remember { mutableStateOf(false) }
     var lastAppliedCandidateKey by remember { mutableStateOf<String?>(null) }
-    var appliedPrevClassLabel by remember { mutableStateOf("") }
+    var appliedPrevClassLabel by remember { mutableStateOf(priorCarryOver?.previousClassLabel.orEmpty()) }
     var dismissedAutoMatchKey by remember { mutableStateOf<String?>(null) }
     var autoFillBanner by remember { mutableStateOf<Pair<String, String>?>(null) }
     var undoAutoFillSnapshot by remember { mutableStateOf<(() -> Unit)?>(null) }
@@ -960,7 +961,8 @@ fun ChildSurveyEditChildDialog(
         settings,
         appliedPrevClassLabel,
         name,
-        fatherName
+        fatherName,
+        students
     ) {
         ChildSurveySmartAssist.resolveClassProgression(
             db = workingDb,
@@ -974,7 +976,8 @@ fun ChildSurveyEditChildDialog(
             settings = settings,
             fallbackPreviousClassLabel = appliedPrevClassLabel,
             childNameFallback = name,
-            fatherNameFallback = fatherName
+            fatherNameFallback = fatherName,
+            currentStudents = students
         )
     }
     val resolvedIsRepeater = classProgression.status == SurveyClassProgressionStatus.SAME_CLASS
@@ -1164,7 +1167,7 @@ fun ChildSurveyEditChildDialog(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                            .padding(start = 12.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
@@ -1201,8 +1204,8 @@ fun ChildSurveyEditChildDialog(
                         modifier = Modifier
                             .fillMaxWidth()
                             .verticalScroll(rememberScrollState())
-                            .padding(horizontal = 8.dp, vertical = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         if (onOpenBirthCertScanner != null) {
                             Surface(
@@ -1226,9 +1229,9 @@ fun ChildSurveyEditChildDialog(
                                     .testTag("survey_dialog_scan_birth_cert_btn")
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     Icon(
                                         Icons.Rounded.QrCodeScanner,
@@ -1273,8 +1276,8 @@ fun ChildSurveyEditChildDialog(
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Column(
-                                    modifier = Modifier.padding(10.dp),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
                                 ) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
@@ -1320,8 +1323,8 @@ fun ChildSurveyEditChildDialog(
                                     .testTag("survey_duplicate_warning_card")
                             ) {
                                 Column(
-                                    modifier = Modifier.padding(12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
@@ -1507,7 +1510,7 @@ fun ChildSurveyEditChildDialog(
                                     )
                                 }
                             } else {
-                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1550,7 +1553,7 @@ fun ChildSurveyEditChildDialog(
                             // পিতা ও মাতা — ২ কলাম
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 OutlinedTextField(
                                     value = fatherName,
@@ -1571,7 +1574,7 @@ fun ChildSurveyEditChildDialog(
                             // জন্মতারিখ (টাইপ বা বাংলা ক্যালেন্ডার) + বয়স (অটো অথবা ম্যানুয়াল) — ২ কলাম
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.Top
                             ) {
                                 OutlinedTextField(
@@ -1640,7 +1643,7 @@ fun ChildSurveyEditChildDialog(
                             // BRN ও মোবাইল — ২ কলাম
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 OutlinedTextField(
                                     value = birthRegNo,
@@ -1831,7 +1834,7 @@ fun ChildSurveyEditChildDialog(
 
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     SurveySuggestionComboField(
@@ -1903,8 +1906,8 @@ fun ChildSurveyEditChildDialog(
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Column(
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
@@ -1954,6 +1957,14 @@ fun ChildSurveyEditChildDialog(
                                                     classProgressionOverride = ""
                                                     if (classProgression.suggestedNextClassLabel.isNotBlank()) {
                                                         classLabel = classProgression.suggestedNextClassLabel
+                                                    } else if (classLabel.isNotBlank()) {
+                                                        val nextCls = ChildSurveyEngine.nextYearSuggestedClass(classLabel)
+                                                        if (nextCls != classLabel) {
+                                                            if (appliedPrevClassLabel.isBlank()) {
+                                                                appliedPrevClassLabel = classLabel.trim()
+                                                            }
+                                                            classLabel = nextCls
+                                                        }
                                                     }
                                                 },
                                                 shape = RoundedCornerShape(7.dp),
@@ -1973,6 +1984,14 @@ fun ChildSurveyEditChildDialog(
                                                     classProgressionOverride = "promoted"
                                                     if (classProgression.suggestedNextClassLabel.isNotBlank()) {
                                                         classLabel = classProgression.suggestedNextClassLabel
+                                                    } else if (classLabel.isNotBlank()) {
+                                                        val nextCls = ChildSurveyEngine.nextYearSuggestedClass(classLabel)
+                                                        if (nextCls != classLabel) {
+                                                            if (appliedPrevClassLabel.isBlank()) {
+                                                                appliedPrevClassLabel = classLabel.trim()
+                                                            }
+                                                            classLabel = nextCls
+                                                        }
                                                     }
                                                 },
                                                 shape = RoundedCornerShape(7.dp),
@@ -2057,8 +2076,8 @@ fun ChildSurveyEditChildDialog(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .horizontalScroll(rememberScrollState())
-                                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
@@ -2106,7 +2125,7 @@ fun ChildSurveyEditChildDialog(
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 SurveySuggestionComboField(
                                     value = village,
@@ -2136,7 +2155,7 @@ fun ChildSurveyEditChildDialog(
                                 shape = RoundedCornerShape(10.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+                                Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -2192,8 +2211,8 @@ fun ChildSurveyEditChildDialog(
                                     }
                                     AnimatedVisibility(visible = showFullAddressSection) {
                                         Column(
-                                            modifier = Modifier.padding(top = 10.dp),
-                                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                                            modifier = Modifier.padding(top = 7.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)
                                         ) {
                                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                                 SurveySuggestionComboField(
@@ -2263,8 +2282,8 @@ fun ChildSurveyEditChildDialog(
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Column(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
                                 ) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
@@ -2415,7 +2434,7 @@ fun ChildSurveyEditChildDialog(
 
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 SurveySuggestionComboField(
                                     value = householdHeadName,
@@ -2618,8 +2637,8 @@ fun ChildSurveyEditChildDialog(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Text(
                             text = statusFooterText,
@@ -2681,7 +2700,7 @@ fun ChildSurveyEditChildDialog(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                            .padding(horizontal = 12.dp, vertical = 7.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
@@ -2786,7 +2805,7 @@ private fun SurveyDialogSectionCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 11.dp, vertical = 8.dp)
+                .padding(horizontal = 10.dp, vertical = 6.dp)
         ) {
             Row(
                 modifier = Modifier
@@ -2850,8 +2869,8 @@ private fun SurveyDialogSectionCard(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(9.dp)
+                        .padding(top = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     HorizontalDivider(color = SlateOutline.copy(alpha = 0.45f))
                     content()
@@ -2870,7 +2889,7 @@ private fun <T> SurveySingleRowChoiceStrip(
     accent: Color = TealPrimary,
     onSelect: (T) -> Unit
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(label, fontWeight = FontWeight.SemiBold, fontSize = 11.5.sp, color = SlateText)
         Row(
             modifier = Modifier

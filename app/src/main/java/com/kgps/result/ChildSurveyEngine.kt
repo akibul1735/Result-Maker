@@ -308,7 +308,7 @@ object ChildSurveyEngine {
             5 -> "Hold"
             in 6..9 -> {
                 val next = normalizeClassRank(currentClassLabel)!! + 1
-                "${bn(next.toString())}ম/ষ্ঠ"
+                "${bn(next.toString())}ম"
             }
             else -> currentClassLabel
         }

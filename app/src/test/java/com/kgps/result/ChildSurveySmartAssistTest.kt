@@ -879,4 +879,113 @@ class ChildSurveySmartAssistTest {
         assertEquals(SurveyClassProgressionStatus.PROMOTED, progFromDirectFallback.status)
         assertEquals("২য়", progFromDirectFallback.previousClassLabel)
     }
+
+    @Test
+    fun buildAutoFillPlan_promotesCurrentStudentsToNextClass_evenInSameSessionYear() {
+        val currentPrePrimary = Student(
+            id = "stu_pp",
+            cls = 0,
+            roll = 1,
+            name = "তাহমিদ",
+            guardian = "মোঃ কামরুল",
+            village = "কটুরাকান্দি"
+        )
+        val currentClass2 = Student(
+            id = "stu_c2",
+            cls = 2,
+            roll = 5,
+            name = "সাদিয়া",
+            guardian = "মোঃ হারুন",
+            village = "কটুরাকান্দি"
+        )
+        val currentClass5 = Student(
+            id = "stu_c5",
+            cls = 5,
+            roll = 2,
+            name = "রিয়াদ",
+            guardian = "মোঃ জাকির",
+            village = "কটুরাকান্দি"
+        )
+        val pastClass1ForSadia = Student(
+            id = "stu_c2",
+            cls = 1,
+            roll = 7,
+            name = "সাদিয়া",
+            guardian = "মোঃ হারুন",
+            village = "কটুরাকান্দি"
+        )
+        val pastSession = AcademicYearSession(
+            year = "২০২৫",
+            students = listOf(pastClass1ForSadia),
+            settings = DEFAULT_SETTINGS.copy(year = "২০২৫", school = "কেজিপিএস")
+        )
+        val candidates = ChildSurveySmartAssist.buildCrossSessionCandidates(
+            db = ChildSurveyDatabase(activeYear = 2026),
+            targetSurveyYear = 2026,
+            currentStudents = listOf(currentPrePrimary, currentClass2, currentClass5),
+            currentSettings = DEFAULT_SETTINGS.copy(year = "২০২৬", school = "কেজিপিএস"),
+            academicSessions = listOf(pastSession)
+        )
+
+        val ppCand = candidates.first { it.linkedStudentId == "stu_pp" }
+        val ppPlan = ChildSurveySmartAssist.buildAutoFillPlan(
+            candidate = ppCand,
+            targetSurveyYear = 2026,
+            ownSchoolName = "কেজিপিএস",
+            currentClassLabel = "",
+            currentRollNo = "",
+            currentStatus = SurveyEducationStatus.NOT_ENROLLED,
+            currentInstitutionName = "",
+            currentAttendsRegularly = ""
+        )
+        assertEquals("প্রাক-প্রাথমিক", ppPlan.previousClassLabel)
+        assertEquals("১ম", ppPlan.classLabel)
+        assertEquals("", ppPlan.rollNo)
+        assertEquals(SurveyEducationStatus.OWN_SCHOOL, ppPlan.educationStatus)
+
+        val c2Cand = candidates.first { it.linkedStudentId == "stu_c2" }
+        val c2Plan = ChildSurveySmartAssist.buildAutoFillPlan(
+            candidate = c2Cand,
+            targetSurveyYear = 2026,
+            ownSchoolName = "কেজিপিএস",
+            currentClassLabel = "",
+            currentRollNo = "",
+            currentStatus = SurveyEducationStatus.NOT_ENROLLED,
+            currentInstitutionName = "",
+            currentAttendsRegularly = ""
+        )
+        assertEquals("২য়", c2Plan.previousClassLabel)
+        assertEquals("৩য়", c2Plan.classLabel)
+        assertEquals("", c2Plan.rollNo)
+        assertEquals(SurveyEducationStatus.OWN_SCHOOL, c2Plan.educationStatus)
+
+        val prog = ChildSurveySmartAssist.resolveClassProgression(
+            db = ChildSurveyDatabase(activeYear = 2026),
+            childId = null,
+            linkedStudentId = "stu_c2",
+            targetSurveyYear = 2026,
+            currentClassLabel = c2Plan.classLabel,
+            academicSessions = listOf(pastSession),
+            settings = DEFAULT_SETTINGS.copy(year = "২০২৬", school = "কেজিপিএস"),
+            fallbackPreviousClassLabel = c2Plan.previousClassLabel
+        )
+        assertEquals(SurveyClassProgressionStatus.PROMOTED, prog.status)
+        assertEquals("২য়", prog.previousClassLabel)
+        assertEquals("৩য়", prog.suggestedNextClassLabel)
+
+        val c5Cand = candidates.first { it.linkedStudentId == "stu_c5" }
+        val c5Plan = ChildSurveySmartAssist.buildAutoFillPlan(
+            candidate = c5Cand,
+            targetSurveyYear = 2026,
+            ownSchoolName = "কেজিপিএস",
+            currentClassLabel = "",
+            currentRollNo = "",
+            currentStatus = SurveyEducationStatus.NOT_ENROLLED,
+            currentInstitutionName = "",
+            currentAttendsRegularly = ""
+        )
+        assertEquals("৫ম", c5Plan.previousClassLabel)
+        assertEquals("Hold", c5Plan.classLabel)
+        assertEquals(SurveyEducationStatus.HOLD_OR_COMPLETED, c5Plan.educationStatus)
+    }
 }

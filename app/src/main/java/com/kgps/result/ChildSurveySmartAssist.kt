@@ -790,7 +790,8 @@ object ChildSurveySmartAssist {
         settings: Settings = DEFAULT_SETTINGS,
         fallbackPreviousClassLabel: String = "",
         childNameFallback: String = "",
-        fatherNameFallback: String = ""
+        fatherNameFallback: String = "",
+        currentStudents: List<Student> = emptyList()
     ): SurveyClassProgressionInfo {
         val prevYear = targetSurveyYear - 1
         var prevClassLabel = ""
@@ -815,6 +816,9 @@ object ChildSurveySmartAssist {
                     .thenByDescending { extractYearInt(it.year) ?: 0 }
             )
 
+        val activeSettingsYear = extractYearInt(settings.year)
+        val canUseCurrentRosterAsPrev = activeSettingsYear != null && activeSettingsYear < targetSurveyYear
+
         if (prevClassLabel.isBlank() && !linkedStudentId.isNullOrBlank()) {
             for (sess in sortedPastSessions) {
                 val prevStudent = sess.students.firstOrNull { it.id == linkedStudentId }
@@ -824,6 +828,12 @@ object ChildSurveySmartAssist {
                     } else settings
                     prevClassLabel = ChildSurveyEngine.surveyClassLabelForStudent(prevStudent.cls, sessSettings).trim()
                     if (prevClassLabel.isNotBlank()) break
+                }
+            }
+            if (prevClassLabel.isBlank() && canUseCurrentRosterAsPrev) {
+                val curMatch = currentStudents.firstOrNull { it.id == linkedStudentId }
+                if (curMatch != null) {
+                    prevClassLabel = ChildSurveyEngine.surveyClassLabelForStudent(curMatch.cls, settings).trim()
                 }
             }
         }
@@ -858,11 +868,25 @@ object ChildSurveySmartAssist {
                         }
                     }
                 }
+                if (prevClassLabel.isBlank() && canUseCurrentRosterAsPrev) {
+                    val stHit = currentStudents.firstOrNull { st ->
+                        ChildSurveyEngine.normalizePersonToken(st.name) == nTok &&
+                            ChildSurveyEngine.normalizePersonToken(StudentProfileHelper.resolveFatherName(st, settings)) == fTok
+                    }
+                    if (stHit != null) {
+                        prevClassLabel = ChildSurveyEngine.surveyClassLabelForStudent(stHit.cls, settings).trim()
+                    }
+                }
             }
         }
 
-        if (prevClassLabel.isBlank() && fallbackPreviousClassLabel.isNotBlank()) {
-            prevClassLabel = fallbackPreviousClassLabel.trim()
+        if (fallbackPreviousClassLabel.isNotBlank()) {
+            val fbClean = fallbackPreviousClassLabel.trim()
+            val fbRank = ChildSurveyEngine.normalizeClassRank(fbClean)
+            val curPrevRank = prevClassLabel.takeIf { it.isNotBlank() }?.let { ChildSurveyEngine.normalizeClassRank(it) }
+            if (prevClassLabel.isBlank() || (fbRank != null && (curPrevRank == null || fbRank >= curPrevRank))) {
+                prevClassLabel = fbClean
+            }
         }
 
         val suggestedNext = if (prevClassLabel.isNotBlank()) {
@@ -1177,7 +1201,6 @@ object ChildSurveySmartAssist {
         currentAttendsRegularly: String
     ): SurveyAutoFillPlan {
         val sameYear = candidate.sessionYearInt == targetSurveyYear
-        val isFromCurrentActiveRoster = candidate.sourceKind == SurveyCandidateSourceKind.CURRENT_STUDENT && sameYear
 
         val resolvedStatus: SurveyEducationStatus
         val resolvedInstitution: String
@@ -1186,13 +1209,6 @@ object ChildSurveySmartAssist {
         val resolvedAttends: String
 
         when {
-            isFromCurrentActiveRoster -> {
-                resolvedStatus = SurveyEducationStatus.OWN_SCHOOL
-                resolvedInstitution = ownSchoolName
-                resolvedClass = candidate.classLabel.ifBlank { currentClassLabel }
-                resolvedRoll = candidate.rollNo
-                resolvedAttends = currentAttendsRegularly.ifBlank { "হ্যাঁ" }
-            }
             candidate.leaverCategory == LeaverCategory.ALUMNI -> {
                 resolvedStatus = SurveyEducationStatus.HOLD_OR_COMPLETED
                 resolvedInstitution = ownSchoolName
@@ -1210,9 +1226,35 @@ object ChildSurveySmartAssist {
                 resolvedRoll = "" // পুরনো রোল অটো-ফিল বাদ
                 resolvedAttends = currentAttendsRegularly
             }
+            candidate.sourceKind == SurveyCandidateSourceKind.CURRENT_STUDENT -> {
+                // জরিপ ফর্ম পূরণের সময় শিক্ষার্থী যে শ্রেণিতে আছে সেখান থেকে পরবর্তী শ্রেণিতে অটো আপডেট হবে
+                val srcRank = ChildSurveyEngine.normalizeClassRank(candidate.classLabel)
+                val canPromote = candidate.sessionYearInt == null || candidate.sessionYearInt <= targetSurveyYear
+                val diffYears = if (canPromote) {
+                    (targetSurveyYear - (candidate.sessionYearInt ?: targetSurveyYear)).coerceAtLeast(1)
+                } else 0
+                val promoted = if (diffYears >= 1 && candidate.classLabel.isNotBlank()) {
+                    promoteClassByYears(candidate.classLabel, diffYears)
+                } else {
+                    candidate.classLabel.ifBlank { currentClassLabel }
+                }
+                if ((srcRank == 5 && diffYears >= 1) || promoted.equals("Hold", ignoreCase = true)) {
+                    resolvedStatus = SurveyEducationStatus.HOLD_OR_COMPLETED
+                    resolvedInstitution = ownSchoolName
+                    resolvedClass = "Hold"
+                    resolvedRoll = ""
+                    resolvedAttends = "প্রযোজ্য নয়"
+                } else {
+                    resolvedStatus = SurveyEducationStatus.OWN_SCHOOL
+                    resolvedInstitution = ownSchoolName
+                    resolvedClass = promoted
+                    resolvedRoll = "" // পরবর্তী শ্রেণিতে উন্নীত হওয়ায় পূর্বের রোল অটো-ফিল বাদ
+                    resolvedAttends = currentAttendsRegularly.ifBlank { "হ্যাঁ" }
+                }
+            }
             candidate.sourceKind == SurveyCandidateSourceKind.PAST_SESSION_STUDENT -> {
                 val srcRank = ChildSurveyEngine.normalizeClassRank(candidate.classLabel)
-                val diffYears = ((targetSurveyYear - (candidate.sessionYearInt ?: targetSurveyYear)).coerceAtLeast(0))
+                val diffYears = (targetSurveyYear - (candidate.sessionYearInt ?: (targetSurveyYear - 1))).coerceAtLeast(1)
                 val promoted = promoteClassByYears(candidate.classLabel, diffYears)
                 if ((srcRank == 5 && diffYears >= 1) || promoted.equals("Hold", ignoreCase = true)) {
                     resolvedStatus = SurveyEducationStatus.HOLD_OR_COMPLETED
@@ -1223,7 +1265,7 @@ object ChildSurveySmartAssist {
                 } else {
                     resolvedStatus = SurveyEducationStatus.OWN_SCHOOL
                     resolvedInstitution = ownSchoolName
-                    resolvedClass = if (diffYears >= 1) {
+                    resolvedClass = if (candidate.classLabel.isNotBlank()) {
                         promoted
                     } else {
                         currentClassLabel.ifBlank { candidate.classLabel }
@@ -1235,7 +1277,16 @@ object ChildSurveySmartAssist {
             else -> {
                 // SURVEY_RECORD (same or different year)
                 val diffYears = ((targetSurveyYear - (candidate.sessionYearInt ?: targetSurveyYear)).coerceAtLeast(0))
-                val baseStatus = candidate.educationStatus ?: currentStatus
+                val baseStatus = candidate.educationStatus ?: if (candidate.classLabel.isNotBlank()) {
+                    inferEducationStatus(
+                        institutionName = candidate.institutionName,
+                        ownSchoolName = ownSchoolName,
+                        classLabel = candidate.classLabel,
+                        dropoutReason = ""
+                    )
+                } else {
+                    currentStatus
+                }
                 val promotedClass = if (diffYears >= 1 &&
                     (baseStatus == SurveyEducationStatus.OWN_SCHOOL || baseStatus == SurveyEducationStatus.OTHER_SCHOOL)
                 ) {
@@ -1280,13 +1331,18 @@ object ChildSurveySmartAssist {
             add(candidate.sourceKind.labelBn)
         }.joinToString(" • ")
 
-        val excludedNote = if (isFromCurrentActiveRoster) {
-            "শুধু নাম সংরক্ষিত হয়েছে; এন্ট্রি তারিখ ও মন্তব্য নতুন রাখা হয়েছে।"
+        val wasPromotedFromCandidateClass = candidate.classLabel.isNotBlank() &&
+            resolvedClass.isNotBlank() &&
+            !resolvedClass.equals(candidate.classLabel.trim(), ignoreCase = true)
+
+        val excludedNote = if (wasPromotedFromCandidateClass) {
+            "পূর্বের শ্রেণি (${candidate.classLabel.trim()}) থেকে পরবর্তী শ্রেণি ($resolvedClass) অটো আপডেট হয়েছে; পুরনো রোল, মন্তব্য ও এন্ট্রি তারিখ বাদ রাখা হয়েছে।"
         } else {
             "পূর্বের সেশনের রোল, পুরনো মন্তব্য, ঝরে পড়ার কারণ ও এন্ট্রি তারিখ অটো-ফিল করা হয়নি।"
         }
 
         val resolvedPrevClassLabel = when {
+            wasPromotedFromCandidateClass -> candidate.classLabel.trim()
             candidate.previousClassLabel.isNotBlank() -> candidate.previousClassLabel
             !sameYear && candidate.classLabel.isNotBlank() -> candidate.classLabel.trim()
             else -> ""
@@ -1512,7 +1568,8 @@ object ChildSurveySmartAssist {
         val status: SurveyEducationStatus,
         val institutionName: String,
         val classLabel: String,
-        val attendsRegularly: String
+        val attendsRegularly: String,
+        val previousClassLabel: String = ""
     )
 
     fun resolvePriorYearPrefillForExistingChild(
@@ -1521,7 +1578,8 @@ object ChildSurveySmartAssist {
         targetSurveyYear: Int,
         ownSchoolName: String,
         academicSessions: List<AcademicYearSession> = emptyList(),
-        settings: Settings = DEFAULT_SETTINGS
+        settings: Settings = DEFAULT_SETTINGS,
+        currentStudents: List<Student> = emptyList()
     ): PriorYearCarryOverPrefill? {
         val prevSnap = db.snapshots
             .filter { it.childId == child.id && it.surveyYear < targetSurveyYear }
@@ -1559,7 +1617,8 @@ object ChildSurveySmartAssist {
                 status = nextStatus,
                 institutionName = nextInst,
                 classLabel = promotedClass,
-                attendsRegularly = nextAttends
+                attendsRegularly = nextAttends,
+                previousClassLabel = prevSnap.classLabel.trim()
             )
         }
         val linkedId = child.linkedStudentId.trim()
@@ -1585,7 +1644,27 @@ object ChildSurveySmartAssist {
                     status = nextStatus,
                     institutionName = ownSchoolName,
                     classLabel = promoted,
-                    attendsRegularly = if (nextStatus == SurveyEducationStatus.OWN_SCHOOL) "হ্যাঁ" else "প্রযোজ্য নয়"
+                    attendsRegularly = if (nextStatus == SurveyEducationStatus.OWN_SCHOOL) "হ্যাঁ" else "প্রযোজ্য নয়",
+                    previousClassLabel = prevCls.trim()
+                )
+            }
+            val curStu = currentStudents.firstOrNull { it.id == linkedId }
+            val curSettingsYr = extractYearInt(settings.year)
+            if (curStu != null && (curSettingsYr == null || curSettingsYr <= targetSurveyYear)) {
+                val curCls = ChildSurveyEngine.surveyClassLabelForStudent(curStu.cls, settings)
+                val diffYears = (targetSurveyYear - (curSettingsYr ?: targetSurveyYear)).coerceAtLeast(1)
+                val promoted = promoteClassByYears(curCls, diffYears)
+                val nextStatus = if (promoted.equals("Hold", ignoreCase = true)) {
+                    SurveyEducationStatus.HOLD_OR_COMPLETED
+                } else {
+                    SurveyEducationStatus.OWN_SCHOOL
+                }
+                return PriorYearCarryOverPrefill(
+                    status = nextStatus,
+                    institutionName = ownSchoolName,
+                    classLabel = promoted,
+                    attendsRegularly = if (nextStatus == SurveyEducationStatus.OWN_SCHOOL) "হ্যাঁ" else "প্রযোজ্য নয়",
+                    previousClassLabel = curCls.trim()
                 )
             }
         }
