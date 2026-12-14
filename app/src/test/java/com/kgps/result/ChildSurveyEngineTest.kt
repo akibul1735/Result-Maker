@@ -190,6 +190,9 @@ class ChildSurveyEngineTest {
         assertEquals(1, tables.table2Total.cls2.total)
         assertEquals(1, tables.movementTotal.fromOutsideSurvey.total)
         assertEquals(10.0, tables.dropoutSummary.dropoutRateTotalPct!!, 0.01)
+        assertEquals("৪+", tables.table1Rows.first().ageLabel)
+        assertEquals("৮+", ChildSurveyEngine.ageBucketLabel(8))
+        assertEquals("১৫+", ChildSurveyEngine.ageBucketLabel(17))
     }
 
     @Test
@@ -241,7 +244,7 @@ class ChildSurveyEngineTest {
                 snapshot = parsed.copy(childId = "c$idx", entryDate = if (idx <= 3) "12/05/2026" else "11/05/2026"),
                 household = null,
                 resolvedAgeYears = 7,
-                ageBucketLabel = "7+"
+                ageBucketLabel = "৭+"
             )
         }
         val dates = ChildSurveyEngine.distinctEntryDates(sampleItems)

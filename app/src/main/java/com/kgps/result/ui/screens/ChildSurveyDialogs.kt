@@ -394,7 +394,7 @@ fun ChildSurveyStudentMatchDialog(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            "বর্তমান শিক্ষার্থীর সাথে মিল (Read-Only)",
+                            "বর্তমান শিক্ষার্থীর সাথে মিল (শুধু জরিপ)",
                             fontWeight = FontWeight.Bold,
                             fontSize = 16.sp,
                             color = SlateText
@@ -477,7 +477,7 @@ fun ChildSurveyStudentMatchDialog(
                                         Text(sg.matchReasonBn, fontSize = 11.sp, color = TealPrimary, fontWeight = FontWeight.SemiBold)
                                     }
                                     Text(
-                                        "জরিপ: ${sg.snapshot?.classLabel?.ifBlank { "-" } ?: "-"} (রোল ${sg.snapshot?.rollNo?.ifBlank { "-" } ?: "-"})  ->  স্কুল: ${sg.studentClassLabel} (রোল ${bn(sg.student.roll.toString())}), বয়স: ${sg.studentAgeYears?.let { "${it}+" } ?: "—"}",
+                                        "জরিপ: ${sg.snapshot?.classLabel?.ifBlank { "-" } ?: "-"} (রোল ${sg.snapshot?.rollNo?.takeIf { it.isNotBlank() }?.let(::bn) ?: "-"})  ->  স্কুল: ${sg.studentClassLabel} (রোল ${bn(sg.student.roll.toString())}), বয়স: ${sg.studentAgeYears?.let { "${bn(it.toString())}+" } ?: "—"}",
                                         fontSize = 12.sp,
                                         color = SlateMuted
                                     )
@@ -526,7 +526,7 @@ fun ChildSurveyStudentMatchDialog(
                                     verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     Text("${st.name} — $clsLbl (রোল ${bn(st.roll.toString())})", fontWeight = FontWeight.Bold, color = SlateText)
-                                    Text("গ্রাম: ${st.village.ifBlank { "-" }} | মোবাইল: ${st.mobile.ifBlank { "-" }}", fontSize = 12.sp, color = SlateMuted)
+                                    Text("গ্রাম: ${st.village.ifBlank { "-" }} | মোবাইল: ${st.mobile.takeIf { it.isNotBlank() }?.let(::bn) ?: "-"}", fontSize = 12.sp, color = SlateMuted)
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         OutlinedButton(
                                             onClick = { onAddUnlistedStudent(st, SurveyEnrollmentSource.OUTSIDE_SURVEY) },

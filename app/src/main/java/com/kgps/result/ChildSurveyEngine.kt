@@ -224,8 +224,8 @@ object ChildSurveyEngine {
         ageYears == null -> "বয়স নেই"
         ageYears < 0 -> "বয়স নেই"
         ageYears <= 3 -> "${bn(ageYears.toString())} বছর (০–৩+)"
-        ageYears in 4..15 -> "${ageYears}+"
-        else -> "15+"
+        ageYears in 4..15 -> "${bn(ageYears.toString())}+"
+        else -> "${bn("15")}+"
     }
 
     fun normalizeClassRank(rawClass: String): Int? {
@@ -744,13 +744,13 @@ object ChildSurveyEngine {
         }
 
         val t1Buckets = (4..15).associateWith {
-            SurveyTable1AgeRow(ageLabel = "${it}+", ageYears = it)
+            SurveyTable1AgeRow(ageLabel = "${bn(it.toString())}+", ageYears = it)
         }.toMutableMap()
         val t2Buckets = (4..15).associateWith {
-            SurveyTable2AgeRow(ageLabel = "${it}+", ageYears = it)
+            SurveyTable2AgeRow(ageLabel = "${bn(it.toString())}+", ageYears = it)
         }.toMutableMap()
         val mvBuckets = (4..10).associateWith {
-            SurveyMovementAgeRow(ageLabel = "${it}+", ageYears = it)
+            SurveyMovementAgeRow(ageLabel = "${bn(it.toString())}+", ageYears = it)
         }.toMutableMap()
 
         items.forEach { item ->

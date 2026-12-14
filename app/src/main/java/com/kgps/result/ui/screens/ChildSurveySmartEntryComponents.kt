@@ -463,14 +463,14 @@ fun ChildSurveyCandidatePickerDialog(
                                         }
                                         if (cand.birthRegNo.isNotBlank()) {
                                             Text(
-                                                "BRN: ${cand.birthRegNo.takeLast(6)}",
+                                                "নিবন্ধন: ${bn(cand.birthRegNo.takeLast(6))}",
                                                 fontSize = 10.5.sp,
                                                 color = SlateMuted
                                             )
                                         }
                                         if (cand.mobile.isNotBlank()) {
                                             Text(
-                                                cand.mobile,
+                                                bn(cand.mobile),
                                                 fontSize = 10.5.sp,
                                                 color = SlateMuted
                                             )
