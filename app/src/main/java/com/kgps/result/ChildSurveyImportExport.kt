@@ -10,6 +10,12 @@ data class SurveyCsvImportOutcome(
     val detectedYear: Int
 )
 
+data class SurveyFormerImportOutcome(
+    val updatedDb: ChildSurveyDatabase,
+    val importedCount: Int,
+    val updatedCount: Int
+)
+
 object ChildSurveyImportExport {
 
     fun parseDelimitedRows(rawText: String): List<List<String>> {
@@ -319,6 +325,183 @@ object ChildSurveyImportExport {
                     ChildSurveyEngine.resolveSnapshotEntryDate(s),
                     s.remarks,
                     hhText
+                )
+                appendLine(cells.joinToString(",") { esc(it) })
+            }
+        }.trim()
+    }
+
+    fun importFormerStudentsDelimitedText(
+        db: ChildSurveyDatabase,
+        rawText: String,
+        defaultExitYear: String = ""
+    ): SurveyFormerImportOutcome {
+        val rows = parseDelimitedRows(rawText)
+        if (rows.isEmpty()) {
+            return SurveyFormerImportOutcome(db, 0, 0)
+        }
+
+        val firstRow = rows.first()
+        val hasHeader = firstRow.any { cell ->
+            val low = cell.lowercase(Locale.ROOT)
+            low.contains("নাম") || low.contains("name") || low.contains("পিতা") ||
+                low.contains("father") || low.contains("মাতা") || low.contains("mother") ||
+                low.contains("জন্ম") || low.contains("শ্রেণি") || low.contains("সাল") || low.contains("year")
+        }
+        val header = if (hasHeader) firstRow else emptyList()
+        val dataRows = if (hasHeader) rows.drop(1) else rows
+
+        fun colIdx(vararg keywords: String, fallback: Int? = null): Int? {
+            if (header.isNotEmpty()) {
+                val idx = header.indexOfFirst { h ->
+                    val low = h.lowercase(Locale.ROOT).replace(Regex("\\s+"), " ")
+                    keywords.any { kw -> low.contains(kw) }
+                }
+                if (idx >= 0) return idx
+            }
+            return fallback
+        }
+
+        // Standard 10-column fallback: নাম, পিতা, মাতা, জন্মতারিখ, জন্মনিবন্ধন, মোবাইল, গ্রাম, শেষ শ্রেণি, রোল, বিদায়ের সাল
+        val idxName = colIdx("শিক্ষার্থীর নাম", "নাম", "name", fallback = 0)
+        val idxFather = colIdx("পিতা", "father", fallback = 1)
+        val idxMother = colIdx("মাতা", "mother", fallback = 2)
+        val idxDob = colIdx("জন্মতারিখ", "জন্ম তারিখ", "dob", "birth date", fallback = 3)
+        val idxBrn = colIdx("জন্মনিবন্ধন", "জন্ম নিবন্ধন", "brn", fallback = 4)
+        val idxMobile = colIdx("মোবাইল", "mobile", "phone", fallback = 5)
+        val idxVillage = colIdx("গ্রাম", "village", fallback = 6)
+        val idxClass = colIdx("শেষ শ্রেণি", "শ্রেণি", "শ্রেণী", "class", fallback = 7)
+        val idxRoll = colIdx("রোল", "roll", fallback = 8)
+        val idxYear = colIdx("বিদায়", "পাস", "সাল", "শিক্ষাবর্ষ", "year", fallback = 9)
+        val idxGender = colIdx("লিঙ্গ", "gender", fallback = null)
+        val idxReligion = colIdx("ধর্ম", "religion", fallback = null)
+        val idxPost = colIdx("ডাকঘর", "post", fallback = null)
+        val idxUnion = colIdx("ইউনিয়ন", "ইউনিয়ন", "union", fallback = null)
+        val idxUpazila = colIdx("উপজেলা", "upazila", fallback = null)
+        val idxDistrict = colIdx("জেলা", "district", fallback = null)
+        val idxAddress = colIdx("ঠিকানা", "address", fallback = null)
+        val idxNote = colIdx("মন্তব্য", "অবস্থান", "note", "status", "remark", fallback = null)
+
+        val preferMonthFirst = dataRows.any { r ->
+            val rawDob = idxDob?.let { r.getOrNull(it) }.orEmpty()
+            val parts = fromBn(rawDob).trim().split('/', '-', '.')
+            parts.size == 3 && (parts[1].toIntOrNull() ?: 0) > 12 && (parts[0].toIntOrNull() ?: 0) in 1..12
+        }
+
+        val working = db.formerStudents.toMutableList()
+        var importedCount = 0
+        var updatedCount = 0
+
+        dataRows.forEach { row ->
+            fun cell(idx: Int?): String = idx?.let { row.getOrNull(it) }?.trim().orEmpty()
+            val name = cell(idxName)
+            if (name.isBlank()) return@forEach
+
+            val father = cell(idxFather)
+            val mother = cell(idxMother)
+            val rawDob = cell(idxDob)
+            val parsedDob = ChildSurveyEngine.parseSurveyDate(rawDob, preferMonthFirst = preferMonthFirst)
+            val cleanDob = parsedDob?.toAsciiDdMmYyyy() ?: rawDob
+            val brn = cell(idxBrn).takeUnless { it == "0" || it.equals("H", ignoreCase = true) }.orEmpty()
+            val mobile = cell(idxMobile)
+            val village = cell(idxVillage)
+            val cls = cell(idxClass).ifBlank { "৫ম" }
+            val roll = cell(idxRoll)
+            val year = cell(idxYear).ifBlank { defaultExitYear.trim() }
+            val gender = SurveyGender.fromIdOrLabel(cell(idxGender))
+            val religion = cell(idxReligion)
+            val post = cell(idxPost)
+            val union = cell(idxUnion)
+            val upazila = cell(idxUpazila)
+            val district = cell(idxDistrict)
+            val addr = cell(idxAddress)
+            val note = cell(idxNote)
+
+            val existing = ChildSurveyEngine.findMatchingFormerStudent(
+                existing = working,
+                name = name,
+                fatherName = father,
+                birthRegNo = brn
+            )
+            val nextRecord = SurveyFormerStudent(
+                id = existing?.id ?: ChildSurveyEngine.generateFormerStudentId(working),
+                name = name,
+                nameEn = existing?.nameEn.orEmpty(),
+                fatherName = father.ifBlank { existing?.fatherName.orEmpty() },
+                fatherEn = existing?.fatherEn.orEmpty(),
+                motherName = mother.ifBlank { existing?.motherName.orEmpty() },
+                motherEn = existing?.motherEn.orEmpty(),
+                dob = cleanDob.ifBlank { existing?.dob.orEmpty() },
+                birthRegNo = brn.ifBlank { existing?.birthRegNo.orEmpty() },
+                gender = if (gender != SurveyGender.UNKNOWN) gender else (existing?.gender ?: SurveyGender.UNKNOWN),
+                specialNeeds = existing?.specialNeeds ?: SurveySpecialNeedsType.NONE,
+                religion = religion.ifBlank { existing?.religion.orEmpty() }.ifBlank { "ইসলাম" },
+                village = village.ifBlank { existing?.village.orEmpty() },
+                post = post.ifBlank { existing?.post.orEmpty() },
+                union = union.ifBlank { existing?.union.orEmpty() },
+                upazila = upazila.ifBlank { existing?.upazila.orEmpty() },
+                district = district.ifBlank { existing?.district.orEmpty() },
+                birthPlace = existing?.birthPlace.orEmpty(),
+                mobile = mobile.ifBlank { existing?.mobile.orEmpty() },
+                addressNote = addr.ifBlank { existing?.addressNote.orEmpty() },
+                exitYear = year.ifBlank { existing?.exitYear.orEmpty() },
+                lastClassLabel = cls.ifBlank { existing?.lastClassLabel.orEmpty() }.ifBlank { "৫ম" },
+                lastRollNo = roll.ifBlank { existing?.lastRollNo.orEmpty() },
+                currentStatusNote = note.ifBlank { existing?.currentStatusNote.orEmpty() },
+                linkedStudentId = existing?.linkedStudentId.orEmpty(),
+                updatedAtMs = System.currentTimeMillis()
+            )
+            if (existing == null) {
+                working += nextRecord
+                importedCount++
+            } else {
+                val idx = working.indexOfFirst { it.id == existing.id }
+                if (idx >= 0) working[idx] = nextRecord else working += nextRecord
+                updatedCount++
+            }
+        }
+
+        return SurveyFormerImportOutcome(
+            updatedDb = db.copy(
+                formerStudents = working,
+                updatedAtMs = System.currentTimeMillis()
+            ),
+            importedCount = importedCount,
+            updatedCount = updatedCount
+        )
+    }
+
+    fun exportFormerStudentsCsv(formerStudents: List<SurveyFormerStudent>): String {
+        fun esc(v: String): String {
+            val clean = v.replace("\r", " ").replace("\n", " ")
+            return if (clean.contains(',') || clean.contains('"')) "\"${clean.replace("\"", "\"\"")}\"" else clean
+        }
+        val headers = listOf(
+            "নাম", "পিতার নাম", "মাতার নাম", "জন্মতারিখ", "জন্মনিবন্ধন নম্বর",
+            "মোবাইল নম্বর", "গ্রাম", "শেষ শ্রেণি", "রোল", "বিদায়ের সাল",
+            "লিঙ্গ", "ধর্ম", "ডাকঘর", "ইউনিয়ন", "উপজেলা", "জেলা", "মন্তব্য"
+        )
+        return buildString {
+            appendLine(headers.joinToString(",") { esc(it) })
+            formerStudents.forEach { f ->
+                val cells = listOf(
+                    f.name,
+                    f.fatherName,
+                    f.motherName,
+                    f.dob,
+                    f.birthRegNo,
+                    f.mobile,
+                    f.village,
+                    f.lastClassLabel,
+                    f.lastRollNo,
+                    f.exitYear,
+                    f.gender.labelBn,
+                    f.religion,
+                    f.post,
+                    f.union,
+                    f.upazila,
+                    f.district,
+                    f.currentStatusNote
                 )
                 appendLine(cells.joinToString(",") { esc(it) })
             }

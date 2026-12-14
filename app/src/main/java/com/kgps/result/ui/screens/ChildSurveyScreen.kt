@@ -64,6 +64,7 @@ import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.FamilyRestroom
 import androidx.compose.material.icons.rounded.Female
+import androidx.compose.material.icons.rounded.HistoryEdu
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Male
@@ -288,6 +289,7 @@ fun ChildSurveyScreen(
     var biometricDeleteChildren by remember { mutableStateOf<List<SurveyChildRecord>>(emptyList()) }
     var showMatchDialog by remember { mutableStateOf(false) }
     var showImportDialog by remember { mutableStateOf(false) }
+    var showFormerStudentsDialog by remember { mutableStateOf(false) }
     var showRolloverDialog by remember { mutableStateOf(false) }
     var showYearConfigDialog by remember { mutableStateOf(false) }
     var showPdfPreview by remember { mutableStateOf(false) }
@@ -376,6 +378,32 @@ fun ChildSurveyScreen(
                 persistDb(
                     out.updatedDb,
                     "আমদানি সম্পন্ন: নতুন ${bn(out.importedChildrenCount.toString())}টি, আপডেট ${bn(out.updatedChildrenCount.toString())}টি"
+                )
+                showImportDialog = false
+            } else {
+                Toast.makeText(ctx, "ফাইলটি খালি পাওয়া গেছে", Toast.LENGTH_SHORT).show()
+            }
+        }.onFailure { err ->
+            Toast.makeText(ctx, "ফাইল পড়া যায়নি: ${err.message}", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    val formerCsvFileLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        runCatching {
+            ctx.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+        }.onSuccess { text ->
+            if (text.isNotBlank()) {
+                val out = ChildSurveyImportExport.importFormerStudentsDelimitedText(
+                    db = db,
+                    rawText = text,
+                    defaultExitYear = (selectedYear - 1).toString()
+                )
+                persistDb(
+                    out.updatedDb,
+                    "প্রাক্তন শিক্ষার্থী যুক্ত: নতুন ${bn(out.importedCount.toString())}টি, আপডেট ${bn(out.updatedCount.toString())}টি"
                 )
                 showImportDialog = false
             } else {
@@ -912,6 +940,25 @@ fun ChildSurveyScreen(
                                     },
                                     modifier = Modifier.testTag("survey_menu_match_btn")
                                 )
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            if (db.formerStudents.isNotEmpty()) {
+                                                "প্রাক্তন শিক্ষার্থী — জরিপ নয় (${bn(db.formerStudents.size.toString())})"
+                                            } else {
+                                                "প্রাক্তন শিক্ষার্থী (জরিপ নয়)"
+                                            }
+                                        )
+                                    },
+                                    leadingIcon = {
+                                        Icon(Icons.Rounded.HistoryEdu, contentDescription = null, tint = IndigoOffice, modifier = Modifier.size(18.dp))
+                                    },
+                                    onClick = {
+                                        showTopMenu = false
+                                        showFormerStudentsDialog = true
+                                    },
+                                    modifier = Modifier.testTag("survey_menu_former_students_btn")
+                                )
                             }
                         }
                         }
@@ -1144,7 +1191,9 @@ fun ChildSurveyScreen(
                                 }
                             }
                         } else null,
-                        onOpenRegisterPdf = { showRegisterPdfOptions = true }
+                        onOpenRegisterPdf = { showRegisterPdfOptions = true },
+                        formerStudentsCount = db.formerStudents.size,
+                        onOpenFormerStudents = { showFormerStudentsDialog = true }
                     )
 
                     1 -> SurveyHouseholdsTab(
@@ -1176,7 +1225,9 @@ fun ChildSurveyScreen(
                         items = resolvedItems,
                         institutions = institutionGroups,
                         auditReport = auditReport,
-                        config = tables.config
+                        config = tables.config,
+                        formerStudentsCount = db.formerStudents.size,
+                        onOpenFormerStudents = { showFormerStudentsDialog = true }
                     )
 
                     3 -> SurveyTablesTab(
@@ -1436,6 +1487,97 @@ fun ChildSurveyScreen(
                     "আমদানি সম্পন্ন: নতুন ${bn(out.importedChildrenCount.toString())}টি, আপডেট ${bn(out.updatedChildrenCount.toString())}টি"
                 )
                 showImportDialog = false
+            },
+            onPickFormerCsvFile = { formerCsvFileLauncher.launch(arrayOf("text/*", "application/csv", "*/*")) },
+            onImportFormerText = { raw ->
+                val out = ChildSurveyImportExport.importFormerStudentsDelimitedText(
+                    db = db,
+                    rawText = raw,
+                    defaultExitYear = (selectedYear - 1).toString()
+                )
+                persistDb(
+                    out.updatedDb,
+                    "প্রাক্তন তালিকায় যুক্ত: নতুন ${bn(out.importedCount.toString())}টি, আপডেট ${bn(out.updatedCount.toString())}টি"
+                )
+                showImportDialog = false
+            }
+        )
+    }
+
+    if (showFormerStudentsDialog) {
+        ChildSurveyFormerStudentsDialog(
+            db = db,
+            surveyYear = selectedYear,
+            students = students,
+            settings = settings,
+            academicSessions = academicSessions,
+            onDismiss = { showFormerStudentsDialog = false },
+            onSaveFormerStudent = { saved ->
+                val exists = db.formerStudents.any { it.id == saved.id }
+                val nextFormer = db.formerStudents.filterNot { it.id == saved.id } + saved
+                persistDb(
+                    db.copy(formerStudents = nextFormer),
+                    if (exists) "প্রাক্তন শিক্ষার্থীর তথ্য আপডেট হয়েছে" else "${saved.name} প্রাক্তন তালিকায় সংরক্ষিত হয়েছে"
+                )
+            },
+            onDeleteFormerStudent = { target ->
+                persistDb(
+                    db.copy(formerStudents = db.formerStudents.filterNot { it.id == target.id }),
+                    "${target.name} প্রাক্তন তালিকা থেকে মুছে ফেলা হয়েছে"
+                )
+            },
+            onImportArchivedAlumni = {
+                val (nextDb, added) = ChildSurveyEngine.importArchivedAlumniToFormerStudents(
+                    db = db,
+                    academicSessions = academicSessions,
+                    settings = settings
+                )
+                if (added > 0) {
+                    persistDb(nextDb, "আর্কাইভ থেকে ${bn(added.toString())} জন প্রাক্তন শিক্ষার্থী যুক্ত হয়েছে")
+                } else {
+                    Toast.makeText(ctx, "আর্কাইভের সব প্রাক্তন শিক্ষার্থী ইতোমধ্যে যুক্ত আছে", Toast.LENGTH_SHORT).show()
+                }
+            },
+            onMoveHoldSurveyChildren = {
+                val holdIds = db.snapshots
+                    .filter { it.surveyYear == selectedYear && it.educationStatus == SurveyEducationStatus.HOLD_OR_COMPLETED }
+                    .map { it.childId }
+                    .distinct()
+                var working = db
+                holdIds.forEach { cid ->
+                    working = ChildSurveyEngine.moveHoldSurveyChildToFormer(working, cid, selectedYear)
+                }
+                persistDb(
+                    working,
+                    "${bn(holdIds.size.toString())} জন 'প্রাক্তন/Hold' শিশুকে জরিপ থেকে সরিয়ে প্রাক্তন তালিকায় নেওয়া হয়েছে"
+                )
+            },
+            onImportDelimitedText = { raw ->
+                val out = ChildSurveyImportExport.importFormerStudentsDelimitedText(
+                    db = db,
+                    rawText = raw,
+                    defaultExitYear = (selectedYear - 1).toString()
+                )
+                persistDb(
+                    out.updatedDb,
+                    "প্রাক্তন তালিকায় যুক্ত: নতুন ${bn(out.importedCount.toString())}টি, আপডেট ${bn(out.updatedCount.toString())}টি"
+                )
+            },
+            onPickCsvFileForFormer = {
+                formerCsvFileLauncher.launch(arrayOf("text/*", "application/csv", "*/*"))
+            },
+            onExportCsv = {
+                val csv = ChildSurveyImportExport.exportFormerStudentsCsv(db.formerStudents)
+                onExportCsv("Former_Students.csv", csv)
+            },
+            onAddSiblingToSurvey = { former ->
+                val famPrefill = ChildSurveySmartAssist.familyPrefillFromFormerStudent(former, db)
+                showFormerStudentsDialog = false
+                pendingBirthCertPrefill = null
+                pendingSiblingPrefill = famPrefill
+                presetHouseholdForNewChild = famPrefill.householdId.takeIf { it.isNotBlank() }
+                editDialogNonce++
+                editingChildPair = Pair(null, null)
             }
         )
     }
@@ -1822,7 +1964,9 @@ private fun SurveyChildrenTab(
     onOpenImport: () -> Unit,
     onOpenMatch: () -> Unit,
     onOpenBirthCert: (() -> Unit)? = null,
-    onOpenRegisterPdf: () -> Unit
+    onOpenRegisterPdf: () -> Unit,
+    formerStudentsCount: Int = 0,
+    onOpenFormerStudents: () -> Unit = {}
 ) {
     val ctx = LocalContext.current
     val statusCounts = remember(items) {
@@ -2035,6 +2179,40 @@ private fun SurveyChildrenTab(
                             showCheck = false,
                             onClick = onClearQuickFilter
                         )
+                    }
+                    Surface(
+                        onClick = onOpenFormerStudents,
+                        shape = RoundedCornerShape(10.dp),
+                        color = IndigoSoft,
+                        border = BorderStroke(1.dp, IndigoOffice.copy(alpha = 0.35f)),
+                        shadowElevation = 0.dp,
+                        modifier = Modifier
+                            .heightIn(min = 26.dp)
+                            .testTag("survey_open_former_students_pill")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Icon(
+                                Icons.Rounded.HistoryEdu,
+                                contentDescription = null,
+                                tint = IndigoOffice,
+                                modifier = Modifier.size(12.dp)
+                            )
+                            Text(
+                                text = if (formerStudentsCount > 0) {
+                                    "প্রাক্তন তথ্য (${bn(formerStudentsCount.toString())})"
+                                } else {
+                                    "প্রাক্তন তথ্য +"
+                                },
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = IndigoOffice,
+                                maxLines = 1
+                            )
+                        }
                     }
                 }
             }
@@ -3096,7 +3274,9 @@ private fun SurveyBreakdownTab(
     items: List<SurveyResolvedItem>,
     institutions: List<com.kgps.result.SurveyInstitutionGroup>,
     auditReport: com.kgps.result.SurveyAuditReport,
-    config: com.kgps.result.SurveyYearConfig
+    config: com.kgps.result.SurveyYearConfig,
+    formerStudentsCount: Int = 0,
+    onOpenFormerStudents: () -> Unit = {}
 ) {
     var expandedInst by remember { mutableStateOf<String?>(null) }
     val villageGroups = remember(items) {
@@ -3114,6 +3294,57 @@ private fun SurveyBreakdownTab(
         contentPadding = PaddingValues(12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        // 0. Former Students Reference Card (জরিপ নয়)
+        item {
+            Card(
+                onClick = onOpenFormerStudents,
+                colors = CardDefaults.cardColors(containerColor = IndigoSoft.copy(alpha = 0.7f)),
+                border = BorderStroke(1.dp, IndigoOffice.copy(alpha = 0.3f)),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.testTag("survey_breakdown_former_card")
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(Icons.Rounded.HistoryEdu, contentDescription = null, tint = IndigoOffice, modifier = Modifier.size(24.dp))
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                "প্রাক্তন শিক্ষার্থী ডেটাবেজ (${bn(formerStudentsCount.toString())} জন)",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.5.sp,
+                                color = SlateText
+                            )
+                            Text(
+                                "জরিপ বা খানা গণনায় যুক্ত হয় না — শুধু তথ্য সংরক্ষণ ও ভাই/বোন অটো-ফিল",
+                                fontSize = 11.5.sp,
+                                color = SlateMuted
+                            )
+                        }
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = IndigoOffice,
+                        modifier = Modifier.padding(start = 8.dp)
+                    ) {
+                        Text(
+                            if (formerStudentsCount > 0) "দেখুন / যোগ" else "+ যোগ করুন",
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                        )
+                    }
+                }
+            }
+        }
+
         // 1. Audit Summary
         item {
             Card(

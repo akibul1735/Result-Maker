@@ -503,12 +503,108 @@ data class SurveyYearConfig(
     }
 }
 
+data class SurveyFormerStudent(
+    val id: String,
+    val name: String,
+    val nameEn: String = "",
+    val fatherName: String = "",
+    val fatherEn: String = "",
+    val motherName: String = "",
+    val motherEn: String = "",
+    val dob: String = "",
+    val birthRegNo: String = "",
+    val gender: SurveyGender = SurveyGender.UNKNOWN,
+    val specialNeeds: SurveySpecialNeedsType = SurveySpecialNeedsType.NONE,
+    val religion: String = "ইসলাম",
+    val village: String = "",
+    val post: String = "",
+    val union: String = "",
+    val upazila: String = "",
+    val district: String = "",
+    val birthPlace: String = "",
+    val mobile: String = "",
+    val addressNote: String = "",
+    val exitYear: String = "",
+    val lastClassLabel: String = "৫ম",
+    val lastRollNo: String = "",
+    val currentStatusNote: String = "",
+    val linkedStudentId: String = "",
+    val updatedAtMs: Long = System.currentTimeMillis()
+) {
+    fun toJsonObject(): JSONObject = JSONObject().apply {
+        put("id", id)
+        put("name", name)
+        if (nameEn.isNotBlank()) put("nameEn", nameEn)
+        put("fatherName", fatherName)
+        if (fatherEn.isNotBlank()) put("fatherEn", fatherEn)
+        put("motherName", motherName)
+        if (motherEn.isNotBlank()) put("motherEn", motherEn)
+        put("dob", dob)
+        put("birthRegNo", birthRegNo)
+        put("gender", gender.id)
+        if (specialNeeds != SurveySpecialNeedsType.NONE) put("specialNeeds", specialNeeds.id)
+        put("religion", religion)
+        put("village", village)
+        if (post.isNotBlank()) put("post", post)
+        if (union.isNotBlank()) put("union", union)
+        if (upazila.isNotBlank()) put("upazila", upazila)
+        if (district.isNotBlank()) put("district", district)
+        if (birthPlace.isNotBlank()) put("birthPlace", birthPlace)
+        put("mobile", mobile)
+        if (addressNote.isNotBlank()) put("addressNote", addressNote)
+        if (exitYear.isNotBlank()) put("exitYear", exitYear)
+        if (lastClassLabel.isNotBlank()) put("lastClassLabel", lastClassLabel)
+        if (lastRollNo.isNotBlank()) put("lastRollNo", lastRollNo)
+        if (currentStatusNote.isNotBlank()) put("currentStatusNote", currentStatusNote)
+        if (linkedStudentId.isNotBlank()) put("linkedStudentId", linkedStudentId)
+        put("updatedAtMs", updatedAtMs)
+    }
+
+    companion object {
+        fun fromJsonObject(obj: JSONObject?): SurveyFormerStudent? {
+            if (obj == null) return null
+            val id = obj.optString("id").trim()
+            val name = obj.optString("name").trim()
+            if (id.isEmpty() || name.isEmpty()) return null
+            return SurveyFormerStudent(
+                id = id,
+                name = name,
+                nameEn = obj.optString("nameEn").trim(),
+                fatherName = obj.optString("fatherName").trim(),
+                fatherEn = obj.optString("fatherEn").trim(),
+                motherName = obj.optString("motherName").trim(),
+                motherEn = obj.optString("motherEn").trim(),
+                dob = obj.optString("dob").trim(),
+                birthRegNo = obj.optString("birthRegNo").trim(),
+                gender = SurveyGender.fromIdOrLabel(obj.optString("gender")),
+                specialNeeds = SurveySpecialNeedsType.fromIdOrLabel(obj.optString("specialNeeds")),
+                religion = obj.optString("religion", "ইসলাম").trim().ifBlank { "ইসলাম" },
+                village = obj.optString("village").trim(),
+                post = obj.optString("post").trim(),
+                union = obj.optString("union").trim(),
+                upazila = obj.optString("upazila").trim(),
+                district = obj.optString("district").trim(),
+                birthPlace = obj.optString("birthPlace").trim(),
+                mobile = obj.optString("mobile").trim(),
+                addressNote = obj.optString("addressNote").trim(),
+                exitYear = obj.optString("exitYear").trim(),
+                lastClassLabel = obj.optString("lastClassLabel", "৫ম").trim().ifBlank { "৫ম" },
+                lastRollNo = obj.optString("lastRollNo").trim(),
+                currentStatusNote = obj.optString("currentStatusNote").trim(),
+                linkedStudentId = obj.optString("linkedStudentId").trim(),
+                updatedAtMs = obj.optLong("updatedAtMs", 0L).coerceAtLeast(0L)
+            )
+        }
+    }
+}
+
 data class ChildSurveyDatabase(
     val activeYear: Int = 2026,
     val households: List<SurveyHousehold> = emptyList(),
     val children: List<SurveyChildRecord> = emptyList(),
     val snapshots: List<SurveyYearSnapshot> = emptyList(),
     val yearConfigs: Map<Int, SurveyYearConfig> = emptyMap(),
+    val formerStudents: List<SurveyFormerStudent> = emptyList(),
     val updatedAtMs: Long = 0L
 ) {
     fun configForYear(year: Int, settings: Settings? = null): SurveyYearConfig =
@@ -541,6 +637,11 @@ data class ChildSurveyDatabase(
                 cfgObj.put(yr.toString(), cfg.toJsonObject())
             }
         })
+        if (formerStudents.isNotEmpty()) {
+            put("formerStudents", JSONArray().also { arr ->
+                formerStudents.forEach { arr.put(it.toJsonObject()) }
+            })
+        }
     }
 
     companion object {
@@ -572,12 +673,18 @@ data class ChildSurveyDatabase(
                 }
             }
 
+            val frmArr = obj.optJSONArray("formerStudents") ?: JSONArray()
+            val formerStudents = (0 until frmArr.length()).mapNotNull { idx ->
+                SurveyFormerStudent.fromJsonObject(frmArr.optJSONObject(idx))
+            }.distinctBy { it.id }
+
             return ChildSurveyDatabase(
                 activeYear = activeYr,
                 households = households,
                 children = children,
                 snapshots = snapshots,
                 yearConfigs = configs,
+                formerStudents = formerStudents,
                 updatedAtMs = obj.optLong("updatedAtMs", 0L).coerceAtLeast(0L)
             )
         }

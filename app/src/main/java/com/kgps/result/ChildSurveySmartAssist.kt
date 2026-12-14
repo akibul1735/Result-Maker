@@ -503,6 +503,60 @@ object ChildSurveySmartAssist {
             )
         }
 
+        // 4. Registered Former Students in ChildSurveyDatabase (জরিপ নয়, শুধু রেফারেন্স ও ভাই/বোন অটো-ফিল)
+        db.formerStudents.forEach { fs ->
+            val exitYearInt = extractYearInt(fs.exitYear)
+            val matchedHhId = ChildSurveyEngine.findMatchingHouseholdIdByFamily(
+                existing = db.households,
+                children = db.children,
+                fatherName = fs.fatherName,
+                motherName = fs.motherName,
+                village = fs.village
+            )
+            val matchedHh = matchedHhId?.let { hhById[it] }
+            val computedAge = ChildSurveyEngine.parseSurveyDate(fs.dob)?.let {
+                StudentProfileHelper.calculateStudentAge(it.toAsciiDdMmYyyy(), cutoff)?.years
+            }
+            collected += SurveyCrossSessionCandidate(
+                key = "FORMER_${fs.id}",
+                name = fs.name.trim(),
+                nameEn = fs.nameEn.trim(),
+                fatherName = fs.fatherName.trim(),
+                fatherEn = fs.fatherEn.trim(),
+                motherName = fs.motherName.trim(),
+                motherEn = fs.motherEn.trim(),
+                dob = fs.dob.trim(),
+                resolvedAgeYears = computedAge,
+                birthRegNo = fs.birthRegNo.trim(),
+                gender = fs.gender,
+                specialNeeds = fs.specialNeeds,
+                religion = fs.religion.ifBlank { "ইসলাম" },
+                village = fs.village.trim(),
+                post = fs.post.trim(),
+                union = fs.union.trim(),
+                upazila = fs.upazila.trim(),
+                district = fs.district.trim(),
+                birthPlace = fs.birthPlace.trim(),
+                mobile = fs.mobile.trim(),
+                addressNote = fs.addressNote.trim(),
+                classLabel = fs.lastClassLabel.ifBlank { "৫ম" },
+                rollNo = fs.lastRollNo.trim(),
+                sessionYearLabel = fs.exitYear.trim(),
+                sessionYearInt = exitYearInt,
+                isCurrentActiveSession = false,
+                isArchivedLeaver = true,
+                leaverCategory = LeaverCategory.ALUMNI,
+                educationStatus = SurveyEducationStatus.HOLD_OR_COMPLETED,
+                institutionName = currentSettings.school.trim(),
+                householdId = matchedHh?.id.orEmpty(),
+                householdNo = matchedHh?.houseNo.orEmpty(),
+                householdMembers = matchedHh?.totalFamilyMembers,
+                householdHeadName = matchedHh?.headName.orEmpty(),
+                linkedStudentId = fs.linkedStudentId.trim(),
+                sourceKind = SurveyCandidateSourceKind.ARCHIVED_LEAVER
+            )
+        }
+
         // Deduplicate smartly: keep most authoritative/recent entry per (studentId) or (normalized name+father+session)
         val seenKeys = LinkedHashMap<String, SurveyCrossSessionCandidate>()
         val sortedRaw = collected.sortedWith(
@@ -1049,6 +1103,15 @@ object ChildSurveySmartAssist {
                 voteVillageAddress(st.village, st.post, st.union, st.upazila, st.district, weight = 1)
             }
         }
+        db.formerStudents.forEach { fs ->
+            bump(villageCounts, fs.village, 2)
+            bump(unionCounts, fs.union, 2)
+            bump(postCounts, fs.post, 2)
+            bump(upazilaCounts, fs.upazila, 2)
+            bump(districtCounts, fs.district, 2)
+            bump(birthPlaceCounts, fs.birthPlace, 2)
+            voteVillageAddress(fs.village, fs.post, fs.union, fs.upazila, fs.district, weight = 2)
+        }
 
         val defaultDropouts = listOf("বয়স ৬ বছরের কম", "আর্থিক অসচ্ছলতা", "স্থানান্তর", "কাজে যোগদান", "অনাগ্রহ", "অসুস্থতা")
         defaultDropouts.forEach { bump(dropoutCounts, it, 1) }
@@ -1402,6 +1465,45 @@ object ChildSurveySmartAssist {
                 "খানা ($headLabel) ও ${sampleChild.name}-এর পরিবার থেকে তথ্য বসেছে"
             } else {
                 "খানা ($headLabel) থেকে ঠিকানা ও পরিবার বসেছে"
+            }
+        )
+    }
+
+    fun familyPrefillFromFormerStudent(
+        former: SurveyFormerStudent,
+        db: ChildSurveyDatabase
+    ): SurveySiblingFamilyPrefill {
+        val matchedHhId = ChildSurveyEngine.findMatchingHouseholdIdByFamily(
+            existing = db.households,
+            children = db.children,
+            fatherName = former.fatherName,
+            motherName = former.motherName,
+            village = former.village
+        )
+        val matchedHh = matchedHhId?.let { id -> db.households.firstOrNull { it.id == id } }
+        val cleanName = former.name.trim()
+        return SurveySiblingFamilyPrefill(
+            sourceChildName = cleanName,
+            fatherName = former.fatherName.trim(),
+            fatherEn = former.fatherEn.trim(),
+            motherName = former.motherName.trim(),
+            motherEn = former.motherEn.trim(),
+            religion = former.religion.trim().ifBlank { "ইসলাম" },
+            mobile = former.mobile.ifBlank { matchedHh?.mobile.orEmpty() }.trim(),
+            village = former.village.ifBlank { matchedHh?.village.orEmpty() }.trim(),
+            post = former.post.trim(),
+            union = former.union.ifBlank { matchedHh?.union.orEmpty() }.trim(),
+            upazila = former.upazila.ifBlank { matchedHh?.upazila.orEmpty() }.trim(),
+            district = former.district.ifBlank { matchedHh?.district.orEmpty() }.trim(),
+            addressNote = former.addressNote.ifBlank { matchedHh?.addressNote.orEmpty() }.trim(),
+            householdId = matchedHh?.id.orEmpty(),
+            householdNo = matchedHh?.houseNo.orEmpty(),
+            householdMembers = matchedHh?.totalFamilyMembers,
+            householdHeadName = matchedHh?.headName.orEmpty(),
+            sourceLabelBn = if (cleanName.isNotEmpty()) {
+                "প্রাক্তন শিক্ষার্থী $cleanName-এর পরিবার ও ঠিকানা বসেছে (ভাই/বোন এন্ট্রি)"
+            } else {
+                "প্রাক্তন শিক্ষার্থীর পরিবার ও ঠিকানা বসেছে (ভাই/বোন এন্ট্রি)"
             }
         )
     }

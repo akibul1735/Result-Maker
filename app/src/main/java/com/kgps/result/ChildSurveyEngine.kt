@@ -1236,4 +1236,190 @@ object ChildSurveyEngine {
         val str = if (rounded % 1.0 == 0.0) "${rounded.toInt()}%" else "$rounded%"
         return bn(str)
     }
+
+    fun generateFormerStudentId(existing: List<SurveyFormerStudent>): String {
+        val used = existing.mapTo(HashSet()) { it.id }
+        var idx = existing.size + 1
+        while ("frm_${idx.toString().padStart(4, '0')}" in used) idx++
+        return "frm_${idx.toString().padStart(4, '0')}"
+    }
+
+    fun findMatchingFormerStudent(
+        existing: List<SurveyFormerStudent>,
+        name: String,
+        fatherName: String,
+        birthRegNo: String,
+        linkedStudentId: String = ""
+    ): SurveyFormerStudent? {
+        if (linkedStudentId.isNotBlank()) {
+            existing.firstOrNull { it.linkedStudentId == linkedStudentId }?.let { return it }
+        }
+        val brnDigits = fromBn(birthRegNo).filter { it.isDigit() }
+        if (brnDigits.length >= 10) {
+            existing.firstOrNull { f ->
+                val fBrn = fromBn(f.birthRegNo).filter { it.isDigit() }
+                fBrn.length >= 10 && fBrn == brnDigits
+            }?.let { return it }
+        }
+        val nTok = normalizePersonToken(name)
+        val fTok = normalizePersonToken(fatherName)
+        if (nTok.isNotEmpty() && fTok.isNotEmpty()) {
+            return existing.firstOrNull { f ->
+                normalizePersonToken(f.name) == nTok && normalizePersonToken(f.fatherName) == fTok
+            }
+        }
+        if (nTok.isNotEmpty()) {
+            return existing.firstOrNull { f ->
+                normalizePersonToken(f.name) == nTok && f.fatherName.isBlank() && fatherName.isBlank()
+            }
+        }
+        return null
+    }
+
+    fun formerStudentFromArchivedLeaver(
+        leaver: ArchivedStudentRecord,
+        settings: Settings,
+        existing: List<SurveyFormerStudent>,
+        fallbackYear: String = ""
+    ): SurveyFormerStudent {
+        val st = leaver.student
+        val matchedExisting = findMatchingFormerStudent(
+            existing = existing,
+            name = st.name,
+            fatherName = StudentProfileHelper.resolveFatherName(st, settings),
+            birthRegNo = resolveStudentBirthRegNo(st, settings),
+            linkedStudentId = st.id
+        )
+        return SurveyFormerStudent(
+            id = matchedExisting?.id ?: generateFormerStudentId(existing),
+            name = st.name.trim(),
+            fatherName = StudentProfileHelper.resolveFatherName(st, settings),
+            motherName = StudentProfileHelper.resolveMotherName(st, settings),
+            dob = StudentProfileHelper.resolveDob(st, settings),
+            birthRegNo = resolveStudentBirthRegNo(st, settings),
+            gender = resolveStudentGender(st),
+            specialNeeds = resolveStudentSpecialNeeds(st),
+            religion = st.religion.ifBlank { "ইসলাম" },
+            village = st.village.trim(),
+            post = st.post.trim(),
+            union = st.union.trim(),
+            upazila = st.upazila.trim(),
+            district = st.district.trim(),
+            mobile = st.mobile.trim(),
+            exitYear = leaver.exitYear.trim().ifBlank { fallbackYear.trim() },
+            lastClassLabel = surveyClassLabelForStudent(leaver.sourceCls, settings),
+            lastRollNo = if (leaver.finalRoll > 0) leaver.finalRoll.toString() else if (st.roll > 0) st.roll.toString() else "",
+            currentStatusNote = leaver.note.trim().ifBlank { leaver.category.labelBn },
+            linkedStudentId = st.id
+        )
+    }
+
+    fun formerStudentFromSurveyChild(
+        child: SurveyChildRecord,
+        snapshot: SurveyYearSnapshot?,
+        household: SurveyHousehold?,
+        existing: List<SurveyFormerStudent>
+    ): SurveyFormerStudent {
+        val matched = findMatchingFormerStudent(
+            existing = existing,
+            name = child.name,
+            fatherName = child.fatherName,
+            birthRegNo = child.birthRegNo,
+            linkedStudentId = child.linkedStudentId
+        )
+        val rawCls = snapshot?.classLabel?.trim().orEmpty()
+        val resolvedLastCls = if (rawCls.isBlank() || rawCls.equals("hold", ignoreCase = true)) "৫ম" else rawCls
+        return SurveyFormerStudent(
+            id = matched?.id ?: generateFormerStudentId(existing),
+            name = child.name.trim(),
+            nameEn = child.nameEn.trim(),
+            fatherName = child.fatherName.trim(),
+            fatherEn = child.fatherEn.trim(),
+            motherName = child.motherName.trim(),
+            motherEn = child.motherEn.trim(),
+            dob = child.dob.trim(),
+            birthRegNo = child.birthRegNo.trim(),
+            gender = child.gender,
+            specialNeeds = child.specialNeeds,
+            religion = child.religion.ifBlank { "ইসলাম" },
+            village = child.village.ifBlank { household?.village.orEmpty() }.trim(),
+            post = child.post.trim(),
+            union = child.union.ifBlank { household?.union.orEmpty() }.trim(),
+            upazila = child.upazila.ifBlank { household?.upazila.orEmpty() }.trim(),
+            district = child.district.ifBlank { household?.district.orEmpty() }.trim(),
+            birthPlace = child.birthPlace.trim(),
+            mobile = child.mobile.ifBlank { household?.mobile.orEmpty() }.trim(),
+            addressNote = child.addressNote.ifBlank { household?.addressNote.orEmpty() }.trim(),
+            exitYear = (snapshot?.surveyYear ?: child.createdYear).toString(),
+            lastClassLabel = resolvedLastCls,
+            lastRollNo = snapshot?.rollNo.orEmpty(),
+            currentStatusNote = snapshot?.remarks?.trim().orEmpty().ifBlank { "প্রাক্তন" },
+            linkedStudentId = child.linkedStudentId.trim()
+        )
+    }
+
+    fun moveHoldSurveyChildToFormer(
+        db: ChildSurveyDatabase,
+        childId: String,
+        surveyYear: Int
+    ): ChildSurveyDatabase {
+        val child = db.children.firstOrNull { it.id == childId } ?: return db
+        val snap = db.snapshots.firstOrNull { it.childId == childId && it.surveyYear == surveyYear }
+            ?: db.snapshots.filter { it.childId == childId }.maxByOrNull { it.surveyYear }
+        val hh = child.householdId.takeIf { it.isNotBlank() }?.let { id ->
+            db.households.firstOrNull { it.id == id }
+        }
+        val converted = formerStudentFromSurveyChild(child, snap, hh, db.formerStudents)
+        val nextFormer = db.formerStudents.filterNot { it.id == converted.id } + converted
+        val nextChildren = db.children.filterNot { it.id == childId }
+        val nextSnapshots = db.snapshots.filterNot { it.childId == childId }
+        return pruneEmptyHouseholds(
+            db.copy(
+                children = nextChildren,
+                snapshots = nextSnapshots,
+                formerStudents = nextFormer,
+                updatedAtMs = System.currentTimeMillis()
+            )
+        )
+    }
+
+    fun importArchivedAlumniToFormerStudents(
+        db: ChildSurveyDatabase,
+        academicSessions: List<AcademicYearSession>,
+        settings: Settings
+    ): Pair<ChildSurveyDatabase, Int> {
+        val working = db.formerStudents.toMutableList()
+        var addedOrUpdated = 0
+        academicSessions.forEach { sess ->
+            val sessSettings = if (sess.settings.school.isNotBlank() || sess.settings.customFields.isNotEmpty()) {
+                sess.settings
+            } else settings
+            sess.archivedLeavers
+                .filter { it.category == LeaverCategory.ALUMNI }
+                .forEach { leaver ->
+                    val alreadyHas = findMatchingFormerStudent(
+                        existing = working,
+                        name = leaver.student.name,
+                        fatherName = StudentProfileHelper.resolveFatherName(leaver.student, sessSettings),
+                        birthRegNo = resolveStudentBirthRegNo(leaver.student, sessSettings),
+                        linkedStudentId = leaver.student.id
+                    ) != null
+                    val record = formerStudentFromArchivedLeaver(
+                        leaver = leaver,
+                        settings = sessSettings,
+                        existing = working,
+                        fallbackYear = sess.year
+                    )
+                    if (!alreadyHas) {
+                        working += record
+                        addedOrUpdated++
+                    }
+                }
+        }
+        if (addedOrUpdated == 0) return db to 0
+        return db.copy(
+            formerStudents = working,
+            updatedAtMs = System.currentTimeMillis()
+        ) to addedOrUpdated
+    }
 }

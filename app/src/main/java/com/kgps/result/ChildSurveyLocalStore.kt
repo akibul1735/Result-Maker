@@ -71,7 +71,12 @@ object ChildSurveyLocalStore {
     ): ChildSurveyDatabase? {
         if (obj == null) return null
         val parsed = ChildSurveyDatabase.fromJsonObject(obj)
-        if (parsed.children.isEmpty() && parsed.households.isEmpty() && parsed.snapshots.isEmpty() && parsed.yearConfigs.isEmpty()) {
+        if (parsed.children.isEmpty() &&
+            parsed.households.isEmpty() &&
+            parsed.snapshots.isEmpty() &&
+            parsed.yearConfigs.isEmpty() &&
+            parsed.formerStudents.isEmpty()
+        ) {
             if (!onlyIfNewer && obj.optJSONArray("children") != null) {
                 return LocalDataChangeBus.runWithoutEmitting {
                     save(ctx, parsed, emitSignal = false)

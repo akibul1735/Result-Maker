@@ -568,8 +568,11 @@ fun ChildSurveyImportDialog(
     targetYear: Int,
     onDismiss: () -> Unit,
     onPickCsvFile: () -> Unit,
-    onImportText: (String) -> Unit
+    onImportText: (String) -> Unit,
+    onPickFormerCsvFile: (() -> Unit)? = null,
+    onImportFormerText: ((String) -> Unit)? = null
 ) {
+    var importAsFormer by remember { mutableStateOf(false) }
     var rawText by remember { mutableStateOf("") }
     val previewRows = remember(rawText) {
         if (rawText.isBlank()) 0 else rawText.lines().count { it.isNotBlank() }
@@ -603,12 +606,37 @@ fun ChildSurveyImportDialog(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Column(Modifier.weight(1f)) {
-                            Text("এক্সেল / CSV জরিপ তথ্য আমদানি", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = SlateText)
-                            Text("টার্গেট জরিপ বছর: ${bn(targetYear.toString())}", fontSize = 11.sp, color = TealDark)
+                            Text(
+                                if (importAsFormer) "প্রাক্তন শিক্ষার্থী Excel / CSV আমদানি" else "এক্সেল / CSV জরিপ তথ্য আমদানি",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 16.sp,
+                                color = SlateText
+                            )
+                            Text(
+                                if (importAsFormer) "জরিপে নয় — শুধু প্রাক্তন শিক্ষার্থী ডেটাবেজে যোগ হবে"
+                                else "টার্গেট জরিপ বছর: ${bn(targetYear.toString())}",
+                                fontSize = 11.sp,
+                                color = if (importAsFormer) IndigoOffice else TealDark
+                            )
                         }
                         IconButton(onClick = onDismiss, modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)) {
                             Icon(Icons.Rounded.Close, contentDescription = "বন্ধ করুন", tint = SlateMuted)
                         }
+                    }
+                }
+                if (onImportFormerText != null) {
+                    TabRow(selectedTabIndex = if (importAsFormer) 1 else 0) {
+                        Tab(
+                            selected = !importAsFormer,
+                            onClick = { importAsFormer = false },
+                            text = { Text("জরিপের শিশু (${bn(targetYear.toString())})", fontSize = 12.sp) }
+                        )
+                        Tab(
+                            selected = importAsFormer,
+                            onClick = { importAsFormer = true },
+                            text = { Text("প্রাক্তন (জরিপ নয়)", fontSize = 12.sp) },
+                            modifier = Modifier.testTag("survey_import_mode_former_tab")
+                        )
                     }
                 }
                 Column(
@@ -620,12 +648,22 @@ fun ChildSurveyImportDialog(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        "এক্সেল বা গুগল শিট থেকে কপি করা সারি (Unique ID, শ্রেণি, রোল, নাম, পিতা, মাতা, জন্মতারিখ, মোবাইল, গ্রাম, শিক্ষাবর্ষ, লিঙ্গ, বিশেষ চাহিদা) সরাসরি নিচে পেস্ট করুন অথবা CSV ফাইল নির্বাচন করুন।",
+                        if (importAsFormer) {
+                            "প্রাক্তন শিক্ষার্থীর তালিকা (নাম, পিতা, মাতা, জন্মতারিখ, জন্মনিবন্ধন, মোবাইল, গ্রাম, শেষ শ্রেণি, রোল, বিদায়ের সাল) নিচে পেস্ট করুন অথবা CSV ফাইল নির্বাচন করুন।"
+                        } else {
+                            "এক্সেল বা গুগল শিট থেকে কপি করা সারি (Unique ID, শ্রেণি, রোল, নাম, পিতা, মাতা, জন্মতারিখ, মোবাইল, গ্রাম, শিক্ষাবর্ষ, লিঙ্গ, বিশেষ চাহিদা) সরাসরি নিচে পেস্ট করুন অথবা CSV ফাইল নির্বাচন করুন।"
+                        },
                         fontSize = 12.sp,
                         color = SlateMuted
                     )
                     OutlinedButton(
-                        onClick = onPickCsvFile,
+                        onClick = {
+                            if (importAsFormer && onPickFormerCsvFile != null) {
+                                onPickFormerCsvFile()
+                            } else {
+                                onPickCsvFile()
+                            }
+                        },
                         modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 44.dp).testTag("survey_pick_csv_btn")
                     ) {
                         Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -635,7 +673,12 @@ fun ChildSurveyImportDialog(
                     OutlinedTextField(
                         value = rawText,
                         onValueChange = { rawText = it },
-                        label = { Text("এখানে পেস্ট করুন (টার্গেট বছর: $targetYear)") },
+                        label = {
+                            Text(
+                                if (importAsFormer) "প্রাক্তন শিক্ষার্থীর সারি পেস্ট করুন"
+                                else "এখানে পেস্ট করুন (টার্গেট বছর: $targetYear)"
+                            )
+                        },
                         minLines = 5,
                         maxLines = 9,
                         modifier = Modifier.fillMaxWidth().testTag("survey_csv_paste_input")
@@ -644,7 +687,7 @@ fun ChildSurveyImportDialog(
                         Text(
                             "শনাক্তকৃত লাইন: ${bn(previewRows.toString())}টি",
                             fontSize = 12.sp,
-                            color = TealPrimary,
+                            color = if (importAsFormer) IndigoOffice else TealPrimary,
                             fontWeight = FontWeight.SemiBold
                         )
                     }
@@ -656,12 +699,23 @@ fun ChildSurveyImportDialog(
                 ) {
                     TextButton(onClick = onDismiss, modifier = Modifier.defaultMinSize(minHeight = 48.dp)) { Text("বাতিল") }
                     Button(
-                        onClick = { onImportText(rawText) },
+                        onClick = {
+                            if (importAsFormer && onImportFormerText != null) {
+                                onImportFormerText(rawText)
+                            } else {
+                                onImportText(rawText)
+                            }
+                        },
                         enabled = rawText.isNotBlank(),
-                        colors = ButtonDefaults.buttonColors(containerColor = surveySelectedFillColor()),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = surveySelectedFillColor(if (importAsFormer) IndigoOffice else TealPrimary)
+                        ),
                         modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("survey_confirm_import_btn")
                     ) {
-                        Text("আমদানি করুন", fontWeight = FontWeight.Bold)
+                        Text(
+                            if (importAsFormer) "প্রাক্তন তালিকায় যোগ করুন" else "আমদানি করুন",
+                            fontWeight = FontWeight.Bold
+                        )
                     }
                 }
             }

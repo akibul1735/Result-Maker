@@ -433,4 +433,93 @@ class ChildSurveyEngineTest {
         assertEquals(5, parsed.householdSerialStart)
         assertEquals(true, parsed.householdSerialUseEnglishDigits)
     }
+
+    @Test
+    fun formerStudents_stayExcludedFromSurveyCountsAndFeedSmartAssist() {
+        val tsv = """
+            নাম	পিতার নাম	মাতার নাম	জন্মতারিখ	জন্মনিবন্ধন নম্বর	মোবাইল নম্বর	গ্রাম	শেষ শ্রেণি	রোল	বিদায়ের সাল
+            মাহমুদুল হাসান	মোঃ করিম শেখ	মোছাঃ সালমা বেগম	10/05/2013	20132910000012345	01711111111	কটুরাকান্দি	৫ম	১	2024
+            সাদিয়া আক্তার	মোঃ রফিক মিয়া	রেহানা বেগম	15/08/2014		01722222222	হেলেঞ্চাহাটি	৫ম	২	2025
+        """.trimIndent()
+
+        val outcome = ChildSurveyImportExport.importFormerStudentsDelimitedText(
+            db = ChildSurveyDatabase(activeYear = 2026),
+            rawText = tsv,
+            defaultExitYear = "2025"
+        )
+        assertEquals(2, outcome.importedCount)
+        assertEquals(2, outcome.updatedDb.formerStudents.size)
+        // Must NOT add survey children, snapshots, or households ("জরিপ নয়")
+        assertTrue(outcome.updatedDb.children.isEmpty())
+        assertTrue(outcome.updatedDb.snapshots.isEmpty())
+        assertTrue(outcome.updatedDb.households.isEmpty())
+
+        val roundTripped = ChildSurveyDatabase.fromJsonObject(outcome.updatedDb.toJsonObject())
+        assertEquals(2, roundTripped.formerStudents.size)
+        assertEquals("মাহমুদুল হাসান", roundTripped.formerStudents.first().name)
+        assertEquals("2024", roundTripped.formerStudents.first().exitYear)
+
+        val resolvedItems = ChildSurveyEngine.resolveItemsForYear(roundTripped, 2026, emptyList(), DEFAULT_SETTINGS)
+        assertTrue(resolvedItems.isEmpty())
+        val tables = ChildSurveyEngine.computeSurveyTables(roundTripped, 2026, emptyList(), DEFAULT_SETTINGS)
+        assertEquals(0, tables.table1Total.surveyedGeneral.total)
+
+        // SmartAssist exposes former students for family lookup / prefill
+        val candidates = ChildSurveySmartAssist.buildCrossSessionCandidates(
+            db = roundTripped,
+            targetSurveyYear = 2026,
+            currentStudents = emptyList(),
+            currentSettings = DEFAULT_SETTINGS,
+            academicSessions = emptyList()
+        )
+        assertEquals(2, candidates.size)
+        val matched = ChildSurveySmartAssist.searchCandidates(candidates, "মাহমুদুল").firstOrNull()
+        assertNotNull(matched)
+        assertEquals("মোঃ করিম শেখ", matched!!.fatherName)
+
+        val siblingPrefill = ChildSurveySmartAssist.familyPrefillFromFormerStudent(
+            former = roundTripped.formerStudents.first(),
+            db = roundTripped
+        )
+        assertEquals("মোঃ করিম শেখ", siblingPrefill.fatherName)
+        assertEquals("মোছাঃ সালমা বেগম", siblingPrefill.motherName)
+        assertEquals("কটুরাকান্দি", siblingPrefill.village)
+
+        val exportedCsv = ChildSurveyImportExport.exportFormerStudentsCsv(roundTripped.formerStudents)
+        assertTrue(exportedCsv.contains("মাহমুদুল হাসান"))
+        assertTrue(exportedCsv.contains("সাদিয়া আক্তার"))
+    }
+
+    @Test
+    fun moveHoldSurveyChildToFormer_removesFromSurveyAndPrunesEmptyHousehold() {
+        val hh = SurveyHousehold(id = "hh_hold", headName = "মোঃ জব্বার", village = "কটুরাকান্দি")
+        val child = SurveyChildRecord(
+            id = "c_hold",
+            householdId = "hh_hold",
+            name = "জাহিদ",
+            fatherName = "মোঃ জব্বার",
+            village = "কটুরাকান্দি"
+        )
+        val snap = SurveyYearSnapshot(
+            snapshotId = "2026_c_hold",
+            childId = "c_hold",
+            surveyYear = 2026,
+            educationStatus = SurveyEducationStatus.HOLD_OR_COMPLETED,
+            classLabel = "৫ম"
+        )
+        val db = ChildSurveyDatabase(
+            activeYear = 2026,
+            households = listOf(hh),
+            children = listOf(child),
+            snapshots = listOf(snap)
+        )
+
+        val migrated = ChildSurveyEngine.moveHoldSurveyChildToFormer(db, "c_hold", 2026)
+        assertTrue(migrated.children.isEmpty())
+        assertTrue(migrated.snapshots.isEmpty())
+        assertTrue(migrated.households.isEmpty())
+        assertEquals(1, migrated.formerStudents.size)
+        assertEquals("জাহিদ", migrated.formerStudents.first().name)
+        assertEquals("৫ম", migrated.formerStudents.first().lastClassLabel)
+    }
 }
