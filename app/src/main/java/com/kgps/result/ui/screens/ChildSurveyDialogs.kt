@@ -50,6 +50,8 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Print
@@ -124,9 +126,17 @@ import com.kgps.result.CustomFieldDef
 import com.kgps.result.DEFAULT_DISTRICT
 import com.kgps.result.DEFAULT_UPAZILA
 import com.kgps.result.DocPreviewTheme
+import com.kgps.result.MonthlyReturnLocalStore
 import com.kgps.result.Repo
 import com.kgps.result.Settings
 import com.kgps.result.Student
+import com.kgps.result.SurveyAgeReportColumnKind
+import com.kgps.result.SurveyAgeReportExternalMode
+import com.kgps.result.SurveyAgeReportFooterMode
+import com.kgps.result.SurveyAgeReportLayoutConfig
+import com.kgps.result.SurveyAgeReportOutOfSchoolMode
+import com.kgps.result.SurveyAgeReportTemplatePreset
+import com.kgps.result.SurveyAgeReportTotalPosition
 import com.kgps.result.SurveyEnrollmentSource
 import com.kgps.result.SurveyExternalInstitutionCategory
 import com.kgps.result.SurveyFormerImportOutcome
@@ -835,6 +845,7 @@ fun ChildSurveyYearConfigDialog(
     var ownSchool by remember {
         mutableStateOf(initialConfig.ownSchoolName.ifBlank { defaultSchoolName.trim() })
     }
+    var emisCode by remember { mutableStateOf(initialConfig.emisCode) }
     var admissionAgesText by remember {
         mutableStateOf(initialConfig.effectiveAdmissionAges().joinToString(", "))
     }
@@ -971,6 +982,16 @@ fun ChildSurveyYearConfigDialog(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .testTag("survey_config_own_school_input")
+                                )
+                                OutlinedTextField(
+                                    value = emisCode,
+                                    onValueChange = { emisCode = it },
+                                    label = { Text("বিদ্যালয়ের EMIS কোড (ছক-খ ও রিপোর্টে)") },
+                                    placeholder = { Text("যেমন: 90105010101") },
+                                    singleLine = true,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("survey_config_emis_input")
                                 )
                                 Text(
                                     "এন্ট্রি ফর্মে এই নামটি পূরণ হলে 'নিজ বিদ্যালয়' এবং অন্য বিদ্যালয় হলে 'অন্য বিদ্যালয়' হিসেবে অটো-নির্বাচিত হবে।",
@@ -1386,7 +1407,7 @@ fun ChildSurveyYearConfigDialog(
                                     color = IndigoOffice
                                 )
                                 Text(
-                                    "কিন্ডারগার্টেন, মাদ্রাসা ও অন্যান্য প্রতিষ্ঠান প্রাথমিকভাবে অটো-ডিটেক্ট হয়। চাইলে প্রতিটি প্রতিষ্ঠানকে নির্দিষ্ট ধরনে সেট করতে পারেন।",
+                                    "কিন্ডারগার্টেন, মাদ্রাসা, অন্য সপ্রাবি, এনজিও, মাধ্যমিক/উচ্চতর ও অন্যান্য প্রতিষ্ঠান (এবং ৬ষ্ঠ+ শ্রেণিতে মাধ্যমিক) অটো-ডিটেক্ট হয়। চাইলে প্রতিটি প্রতিষ্ঠান নির্দিষ্ট ধরনে সেট করতে পারেন।",
                                     fontSize = 11.sp,
                                     color = SlateMuted
                                 )
@@ -1539,6 +1560,7 @@ fun ChildSurveyYearConfigDialog(
                                 initialConfig.copy(
                                     ageCutoffDate = cutoff.trim().ifBlank { "31/12/${initialConfig.surveyYear - 1}" },
                                     ownSchoolName = ownSchool.trim(),
+                                    emisCode = emisCode.trim(),
                                     targetAdmissionAges = agesToSave,
                                     clusterName = cluster.trim(),
                                     upazilaName = upazila.trim().ifBlank { DEFAULT_UPAZILA },
@@ -2890,6 +2912,16 @@ fun ChildSurveyAgeReportPdfOptionsDialog(
     onPrintPdf: (ChildSurveyAgeReportPdfPayload, String) -> Unit,
     onEmailPdf: (ChildSurveyAgeReportPdfPayload, String) -> Unit = { _, _ -> }
 ) {
+    val ctx = LocalContext.current
+    val initialEmis = remember(ctx, config.emisCode) {
+        config.emisCode.trim().ifBlank {
+            runCatching {
+                MonthlyReturnLocalStore.loadAllSavedReports(ctx)
+                    .lastOrNull { it.meta.emisCode.isNotBlank() }
+                    ?.meta?.emisCode?.trim().orEmpty()
+            }.getOrDefault("")
+        }
+    }
     val villages = remember(items, households) {
         (items.map { it.child.village } + households.map { it.household.village })
             .map { it.trim() }
@@ -2898,35 +2930,51 @@ fun ChildSurveyAgeReportPdfOptionsDialog(
             .sorted()
     }
     var selectedVillage by remember { mutableStateOf("") }
-    var includeLogo by remember { mutableStateOf(true) }
+    var layout by remember(initialEmis) {
+        mutableStateOf(SurveyAgeReportLayoutConfig.classicDefault(emisCode = initialEmis))
+    }
     var includeYearInTitle by remember { mutableStateOf(false) }
     var includeInstitutionSummaryPage by remember { mutableStateOf(true) }
-    var includeSignatureFooter by remember { mutableStateOf(true) }
+    var showCustomColumnPanel by remember { mutableStateOf(false) }
 
-    val report = remember(surveyYear, items, households, config, selectedVillage) {
+    fun updateCustomLayout(transform: SurveyAgeReportLayoutConfig.() -> SurveyAgeReportLayoutConfig) {
+        layout = layout.transform().copy(preset = SurveyAgeReportTemplatePreset.CUSTOM)
+        showCustomColumnPanel = true
+    }
+
+    val report = remember(surveyYear, items, households, config, selectedVillage, layout.catchmentOnly) {
         ChildSurveyEngine.buildAgeWiseSurveyReport(
             surveyYear = surveyYear,
             items = items,
             householdSummaries = households,
             config = config,
-            villageFilter = selectedVillage
+            villageFilter = selectedVillage,
+            catchmentOnly = layout.catchmentOnly
         )
     }
 
-    val payload = remember(report, settings, includeLogo, includeYearInTitle, includeInstitutionSummaryPage, includeSignatureFooter) {
+    val resolvedColumns = remember(layout) { layout.resolveColumns() }
+    val hasUncoveredBuckets = remember(layout) { layout.hasUncoveredBucketsWithoutFallback() }
+
+    val payload = remember(report, settings, layout, includeYearInTitle, includeInstitutionSummaryPage) {
         ChildSurveyAgeReportPdfPayload(
             report = report,
             settings = settings,
-            includeLogo = includeLogo,
+            layout = layout,
             includeYearInTitle = includeYearInTitle,
             includeInstitutionSummaryPage = includeInstitutionSummaryPage,
-            includeSignatureFooter = includeSignatureFooter
+            includeSignatureFooter = layout.footerMode != SurveyAgeReportFooterMode.NONE
         )
     }
 
-    val suggestedFileName = remember(surveyYear, selectedVillage) {
+    val suggestedFileName = remember(surveyYear, selectedVillage, layout.preset) {
         val vSuffix = selectedVillage.trim().takeIf { it.isNotEmpty() }?.replace(Regex("\\s+"), "_")?.let { "_$it" }.orEmpty()
-        "Child_Survey_Age_Report_${surveyYear}$vSuffix.pdf"
+        val pSuffix = when (layout.preset) {
+            SurveyAgeReportTemplatePreset.CLASSIC -> ""
+            SurveyAgeReportTemplatePreset.UNIFIED_FORM_KHA -> "_Form_Kha"
+            SurveyAgeReportTemplatePreset.CUSTOM -> "_Custom"
+        }
+        "Child_Survey_Age_Report_${surveyYear}${pSuffix}$vSuffix.pdf"
     }
     val totalPages = remember(payload) { ChildSurveyAgeReportPdfGen.pageCount(payload) }
 
@@ -2938,8 +2986,8 @@ fun ChildSurveyAgeReportPdfOptionsDialog(
         Surface(
             modifier = Modifier
                 .fillMaxWidth(0.95f)
-                .widthIn(max = 600.dp)
-                .heightIn(max = 780.dp)
+                .widthIn(max = 640.dp)
+                .heightIn(max = 820.dp)
                 .imePadding(),
             shape = RoundedCornerShape(18.dp),
             color = SurveyThemeTokens.cardTonalSurface(),
@@ -2958,13 +3006,13 @@ fun ChildSurveyAgeReportPdfOptionsDialog(
                     ) {
                         Column(Modifier.weight(1f)) {
                             Text(
-                                "বয়সভিত্তিক জরিপ রিপোর্ট (${bn(surveyYear.toString())})",
+                                "বয়সভিত্তিক জরিপ ছক (${bn(surveyYear.toString())})",
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 15.5.sp,
                                 color = SlateText
                             )
                             Text(
-                                "০+ থেকে ১৪+ বছর • নিজ, কেজি, মাদ্রাসা, অন্যান্য ও বহির্ভূত",
+                                "০+ থেকে ১৪+ বছর • ${layout.preset.labelBn} • লোগোমুক্ত পূর্ণ পৃষ্ঠা",
                                 fontSize = 11.sp,
                                 color = TealDark
                             )
@@ -2983,6 +3031,7 @@ fun ChildSurveyAgeReportPdfOptionsDialog(
                         .padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
+                    // 1. Live summary card matching active columns
                     Surface(
                         shape = RoundedCornerShape(12.dp),
                         color = SurveyThemeTokens.headerSubSurface(),
@@ -2990,21 +3039,386 @@ fun ChildSurveyAgeReportPdfOptionsDialog(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            val boyLabel = if (layout.useBalokBalikaLabels) "বালক" else "ছেলে"
+                            val girlLabel = if (layout.useBalokBalikaLabels) "বালিকা" else "মেয়ে"
                             Text(
-                                "মোট খানা: ${bn(report.totalHouseholds.toString())} • মোট শিশু: ${bn(report.totalChildren.toString())} (ছেলে ${bn(report.totalBoys.toString())}, মেয়ে ${bn(report.totalGirls.toString())}) • ঝরে পড়া: ${bn(report.dropoutTotal.toString())}",
+                                "মোট খানা: ${bn(report.totalHouseholds.toString())} • মোট শিশু: ${bn(report.totalChildren.toString())} ($boyLabel ${bn(report.totalBoys.toString())}, $girlLabel ${bn(report.totalGirls.toString())}) • ঝরে পড়া: ${bn(report.dropoutTotal.toString())}",
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = TealDark
                             )
-                            val tr = report.totalRow
+                            val colValues = report.totalRow.resolveColumnValues(resolvedColumns)
+                            val summaryCols = resolvedColumns.zip(colValues)
+                                .filter { (col, _) -> col.kind != SurveyAgeReportColumnKind.TOTAL_SURVEYED }
+                                .joinToString(" • ") { (col, bg) ->
+                                    val shortTitle = col.titleBn
+                                        .replace("অত্র সরকারি প্রাথমিক বিদ্যালয়ে ভর্তিকৃত", "অত্র সপ্রাবি")
+                                        .replace("অন্যান্য সপ্রাবি/কেজি/মাদ্রাসা/এনজিও স্কুলে ভর্তিকৃত", "অন্য সপ্রাবি/কেজি/মাদ্রাসা/এনজিও")
+                                        .replace("মাধ্যমিক বা উচ্চতর শ্রেণিতে অধ্যয়নরত", "মাধ্যমিক/উচ্চতর")
+                                        .replace("বিদ্যালয় বহির্ভূত / ঝরে পড়া শিশু", "বহির্ভূত/ঝরে পড়া")
+                                        .replace("বিশেষ চাহিদা সম্পন্ন শিশু (মোটের মধ্যে)", "বিশেষ চাহিদা")
+                                    "$shortTitle ${bn(bg.total.toString())}"
+                                }
+                            if (summaryCols.isNotBlank()) {
+                                Text(
+                                    summaryCols,
+                                    fontSize = 11.sp,
+                                    color = SlateText
+                                )
+                            }
+                            if (report.outsideCatchmentCount > 0) {
+                                Text(
+                                    if (layout.catchmentOnly) {
+                                        "ক্যাচমেন্টের বাইরে থেকে আগত ${bn(report.outsideCatchmentCount.toString())} জন শিক্ষার্থী বাদ দেওয়া হয়েছে।"
+                                    } else {
+                                        "ক্যাচমেন্টের বাইরে থেকে আগত ${bn(report.outsideCatchmentCount.toString())} জন শিক্ষার্থীসহ হিসাব দেখানো হচ্ছে।"
+                                    },
+                                    fontSize = 10.5.sp,
+                                    color = IndigoOffice,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
+                        }
+                    }
+
+                    // 2. Template Preset Selector
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = SurveyThemeTokens.cardSurface(),
+                        border = BorderStroke(1.dp, SurveyThemeTokens.cardBorder()),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
                             Text(
-                                "নিজ ${bn(tr.ownSchool.total.toString())} • কেজি ${bn(tr.kindergarten.total.toString())} • মাদ্রাসা ${bn(tr.madrasa.total.toString())} • অন্যান্য ${bn(tr.otherInstitution.total.toString())} • বহির্ভূত ${bn(tr.outOfSchool.total.toString())}",
-                                fontSize = 11.5.sp,
-                                color = SlateText
+                                "ছকের ধরন (ফরম্যাট বাছাই)",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.5.sp,
+                                color = IndigoOffice
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                SurveyAgeReportTemplatePreset.entries.forEach { presetOption ->
+                                    val isSel = layout.preset == presetOption
+                                    FilterChip(
+                                        selected = isSel,
+                                        onClick = {
+                                            val keptEmis = layout.emisCode
+                                            val keptCatchment = layout.catchmentOnly
+                                            layout = when (presetOption) {
+                                                SurveyAgeReportTemplatePreset.CLASSIC -> {
+                                                    showCustomColumnPanel = false
+                                                    SurveyAgeReportLayoutConfig.classicDefault(emisCode = keptEmis)
+                                                        .copy(catchmentOnly = keptCatchment)
+                                                }
+                                                SurveyAgeReportTemplatePreset.UNIFIED_FORM_KHA -> {
+                                                    showCustomColumnPanel = false
+                                                    SurveyAgeReportLayoutConfig.unifiedFormKha(emisCode = keptEmis)
+                                                        .copy(catchmentOnly = keptCatchment)
+                                                }
+                                                SurveyAgeReportTemplatePreset.CUSTOM -> {
+                                                    showCustomColumnPanel = true
+                                                    layout.copy(preset = SurveyAgeReportTemplatePreset.CUSTOM)
+                                                }
+                                            }
+                                        },
+                                        label = { Text(presetOption.labelBn, fontSize = 11.5.sp) },
+                                        leadingIcon = if (isSel) {
+                                            { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(14.dp)) }
+                                        } else null,
+                                        colors = surveyFilterChipColors(IndigoOffice),
+                                        border = surveyFilterChipBorder(isSel, IndigoOffice),
+                                        modifier = Modifier.testTag("survey_age_preset_${presetOption.id}")
+                                    )
+                                }
+                            }
+                            Text(
+                                layout.preset.descBn,
+                                fontSize = 11.sp,
+                                color = SlateMuted
                             )
                         }
                     }
 
+                    // 3. Universal Column System (Expandable or open in Custom mode)
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = SurveyThemeTokens.cardSurface(),
+                        border = BorderStroke(
+                            1.dp,
+                            if (showCustomColumnPanel || layout.preset == SurveyAgeReportTemplatePreset.CUSTOM) {
+                                TealPrimary.copy(alpha = 0.45f)
+                            } else {
+                                SurveyThemeTokens.cardBorder()
+                            }
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        "কলাম একত্র বা আলাদা করুন (${bn(resolvedColumns.size.toString())}টি কলাম)",
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.sp,
+                                        color = TealDark
+                                    )
+                                    Text(
+                                        "প্রয়োজনমতো কলাম কমান-বাড়ান • কোনো শিক্ষার্থী বাদ যাবে না",
+                                        fontSize = 10.5.sp,
+                                        color = SlateMuted
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { showCustomColumnPanel = !showCustomColumnPanel },
+                                    modifier = Modifier
+                                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                        .testTag("survey_age_toggle_custom_columns_btn")
+                                ) {
+                                    Icon(
+                                        imageVector = if (showCustomColumnPanel) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                        contentDescription = if (showCustomColumnPanel) "কলাম অপশন লুকান" else "কলাম অপশন দেখুন",
+                                        tint = TealDark
+                                    )
+                                }
+                            }
+
+                            // Active column preview strip
+                            FlowRow(
+                                modifier = Modifier.padding(start = 10.dp, end = 10.dp, bottom = 8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                resolvedColumns.forEachIndexed { idx, col ->
+                                    Surface(
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = SurveyThemeTokens.pillSurface(),
+                                        border = BorderStroke(0.8.dp, TealPrimary.copy(alpha = 0.30f))
+                                    ) {
+                                        Text(
+                                            text = "${bn((idx + 1).toString())}. ${col.titleBn}",
+                                            fontSize = 10.sp,
+                                            color = SlateText,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+                            }
+
+                            if (showCustomColumnPanel) {
+                                HorizontalDivider(color = SurveyThemeTokens.cardBorder())
+                                Column(
+                                    modifier = Modifier.padding(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text("'মোট' কলামের অবস্থান", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = SlateText)
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        SurveyAgeReportTotalPosition.entries.forEach { pos ->
+                                            val sel = layout.totalPosition == pos
+                                            FilterChip(
+                                                selected = sel,
+                                                onClick = { updateCustomLayout { copy(totalPosition = pos) } },
+                                                label = { Text(pos.labelBn, fontSize = 11.sp) },
+                                                leadingIcon = if (sel) {
+                                                    { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(13.dp)) }
+                                                } else null,
+                                                colors = surveyFilterChipColors(TealPrimary),
+                                                border = surveyFilterChipBorder(sel, TealPrimary),
+                                                modifier = Modifier.testTag("survey_age_total_pos_${pos.name.lowercase()}")
+                                            )
+                                        }
+                                    }
+
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text("নিজ বিদ্যালয়ে ভর্তিকৃত আলাদা কলাম রাখুন", fontSize = 12.sp, color = SlateText, modifier = Modifier.weight(1f))
+                                        Switch(
+                                            checked = layout.showOwnSchool,
+                                            onCheckedChange = { checked -> updateCustomLayout { copy(showOwnSchool = checked) } },
+                                            modifier = Modifier.testTag("survey_age_own_school_switch")
+                                        )
+                                    }
+
+                                    Text("অন্যান্য বিদ্যালয় ও বেসরকারি প্রতিষ্ঠান", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = SlateText)
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        SurveyAgeReportExternalMode.entries.forEach { mode ->
+                                            val sel = layout.externalMode == mode
+                                            FilterChip(
+                                                selected = sel,
+                                                onClick = { updateCustomLayout { copy(externalMode = mode) } },
+                                                label = { Text(mode.labelBn, fontSize = 11.sp) },
+                                                leadingIcon = if (sel) {
+                                                    { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(13.dp)) }
+                                                } else null,
+                                                colors = surveyFilterChipColors(IndigoOffice),
+                                                border = surveyFilterChipBorder(sel, IndigoOffice),
+                                                modifier = Modifier.testTag("survey_age_ext_mode_${mode.name.lowercase()}")
+                                            )
+                                        }
+                                    }
+
+                                    if (layout.externalMode == SurveyAgeReportExternalMode.PRIVATE_MERGED) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text("অন্য সরকারি প্রাথমিক বিদ্যালয় (সপ্রাবি) আলাদা দেখান", fontSize = 11.5.sp, color = SlateText, modifier = Modifier.weight(1f))
+                                            Switch(
+                                                checked = layout.showOtherGovtPrimarySeparate,
+                                                onCheckedChange = { checked -> updateCustomLayout { copy(showOtherGovtPrimarySeparate = checked) } }
+                                            )
+                                        }
+                                    } else if (layout.externalMode == SurveyAgeReportExternalMode.SPLIT_SELECTED) {
+                                        Text("যে প্রতিষ্ঠানগুলো আলাদা কলামে থাকবে (বাকিগুলো 'অন্যান্য'-তে যাবে):", fontSize = 10.5.sp, color = SlateMuted)
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            FilterChip(
+                                                selected = layout.showOtherGovtPrimarySeparate,
+                                                onClick = { updateCustomLayout { copy(showOtherGovtPrimarySeparate = !showOtherGovtPrimarySeparate) } },
+                                                label = { Text("অন্য সপ্রাবি", fontSize = 11.sp) },
+                                                leadingIcon = if (layout.showOtherGovtPrimarySeparate) {
+                                                    { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(13.dp)) }
+                                                } else null,
+                                                colors = surveyFilterChipColors(TealPrimary),
+                                                border = surveyFilterChipBorder(layout.showOtherGovtPrimarySeparate, TealPrimary),
+                                                modifier = Modifier.testTag("survey_age_split_other_gps")
+                                            )
+                                            FilterChip(
+                                                selected = layout.showKindergartenSeparate,
+                                                onClick = { updateCustomLayout { copy(showKindergartenSeparate = !showKindergartenSeparate) } },
+                                                label = { Text("কিন্ডারগার্টেন", fontSize = 11.sp) },
+                                                leadingIcon = if (layout.showKindergartenSeparate) {
+                                                    { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(13.dp)) }
+                                                } else null,
+                                                colors = surveyFilterChipColors(TealPrimary),
+                                                border = surveyFilterChipBorder(layout.showKindergartenSeparate, TealPrimary),
+                                                modifier = Modifier.testTag("survey_age_split_kg")
+                                            )
+                                            FilterChip(
+                                                selected = layout.showMadrasaSeparate,
+                                                onClick = { updateCustomLayout { copy(showMadrasaSeparate = !showMadrasaSeparate) } },
+                                                label = { Text("মাদ্রাসা", fontSize = 11.sp) },
+                                                leadingIcon = if (layout.showMadrasaSeparate) {
+                                                    { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(13.dp)) }
+                                                } else null,
+                                                colors = surveyFilterChipColors(TealPrimary),
+                                                border = surveyFilterChipBorder(layout.showMadrasaSeparate, TealPrimary),
+                                                modifier = Modifier.testTag("survey_age_split_madrasa")
+                                            )
+                                            FilterChip(
+                                                selected = layout.showNgoSeparate,
+                                                onClick = { updateCustomLayout { copy(showNgoSeparate = !showNgoSeparate) } },
+                                                label = { Text("এনজিও স্কুল", fontSize = 11.sp) },
+                                                leadingIcon = if (layout.showNgoSeparate) {
+                                                    { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(13.dp)) }
+                                                } else null,
+                                                colors = surveyFilterChipColors(TealPrimary),
+                                                border = surveyFilterChipBorder(layout.showNgoSeparate, TealPrimary),
+                                                modifier = Modifier.testTag("survey_age_split_ngo")
+                                            )
+                                        }
+                                    }
+
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text("মাধ্যমিক বা উচ্চতর শ্রেণি আলাদা কলাম", fontSize = 12.sp, color = SlateText)
+                                            Text("উচ্চ বিদ্যালয় ও ৬ষ্ঠ+ শ্রেণি অটো-ডিটেক্ট হবে", fontSize = 10.5.sp, color = SlateMuted)
+                                        }
+                                        Switch(
+                                            checked = layout.showSecondarySeparate,
+                                            onCheckedChange = { checked -> updateCustomLayout { copy(showSecondarySeparate = checked) } },
+                                            modifier = Modifier.testTag("survey_age_secondary_switch")
+                                        )
+                                    }
+
+                                    Text("বিদ্যালয় বহির্ভূত ও ঝরে পড়া", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = SlateText)
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        SurveyAgeReportOutOfSchoolMode.entries.forEach { oos ->
+                                            val sel = layout.outOfSchoolMode == oos
+                                            FilterChip(
+                                                selected = sel,
+                                                onClick = { updateCustomLayout { copy(outOfSchoolMode = oos) } },
+                                                label = { Text(oos.labelBn, fontSize = 11.sp) },
+                                                leadingIcon = if (sel) {
+                                                    { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(13.dp)) }
+                                                } else null,
+                                                colors = surveyFilterChipColors(IndigoOffice),
+                                                border = surveyFilterChipBorder(sel, IndigoOffice),
+                                                modifier = Modifier.testTag("survey_age_oos_mode_${oos.name.lowercase()}")
+                                            )
+                                        }
+                                    }
+
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text("বিশেষ চাহিদা সম্পন্ন শিশু (মোটের মধ্যে) কলাম", fontSize = 12.sp, color = SlateText, modifier = Modifier.weight(1f))
+                                        Switch(
+                                            checked = layout.showSpecialNeedsColumn,
+                                            onCheckedChange = { checked -> updateCustomLayout { copy(showSpecialNeedsColumn = checked) } },
+                                            modifier = Modifier.testTag("survey_age_special_needs_switch")
+                                        )
+                                    }
+
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text("'অন্যান্য' কলাম রাখুন (কোনো শিশু বাদ না পড়ার সুরক্ষা)", fontSize = 12.sp, color = SlateText)
+                                            if (hasUncoveredBuckets) {
+                                                Text(
+                                                    "কিছু ধরন আলাদা কলামে না থাকায় 'অন্যান্য' স্বয়ংক্রিয়ভাবে চালু রাখা হয়েছে।",
+                                                    fontSize = 10.5.sp,
+                                                    color = EmeraldGrade
+                                                )
+                                            }
+                                        }
+                                        Switch(
+                                            checked = layout.showFallbackOtherColumn || hasUncoveredBuckets,
+                                            enabled = !hasUncoveredBuckets,
+                                            onCheckedChange = { checked -> updateCustomLayout { copy(showFallbackOtherColumn = checked) } },
+                                            modifier = Modifier.testTag("survey_age_fallback_other_switch")
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // 4. Village filter (optional)
                     if (villages.isNotEmpty()) {
                         Text("গ্রাম ফিল্টার (ঐচ্ছিক)", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = SlateText)
                         FlowRow(
@@ -3038,6 +3452,7 @@ fun ChildSurveyAgeReportPdfOptionsDialog(
                         }
                     }
 
+                    // 5. Scope, EMIS & Formatting options (no logo option)
                     Surface(
                         shape = RoundedCornerShape(12.dp),
                         color = SurveyThemeTokens.cardSurface(),
@@ -3045,23 +3460,73 @@ fun ChildSurveyAgeReportPdfOptionsDialog(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
+                            OutlinedTextField(
+                                value = layout.emisCode,
+                                onValueChange = { layout = layout.copy(emisCode = it) },
+                                label = { Text("EMIS কোড (হেডারে দেখাবে)") },
+                                placeholder = { Text("যেমন: 90105010101") },
+                                singleLine = true,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("survey_age_emis_input")
+                            )
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text("প্রাথমিক শিক্ষা লোগো দেখান", fontSize = 12.sp, color = SlateText, modifier = Modifier.weight(1f))
-                                Switch(checked = includeLogo, onCheckedChange = { includeLogo = it })
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("শুধু ক্যাচমেন্ট এলাকার শিশু হিসাব করুন", fontSize = 12.sp, color = SlateText)
+                                    Text(
+                                        "বন্ধ রাখলে ক্যাচমেন্টের বাইরে থেকে স্কুলে আসা শিশুও যোগ হবে",
+                                        fontSize = 10.5.sp,
+                                        color = SlateMuted
+                                    )
+                                }
+                                Switch(
+                                    checked = layout.catchmentOnly,
+                                    onCheckedChange = { layout = layout.copy(catchmentOnly = it) },
+                                    modifier = Modifier.testTag("survey_age_catchment_only_switch")
+                                )
                             }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text("শিরোনাম বক্সে জরিপ সাল দেখান", fontSize = 12.sp, color = SlateText, modifier = Modifier.weight(1f))
+                                Text("বালক / বালিকা / মোট শিরোনাম ব্যবহার করুন", fontSize = 12.sp, color = SlateText, modifier = Modifier.weight(1f))
+                                Switch(
+                                    checked = layout.useBalokBalikaLabels,
+                                    onCheckedChange = { layout = layout.copy(useBalokBalikaLabels = it) },
+                                    modifier = Modifier.testTag("survey_age_balok_balika_switch")
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("৪+ ও ৫+ সারিতে '(প্রাক-প্রাথ.)' ও 'বছর' দেখান", fontSize = 12.sp, color = SlateText, modifier = Modifier.weight(1f))
+                                Switch(
+                                    checked = layout.showPrePrimaryAgeHint && layout.showYearSuffixOnAgeRows,
+                                    onCheckedChange = { checked ->
+                                        layout = layout.copy(
+                                            showPrePrimaryAgeHint = checked,
+                                            showYearSuffixOnAgeRows = checked
+                                        )
+                                    },
+                                    modifier = Modifier.testTag("survey_age_preprimary_hint_switch")
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("শিরোনামে জরিপ সাল দেখান", fontSize = 12.sp, color = SlateText, modifier = Modifier.weight(1f))
                                 Switch(checked = includeYearInTitle, onCheckedChange = { includeYearInTitle = it })
                             }
                             Row(
@@ -3072,17 +3537,30 @@ fun ChildSurveyAgeReportPdfOptionsDialog(
                                 Text("২য় পৃষ্ঠায় প্রতিষ্ঠানভিত্তিক শ্রেণিবিন্যাস যুক্ত করুন", fontSize = 12.sp, color = SlateText, modifier = Modifier.weight(1f))
                                 Switch(checked = includeInstitutionSummaryPage, onCheckedChange = { includeInstitutionSummaryPage = it })
                             }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                            Text("নিচের স্বাক্ষর ফুটার", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = SlateText)
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                Text("নিচে প্রধান শিক্ষকের স্বাক্ষর লাইন রাখুন", fontSize = 12.sp, color = SlateText, modifier = Modifier.weight(1f))
-                                Switch(checked = includeSignatureFooter, onCheckedChange = { includeSignatureFooter = it })
+                                SurveyAgeReportFooterMode.entries.forEach { fMode ->
+                                    val sel = layout.footerMode == fMode
+                                    FilterChip(
+                                        selected = sel,
+                                        onClick = { layout = layout.copy(footerMode = fMode) },
+                                        label = { Text(fMode.labelBn, fontSize = 11.sp) },
+                                        leadingIcon = if (sel) {
+                                            { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(13.dp)) }
+                                        } else null,
+                                        colors = surveyFilterChipColors(TealPrimary),
+                                        border = surveyFilterChipBorder(sel, TealPrimary),
+                                        modifier = Modifier.testTag("survey_age_footer_${fMode.name.lowercase()}")
+                                    )
+                                }
                             }
                         }
                     }
 
+                    // 6. Institution detection settings card
                     Surface(
                         shape = RoundedCornerShape(12.dp),
                         color = SurveyThemeTokens.cardSurface(),
@@ -3102,7 +3580,7 @@ fun ChildSurveyAgeReportPdfOptionsDialog(
                                     color = IndigoOffice
                                 )
                                 Text(
-                                    "কিন্ডারগার্টেন/মাদ্রাসা/অন্যান্য পরিবর্তন করতে সেটিংসে যান।",
+                                    "অন্য সপ্রাবি, কেজি, মাদ্রাসা, এনজিও বা মাধ্যমিক অটো-ডিটেক্ট পরিবর্তন করতে সেটিংসে যান।",
                                     fontSize = 11.sp,
                                     color = SlateMuted
                                 )
@@ -3111,7 +3589,7 @@ fun ChildSurveyAgeReportPdfOptionsDialog(
                                 onClick = onOpenSettings,
                                 border = BorderStroke(1.dp, IndigoOffice.copy(alpha = 0.45f)),
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                modifier = Modifier.defaultMinSize(minHeight = 40.dp).testTag("survey_age_report_open_settings_btn")
+                                modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("survey_age_report_open_settings_btn")
                             ) {
                                 Icon(Icons.Rounded.Settings, contentDescription = null, modifier = Modifier.size(15.dp), tint = IndigoOffice)
                                 Spacer(Modifier.width(4.dp))
@@ -3121,7 +3599,7 @@ fun ChildSurveyAgeReportPdfOptionsDialog(
                     }
 
                     Text(
-                        "মোট পৃষ্ঠা: ${bn(totalPages.toString())}টি (A4 Landscape · প্রিভিউতে জুম ও সোয়াইপ করা যাবে)",
+                        "মোট পৃষ্ঠা: ${bn(totalPages.toString())}টি (A4 Landscape • পূর্ণ জায়গায় সাজানো • জুম ও সোয়াইপ করা যাবে)",
                         fontSize = 11.5.sp,
                         color = SlateMuted
                     )
@@ -3139,7 +3617,7 @@ fun ChildSurveyAgeReportPdfOptionsDialog(
                     ) {
                         OutlinedButton(
                             onClick = { onPreview(payload, suggestedFileName) },
-                            modifier = Modifier.weight(1f).defaultMinSize(minHeight = 46.dp).testTag("survey_age_pdf_preview_btn")
+                            modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp).testTag("survey_age_pdf_preview_btn")
                         ) {
                             Icon(Icons.Rounded.Visibility, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
@@ -3148,7 +3626,7 @@ fun ChildSurveyAgeReportPdfOptionsDialog(
                         OutlinedButton(
                             onClick = { onPrintPdf(payload, suggestedFileName) },
                             enabled = canExportPdf,
-                            modifier = Modifier.weight(1f).defaultMinSize(minHeight = 46.dp).testTag("survey_age_pdf_print_btn")
+                            modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp).testTag("survey_age_pdf_print_btn")
                         ) {
                             Icon(Icons.Rounded.Print, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
@@ -3164,7 +3642,7 @@ fun ChildSurveyAgeReportPdfOptionsDialog(
                             onClick = { onEmailPdf(payload, suggestedFileName) },
                             enabled = canExportPdf,
                             border = BorderStroke(1.dp, if (canExportPdf) TealPrimary else SlateOutline),
-                            modifier = Modifier.weight(1f).defaultMinSize(minHeight = 46.dp).testTag("survey_age_pdf_email_btn")
+                            modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp).testTag("survey_age_pdf_email_btn")
                         ) {
                             Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
@@ -3174,7 +3652,7 @@ fun ChildSurveyAgeReportPdfOptionsDialog(
                             onClick = { onExportPdf(payload, suggestedFileName) },
                             enabled = canExportPdf,
                             colors = ButtonDefaults.buttonColors(containerColor = surveySelectedFillColor()),
-                            modifier = Modifier.weight(1.1f).defaultMinSize(minHeight = 46.dp).testTag("survey_age_pdf_download_btn")
+                            modifier = Modifier.weight(1.1f).defaultMinSize(minHeight = 48.dp).testTag("survey_age_pdf_download_btn")
                         ) {
                             Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(17.dp))
                             Spacer(Modifier.width(4.dp))

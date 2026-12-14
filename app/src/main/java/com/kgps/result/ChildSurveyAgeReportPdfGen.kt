@@ -5,7 +5,6 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
-import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.pdf.PdfDocument
 import android.os.Bundle
@@ -24,7 +23,7 @@ import kotlin.math.max
 data class ChildSurveyAgeReportPdfPayload(
     val report: SurveyAgeWiseReport,
     val settings: Settings,
-    val includeLogo: Boolean = true,
+    val layout: SurveyAgeReportLayoutConfig = SurveyAgeReportLayoutConfig.classicDefault(),
     val includeYearInTitle: Boolean = false,
     val includeInstitutionSummaryPage: Boolean = true,
     val includeSignatureFooter: Boolean = true
@@ -238,7 +237,90 @@ object ChildSurveyAgeReportPdfGen {
         }
     }
 
-    private fun drawHeaderBanner(
+    private fun effectiveEmisCode(payload: ChildSurveyAgeReportPdfPayload): String =
+        payload.layout.emisCode.trim().ifBlank { payload.report.config.emisCode.trim() }
+
+    private fun drawUnifiedHeader(
+        ctx: Context?,
+        c: Canvas,
+        payload: ChildSurveyAgeReportPdfPayload,
+        marginX: Float,
+        contentW: Float,
+        bnFont: String,
+        enFont: String,
+        style: DrawStyle
+    ): Float {
+        val r = payload.report
+        val cfg = r.config
+        val yearBn = bn(r.surveyYear.toString())
+        val schoolName = cfg.effectiveOwnSchoolName(payload.settings)
+        val upazila = cfg.upazilaName.trim().ifBlank { DEFAULT_UPAZILA }
+        val district = cfg.districtName.trim().ifBlank { DEFAULT_DISTRICT }
+        val emis = effectiveEmisCode(payload)
+
+        var curY = 14f
+        val defaultTitle = if (payload.includeYearInTitle) {
+            "বয়স ভিত্তিক শিশু জরিপ একীভূত সারসংক্ষেপ ছক (ছক-খ) — $yearBn"
+        } else {
+            "বয়স ভিত্তিক শিশু জরিপ একীভূত সারসংক্ষেপ ছক (ছক-খ)"
+        }
+        val title = payload.layout.customReportTitle.trim().ifBlank { defaultTitle }
+        drawTextOnly(
+            ctx, c, title, marginX, curY, contentW, 18f,
+            size = 13.6f, bold = true, align = Paint.Align.CENTER,
+            bnFont = bnFont, enFont = enFont, style = style
+        )
+        curY += 18f
+
+        val baseSub = buildString {
+            append(
+                payload.layout.customReportSubtitle.trim().ifBlank {
+                    "ক্যাচমেন্ট এলাকার ০+ থেকে ১৪+ বছর বয়সী সকল শিশুর বয়স ও প্রতিষ্ঠানভিত্তিক পরিসংখ্যান"
+                }
+            )
+            if (r.villageFilter.isNotBlank()) append("  •  গ্রাম: ${r.villageFilter}")
+            if (!r.catchmentOnly && r.outsideCatchmentCount > 0) {
+                append("  •  বাইরে থেকে আগতসহ")
+            }
+        }
+        drawTextOnly(
+            ctx, c, baseSub, marginX, curY, contentW, 13f,
+            size = 9.0f, bold = false, align = Paint.Align.CENTER,
+            bnFont = bnFont, enFont = enFont, style = style, inkColor = style.mutedInk
+        )
+        curY += 15f
+
+        val emisDisplay = if (emis.isNotBlank()) bn(emis) else "......................."
+        val infoH = 15f
+        val seg1W = contentW * 0.40f
+        val seg2W = contentW * 0.20f
+        val seg3W = contentW * 0.22f
+        val seg4W = contentW - seg1W - seg2W - seg3W
+
+        drawTextOnly(
+            ctx, c, "বিদ্যালয়ের নাম: $schoolName", marginX, curY, seg1W, infoH,
+            size = 8.4f, bold = false, align = Paint.Align.LEFT,
+            bnFont = bnFont, enFont = enFont, style = style
+        )
+        drawTextOnly(
+            ctx, c, "EMIS কোড: $emisDisplay", marginX + seg1W, curY, seg2W, infoH,
+            size = 8.4f, bold = false, align = Paint.Align.LEFT,
+            bnFont = bnFont, enFont = enFont, style = style
+        )
+        drawTextOnly(
+            ctx, c, "উপজেলা/থানা: $upazila", marginX + seg1W + seg2W, curY, seg3W, infoH,
+            size = 8.4f, bold = false, align = Paint.Align.LEFT,
+            bnFont = bnFont, enFont = enFont, style = style
+        )
+        drawTextOnly(
+            ctx, c, "জেলা: $district", marginX + seg1W + seg2W + seg3W, curY, seg4W, infoH,
+            size = 8.4f, bold = false, align = Paint.Align.RIGHT,
+            bnFont = bnFont, enFont = enFont, style = style
+        )
+        return curY + infoH + 4f
+    }
+
+    private fun drawClassicNoLogoHeader(
         ctx: Context?,
         c: Canvas,
         payload: ChildSurveyAgeReportPdfPayload,
@@ -247,53 +329,48 @@ object ChildSurveyAgeReportPdfGen {
         titleBoxText: String,
         bnFont: String,
         enFont: String,
-        style: DrawStyle
+        style: DrawStyle,
+        showSummaryLine: Boolean
     ): Float {
         val r = payload.report
         val cfg = r.config
         val schoolName = cfg.effectiveOwnSchoolName(payload.settings)
         val upazila = cfg.upazilaName.trim().ifBlank { DEFAULT_UPAZILA }
         val district = cfg.districtName.trim().ifBlank { DEFAULT_DISTRICT }
+        val emis = effectiveEmisCode(payload)
         val addrParts = buildList {
             add("$upazila, $district")
+            if (emis.isNotBlank()) add("EMIS কোড: ${bn(emis)}")
             if (r.villageFilter.isNotBlank()) add("গ্রাম: ${r.villageFilter}")
+            if (r.catchmentOnly) add("শুধু ক্যাচমেন্ট এলাকা")
         }.joinToString("  •  ")
 
-        val topY = 16f
-        val logoSize = 38f
-        if (payload.includeLogo) {
-            val logoBmp = PdfGen.resolveLogoBitmap(ctx, "color")
-            if (logoBmp != null) {
-                val src = Rect(0, 0, logoBmp.width, logoBmp.height)
-                val dst = RectF(marginX, topY, marginX + logoSize, topY + logoSize)
-                c.drawBitmap(logoBmp, src, dst, Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG))
-            }
-        }
-
+        var curY = 12f
         drawTextOnly(
             ctx = ctx,
             c = c,
             text = schoolName,
             l = marginX,
-            top = topY + 2f,
+            top = curY,
             w = contentW,
-            h = 20f,
-            size = 14.5f,
+            h = 18f,
+            size = 14.0f,
             bold = true,
             align = Paint.Align.CENTER,
             bnFont = bnFont,
             enFont = enFont,
             style = style
         )
+        curY += 17f
         drawTextOnly(
             ctx = ctx,
             c = c,
             text = addrParts,
             l = marginX,
-            top = topY + 22f,
+            top = curY,
             w = contentW,
-            h = 14f,
-            size = 9.0f,
+            h = 12f,
+            size = 8.6f,
             bold = false,
             align = Paint.Align.CENTER,
             bnFont = bnFont,
@@ -301,31 +378,70 @@ object ChildSurveyAgeReportPdfGen {
             style = style,
             inkColor = style.mutedInk
         )
+        curY += 13f
+        c.drawLine(marginX, curY, marginX + contentW, curY, style.thickBorderPaint)
+        curY += 4f
 
-        val dividerY = topY + logoSize + 4f
-        c.drawLine(marginX, dividerY, marginX + contentW, dividerY, style.thickBorderPaint)
-
-        val boxW = 216f
-        val boxH = 23f
+        val boxW = 248f
+        val boxH = 20f
         val boxL = marginX + (contentW - boxW) / 2f
-        val boxTop = dividerY + 6f
-        c.drawRect(boxL, boxTop, boxL + boxW, boxTop + boxH, style.thickBorderPaint)
+        c.drawRect(boxL, curY, boxL + boxW, curY + boxH, style.thickBorderPaint)
         drawTextOnly(
             ctx = ctx,
             c = c,
             text = titleBoxText,
             l = boxL,
-            top = boxTop,
+            top = curY,
             w = boxW,
             h = boxH,
-            size = 12.2f,
+            size = 11.4f,
             bold = true,
             align = Paint.Align.CENTER,
             bnFont = bnFont,
             enFont = enFont,
             style = style
         )
-        return boxTop + boxH
+        curY += boxH + 4f
+
+        if (showSummaryLine) {
+            val yearBn = bn(r.surveyYear.toString())
+            val boyLabel = if (payload.layout.useBalokBalikaLabels) "বালক" else "ছেলে"
+            val girlLabel = if (payload.layout.useBalokBalikaLabels) "বালিকা" else "মেয়ে"
+            val summaryLeft = buildString {
+                append("মোট খানা: ${bn(r.totalHouseholds.toString())}")
+                append("  |  মোট শিশু: ${bn(r.totalChildren.toString())} ($boyLabel ${bn(r.totalBoys.toString())}, $girlLabel ${bn(r.totalGirls.toString())})")
+                append("  |  ঝরে পড়া: ${bn(r.dropoutTotal.toString())}")
+            }
+            drawTextOnly(
+                ctx, c, summaryLeft, marginX, curY, contentW * 0.78f, 13f,
+                size = 8.2f, bold = false, align = Paint.Align.LEFT,
+                bnFont = bnFont, enFont = enFont, style = style
+            )
+            drawTextOnly(
+                ctx, c, "জরিপ বছর: $yearBn", marginX + contentW * 0.78f, curY, contentW * 0.22f, 13f,
+                size = 8.2f, bold = false, align = Paint.Align.RIGHT,
+                bnFont = bnFont, enFont = enFont, style = style, inkColor = style.mutedInk
+            )
+            curY += 14f
+        }
+        return curY
+    }
+
+    private fun formatAgeRowLabel(
+        row: SurveyAgeWiseReportRow,
+        layout: SurveyAgeReportLayoutConfig
+    ): String {
+        if (row.ageYears < 0) return row.ageLabel
+        val base = if (layout.showYearSuffixOnAgeRows) {
+            "${bn(row.ageYears.toString())}+ বছর"
+        } else {
+            row.ageLabel
+        }
+        return if (layout.showPrePrimaryAgeHint && (row.ageYears == 4 || row.ageYears == 5)) {
+            "$base\n(প্রাক-প্রাথ.)"
+        } else {
+            base
+        }
     }
 
     private fun drawPage1AgeWiseReport(
@@ -338,124 +454,158 @@ object ChildSurveyAgeReportPdfGen {
         val bnFont = payload.settings.pdfFont.ifBlank { "noto_serif" }
         val enFont = payload.settings.pdfEnglishFont.ifBlank { "times_new_roman" }
         val r = payload.report
+        val layout = payload.layout
         val yearBn = bn(r.surveyYear.toString())
-        val marginX = 34f
+        val marginX = 24f
         val tableW = PAGE_W - marginX * 2f
 
-        val titleText = if (payload.includeYearInTitle) {
-            "বয়সভিত্তিক জরিপ রিপোর্ট ($yearBn)"
+        val tableTop = if (layout.preset == SurveyAgeReportTemplatePreset.UNIFIED_FORM_KHA) {
+            drawUnifiedHeader(ctx, c, payload, marginX, tableW, bnFont, enFont, style)
         } else {
-            "বয়সভিত্তিক জরিপ রিপোর্ট"
+            val defaultTitle = if (payload.includeYearInTitle) {
+                "বয়সভিত্তিক জরিপ রিপোর্ট ($yearBn)"
+            } else {
+                "বয়সভিত্তিক জরিপ রিপোর্ট"
+            }
+            val titleText = layout.customReportTitle.trim().ifBlank { defaultTitle }
+            drawClassicNoLogoHeader(
+                ctx = ctx,
+                c = c,
+                payload = payload,
+                marginX = marginX,
+                contentW = tableW,
+                titleBoxText = titleText,
+                bnFont = bnFont,
+                enFont = enFont,
+                style = style,
+                showSummaryLine = true
+            )
         }
 
-        var curY = drawHeaderBanner(ctx, c, payload, marginX, tableW, titleText, bnFont, enFont, style)
-        curY += 6f
+        val activeCols = layout.resolveColumns().ifEmpty {
+            SurveyAgeReportLayoutConfig.classicDefault().resolveColumns()
+        }
 
-        val summaryLine = buildString {
-            append("মোট খানা: ${bn(r.totalHouseholds.toString())}")
-            append("  |  মোট শিশু: ${bn(r.totalChildren.toString())} (ছেলে ${bn(r.totalBoys.toString())}, মেয়ে ${bn(r.totalGirls.toString())})")
-            append("  |  ঝরে পড়া: ${bn(r.dropoutTotal.toString())} (ছেলে ${bn(r.dropoutBoys.toString())}, মেয়ে ${bn(r.dropoutGirls.toString())})")
+        val effectiveFooterMode = if (!payload.includeSignatureFooter) {
+            SurveyAgeReportFooterMode.NONE
+        } else {
+            layout.footerMode
+        }
+        val footerReserve = when (effectiveFooterMode) {
+            SurveyAgeReportFooterMode.THREE_OFFICERS -> 44f
+            SurveyAgeReportFooterMode.HEADMASTER_ONLY -> 28f
+            SurveyAgeReportFooterMode.NONE -> 22f
+        }
+
+        val ageW = when {
+            layout.showPrePrimaryAgeHint -> 64f
+            layout.showYearSuffixOnAgeRows -> 50f
+            else -> 42f
+        }
+        val groupW = (tableW - ageW) / activeCols.size.toFloat()
+        val subW = groupW / 3f
+
+        val needsMultiLineHeader = activeCols.any { it.titleBn.length > 16 || groupW < 108f }
+        val h1 = if (needsMultiLineHeader) 27f else 19f
+        val h2 = 15f
+        val headerH = h1 + h2
+
+        val availBodyH = (PAGE_H - footerReserve - tableTop - headerH).coerceAtLeast(240f)
+        val totalH = (availBodyH / 16f * 1.10f).coerceIn(20f, 26f)
+        val rowH = ((availBodyH - totalH) / r.rows.size.coerceAtLeast(1)).coerceIn(15.5f, 26f)
+
+        c.drawRect(marginX, tableTop, marginX + tableW, tableTop + headerH, style.headerBg)
+
+        val ageHeaderText = if (layout.preset == SurveyAgeReportTemplatePreset.UNIFIED_FORM_KHA) {
+            "বয়স\n(১ জানুয়ারি\nঅনুযায়ী)"
+        } else {
+            "বয়স"
         }
         drawTextOnly(
             ctx = ctx,
             c = c,
-            text = summaryLine,
+            text = ageHeaderText,
             l = marginX,
-            top = curY,
-            w = tableW,
-            h = 13f,
-            size = 8.4f,
-            bold = false,
-            align = Paint.Align.LEFT,
-            bnFont = bnFont,
-            enFont = enFont,
-            style = style
-        )
-        curY += 13f
-
-        drawTextOnly(
-            ctx = ctx,
-            c = c,
-            text = "বয়সভিত্তিক রিপোর্ট",
-            l = marginX,
-            top = curY,
-            w = tableW * 0.6f,
-            h = 14f,
-            size = 9.4f,
+            top = tableTop,
+            w = ageW,
+            h = headerH,
+            size = 8.2f,
             bold = true,
-            align = Paint.Align.LEFT,
-            bnFont = bnFont,
-            enFont = enFont,
-            style = style
-        )
-        drawTextOnly(
-            ctx = ctx,
-            c = c,
-            text = "জরিপ বছর: $yearBn",
-            l = marginX + tableW * 0.6f,
-            top = curY,
-            w = tableW * 0.4f,
-            h = 14f,
-            size = 8.0f,
-            bold = false,
-            align = Paint.Align.RIGHT,
+            align = Paint.Align.CENTER,
             bnFont = bnFont,
             enFont = enFont,
             style = style,
-            inkColor = style.mutedInk
-        )
-        curY += 15f
-
-        val ageW = 48f
-        val groupW = (tableW - ageW) / 6f
-        val subW = groupW / 3f
-        val h1 = 17f
-        val h2 = 16f
-        val headerH = h1 + h2
-        val rowH = 21.6f
-        val totalH = 23f
-
-        val tableTop = curY
-        c.drawRect(marginX, tableTop, marginX + tableW, tableTop + headerH, style.headerBg)
-
-        // Age header spanning 2 rows
-        drawTextOnly(
-            ctx, c, "বয়স", marginX, tableTop, ageW, headerH,
-            size = 8.6f, bold = true, align = Paint.Align.CENTER, bnFont = bnFont, enFont = enFont, style = style
+            forceWrap = true
         )
 
-        val groupTitles = listOf(
-            "নিজ বিদ্যালয়ে",
-            "কিন্ডারগার্টেন",
-            "মাদ্রাসা",
-            "অন্যান্য",
-            "বিদ্যালয় বহির্ভূত",
-            "সর্বমোট"
-        )
-        groupTitles.forEachIndexed { gIdx, title ->
+        val subTitles = if (layout.useBalokBalikaLabels) {
+            listOf("বালক", "বালিকা", "মোট")
+        } else {
+            listOf("ছেলে", "মেয়ে", "মোট")
+        }
+
+        activeCols.forEachIndexed { gIdx, col ->
             val gx = marginX + ageW + gIdx * groupW
             drawTextOnly(
-                ctx, c, title, gx, tableTop, groupW, h1,
-                size = 8.3f, bold = true, align = Paint.Align.CENTER, bnFont = bnFont, enFont = enFont, style = style
+                ctx = ctx,
+                c = c,
+                text = col.titleBn,
+                l = gx,
+                top = tableTop,
+                w = groupW,
+                h = h1,
+                size = if (groupW >= 118f) 8.3f else 7.6f,
+                bold = true,
+                align = Paint.Align.CENTER,
+                bnFont = bnFont,
+                enFont = enFont,
+                style = style,
+                forceWrap = true
             )
             c.drawLine(gx, tableTop + h1, gx + groupW, tableTop + h1, style.rowBorderPaint)
-            val subTitles = listOf("ছেলে", "মেয়ে", "মোট")
             subTitles.forEachIndexed { sIdx, sub ->
                 val sx = gx + sIdx * subW
                 drawTextOnly(
-                    ctx, c, sub, sx, tableTop + h1, subW, h2,
-                    size = 7.7f, bold = true, align = Paint.Align.CENTER, bnFont = bnFont, enFont = enFont, style = style
+                    ctx = ctx,
+                    c = c,
+                    text = sub,
+                    l = sx,
+                    top = tableTop + h1,
+                    w = subW,
+                    h = h2,
+                    size = if (subW >= 34f) 7.6f else 6.9f,
+                    bold = true,
+                    align = Paint.Align.CENTER,
+                    bnFont = bnFont,
+                    enFont = enFont,
+                    style = style
                 )
             }
         }
         c.drawLine(marginX, tableTop + headerH, marginX + tableW, tableTop + headerH, style.groupBorderPaint)
 
-        curY = tableTop + headerH
+        var curY = tableTop + headerH
         r.rows.forEachIndexed { rIdx, row ->
             if (rIdx % 2 == 1) {
                 c.drawRect(marginX, curY, marginX + tableW, curY + rowH, style.zebraBg)
             }
-            drawAgeRowCells(ctx, c, row, marginX, curY, ageW, groupW, subW, rowH, bold = false, bnFont = bnFont, enFont = enFont, style = style)
+            drawDynamicAgeRowCells(
+                ctx = ctx,
+                c = c,
+                row = row,
+                columns = activeCols,
+                layout = layout,
+                marginX = marginX,
+                top = curY,
+                ageW = ageW,
+                groupW = groupW,
+                subW = subW,
+                rowH = rowH,
+                bold = false,
+                bnFont = bnFont,
+                enFont = enFont,
+                style = style
+            )
             curY += rowH
             c.drawLine(marginX, curY, marginX + tableW, curY, style.rowBorderPaint)
         }
@@ -463,11 +613,26 @@ object ChildSurveyAgeReportPdfGen {
         // Total row
         c.drawRect(marginX, curY, marginX + tableW, curY + totalH, style.totalBg)
         c.drawLine(marginX, curY, marginX + tableW, curY, style.groupBorderPaint)
-        drawAgeRowCells(ctx, c, r.totalRow, marginX, curY, ageW, groupW, subW, totalH, bold = true, bnFont = bnFont, enFont = enFont, style = style)
+        drawDynamicAgeRowCells(
+            ctx = ctx,
+            c = c,
+            row = r.totalRow,
+            columns = activeCols,
+            layout = layout,
+            marginX = marginX,
+            top = curY,
+            ageW = ageW,
+            groupW = groupW,
+            subW = subW,
+            rowH = totalH,
+            bold = true,
+            bnFont = bnFont,
+            enFont = enFont,
+            style = style
+        )
         val tableBottom = curY + totalH
 
-        // Draw crisp vertical borders (sub-columns light, group boundaries medium/strong, outer box thick)
-        for (gIdx in 0..5) {
+        for (gIdx in 0 until activeCols.size) {
             val gx = marginX + ageW + gIdx * groupW
             c.drawLine(gx, tableTop, gx, tableBottom, style.groupBorderPaint)
             c.drawLine(gx + subW, tableTop + h1, gx + subW, tableBottom, style.subBorderPaint)
@@ -475,13 +640,26 @@ object ChildSurveyAgeReportPdfGen {
         }
         c.drawRect(marginX, tableTop, marginX + tableW, tableBottom, style.thickBorderPaint)
 
-        drawPageFooter(ctx, c, payload, pageIndex = 0, marginX = marginX, tableW = tableW, bottomY = PAGE_H - 16f, bnFont = bnFont, enFont = enFont, style = style)
+        drawPageFooter(
+            ctx = ctx,
+            c = c,
+            payload = payload,
+            pageIndex = 0,
+            marginX = marginX,
+            tableW = tableW,
+            bottomY = PAGE_H - 12f,
+            bnFont = bnFont,
+            enFont = enFont,
+            style = style
+        )
     }
 
-    private fun drawAgeRowCells(
+    private fun drawDynamicAgeRowCells(
         ctx: Context?,
         c: Canvas,
         row: SurveyAgeWiseReportRow,
+        columns: List<SurveyAgeReportColumnSpec>,
+        layout: SurveyAgeReportLayoutConfig,
         marginX: Float,
         top: Float,
         ageW: Float,
@@ -493,26 +671,47 @@ object ChildSurveyAgeReportPdfGen {
         enFont: String,
         style: DrawStyle
     ) {
-        val textSize = if (bold) 8.4f else 8.0f
+        val textSize = when {
+            bold -> if (subW >= 34f) 8.4f else 7.6f
+            subW >= 34f -> 8.0f
+            else -> 7.2f
+        }
+        val ageLabel = formatAgeRowLabel(row, layout)
         drawTextOnly(
-            ctx, c, row.ageLabel, marginX, top, ageW, rowH,
-            size = textSize, bold = bold, align = Paint.Align.CENTER, bnFont = bnFont, enFont = enFont, style = style
+            ctx = ctx,
+            c = c,
+            text = ageLabel,
+            l = marginX,
+            top = top,
+            w = ageW,
+            h = rowH,
+            size = if (ageLabel.contains('\n')) 7.0f else textSize,
+            bold = bold,
+            align = Paint.Align.CENTER,
+            bnFont = bnFont,
+            enFont = enFont,
+            style = style,
+            forceWrap = ageLabel.contains('\n')
         )
-        val groups = listOf(
-            row.ownSchool,
-            row.kindergarten,
-            row.madrasa,
-            row.otherInstitution,
-            row.outOfSchool,
-            row.rowTotal
-        )
-        groups.forEachIndexed { gIdx, bg ->
+        val values = row.resolveColumnValues(columns)
+        values.forEachIndexed { gIdx, bg ->
             val gx = marginX + ageW + gIdx * groupW
             val vals = listOf(bg.boys, bg.girls, bg.total)
             vals.forEachIndexed { sIdx, n ->
                 drawTextOnly(
-                    ctx, c, bn(n.toString()), gx + sIdx * subW, top, subW, rowH,
-                    size = textSize, bold = bold, align = Paint.Align.CENTER, bnFont = bnFont, enFont = enFont, style = style
+                    ctx = ctx,
+                    c = c,
+                    text = bn(n.toString()),
+                    l = gx + sIdx * subW,
+                    top = top,
+                    w = subW,
+                    h = rowH,
+                    size = textSize,
+                    bold = bold,
+                    align = Paint.Align.CENTER,
+                    bnFont = bnFont,
+                    enFont = enFont,
+                    style = style
                 )
             }
         }
@@ -528,18 +727,26 @@ object ChildSurveyAgeReportPdfGen {
         val bnFont = payload.settings.pdfFont.ifBlank { "noto_serif" }
         val enFont = payload.settings.pdfEnglishFont.ifBlank { "times_new_roman" }
         val r = payload.report
+        val layout = payload.layout
         val yearBn = bn(r.surveyYear.toString())
-        val marginX = 34f
+        val marginX = 24f
         val tableW = PAGE_W - marginX * 2f
 
-        var curY = drawHeaderBanner(
-            ctx, c, payload, marginX, tableW,
+        var curY = drawClassicNoLogoHeader(
+            ctx = ctx,
+            c = c,
+            payload = payload,
+            marginX = marginX,
+            contentW = tableW,
             titleBoxText = "প্রতিষ্ঠানভিত্তিক সারসংক্ষেপ ($yearBn)",
-            bnFont = bnFont, enFont = enFont, style = style
+            bnFont = bnFont,
+            enFont = enFont,
+            style = style,
+            showSummaryLine = false
         )
-        curY += 8f
+        curY += 4f
 
-        // 1. Category distribution table
+        // 1. Category distribution table matching active layout columns
         drawTextOnly(
             ctx, c, "ধরন অনুযায়ী শিশু সংখ্যা ও শতকরা হার",
             marginX, curY, tableW, 14f, size = 9.4f, bold = true, align = Paint.Align.LEFT,
@@ -547,8 +754,10 @@ object ChildSurveyAgeReportPdfGen {
         )
         curY += 15f
 
-        val catColWidths = floatArrayOf(240f, 110f, 110f, 120f, tableW - 580f)
-        val catHeaders = listOf("প্রতিষ্ঠান / অবস্থান", "ছেলে", "মেয়ে", "মোট", "শতকরা হার")
+        val boyLabel = if (layout.useBalokBalikaLabels) "বালক" else "ছেলে"
+        val girlLabel = if (layout.useBalokBalikaLabels) "বালিকা" else "মেয়ে"
+        val catColWidths = floatArrayOf(280f, 100f, 100f, 110f, tableW - 590f)
+        val catHeaders = listOf("প্রতিষ্ঠান / অবস্থান", boyLabel, girlLabel, "মোট", "শতকরা হার")
         val catHeaderH = 20f
         c.drawRect(marginX, curY, marginX + tableW, curY + catHeaderH, style.headerBg)
         var cx = marginX
@@ -562,16 +771,18 @@ object ChildSurveyAgeReportPdfGen {
         curY += catHeaderH
 
         val tr = r.totalRow
+        val activeCols = layout.resolveColumns()
+        val resolvedTotals = tr.resolveColumnValues(activeCols)
+        val catRows = buildList {
+            activeCols.forEachIndexed { idx, col ->
+                if (col.kind != SurveyAgeReportColumnKind.TOTAL_SURVEYED) {
+                    add(col.titleBn to resolvedTotals[idx])
+                }
+            }
+            add("সর্বমোট" to tr.rowTotal)
+        }
         val totalBase = tr.rowTotal.total.coerceAtLeast(1)
-        val catRows = listOf(
-            "নিজ বিদ্যালয়ে" to tr.ownSchool,
-            "কিন্ডারগার্টেন" to tr.kindergarten,
-            "মাদ্রাসা" to tr.madrasa,
-            "অন্যান্য প্রতিষ্ঠান" to tr.otherInstitution,
-            "বিদ্যালয় বহির্ভূত (অভর্তি ও ঝরে পড়া)" to tr.outOfSchool,
-            "সর্বমোট" to tr.rowTotal
-        )
-        val catRowH = 19.5f
+        val catRowH = if (catRows.size > 7) 17.5f else 19.5f
         catRows.forEachIndexed { rIdx, (label, bg) ->
             val isTotal = rIdx == catRows.lastIndex
             if (isTotal) {
@@ -600,7 +811,7 @@ object ChildSurveyAgeReportPdfGen {
             curY += catRowH
         }
 
-        curY += 12f
+        curY += 10f
         drawTextOnly(
             ctx, c, "জরিপকৃত বহিরাগত প্রতিষ্ঠানের শ্রেণিবিন্যাস (অটো-ডিটেক্ট ও সেটিংস অনুযায়ী)",
             marginX, curY, tableW, 14f, size = 9.4f, bold = true, align = Paint.Align.LEFT,
@@ -608,8 +819,8 @@ object ChildSurveyAgeReportPdfGen {
         )
         curY += 15f
 
-        val extWidths = floatArrayOf(42f, 290f, 120f, 110f, 65f, 65f, tableW - 692f)
-        val extHeaders = listOf("ক্রমিক", "প্রতিষ্ঠানের নাম", "গণ্য ধরন", "নির্ধারণ উৎস", "ছেলে", "মেয়ে", "মোট")
+        val extWidths = floatArrayOf(42f, 300f, 130f, 110f, 68f, 68f, tableW - 718f)
+        val extHeaders = listOf("ক্রমিক", "প্রতিষ্ঠানের নাম", "গণ্য ধরন", "নির্ধারণ উৎস", boyLabel, girlLabel, "মোট")
         val extHeaderH = 20f
         c.drawRect(marginX, curY, marginX + tableW, curY + extHeaderH, style.headerBg)
         cx = marginX
@@ -623,12 +834,13 @@ object ChildSurveyAgeReportPdfGen {
         curY += extHeaderH
 
         val stats = r.externalInstitutionStats
-        val availBottom = PAGE_H - 36f
-        val extRowH = 19f
+        val footerReserve = if (!payload.includeSignatureFooter || layout.footerMode == SurveyAgeReportFooterMode.NONE) 22f else 42f
+        val availBottom = PAGE_H - footerReserve
+        val extRowH = 18.5f
         if (stats.isEmpty()) {
             c.drawRect(marginX, curY, marginX + tableW, curY + 26f, style.rowBorderPaint)
             drawTextOnly(
-                ctx, c, "এই ফিল্টারে কোনো বহিরাগত প্রতিষ্ঠানের (কিন্ডারগার্টেন/মাদ্রাসা/অন্যান্য) শিশু পাওয়া যায়নি।",
+                ctx, c, "এই ফিল্টারে কোনো বহিরাগত প্রতিষ্ঠানের শিশু পাওয়া যায়নি।",
                 marginX, curY, tableW, 26f, size = 8.4f, bold = false, align = Paint.Align.CENTER,
                 bnFont = bnFont, enFont = enFont, style = style, inkColor = style.mutedInk
             )
@@ -674,7 +886,18 @@ object ChildSurveyAgeReportPdfGen {
             }
         }
 
-        drawPageFooter(ctx, c, payload, pageIndex = 1, marginX = marginX, tableW = tableW, bottomY = PAGE_H - 16f, bnFont = bnFont, enFont = enFont, style = style)
+        drawPageFooter(
+            ctx = ctx,
+            c = c,
+            payload = payload,
+            pageIndex = 1,
+            marginX = marginX,
+            tableW = tableW,
+            bottomY = PAGE_H - 12f,
+            bnFont = bnFont,
+            enFont = enFont,
+            style = style
+        )
     }
 
     private fun drawPageFooter(
@@ -690,26 +913,88 @@ object ChildSurveyAgeReportPdfGen {
         style: DrawStyle
     ) {
         val totalPages = pageCount(payload)
-        val hmName = payload.report.config.headmasterName.trim()
-        val leftSig = if (payload.includeSignatureFooter) {
-            if (hmName.isNotBlank()) "প্রধান শিক্ষক: $hmName (স্বাক্ষর ও সিল)" else "প্রধান শিক্ষকের স্বাক্ষর ও সিল"
-        } else ""
-        if (leftSig.isNotEmpty()) {
-            drawTextOnly(
-                ctx, c, leftSig, marginX, bottomY - 11f, tableW * 0.65f, 13f,
-                size = 7.4f, bold = false, align = Paint.Align.LEFT,
-                bnFont = bnFont, enFont = enFont, style = style, inkColor = style.mutedInk
-            )
+        val effectiveMode = if (!payload.includeSignatureFooter) {
+            SurveyAgeReportFooterMode.NONE
+        } else {
+            payload.layout.footerMode
         }
-        val rightTxt = buildString {
+        val rightMeta = buildString {
             append("তারিখ: ${bn(ChildSurveyEngine.todayEntryDateStr())}")
             if (totalPages > 1) append("  •  পৃষ্ঠা ${bn((pageIndex + 1).toString())}/${bn(totalPages.toString())}")
         }
-        drawTextOnly(
-            ctx, c, rightTxt, marginX + tableW * 0.55f, bottomY - 11f, tableW * 0.45f, 13f,
-            size = 7.4f, bold = false, align = Paint.Align.RIGHT,
-            bnFont = bnFont, enFont = enFont, style = style, inkColor = style.mutedInk
-        )
+
+        when (effectiveMode) {
+            SurveyAgeReportFooterMode.NONE -> {
+                drawTextOnly(
+                    ctx, c, rightMeta, marginX + tableW * 0.55f, bottomY - 12f, tableW * 0.45f, 13f,
+                    size = 7.4f, bold = false, align = Paint.Align.RIGHT,
+                    bnFont = bnFont, enFont = enFont, style = style, inkColor = style.mutedInk
+                )
+            }
+            SurveyAgeReportFooterMode.HEADMASTER_ONLY -> {
+                val hmName = payload.report.config.headmasterName.trim()
+                val leftSig = if (hmName.isNotBlank()) {
+                    "প্রধান শিক্ষক: $hmName (স্বাক্ষর ও সিল)"
+                } else {
+                    "প্রধান শিক্ষকের স্বাক্ষর ও সিল"
+                }
+                drawTextOnly(
+                    ctx, c, leftSig, marginX, bottomY - 12f, tableW * 0.65f, 13f,
+                    size = 7.6f, bold = false, align = Paint.Align.LEFT,
+                    bnFont = bnFont, enFont = enFont, style = style, inkColor = style.mutedInk
+                )
+                drawTextOnly(
+                    ctx, c, rightMeta, marginX + tableW * 0.55f, bottomY - 12f, tableW * 0.45f, 13f,
+                    size = 7.4f, bold = false, align = Paint.Align.RIGHT,
+                    bnFont = bnFont, enFont = enFont, style = style, inkColor = style.mutedInk
+                )
+            }
+            SurveyAgeReportFooterMode.THREE_OFFICERS -> {
+                val sigLineY = bottomY - 16f
+                val sigW = 190f
+                val leftCenter = marginX + tableW * 0.16f
+                val midCenter = marginX + tableW * 0.50f
+                val rightCenter = marginX + tableW * 0.84f
+
+                val sigPairs = listOf(
+                    leftCenter to "প্রধান শিক্ষকের স্বাক্ষর ও সিল",
+                    midCenter to "সহকারী উপজেলা/থানা শিক্ষা অফিসারের স্বাক্ষর",
+                    rightCenter to "উপজেলা/থানা শিক্ষা অফিসারের স্বাক্ষর"
+                )
+                sigPairs.forEach { (centerX, label) ->
+                    c.drawLine(
+                        centerX - sigW / 2f,
+                        sigLineY,
+                        centerX + sigW / 2f,
+                        sigLineY,
+                        style.groupBorderPaint
+                    )
+                    drawTextOnly(
+                        ctx = ctx,
+                        c = c,
+                        text = label,
+                        l = centerX - sigW / 2f - 8f,
+                        top = sigLineY + 2f,
+                        w = sigW + 16f,
+                        h = 13f,
+                        size = 7.6f,
+                        bold = false,
+                        align = Paint.Align.CENTER,
+                        bnFont = bnFont,
+                        enFont = enFont,
+                        style = style
+                    )
+                }
+                if (totalPages > 1) {
+                    drawTextOnly(
+                        ctx, c, "পৃষ্ঠা ${bn((pageIndex + 1).toString())}/${bn(totalPages.toString())}",
+                        marginX + tableW - 70f, sigLineY - 14f, 70f, 12f,
+                        size = 7.0f, bold = false, align = Paint.Align.RIGHT,
+                        bnFont = bnFont, enFont = enFont, style = style, inkColor = style.mutedInk
+                    )
+                }
+            }
+        }
     }
 
     private fun drawTextOnly(
@@ -726,16 +1011,17 @@ object ChildSurveyAgeReportPdfGen {
         bnFont: String,
         enFont: String,
         style: DrawStyle,
-        inkColor: Int = style.ink
+        inkColor: Int = style.ink,
+        forceWrap: Boolean = false
     ) {
         if (text.isBlank()) return
-        val padX = if (w <= 36f) 1.5f else 3f
+        val padX = if (w <= 36f) 1.2f else 2.6f
         val availW = (w - padX * 2f).coerceAtLeast(4f)
         val availH = (h - 1.5f).coerceAtLeast(4f)
         val dp = PdfGen.dualPaint(ctx, size, bold, bnFont, enFont, inkColor)
 
         val hasBreak = text.contains("\n")
-        val canWrap = hasBreak || h >= 18f && w >= 60f
+        val canWrap = forceWrap || hasBreak || (h >= 18f && w >= 60f)
         var lines = if (canWrap) wrapText(text, dp, availW) else listOf(text)
 
         while (dp.textSize > 4.6f) {

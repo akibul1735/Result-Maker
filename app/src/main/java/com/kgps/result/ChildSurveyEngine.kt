@@ -138,13 +138,53 @@ data class SurveyAgeWiseReportRow(
     val ageLabel: String,
     val ageYears: Int,
     val ownSchool: SurveyBgCount = SurveyBgCount(),
+    val otherGovtPrimary: SurveyBgCount = SurveyBgCount(),
     val kindergarten: SurveyBgCount = SurveyBgCount(),
     val madrasa: SurveyBgCount = SurveyBgCount(),
+    val ngo: SurveyBgCount = SurveyBgCount(),
+    val secondaryHigh: SurveyBgCount = SurveyBgCount(),
     val otherInstitution: SurveyBgCount = SurveyBgCount(),
-    val outOfSchool: SurveyBgCount = SurveyBgCount()
+    val notEnrolled: SurveyBgCount = SurveyBgCount(),
+    val dropout: SurveyBgCount = SurveyBgCount(),
+    val specialNeeds: SurveyBgCount = SurveyBgCount()
 ) {
+    val outOfSchool: SurveyBgCount
+        get() = notEnrolled + dropout
+
     val rowTotal: SurveyBgCount
-        get() = ownSchool + kindergarten + madrasa + otherInstitution + outOfSchool
+        get() = ownSchool + otherGovtPrimary + kindergarten + madrasa + ngo +
+            secondaryHigh + otherInstitution + notEnrolled + dropout
+
+    fun countForBucket(bucket: SurveyAgeReportAtomicBucket): SurveyBgCount = when (bucket) {
+        SurveyAgeReportAtomicBucket.OWN_SCHOOL -> ownSchool
+        SurveyAgeReportAtomicBucket.OTHER_GOVT_PRIMARY -> otherGovtPrimary
+        SurveyAgeReportAtomicBucket.KINDERGARTEN -> kindergarten
+        SurveyAgeReportAtomicBucket.MADRASA -> madrasa
+        SurveyAgeReportAtomicBucket.NGO -> ngo
+        SurveyAgeReportAtomicBucket.SECONDARY_HIGH -> secondaryHigh
+        SurveyAgeReportAtomicBucket.OTHER_INSTITUTION -> otherInstitution
+        SurveyAgeReportAtomicBucket.NOT_ENROLLED -> notEnrolled
+        SurveyAgeReportAtomicBucket.DROPOUT -> dropout
+    }
+
+    fun resolveColumnValues(columns: List<SurveyAgeReportColumnSpec>): List<SurveyBgCount> {
+        val covered = columns
+            .filter { it.kind == SurveyAgeReportColumnKind.PARTITION }
+            .flatMapTo(HashSet()) { it.buckets }
+        val uncoveredBuckets = SurveyAgeReportAtomicBucket.entries.filter { it !in covered }
+        return columns.map { col ->
+            when (col.kind) {
+                SurveyAgeReportColumnKind.TOTAL_SURVEYED -> rowTotal
+                SurveyAgeReportColumnKind.PARTITION -> col.buckets.fold(SurveyBgCount()) { acc, b ->
+                    acc + countForBucket(b)
+                }
+                SurveyAgeReportColumnKind.FALLBACK_OTHER -> uncoveredBuckets.fold(SurveyBgCount()) { acc, b ->
+                    acc + countForBucket(b)
+                }
+                SurveyAgeReportColumnKind.SPECIAL_NEEDS -> specialNeeds
+            }
+        }
+    }
 }
 
 data class SurveyExternalInstitutionStat(
@@ -159,6 +199,8 @@ data class SurveyAgeWiseReport(
     val surveyYear: Int,
     val config: SurveyYearConfig,
     val villageFilter: String = "",
+    val catchmentOnly: Boolean = false,
+    val outsideCatchmentCount: Int = 0,
     val totalHouseholds: Int,
     val totalChildren: Int,
     val totalBoys: Int,
@@ -1610,6 +1652,9 @@ object ChildSurveyEngine {
 
     private val KG_WORD_REGEX = Regex("(^|[\\s.(/-])k\\.?g\\.?($|[\\s.)/-])")
 
+    private val GPS_WORD_REGEX = Regex("(^|[\\s.(/-])g\\.?p\\.?s\\.?($|[\\s.)/-])")
+    private val NGO_WORD_REGEX = Regex("(^|[\\s.(/-])n\\.?g\\.?o\\.?($|[\\s.)/-])")
+
     fun autoDetectExternalInstitutionCategory(institutionName: String): SurveyExternalInstitutionCategory {
         val norm = normalizeInstitutionKey(institutionName)
         if (norm.isEmpty()) return SurveyExternalInstitutionCategory.OTHER
@@ -1623,6 +1668,29 @@ object ChildSurveyEngine {
         )
         if (madrasaTokens.any { norm.contains(it) }) {
             return SurveyExternalInstitutionCategory.MADRASA
+        }
+        val secondaryTokens = listOf(
+            "উচ্চ বিদ্যালয়", "উচ্চ বিদ্যালয়", "মাধ্যমিক", "বহুমুখী উচ্চ", "পাইলট উচ্চ",
+            "বালিকা উচ্চ", "বালক উচ্চ", "স্কুল এন্ড কলেজ", "স্কুল অ্যান্ড কলেজ", "স্কুল ও কলেজ",
+            "হাই স্কুল", "হাইস্কুল", "কলেজ", "ইন্টারমিডিয়েট",
+            "high school", "secondary", "school and college", "school & college", "college"
+        )
+        if (secondaryTokens.any { norm.contains(it) }) {
+            return SurveyExternalInstitutionCategory.SECONDARY_HIGH
+        }
+        val otherGovtPrimaryTokens = listOf(
+            "সপ্রাবি", "স.প্রা.বি", "স প্রা বি", "সরকারি প্রাথমিক", "সরকারী প্রাথমিক",
+            "govt primary", "govt. primary", "government primary"
+        )
+        if (otherGovtPrimaryTokens.any { norm.contains(it) } || GPS_WORD_REGEX.containsMatchIn(norm)) {
+            return SurveyExternalInstitutionCategory.OTHER_GOVT_PRIMARY
+        }
+        val ngoTokens = listOf(
+            "এনজিও", "ব্র্যাক", "আনন্দ স্কুল", "সুরভি", "উপানুষ্ঠানিক", "শিশুকল্যাণ", "শিশু কল্যাণ",
+            "brac", "rosc", "ananda school", "non-formal"
+        )
+        if (ngoTokens.any { norm.contains(it) } || NGO_WORD_REGEX.containsMatchIn(norm)) {
+            return SurveyExternalInstitutionCategory.NGO
         }
         val kgTokens = listOf(
             "কিন্ডারগার্টেন", "কিন্ডার গার্ডেন", "কিন্ডার",
@@ -1654,6 +1722,23 @@ object ChildSurveyEngine {
     ): SurveyExternalInstitutionCategory {
         return findConfiguredInstitutionCategory(institutionName, config)
             ?: autoDetectExternalInstitutionCategory(institutionName)
+    }
+
+    fun classifyExternalInstitutionForItem(
+        item: SurveyResolvedItem,
+        config: SurveyYearConfig
+    ): Triple<SurveyExternalInstitutionCategory, SurveyExternalInstitutionCategory, Boolean> {
+        val rawInst = item.snapshot.institutionName.trim().ifBlank { "অন্যান্য প্রতিষ্ঠান" }
+        val autoByName = autoDetectExternalInstitutionCategory(rawInst)
+        val classRank = normalizeClassRank(item.snapshot.classLabel)
+        val autoCat = if (classRank != null && classRank >= 6) {
+            SurveyExternalInstitutionCategory.SECONDARY_HIGH
+        } else {
+            autoByName
+        }
+        val manualCat = findConfiguredInstitutionCategory(rawInst, config)
+        val resolvedCat = manualCat ?: autoCat
+        return Triple(resolvedCat, autoCat, manualCat != null)
     }
 
     fun discoverExternalInstitutions(
@@ -1689,10 +1774,11 @@ object ChildSurveyEngine {
         items: List<SurveyResolvedItem>,
         householdSummaries: List<SurveyHouseholdSummary>,
         config: SurveyYearConfig,
-        villageFilter: String = ""
+        villageFilter: String = "",
+        catchmentOnly: Boolean = false
     ): SurveyAgeWiseReport {
         val trimmedVillage = villageFilter.trim()
-        val scopedItems = if (trimmedVillage.isEmpty()) {
+        val villageScopedItems = if (trimmedVillage.isEmpty()) {
             items
         } else {
             items.filter { item ->
@@ -1701,6 +1787,19 @@ object ChildSurveyEngine {
                 childVillage.equals(trimmedVillage, ignoreCase = true) ||
                     (childVillage.isEmpty() && hhVillage.equals(trimmedVillage, ignoreCase = true))
             }
+        }
+
+        val outsideCatchmentCount = villageScopedItems.count {
+            it.snapshot.educationStatus != SurveyEducationStatus.HOLD_OR_COMPLETED &&
+                it.snapshot.enrollmentSource == SurveyEnrollmentSource.OUTSIDE_SURVEY
+        }
+
+        val scopedItems = if (catchmentOnly) {
+            villageScopedItems.filter {
+                it.snapshot.enrollmentSource != SurveyEnrollmentSource.OUTSIDE_SURVEY
+            }
+        } else {
+            villageScopedItems
         }
 
         val scopedHouseholds = if (trimmedVillage.isEmpty()) {
@@ -1759,32 +1858,42 @@ object ChildSurveyEngine {
             }
 
             var row = buckets[ageKey]!!
+            if (item.child.specialNeeds.isSpecialNeeds) {
+                row = row.copy(specialNeeds = row.specialNeeds + delta)
+            }
             row = when (status) {
                 SurveyEducationStatus.OWN_SCHOOL -> row.copy(ownSchool = row.ownSchool + delta)
                 SurveyEducationStatus.OTHER_SCHOOL -> {
                     val rawInst = item.snapshot.institutionName.trim().ifBlank { "অন্যান্য প্রতিষ্ঠান" }
-                    val autoCat = autoDetectExternalInstitutionCategory(rawInst)
-                    val manualCat = findConfiguredInstitutionCategory(rawInst, config)
-                    val resolvedCat = manualCat ?: autoCat
-                    val key = normalizeInstitutionKey(rawInst)
+                    val (resolvedCat, autoCat, isManualOverride) = classifyExternalInstitutionForItem(item, config)
+                    val key = "${normalizeInstitutionKey(rawInst)}|${resolvedCat.id}"
                     val acc = extMap.getOrPut(key) {
                         ExtAcc(
                             displayName = rawInst,
                             category = resolvedCat,
                             autoCat = autoCat,
-                            isOverride = manualCat != null
+                            isOverride = isManualOverride
                         )
                     }
                     acc.boys += delta.boys
                     acc.girls += delta.girls
                     when (resolvedCat) {
-                        SurveyExternalInstitutionCategory.KINDERGARTEN -> row.copy(kindergarten = row.kindergarten + delta)
-                        SurveyExternalInstitutionCategory.MADRASA -> row.copy(madrasa = row.madrasa + delta)
-                        SurveyExternalInstitutionCategory.OTHER -> row.copy(otherInstitution = row.otherInstitution + delta)
+                        SurveyExternalInstitutionCategory.OTHER_GOVT_PRIMARY ->
+                            row.copy(otherGovtPrimary = row.otherGovtPrimary + delta)
+                        SurveyExternalInstitutionCategory.KINDERGARTEN ->
+                            row.copy(kindergarten = row.kindergarten + delta)
+                        SurveyExternalInstitutionCategory.MADRASA ->
+                            row.copy(madrasa = row.madrasa + delta)
+                        SurveyExternalInstitutionCategory.NGO ->
+                            row.copy(ngo = row.ngo + delta)
+                        SurveyExternalInstitutionCategory.SECONDARY_HIGH ->
+                            row.copy(secondaryHigh = row.secondaryHigh + delta)
+                        SurveyExternalInstitutionCategory.OTHER ->
+                            row.copy(otherInstitution = row.otherInstitution + delta)
                     }
                 }
-                SurveyEducationStatus.NOT_ENROLLED,
-                SurveyEducationStatus.DROPOUT -> row.copy(outOfSchool = row.outOfSchool + delta)
+                SurveyEducationStatus.NOT_ENROLLED -> row.copy(notEnrolled = row.notEnrolled + delta)
+                SurveyEducationStatus.DROPOUT -> row.copy(dropout = row.dropout + delta)
                 SurveyEducationStatus.HOLD_OR_COMPLETED -> row
             }
             buckets[ageKey] = row
@@ -1798,19 +1907,30 @@ object ChildSurveyEngine {
                 ageLabel = "সর্বমোট",
                 ageYears = -1,
                 ownSchool = acc.ownSchool + r.ownSchool,
+                otherGovtPrimary = acc.otherGovtPrimary + r.otherGovtPrimary,
                 kindergarten = acc.kindergarten + r.kindergarten,
                 madrasa = acc.madrasa + r.madrasa,
+                ngo = acc.ngo + r.ngo,
+                secondaryHigh = acc.secondaryHigh + r.secondaryHigh,
                 otherInstitution = acc.otherInstitution + r.otherInstitution,
-                outOfSchool = acc.outOfSchool + r.outOfSchool
+                notEnrolled = acc.notEnrolled + r.notEnrolled,
+                dropout = acc.dropout + r.dropout,
+                specialNeeds = acc.specialNeeds + r.specialNeeds
             )
         }
 
         val totalBoys = totalRow.rowTotal.boys
         val totalGirls = totalRow.rowTotal.girls
         val totalChildren = totalRow.rowTotal.total
-        val distinctHhCount = scopedHouseholds.size
-            .takeIf { it > 0 }
-            ?: scopedItems.mapNotNull { it.household?.id }.distinct().size
+        val distinctHhCount = if (catchmentOnly) {
+            scopedHouseholds.count { it.household.isCatchmentArea }
+                .takeIf { it > 0 }
+                ?: scopedItems.mapNotNull { it.household?.id }.distinct().size
+        } else {
+            scopedHouseholds.size
+                .takeIf { it > 0 }
+                ?: scopedItems.mapNotNull { it.household?.id }.distinct().size
+        }
 
         val extStats = extMap.values
             .map { acc ->
@@ -1828,6 +1948,8 @@ object ChildSurveyEngine {
             surveyYear = surveyYear,
             config = config,
             villageFilter = trimmedVillage,
+            catchmentOnly = catchmentOnly,
+            outsideCatchmentCount = outsideCatchmentCount,
             totalHouseholds = distinctHhCount,
             totalChildren = totalChildren,
             totalBoys = totalBoys,

@@ -395,6 +395,9 @@ enum class SurveyExternalInstitutionCategory(
 ) {
     KINDERGARTEN("kindergarten", "কিন্ডারগার্টেন", "কেজি"),
     MADRASA("madrasa", "মাদ্রাসা", "মাদ্রাসা"),
+    OTHER_GOVT_PRIMARY("other_govt_primary", "অন্য সপ্রাবি", "অন্য সপ্রাবি"),
+    NGO("ngo", "এনজিও স্কুল", "এনজিও"),
+    SECONDARY_HIGH("secondary_high", "মাধ্যমিক / উচ্চতর", "মাধ্যমিক"),
     OTHER("other", "অন্যান্য", "অন্যান্য");
 
     companion object {
@@ -403,10 +406,365 @@ enum class SurveyExternalInstitutionCategory(
     }
 }
 
+enum class SurveyAgeReportTemplatePreset(
+    val id: String,
+    val labelBn: String,
+    val descBn: String
+) {
+    CLASSIC(
+        id = "classic",
+        labelBn = "প্রচলিত ছক (ডিফল্ট)",
+        descBn = "নিজ বিদ্যালয়, কেজি, মাদ্রাসা, অন্যান্য, বহির্ভূত ও সর্বমোট"
+    ),
+    UNIFIED_FORM_KHA(
+        id = "unified_form_kha",
+        labelBn = "একীভূত সারসংক্ষেপ ছক (ছক-খ)",
+        descBn = "মোট জরিপকৃত, অত্র সপ্রাবি, অন্যান্য সপ্রাবি/কেজি/মাদ্রাসা/এনজিও, মাধ্যমিক, বহির্ভূত/ঝরে পড়া, বিশেষ চাহিদা"
+    ),
+    CUSTOM(
+        id = "custom",
+        labelBn = "কাস্টম বিন্যাস",
+        descBn = "কলাম একসাথে বা আলাদা করে নিজের মতো সাজান"
+    )
+}
+
+enum class SurveyAgeReportAtomicBucket(
+    val id: String,
+    val labelBn: String
+) {
+    OWN_SCHOOL("own_school", "নিজ বিদ্যালয় (অত্র সপ্রাবি)"),
+    OTHER_GOVT_PRIMARY("other_govt_primary", "অন্য সপ্রাবি"),
+    KINDERGARTEN("kindergarten", "কিন্ডারগার্টেন"),
+    MADRASA("madrasa", "মাদ্রাসা"),
+    NGO("ngo", "এনজিও স্কুল"),
+    SECONDARY_HIGH("secondary_high", "মাধ্যমিক বা উচ্চতর"),
+    OTHER_INSTITUTION("other_institution", "অন্যান্য প্রতিষ্ঠান"),
+    NOT_ENROLLED("not_enrolled", "অভর্তি"),
+    DROPOUT("dropout", "ঝরে পড়া")
+}
+
+enum class SurveyAgeReportTotalPosition(val labelBn: String) {
+    RIGHT_ONLY("ডানে (সর্বমোট)"),
+    LEFT_ONLY("বামে (মোট জরিপকৃত)"),
+    BOTH("দুই পাশেই"),
+    NONE("বাদ")
+}
+
+enum class SurveyAgeReportExternalMode(val labelBn: String) {
+    ALL_MERGED("একত্রে (অন্য সপ্রাবি/কেজি/মাদ্রাসা/এনজিও)"),
+    PRIVATE_MERGED("বেসরকারি একত্রে (কেজি/মাদ্রাসা/এনজিও)"),
+    SPLIT_SELECTED("আলাদা আলাদা (বাছাইকৃত)")
+}
+
+enum class SurveyAgeReportOutOfSchoolMode(val labelBn: String) {
+    MERGED("একত্রে (বহির্ভূত / ঝরে পড়া)"),
+    SPLIT("আলাদা (অভর্তি ও ঝরে পড়া)"),
+    INTO_OTHER("অন্যান্য কলামে যুক্ত")
+}
+
+enum class SurveyAgeReportFooterMode(val labelBn: String) {
+    HEADMASTER_ONLY("শুধু প্রধান শিক্ষক"),
+    THREE_OFFICERS("৩ কর্মকর্তার স্বাক্ষর (ছক-খ)"),
+    NONE("স্বাক্ষর ছাড়া")
+}
+
+enum class SurveyAgeReportColumnKind {
+    TOTAL_SURVEYED,
+    PARTITION,
+    FALLBACK_OTHER,
+    SPECIAL_NEEDS
+}
+
+data class SurveyAgeReportColumnSpec(
+    val id: String,
+    val titleBn: String,
+    val kind: SurveyAgeReportColumnKind,
+    val buckets: Set<SurveyAgeReportAtomicBucket> = emptySet()
+)
+
+data class SurveyAgeReportLayoutConfig(
+    val preset: SurveyAgeReportTemplatePreset = SurveyAgeReportTemplatePreset.CLASSIC,
+    val totalPosition: SurveyAgeReportTotalPosition = SurveyAgeReportTotalPosition.RIGHT_ONLY,
+    val leftTotalTitle: String = "মোট জরিপকৃত শিশু",
+    val rightTotalTitle: String = "সর্বমোট",
+    val showOwnSchool: Boolean = true,
+    val ownSchoolTitle: String = "নিজ বিদ্যালয়ে",
+    val externalMode: SurveyAgeReportExternalMode = SurveyAgeReportExternalMode.SPLIT_SELECTED,
+    val mergedExternalTitle: String = "অন্যান্য সপ্রাবি/কেজি/মাদ্রাসা/এনজিও স্কুলে ভর্তিকৃত",
+    val mergedPrivateTitle: String = "কেজি/মাদ্রাসা/এনজিও (সকল বেসরকারি)",
+    val showOtherGovtPrimarySeparate: Boolean = false,
+    val showKindergartenSeparate: Boolean = true,
+    val showMadrasaSeparate: Boolean = true,
+    val showNgoSeparate: Boolean = false,
+    val showSecondarySeparate: Boolean = false,
+    val secondaryTitle: String = "মাধ্যমিক বা উচ্চতর শ্রেণিতে অধ্যয়নরত",
+    val outOfSchoolMode: SurveyAgeReportOutOfSchoolMode = SurveyAgeReportOutOfSchoolMode.MERGED,
+    val mergedOutOfSchoolTitle: String = "বিদ্যালয় বহির্ভূত",
+    val showSpecialNeedsColumn: Boolean = false,
+    val specialNeedsTitle: String = "বিশেষ চাহিদা সম্পন্ন শিশু (মোটের মধ্যে)",
+    val showFallbackOtherColumn: Boolean = true,
+    val fallbackOtherTitle: String = "অন্যান্য",
+    val useBalokBalikaLabels: Boolean = false,
+    val showPrePrimaryAgeHint: Boolean = false,
+    val showYearSuffixOnAgeRows: Boolean = false,
+    val catchmentOnly: Boolean = false,
+    val footerMode: SurveyAgeReportFooterMode = SurveyAgeReportFooterMode.HEADMASTER_ONLY,
+    val customReportTitle: String = "",
+    val customReportSubtitle: String = "",
+    val emisCode: String = ""
+) {
+    fun resolveColumns(): List<SurveyAgeReportColumnSpec> {
+        val cols = mutableListOf<SurveyAgeReportColumnSpec>()
+        val covered = mutableSetOf<SurveyAgeReportAtomicBucket>()
+
+        if (totalPosition == SurveyAgeReportTotalPosition.LEFT_ONLY || totalPosition == SurveyAgeReportTotalPosition.BOTH) {
+            cols += SurveyAgeReportColumnSpec(
+                id = "total_left",
+                titleBn = leftTotalTitle.trim().ifBlank { "মোট জরিপকৃত শিশু" },
+                kind = SurveyAgeReportColumnKind.TOTAL_SURVEYED
+            )
+        }
+
+        if (showOwnSchool) {
+            cols += SurveyAgeReportColumnSpec(
+                id = "own_school",
+                titleBn = ownSchoolTitle.trim().ifBlank { "নিজ বিদ্যালয়ে" },
+                kind = SurveyAgeReportColumnKind.PARTITION,
+                buckets = setOf(SurveyAgeReportAtomicBucket.OWN_SCHOOL)
+            )
+            covered += SurveyAgeReportAtomicBucket.OWN_SCHOOL
+        }
+
+        when (externalMode) {
+            SurveyAgeReportExternalMode.ALL_MERGED -> {
+                val extBuckets = setOf(
+                    SurveyAgeReportAtomicBucket.OTHER_GOVT_PRIMARY,
+                    SurveyAgeReportAtomicBucket.KINDERGARTEN,
+                    SurveyAgeReportAtomicBucket.MADRASA,
+                    SurveyAgeReportAtomicBucket.NGO,
+                    SurveyAgeReportAtomicBucket.OTHER_INSTITUTION
+                )
+                cols += SurveyAgeReportColumnSpec(
+                    id = "ext_all_merged",
+                    titleBn = mergedExternalTitle.trim().ifBlank { "অন্যান্য সপ্রাবি/কেজি/মাদ্রাসা/এনজিও স্কুলে ভর্তিকৃত" },
+                    kind = SurveyAgeReportColumnKind.PARTITION,
+                    buckets = extBuckets
+                )
+                covered += extBuckets
+            }
+            SurveyAgeReportExternalMode.PRIVATE_MERGED -> {
+                if (showOtherGovtPrimarySeparate) {
+                    cols += SurveyAgeReportColumnSpec(
+                        id = "other_govt_primary",
+                        titleBn = "অন্য সপ্রাবি",
+                        kind = SurveyAgeReportColumnKind.PARTITION,
+                        buckets = setOf(SurveyAgeReportAtomicBucket.OTHER_GOVT_PRIMARY)
+                    )
+                    covered += SurveyAgeReportAtomicBucket.OTHER_GOVT_PRIMARY
+                }
+                val privateBuckets = setOf(
+                    SurveyAgeReportAtomicBucket.KINDERGARTEN,
+                    SurveyAgeReportAtomicBucket.MADRASA,
+                    SurveyAgeReportAtomicBucket.NGO
+                )
+                cols += SurveyAgeReportColumnSpec(
+                    id = "ext_private_merged",
+                    titleBn = mergedPrivateTitle.trim().ifBlank { "কেজি/মাদ্রাসা/এনজিও (বেসরকারি)" },
+                    kind = SurveyAgeReportColumnKind.PARTITION,
+                    buckets = privateBuckets
+                )
+                covered += privateBuckets
+            }
+            SurveyAgeReportExternalMode.SPLIT_SELECTED -> {
+                if (showOtherGovtPrimarySeparate) {
+                    cols += SurveyAgeReportColumnSpec(
+                        id = "other_govt_primary",
+                        titleBn = "অন্য সপ্রাবি",
+                        kind = SurveyAgeReportColumnKind.PARTITION,
+                        buckets = setOf(SurveyAgeReportAtomicBucket.OTHER_GOVT_PRIMARY)
+                    )
+                    covered += SurveyAgeReportAtomicBucket.OTHER_GOVT_PRIMARY
+                }
+                if (showKindergartenSeparate) {
+                    cols += SurveyAgeReportColumnSpec(
+                        id = "kindergarten",
+                        titleBn = "কিন্ডারগার্টেন",
+                        kind = SurveyAgeReportColumnKind.PARTITION,
+                        buckets = setOf(SurveyAgeReportAtomicBucket.KINDERGARTEN)
+                    )
+                    covered += SurveyAgeReportAtomicBucket.KINDERGARTEN
+                }
+                if (showMadrasaSeparate) {
+                    cols += SurveyAgeReportColumnSpec(
+                        id = "madrasa",
+                        titleBn = "মাদ্রাসা",
+                        kind = SurveyAgeReportColumnKind.PARTITION,
+                        buckets = setOf(SurveyAgeReportAtomicBucket.MADRASA)
+                    )
+                    covered += SurveyAgeReportAtomicBucket.MADRASA
+                }
+                if (showNgoSeparate) {
+                    cols += SurveyAgeReportColumnSpec(
+                        id = "ngo",
+                        titleBn = "এনজিও স্কুল",
+                        kind = SurveyAgeReportColumnKind.PARTITION,
+                        buckets = setOf(SurveyAgeReportAtomicBucket.NGO)
+                    )
+                    covered += SurveyAgeReportAtomicBucket.NGO
+                }
+            }
+        }
+
+        if (showSecondarySeparate) {
+            cols += SurveyAgeReportColumnSpec(
+                id = "secondary_high",
+                titleBn = secondaryTitle.trim().ifBlank { "মাধ্যমিক বা উচ্চতর শ্রেণিতে অধ্যয়নরত" },
+                kind = SurveyAgeReportColumnKind.PARTITION,
+                buckets = setOf(SurveyAgeReportAtomicBucket.SECONDARY_HIGH)
+            )
+            covered += SurveyAgeReportAtomicBucket.SECONDARY_HIGH
+        }
+
+        when (outOfSchoolMode) {
+            SurveyAgeReportOutOfSchoolMode.MERGED -> {
+                val oosBuckets = setOf(
+                    SurveyAgeReportAtomicBucket.NOT_ENROLLED,
+                    SurveyAgeReportAtomicBucket.DROPOUT
+                )
+                cols += SurveyAgeReportColumnSpec(
+                    id = "out_of_school_merged",
+                    titleBn = mergedOutOfSchoolTitle.trim().ifBlank { "বিদ্যালয় বহির্ভূত" },
+                    kind = SurveyAgeReportColumnKind.PARTITION,
+                    buckets = oosBuckets
+                )
+                covered += oosBuckets
+            }
+            SurveyAgeReportOutOfSchoolMode.SPLIT -> {
+                cols += SurveyAgeReportColumnSpec(
+                    id = "not_enrolled",
+                    titleBn = "অভর্তি",
+                    kind = SurveyAgeReportColumnKind.PARTITION,
+                    buckets = setOf(SurveyAgeReportAtomicBucket.NOT_ENROLLED)
+                )
+                cols += SurveyAgeReportColumnSpec(
+                    id = "dropout",
+                    titleBn = "ঝরে পড়া",
+                    kind = SurveyAgeReportColumnKind.PARTITION,
+                    buckets = setOf(SurveyAgeReportAtomicBucket.DROPOUT)
+                )
+                covered += SurveyAgeReportAtomicBucket.NOT_ENROLLED
+                covered += SurveyAgeReportAtomicBucket.DROPOUT
+            }
+            SurveyAgeReportOutOfSchoolMode.INTO_OTHER -> Unit
+        }
+
+        val hasUncoveredBuckets = SurveyAgeReportAtomicBucket.entries.any { it !in covered }
+        if (showFallbackOtherColumn || hasUncoveredBuckets) {
+            // Ensure fallback "অন্যান্য" is placed before out-of-school / total if classic, or right before total/special needs
+            val fallbackSpec = SurveyAgeReportColumnSpec(
+                id = "fallback_other",
+                titleBn = fallbackOtherTitle.trim().ifBlank { "অন্যান্য" },
+                kind = SurveyAgeReportColumnKind.FALLBACK_OTHER
+            )
+            val insertBeforeIdx = cols.indexOfFirst {
+                it.id == "out_of_school_merged" || it.id == "not_enrolled" || it.id == "secondary_high"
+            }
+            if (insertBeforeIdx >= 0 && preset == SurveyAgeReportTemplatePreset.CLASSIC) {
+                cols.add(insertBeforeIdx, fallbackSpec)
+            } else {
+                cols += fallbackSpec
+            }
+        }
+
+        if (showSpecialNeedsColumn) {
+            cols += SurveyAgeReportColumnSpec(
+                id = "special_needs_subset",
+                titleBn = specialNeedsTitle.trim().ifBlank { "বিশেষ চাহিদা সম্পন্ন শিশু (মোটের মধ্যে)" },
+                kind = SurveyAgeReportColumnKind.SPECIAL_NEEDS
+            )
+        }
+
+        if (totalPosition == SurveyAgeReportTotalPosition.RIGHT_ONLY || totalPosition == SurveyAgeReportTotalPosition.BOTH) {
+            cols += SurveyAgeReportColumnSpec(
+                id = "total_right",
+                titleBn = rightTotalTitle.trim().ifBlank { "সর্বমোট" },
+                kind = SurveyAgeReportColumnKind.TOTAL_SURVEYED
+            )
+        }
+
+        return cols
+    }
+
+    fun hasUncoveredBucketsWithoutFallback(): Boolean {
+        val cols = copy(showFallbackOtherColumn = false).resolveColumns()
+        val covered = cols.filter { it.kind == SurveyAgeReportColumnKind.PARTITION }
+            .flatMapTo(HashSet()) { it.buckets }
+        return SurveyAgeReportAtomicBucket.entries.any { it !in covered }
+    }
+
+    companion object {
+        fun classicDefault(emisCode: String = ""): SurveyAgeReportLayoutConfig =
+            SurveyAgeReportLayoutConfig(
+                preset = SurveyAgeReportTemplatePreset.CLASSIC,
+                totalPosition = SurveyAgeReportTotalPosition.RIGHT_ONLY,
+                rightTotalTitle = "সর্বমোট",
+                showOwnSchool = true,
+                ownSchoolTitle = "নিজ বিদ্যালয়ে",
+                externalMode = SurveyAgeReportExternalMode.SPLIT_SELECTED,
+                showOtherGovtPrimarySeparate = false,
+                showKindergartenSeparate = true,
+                showMadrasaSeparate = true,
+                showNgoSeparate = false,
+                showSecondarySeparate = false,
+                outOfSchoolMode = SurveyAgeReportOutOfSchoolMode.MERGED,
+                mergedOutOfSchoolTitle = "বিদ্যালয় বহির্ভূত",
+                showSpecialNeedsColumn = false,
+                showFallbackOtherColumn = true,
+                fallbackOtherTitle = "অন্যান্য",
+                useBalokBalikaLabels = false,
+                showPrePrimaryAgeHint = false,
+                showYearSuffixOnAgeRows = false,
+                catchmentOnly = false,
+                footerMode = SurveyAgeReportFooterMode.HEADMASTER_ONLY,
+                emisCode = emisCode
+            )
+
+        fun unifiedFormKha(emisCode: String = ""): SurveyAgeReportLayoutConfig =
+            SurveyAgeReportLayoutConfig(
+                preset = SurveyAgeReportTemplatePreset.UNIFIED_FORM_KHA,
+                totalPosition = SurveyAgeReportTotalPosition.LEFT_ONLY,
+                leftTotalTitle = "মোট জরিপকৃত শিশু",
+                showOwnSchool = true,
+                ownSchoolTitle = "অত্র সরকারি প্রাথমিক বিদ্যালয়ে ভর্তিকৃত",
+                externalMode = SurveyAgeReportExternalMode.ALL_MERGED,
+                mergedExternalTitle = "অন্যান্য সপ্রাবি/কেজি/মাদ্রাসা/এনজিও স্কুলে ভর্তিকৃত",
+                showOtherGovtPrimarySeparate = false,
+                showKindergartenSeparate = false,
+                showMadrasaSeparate = false,
+                showNgoSeparate = false,
+                showSecondarySeparate = true,
+                secondaryTitle = "মাধ্যমিক বা উচ্চতর শ্রেণিতে অধ্যয়নরত",
+                outOfSchoolMode = SurveyAgeReportOutOfSchoolMode.MERGED,
+                mergedOutOfSchoolTitle = "বিদ্যালয় বহির্ভূত / ঝরে পড়া শিশু",
+                showSpecialNeedsColumn = true,
+                specialNeedsTitle = "বিশেষ চাহিদা সম্পন্ন শিশু (মোটের মধ্যে)",
+                showFallbackOtherColumn = false,
+                fallbackOtherTitle = "অন্যান্য",
+                useBalokBalikaLabels = true,
+                showPrePrimaryAgeHint = true,
+                showYearSuffixOnAgeRows = true,
+                catchmentOnly = false,
+                footerMode = SurveyAgeReportFooterMode.THREE_OFFICERS,
+                emisCode = emisCode
+            )
+    }
+}
+
 data class SurveyYearConfig(
     val surveyYear: Int,
     val ageCutoffDate: String = "31/12/${surveyYear - 1}",
     val ownSchoolName: String = "",
+    val emisCode: String = "",
     val targetAdmissionAges: List<Int> = DEFAULT_ADMISSION_AGES,
     val clusterName: String = "",
     val upazilaName: String = DEFAULT_UPAZILA,
@@ -432,6 +790,7 @@ data class SurveyYearConfig(
         put("surveyYear", surveyYear)
         put("ageCutoffDate", ageCutoffDate)
         put("ownSchoolName", ownSchoolName)
+        if (emisCode.isNotBlank()) put("emisCode", emisCode)
         put("targetAdmissionAges", JSONArray().also { arr ->
             effectiveAdmissionAges().forEach { arr.put(it) }
         })
@@ -524,6 +883,7 @@ data class SurveyYearConfig(
                 surveyYear = year,
                 ageCutoffDate = obj.optString("ageCutoffDate", "31/12/${year - 1}").trim().ifBlank { "31/12/${year - 1}" },
                 ownSchoolName = obj.optString("ownSchoolName").trim(),
+                emisCode = obj.optString("emisCode").trim(),
                 targetAdmissionAges = parsedAges.ifEmpty { DEFAULT_ADMISSION_AGES },
                 clusterName = obj.optString("clusterName").trim(),
                 upazilaName = obj.optString("upazilaName", DEFAULT_UPAZILA).trim().ifBlank { DEFAULT_UPAZILA },
