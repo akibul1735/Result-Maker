@@ -388,6 +388,21 @@ enum class SurveyHouseholdSerialOrder(val id: String, val labelBn: String) {
     }
 }
 
+enum class SurveyExternalInstitutionCategory(
+    val id: String,
+    val labelBn: String,
+    val shortBn: String
+) {
+    KINDERGARTEN("kindergarten", "কিন্ডারগার্টেন", "কেজি"),
+    MADRASA("madrasa", "মাদ্রাসা", "মাদ্রাসা"),
+    OTHER("other", "অন্যান্য", "অন্যান্য");
+
+    companion object {
+        fun fromId(raw: String?): SurveyExternalInstitutionCategory? =
+            entries.firstOrNull { it.id.equals(raw?.trim(), ignoreCase = true) }
+    }
+}
+
 data class SurveyYearConfig(
     val surveyYear: Int,
     val ageCutoffDate: String = "31/12/${surveyYear - 1}",
@@ -404,7 +419,8 @@ data class SurveyYearConfig(
     val householdSerialPrefix: String = "",
     val householdSerialOrder: SurveyHouseholdSerialOrder = SurveyHouseholdSerialOrder.VILLAGE_HEAD,
     val householdSerialStart: Int = 1,
-    val householdSerialUseEnglishDigits: Boolean = false
+    val householdSerialUseEnglishDigits: Boolean = false,
+    val externalInstitutionCategories: Map<String, SurveyExternalInstitutionCategory> = emptyMap()
 ) {
     fun effectiveOwnSchoolName(settings: Settings? = null): String =
         ownSchoolName.trim().ifBlank { settings?.school?.trim().orEmpty() }.ifBlank { "নিজ বিদ্যালয়" }
@@ -442,6 +458,16 @@ data class SurveyYearConfig(
         put("householdSerialOrder", householdSerialOrder.id)
         put("householdSerialStart", householdSerialStart.coerceIn(1, 99999))
         put("householdSerialUseEnglishDigits", householdSerialUseEnglishDigits)
+        if (externalInstitutionCategories.isNotEmpty()) {
+            put("externalInstitutionCategories", JSONObject().also { mapObj ->
+                externalInstitutionCategories.forEach { (name, cat) ->
+                    val clean = name.trim()
+                    if (clean.isNotEmpty()) {
+                        mapObj.put(clean, cat.id)
+                    }
+                }
+            })
+        }
     }
 
     companion object {
@@ -481,6 +507,19 @@ data class SurveyYearConfig(
                 val label = cfObj.optString("label").trim()
                 if (key.isEmpty() || label.isEmpty()) null else CustomFieldDef(key = key, label = label)
             }.distinctBy { it.key }
+            val extInstObj = obj.optJSONObject("externalInstitutionCategories")
+            val extInstCategories = buildMap {
+                if (extInstObj != null) {
+                    val keys = extInstObj.keys()
+                    while (keys.hasNext()) {
+                        val instName = keys.next().trim()
+                        val cat = SurveyExternalInstitutionCategory.fromId(extInstObj.optString(instName))
+                        if (instName.isNotEmpty() && cat != null) {
+                            put(instName, cat)
+                        }
+                    }
+                }
+            }
             return SurveyYearConfig(
                 surveyYear = year,
                 ageCutoffDate = obj.optString("ageCutoffDate", "31/12/${year - 1}").trim().ifBlank { "31/12/${year - 1}" },
@@ -497,7 +536,8 @@ data class SurveyYearConfig(
                 householdSerialPrefix = obj.optString("householdSerialPrefix").trim(),
                 householdSerialOrder = SurveyHouseholdSerialOrder.fromId(obj.optString("householdSerialOrder")),
                 householdSerialStart = obj.optInt("householdSerialStart", 1).coerceIn(1, 99999),
-                householdSerialUseEnglishDigits = obj.optBoolean("householdSerialUseEnglishDigits", false)
+                householdSerialUseEnglishDigits = obj.optBoolean("householdSerialUseEnglishDigits", false),
+                externalInstitutionCategories = extInstCategories
             )
         }
     }

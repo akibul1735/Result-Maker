@@ -54,8 +54,10 @@ import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Print
 import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.UploadFile
+import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material.icons.rounded.ZoomOut
 import androidx.compose.material3.Button
@@ -108,6 +110,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.kgps.result.ChildSurveyAgeReportPdfGen
+import com.kgps.result.ChildSurveyAgeReportPdfPayload
 import com.kgps.result.ChildSurveyDatabase
 import com.kgps.result.ChildSurveyEngine
 import com.kgps.result.ChildSurveyHouseholdPdfGen
@@ -124,6 +128,7 @@ import com.kgps.result.Repo
 import com.kgps.result.Settings
 import com.kgps.result.Student
 import com.kgps.result.SurveyEnrollmentSource
+import com.kgps.result.SurveyExternalInstitutionCategory
 import com.kgps.result.SurveyHousehold
 import com.kgps.result.SurveyHouseholdBlockFieldMode
 import com.kgps.result.SurveyHouseholdPdfLayoutMode
@@ -831,6 +836,7 @@ fun ChildSurveyRolloverDialog(
 fun ChildSurveyYearConfigDialog(
     initialConfig: SurveyYearConfig,
     availableVillages: List<String> = emptyList(),
+    knownExternalInstitutions: List<String> = emptyList(),
     defaultSchoolName: String = "",
     onDismiss: () -> Unit,
     onSave: (SurveyYearConfig) -> Unit
@@ -854,6 +860,20 @@ fun ChildSurveyYearConfigDialog(
     var householdSerialOrder by remember { mutableStateOf(initialConfig.householdSerialOrder) }
     var householdSerialStartText by remember { mutableStateOf(initialConfig.householdSerialStart.coerceIn(1, 99999).toString()) }
     var householdSerialUseEnglishDigits by remember { mutableStateOf(initialConfig.householdSerialUseEnglishDigits) }
+    var extInstCategories by remember { mutableStateOf(initialConfig.externalInstitutionCategories) }
+    var newExternalInstName by remember { mutableStateOf("") }
+
+    val allKnownExternalInstitutions = remember(knownExternalInstitutions, extInstCategories) {
+        val seen = linkedMapOf<String, String>()
+        (knownExternalInstitutions + extInstCategories.keys).forEach { raw ->
+            val clean = raw.trim().replace(Regex("\\s+"), " ")
+            val key = ChildSurveyEngine.normalizeInstitutionKey(clean)
+            if (key.isNotEmpty() && key !in seen) {
+                seen[key] = clean
+            }
+        }
+        seen.values.toList()
+    }
 
     val parsedSerialStart = remember(householdSerialStartText) {
         fromBn(householdSerialStartText).filter { it.isDigit() }.toIntOrNull()?.coerceIn(1, 99999) ?: 1
@@ -1358,6 +1378,160 @@ fun ChildSurveyYearConfigDialog(
                                 }
                             }
                         }
+
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = SurveyThemeTokens.cardSurface(),
+                            border = BorderStroke(1.dp, SurveyThemeTokens.cardBorder()),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    "জরিপকৃত প্রতিষ্ঠানের ধরন (বয়সভিত্তিক রিপোর্ট)",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.5.sp,
+                                    color = IndigoOffice
+                                )
+                                Text(
+                                    "কিন্ডারগার্টেন, মাদ্রাসা ও অন্যান্য প্রতিষ্ঠান প্রাথমিকভাবে অটো-ডিটেক্ট হয়। চাইলে প্রতিটি প্রতিষ্ঠানকে নির্দিষ্ট ধরনে সেট করতে পারেন।",
+                                    fontSize = 11.sp,
+                                    color = SlateMuted
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    OutlinedTextField(
+                                        value = newExternalInstName,
+                                        onValueChange = { newExternalInstName = it },
+                                        label = { Text("প্রতিষ্ঠানের নাম যোগ করুন") },
+                                        placeholder = { Text("যেমন: আল-আমিন একাডেমি") },
+                                        singleLine = true,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("survey_new_ext_inst_input")
+                                    )
+                                    Button(
+                                        onClick = {
+                                            val clean = newExternalInstName.trim().replace(Regex("\\s+"), " ")
+                                            if (clean.isNotEmpty()) {
+                                                val normKey = ChildSurveyEngine.normalizeInstitutionKey(clean)
+                                                val filtered = extInstCategories.filterKeys {
+                                                    ChildSurveyEngine.normalizeInstitutionKey(it) != normKey
+                                                }
+                                                val autoCat = ChildSurveyEngine.autoDetectExternalInstitutionCategory(clean)
+                                                extInstCategories = filtered + (clean to autoCat)
+                                                newExternalInstName = ""
+                                            }
+                                        },
+                                        enabled = newExternalInstName.trim().isNotEmpty(),
+                                        colors = ButtonDefaults.buttonColors(containerColor = IndigoOffice),
+                                        modifier = Modifier
+                                            .defaultMinSize(minHeight = 48.dp)
+                                            .testTag("survey_add_ext_inst_btn")
+                                    ) {
+                                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("যোগ", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                                if (allKnownExternalInstitutions.isEmpty()) {
+                                    Text(
+                                        "জরিপে কোনো বহিরাগত প্রতিষ্ঠানের নাম এন্ট্রি হলে বা উপরে নাম যোগ করলে এখানে অটো-ডিটেক্ট ও পরিবর্তনের অপশন দেখাবে।",
+                                        fontSize = 11.sp,
+                                        color = SlateMuted
+                                    )
+                                } else {
+                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        allKnownExternalInstitutions.forEach { instName ->
+                                            val normKey = ChildSurveyEngine.normalizeInstitutionKey(instName)
+                                            val autoCat = ChildSurveyEngine.autoDetectExternalInstitutionCategory(instName)
+                                            val overrideCat = extInstCategories.entries
+                                                .firstOrNull { ChildSurveyEngine.normalizeInstitutionKey(it.key) == normKey }
+                                                ?.value
+                                            Surface(
+                                                shape = RoundedCornerShape(10.dp),
+                                                color = SurveyThemeTokens.pillSurface(),
+                                                border = BorderStroke(
+                                                    1.dp,
+                                                    if (overrideCat != null) IndigoOffice.copy(alpha = 0.35f) else SurveyThemeTokens.cardBorder()
+                                                ),
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) {
+                                                Column(
+                                                    modifier = Modifier.fillMaxWidth().padding(8.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                                ) {
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                                        verticalAlignment = Alignment.CenterVertically
+                                                    ) {
+                                                        Text(
+                                                            instName,
+                                                            fontSize = 12.sp,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            color = SlateText,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                            modifier = Modifier.weight(1f)
+                                                        )
+                                                        Text(
+                                                            "অটো: ${autoCat.labelBn}",
+                                                            fontSize = 10.5.sp,
+                                                            color = TealDark,
+                                                            fontWeight = FontWeight.Medium
+                                                        )
+                                                    }
+                                                    FlowRow(
+                                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                                    ) {
+                                                        val isAuto = overrideCat == null
+                                                        FilterChip(
+                                                            selected = isAuto,
+                                                            onClick = {
+                                                                extInstCategories = extInstCategories.filterKeys {
+                                                                    ChildSurveyEngine.normalizeInstitutionKey(it) != normKey
+                                                                }
+                                                            },
+                                                            label = { Text("অটো (${autoCat.shortBn})", fontSize = 11.sp) },
+                                                            leadingIcon = if (isAuto) {
+                                                                { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(13.dp)) }
+                                                            } else null,
+                                                            colors = surveyFilterChipColors(TealPrimary),
+                                                            border = surveyFilterChipBorder(isAuto, TealPrimary)
+                                                        )
+                                                        SurveyExternalInstitutionCategory.entries.forEach { cat ->
+                                                            val sel = overrideCat == cat
+                                                            FilterChip(
+                                                                selected = sel,
+                                                                onClick = {
+                                                                    val cleaned = extInstCategories.filterKeys {
+                                                                        ChildSurveyEngine.normalizeInstitutionKey(it) != normKey
+                                                                    }
+                                                                    extInstCategories = cleaned + (instName to cat)
+                                                                },
+                                                                label = { Text(cat.labelBn, fontSize = 11.sp) },
+                                                                leadingIcon = if (sel) {
+                                                                    { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(13.dp)) }
+                                                                } else null,
+                                                                colors = surveyFilterChipColors(IndigoOffice),
+                                                                border = surveyFilterChipBorder(sel, IndigoOffice)
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -1386,7 +1560,8 @@ fun ChildSurveyYearConfigDialog(
                                     householdSerialPrefix = householdSerialPrefix.trim(),
                                     householdSerialOrder = householdSerialOrder,
                                     householdSerialStart = parsedSerialStart,
-                                    householdSerialUseEnglishDigits = householdSerialUseEnglishDigits
+                                    householdSerialUseEnglishDigits = householdSerialUseEnglishDigits,
+                                    externalInstitutionCategories = extInstCategories
                                 )
                             )
                         },
@@ -2401,8 +2576,9 @@ private fun SurveyFullscreenPdfPreviewShell(
                         shape = RoundedCornerShape(999.dp),
                         modifier = Modifier.weight(1f, fill = false)
                     ) {
+                        val hintSuffix = if (safeTotal > 1) " • সোয়াইপ ও জুম" else " • ডাবল-ট্যাপ/পিঞ্চ জুম"
                         Text(
-                            text = "$titlePrefix • পৃষ্ঠা ${bn((pagerState.currentPage + 1).toString())}/${bn(safeTotal.toString())}",
+                            text = "$titlePrefix • পৃষ্ঠা ${bn((pagerState.currentPage + 1).toString())}/${bn(safeTotal.toString())}$hintSuffix",
                             color = Color.White,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -2432,13 +2608,25 @@ private fun SurveyFullscreenPdfPreviewShell(
                                 ) {
                                     Icon(Icons.Rounded.ZoomOut, contentDescription = "জুম আউট", tint = Color.White, modifier = Modifier.size(17.dp))
                                 }
-                                Text(
-                                    text = "${bn((zoomScale * 100f).roundToInt().toString())}%",
-                                    color = Color.White,
-                                    fontSize = 10.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 2.dp)
-                                )
+                                Surface(
+                                    onClick = {
+                                        if (zoomScale > 1.05f) {
+                                            zoomScale = 1f
+                                            panOffset = Offset.Zero
+                                        } else {
+                                            zoomScale = 2.5f
+                                        }
+                                    },
+                                    color = Color.Transparent
+                                ) {
+                                    Text(
+                                        text = "${bn((zoomScale * 100f).roundToInt().toString())}%",
+                                        color = Color.White,
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp)
+                                    )
+                                }
                                 IconButton(
                                     onClick = {
                                         zoomScale = (zoomScale + 0.6f).coerceIn(1f, 6f)
@@ -2558,7 +2746,9 @@ private fun CrispZoomableSurveyPdfPage(
     isActivePage: Boolean
 ) {
     val aspect = (pageWidthPt / pageHeightPt).coerceAtLeast(0.5f)
-    val baseRenderScale = 3.0f
+    val baseRenderScale = remember(pageWidthPt, pageHeightPt) {
+        (3400f / maxOf(pageWidthPt, pageHeightPt)).coerceIn(3.2f, 4.0f)
+    }
     val isDarkPreview = AppThemeState.isDark
 
     val baseBmp by produceState<ImageBitmap?>(
@@ -2608,17 +2798,17 @@ private fun CrispZoomableSurveyPdfPage(
             pageIndex,
             isDarkPreview
         ) {
-            if (!isActivePage || zoomScale <= 1.15f || paperW <= 1f || paperH <= 1f) {
+            if (!isActivePage || zoomScale <= 1.08f || paperW <= 1f || paperH <= 1f) {
                 detailPatch = null
                 return@LaunchedEffect
             }
             val baseFitScale = (paperW / pageWidthPt).coerceAtLeast(0.5f)
-            val targetScale = (baseFitScale * zoomScale * 1.45f).coerceIn(baseRenderScale + 0.5f, 10.0f)
-            if (targetScale <= baseRenderScale + 0.35f) {
+            val targetScale = (baseFitScale * zoomScale * 1.6f).coerceIn(baseRenderScale + 0.5f, 12.0f)
+            if (targetScale <= baseRenderScale + 0.25f) {
                 detailPatch = null
                 return@LaunchedEffect
             }
-            delay(80L)
+            delay(40L)
 
             val pivotX = availW / 2f
             val pivotY = availH / 2f
@@ -2631,8 +2821,8 @@ private fun CrispZoomableSurveyPdfPage(
                 return@LaunchedEffect
             }
 
-            val padU = (rawU1 - rawU0) * 0.12f
-            val padV = (rawV1 - rawV0) * 0.12f
+            val padU = (rawU1 - rawU0) * 0.14f
+            val padV = (rawV1 - rawV0) * 0.14f
             val mu0 = (rawU0 - padU).coerceIn(0f, 1f)
             val mu1 = (rawU1 + padU).coerceIn(0f, 1f)
             val mv0 = (rawV0 - padV).coerceIn(0f, 1f)
@@ -2670,7 +2860,7 @@ private fun CrispZoomableSurveyPdfPage(
                         dstSize = IntSize(cw, ch),
                         filterQuality = FilterQuality.High
                     )
-                    val patch = if (isActivePage && zoomScale > 1.15f) detailPatch else null
+                    val patch = if (isActivePage && zoomScale > 1.08f) detailPatch else null
                     if (patch != null) {
                         val dstLeft = (patch.u0 * size.width).roundToInt()
                         val dstTop = (patch.v0 * size.height).roundToInt()
@@ -2694,3 +2884,366 @@ private fun CrispZoomableSurveyPdfPage(
         }
     }
 }
+
+@Composable
+fun ChildSurveyAgeReportPdfOptionsDialog(
+    surveyYear: Int,
+    items: List<SurveyResolvedItem>,
+    households: List<SurveyHouseholdSummary>,
+    settings: Settings,
+    config: SurveyYearConfig,
+    canExportPdf: Boolean,
+    onOpenSettings: () -> Unit,
+    onDismiss: () -> Unit,
+    onPreview: (ChildSurveyAgeReportPdfPayload, String) -> Unit,
+    onExportPdf: (ChildSurveyAgeReportPdfPayload, String) -> Unit,
+    onPrintPdf: (ChildSurveyAgeReportPdfPayload, String) -> Unit,
+    onEmailPdf: (ChildSurveyAgeReportPdfPayload, String) -> Unit = { _, _ -> }
+) {
+    val villages = remember(items, households) {
+        (items.map { it.child.village } + households.map { it.household.village })
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .sorted()
+    }
+    var selectedVillage by remember { mutableStateOf("") }
+    var includeLogo by remember { mutableStateOf(true) }
+    var includeYearInTitle by remember { mutableStateOf(false) }
+    var includeInstitutionSummaryPage by remember { mutableStateOf(true) }
+    var includeSignatureFooter by remember { mutableStateOf(true) }
+
+    val report = remember(surveyYear, items, households, config, selectedVillage) {
+        ChildSurveyEngine.buildAgeWiseSurveyReport(
+            surveyYear = surveyYear,
+            items = items,
+            householdSummaries = households,
+            config = config,
+            villageFilter = selectedVillage
+        )
+    }
+
+    val payload = remember(report, settings, includeLogo, includeYearInTitle, includeInstitutionSummaryPage, includeSignatureFooter) {
+        ChildSurveyAgeReportPdfPayload(
+            report = report,
+            settings = settings,
+            includeLogo = includeLogo,
+            includeYearInTitle = includeYearInTitle,
+            includeInstitutionSummaryPage = includeInstitutionSummaryPage,
+            includeSignatureFooter = includeSignatureFooter
+        )
+    }
+
+    val suggestedFileName = remember(surveyYear, selectedVillage) {
+        val vSuffix = selectedVillage.trim().takeIf { it.isNotEmpty() }?.replace(Regex("\\s+"), "_")?.let { "_$it" }.orEmpty()
+        "Child_Survey_Age_Report_${surveyYear}$vSuffix.pdf"
+    }
+    val totalPages = remember(payload) { ChildSurveyAgeReportPdfGen.pageCount(payload) }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        BackHandler { onDismiss() }
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth(0.95f)
+                .widthIn(max = 600.dp)
+                .heightIn(max = 780.dp)
+                .imePadding(),
+            shape = RoundedCornerShape(18.dp),
+            color = SurveyThemeTokens.cardTonalSurface(),
+            shadowElevation = 12.dp,
+            border = BorderStroke(1.dp, SurveyThemeTokens.cardBorder())
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Surface(
+                    color = SurveyThemeTokens.headerSurface(),
+                    border = BorderStroke(0.5.dp, SurveyThemeTokens.cardBorder())
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                "বয়সভিত্তিক জরিপ রিপোর্ট (${bn(surveyYear.toString())})",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 15.5.sp,
+                                color = SlateText
+                            )
+                            Text(
+                                "০+ থেকে ১৪+ বছর • নিজ, কেজি, মাদ্রাসা, অন্যান্য ও বহির্ভূত",
+                                fontSize = 11.sp,
+                                color = TealDark
+                            )
+                        }
+                        IconButton(onClick = onDismiss, modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)) {
+                            Icon(Icons.Rounded.Close, contentDescription = "বন্ধ করুন", tint = SlateMuted)
+                        }
+                    }
+                }
+
+                Column(
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = SurveyThemeTokens.headerSubSurface(),
+                        border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.28f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                "মোট খানা: ${bn(report.totalHouseholds.toString())} • মোট শিশু: ${bn(report.totalChildren.toString())} (ছেলে ${bn(report.totalBoys.toString())}, মেয়ে ${bn(report.totalGirls.toString())}) • ঝরে পড়া: ${bn(report.dropoutTotal.toString())}",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = TealDark
+                            )
+                            val tr = report.totalRow
+                            Text(
+                                "নিজ ${bn(tr.ownSchool.total.toString())} • কেজি ${bn(tr.kindergarten.total.toString())} • মাদ্রাসা ${bn(tr.madrasa.total.toString())} • অন্যান্য ${bn(tr.otherInstitution.total.toString())} • বহির্ভূত ${bn(tr.outOfSchool.total.toString())}",
+                                fontSize = 11.5.sp,
+                                color = SlateText
+                            )
+                        }
+                    }
+
+                    if (villages.isNotEmpty()) {
+                        Text("গ্রাম ফিল্টার (ঐচ্ছিক)", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = SlateText)
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            val allSel = selectedVillage.isBlank()
+                            FilterChip(
+                                selected = allSel,
+                                onClick = { selectedVillage = "" },
+                                label = { Text("সব গ্রাম", fontSize = 11.5.sp) },
+                                leadingIcon = if (allSel) {
+                                    { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(13.dp)) }
+                                } else null,
+                                colors = surveyFilterChipColors(TealPrimary),
+                                border = surveyFilterChipBorder(allSel, TealPrimary)
+                            )
+                            villages.forEach { v ->
+                                val vSel = selectedVillage == v
+                                FilterChip(
+                                    selected = vSel,
+                                    onClick = { selectedVillage = if (vSel) "" else v },
+                                    label = { Text(v, fontSize = 11.5.sp) },
+                                    leadingIcon = if (vSel) {
+                                        { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(13.dp)) }
+                                    } else null,
+                                    colors = surveyFilterChipColors(TealPrimary),
+                                    border = surveyFilterChipBorder(vSel, TealPrimary)
+                                )
+                            }
+                        }
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = SurveyThemeTokens.cardSurface(),
+                        border = BorderStroke(1.dp, SurveyThemeTokens.cardBorder()),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("প্রাথমিক শিক্ষা লোগো দেখান", fontSize = 12.sp, color = SlateText, modifier = Modifier.weight(1f))
+                                Switch(checked = includeLogo, onCheckedChange = { includeLogo = it })
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("শিরোনাম বক্সে জরিপ সাল দেখান", fontSize = 12.sp, color = SlateText, modifier = Modifier.weight(1f))
+                                Switch(checked = includeYearInTitle, onCheckedChange = { includeYearInTitle = it })
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("২য় পৃষ্ঠায় প্রতিষ্ঠানভিত্তিক শ্রেণিবিন্যাস যুক্ত করুন", fontSize = 12.sp, color = SlateText, modifier = Modifier.weight(1f))
+                                Switch(checked = includeInstitutionSummaryPage, onCheckedChange = { includeInstitutionSummaryPage = it })
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("নিচে প্রধান শিক্ষকের স্বাক্ষর লাইন রাখুন", fontSize = 12.sp, color = SlateText, modifier = Modifier.weight(1f))
+                                Switch(checked = includeSignatureFooter, onCheckedChange = { includeSignatureFooter = it })
+                            }
+                        }
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = SurveyThemeTokens.cardSurface(),
+                        border = BorderStroke(1.dp, IndigoOffice.copy(alpha = 0.28f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    "বহিরাগত প্রতিষ্ঠান: ${bn(report.externalInstitutionStats.size.toString())}টি শনাক্ত",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = IndigoOffice
+                                )
+                                Text(
+                                    "কিন্ডারগার্টেন/মাদ্রাসা/অন্যান্য পরিবর্তন করতে সেটিংসে যান।",
+                                    fontSize = 11.sp,
+                                    color = SlateMuted
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = onOpenSettings,
+                                border = BorderStroke(1.dp, IndigoOffice.copy(alpha = 0.45f)),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                modifier = Modifier.defaultMinSize(minHeight = 40.dp).testTag("survey_age_report_open_settings_btn")
+                            ) {
+                                Icon(Icons.Rounded.Settings, contentDescription = null, modifier = Modifier.size(15.dp), tint = IndigoOffice)
+                                Spacer(Modifier.width(4.dp))
+                                Text("ধরন সেটিংস", fontSize = 11.5.sp, color = IndigoOffice)
+                            }
+                        }
+                    }
+
+                    Text(
+                        "মোট পৃষ্ঠা: ${bn(totalPages.toString())}টি (A4 Landscape · প্রিভিউতে জুম ও সোয়াইপ করা যাবে)",
+                        fontSize = 11.5.sp,
+                        color = SlateMuted
+                    )
+                }
+
+                HorizontalDivider(color = SurveyThemeTokens.cardBorder())
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedButton(
+                            onClick = { onPreview(payload, suggestedFileName) },
+                            modifier = Modifier.weight(1f).defaultMinSize(minHeight = 46.dp).testTag("survey_age_pdf_preview_btn")
+                        ) {
+                            Icon(Icons.Rounded.Visibility, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("প্রিভিউ", fontSize = 12.sp)
+                        }
+                        OutlinedButton(
+                            onClick = { onPrintPdf(payload, suggestedFileName) },
+                            enabled = canExportPdf,
+                            modifier = Modifier.weight(1f).defaultMinSize(minHeight = 46.dp).testTag("survey_age_pdf_print_btn")
+                        ) {
+                            Icon(Icons.Rounded.Print, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("প্রিন্ট", fontSize = 12.sp)
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedButton(
+                            onClick = { onEmailPdf(payload, suggestedFileName) },
+                            enabled = canExportPdf,
+                            border = BorderStroke(1.dp, if (canExportPdf) TealPrimary else SlateOutline),
+                            modifier = Modifier.weight(1f).defaultMinSize(minHeight = 46.dp).testTag("survey_age_pdf_email_btn")
+                        ) {
+                            Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("শেয়ার / ইমেইল", fontSize = 12.sp)
+                        }
+                        Button(
+                            onClick = { onExportPdf(payload, suggestedFileName) },
+                            enabled = canExportPdf,
+                            colors = ButtonDefaults.buttonColors(containerColor = surveySelectedFillColor()),
+                            modifier = Modifier.weight(1.1f).defaultMinSize(minHeight = 46.dp).testTag("survey_age_pdf_download_btn")
+                        ) {
+                            Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(17.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("ডাউনলোড", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun ChildSurveyAgeReportPreviewDialog(
+    payload: ChildSurveyAgeReportPdfPayload,
+    onDismiss: () -> Unit,
+    onExportPdf: () -> Unit,
+    onPrintPdf: () -> Unit,
+    onEmailPdf: () -> Unit = {}
+) {
+    val ctx = LocalContext.current
+    val totalPages = remember(payload) { ChildSurveyAgeReportPdfGen.pageCount(payload) }
+    val isDark = AppThemeState.isDark
+
+    SurveyFullscreenPdfPreviewShell(
+        titlePrefix = "বয়সভিত্তিক জরিপ রিপোর্ট (${bn(payload.report.surveyYear.toString())})",
+        totalPages = totalPages,
+        pageWidthPt = ChildSurveyAgeReportPdfGen.PAGE_W.toFloat(),
+        pageHeightPt = ChildSurveyAgeReportPdfGen.PAGE_H.toFloat(),
+        renderKey = Triple(payload, isDark, totalPages),
+        renderBasePage = { pageIdx, scale ->
+            ChildSurveyAgeReportPdfGen.renderPageBitmap(
+                ctx = ctx,
+                payload = payload,
+                pageIndex = pageIdx,
+                scale = scale,
+                darkPreview = isDark
+            )
+        },
+        renderRegionPage = { pageIdx, u0, v0, u1, v1, scale ->
+            ChildSurveyAgeReportPdfGen.renderPageRegionBitmap(
+                ctx = ctx,
+                payload = payload,
+                pageIndex = pageIdx,
+                srcLeftNorm = u0,
+                srcTopNorm = v0,
+                srcRightNorm = u1,
+                srcBottomNorm = v1,
+                scale = scale,
+                darkPreview = isDark
+            )
+        },
+        exportTag = "survey_age_preview_export_btn",
+        printTag = "survey_age_preview_print_btn",
+        emailTag = "survey_age_preview_email_btn",
+        onDismiss = onDismiss,
+        onExportPdf = onExportPdf,
+        onPrintPdf = onPrintPdf,
+        onEmailPdf = onEmailPdf
+    )
+}
+

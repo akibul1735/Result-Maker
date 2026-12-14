@@ -134,6 +134,43 @@ data class SurveyRolloverResult(
     val skippedExistingCount: Int
 )
 
+data class SurveyAgeWiseReportRow(
+    val ageLabel: String,
+    val ageYears: Int,
+    val ownSchool: SurveyBgCount = SurveyBgCount(),
+    val kindergarten: SurveyBgCount = SurveyBgCount(),
+    val madrasa: SurveyBgCount = SurveyBgCount(),
+    val otherInstitution: SurveyBgCount = SurveyBgCount(),
+    val outOfSchool: SurveyBgCount = SurveyBgCount()
+) {
+    val rowTotal: SurveyBgCount
+        get() = ownSchool + kindergarten + madrasa + otherInstitution + outOfSchool
+}
+
+data class SurveyExternalInstitutionStat(
+    val institutionName: String,
+    val resolvedCategory: SurveyExternalInstitutionCategory,
+    val autoDetectedCategory: SurveyExternalInstitutionCategory,
+    val isManualOverride: Boolean,
+    val count: SurveyBgCount
+)
+
+data class SurveyAgeWiseReport(
+    val surveyYear: Int,
+    val config: SurveyYearConfig,
+    val villageFilter: String = "",
+    val totalHouseholds: Int,
+    val totalChildren: Int,
+    val totalBoys: Int,
+    val totalGirls: Int,
+    val dropoutTotal: Int,
+    val dropoutBoys: Int,
+    val dropoutGirls: Int,
+    val rows: List<SurveyAgeWiseReportRow>,
+    val totalRow: SurveyAgeWiseReportRow,
+    val externalInstitutionStats: List<SurveyExternalInstitutionStat>
+)
+
 object ChildSurveyEngine {
 
     fun todayEntryDateStr(): String =
@@ -1421,5 +1458,243 @@ object ChildSurveyEngine {
             formerStudents = working,
             updatedAtMs = System.currentTimeMillis()
         ) to addedOrUpdated
+    }
+
+    fun normalizeInstitutionKey(rawName: String): String =
+        rawName.trim()
+            .replace(Regex("\\s+"), " ")
+            .lowercase(Locale.ROOT)
+
+    private val KG_WORD_REGEX = Regex("(^|[\\s.(/-])k\\.?g\\.?($|[\\s.)/-])")
+
+    fun autoDetectExternalInstitutionCategory(institutionName: String): SurveyExternalInstitutionCategory {
+        val norm = normalizeInstitutionKey(institutionName)
+        if (norm.isEmpty()) return SurveyExternalInstitutionCategory.OTHER
+        val madrasaTokens = listOf(
+            "মাদ্রাসা", "মাদরাসা", "দাখিল", "আলিম", "ফাজিল", "কামিল",
+            "কাওমি", "কওমি", "কওমী", "হাফিজিয়া", "হাফেজিয়া", "হাফেজী", "হাফিজিয়া", "হাফেজিয়া",
+            "হেফজ", "নূরানী", "নুরানী", "নূরানি", "এতিমখানা", "ফোরকানিয়া", "ফোরকানিয়া",
+            "তালিমুল", "মক্তব", "madrasa", "madrasha", "madrasah", "dakhil",
+            "fazil", "qawmi", "qaumi", "nurani", "noorani", "hafizia", "hafezia",
+            "hifz", "moktab", "maktab"
+        )
+        if (madrasaTokens.any { norm.contains(it) }) {
+            return SurveyExternalInstitutionCategory.MADRASA
+        }
+        val kgTokens = listOf(
+            "কিন্ডারগার্টেন", "কিন্ডার গার্ডেন", "কিন্ডার",
+            "কেজি", "কে.জি", "কে জি",
+            "প্রি-ক্যাডেট", "প্রি ক্যাডেট", "প্রিক্যাডেট", "ক্যাডেট",
+            "kindergarten", "pre-cadet", "precadet", "cadet", "nursery",
+            "শিশু কানন", "শিশুমেলা", "english medium"
+        )
+        if (kgTokens.any { norm.contains(it) } || KG_WORD_REGEX.containsMatchIn(norm)) {
+            return SurveyExternalInstitutionCategory.KINDERGARTEN
+        }
+        return SurveyExternalInstitutionCategory.OTHER
+    }
+
+    fun findConfiguredInstitutionCategory(
+        institutionName: String,
+        config: SurveyYearConfig
+    ): SurveyExternalInstitutionCategory? {
+        val targetKey = normalizeInstitutionKey(institutionName)
+        if (targetKey.isEmpty()) return null
+        return config.externalInstitutionCategories.entries
+            .firstOrNull { normalizeInstitutionKey(it.key) == targetKey }
+            ?.value
+    }
+
+    fun classifyExternalInstitution(
+        institutionName: String,
+        config: SurveyYearConfig
+    ): SurveyExternalInstitutionCategory {
+        return findConfiguredInstitutionCategory(institutionName, config)
+            ?: autoDetectExternalInstitutionCategory(institutionName)
+    }
+
+    fun discoverExternalInstitutions(
+        db: ChildSurveyDatabase,
+        surveyYear: Int? = null,
+        extraConfigured: Map<String, SurveyExternalInstitutionCategory> = emptyMap()
+    ): List<String> {
+        val out = linkedMapOf<String, String>()
+        fun addName(raw: String) {
+            val clean = raw.trim().replace(Regex("\\s+"), " ")
+            val key = normalizeInstitutionKey(clean)
+            if (key.isNotEmpty() && key !in out) {
+                out[key] = clean
+            }
+        }
+        db.snapshots
+            .filter {
+                (surveyYear == null || it.surveyYear == surveyYear) &&
+                    it.educationStatus == SurveyEducationStatus.OTHER_SCHOOL
+            }
+            .forEach { addName(it.institutionName) }
+        if (surveyYear != null) {
+            db.snapshots
+                .filter { it.educationStatus == SurveyEducationStatus.OTHER_SCHOOL }
+                .forEach { addName(it.institutionName) }
+        }
+        extraConfigured.keys.forEach { addName(it) }
+        return out.values.toList()
+    }
+
+    fun buildAgeWiseSurveyReport(
+        surveyYear: Int,
+        items: List<SurveyResolvedItem>,
+        householdSummaries: List<SurveyHouseholdSummary>,
+        config: SurveyYearConfig,
+        villageFilter: String = ""
+    ): SurveyAgeWiseReport {
+        val trimmedVillage = villageFilter.trim()
+        val scopedItems = if (trimmedVillage.isEmpty()) {
+            items
+        } else {
+            items.filter { item ->
+                val childVillage = item.child.village.trim()
+                val hhVillage = item.household?.village?.trim().orEmpty()
+                childVillage.equals(trimmedVillage, ignoreCase = true) ||
+                    (childVillage.isEmpty() && hhVillage.equals(trimmedVillage, ignoreCase = true))
+            }
+        }
+
+        val scopedHouseholds = if (trimmedVillage.isEmpty()) {
+            householdSummaries
+        } else {
+            householdSummaries.filter { sum ->
+                val hhVillage = sum.household.village.trim()
+                hhVillage.equals(trimmedVillage, ignoreCase = true) ||
+                    sum.items.any { it.child.village.trim().equals(trimmedVillage, ignoreCase = true) }
+            }
+        }
+
+        val buckets = (0..14).associateWith { age ->
+            SurveyAgeWiseReportRow(
+                ageLabel = "${bn(age.toString())}+",
+                ageYears = age
+            )
+        }.toMutableMap()
+
+        var dropoutBoys = 0
+        var dropoutGirls = 0
+        var dropoutUnknown = 0
+
+        data class ExtAcc(
+            val displayName: String,
+            val category: SurveyExternalInstitutionCategory,
+            val autoCat: SurveyExternalInstitutionCategory,
+            val isOverride: Boolean,
+            var boys: Int = 0,
+            var girls: Int = 0
+        )
+        val extMap = linkedMapOf<String, ExtAcc>()
+
+        scopedItems.forEach { item ->
+            val status = item.snapshot.educationStatus
+            if (status == SurveyEducationStatus.HOLD_OR_COMPLETED) return@forEach
+
+            val rawAge = item.resolvedAgeYears ?: return@forEach
+            if (rawAge < 0) return@forEach
+            val ageKey = rawAge.coerceIn(0, 14)
+
+            val delta = when (item.child.gender) {
+                SurveyGender.BOY -> SurveyBgCount(boys = 1, girls = 0)
+                SurveyGender.GIRL -> SurveyBgCount(boys = 0, girls = 1)
+                SurveyGender.OTHER,
+                SurveyGender.UNKNOWN -> SurveyBgCount(boys = 0, girls = 0)
+            }
+
+            if (status == SurveyEducationStatus.DROPOUT) {
+                when (item.child.gender) {
+                    SurveyGender.BOY -> dropoutBoys++
+                    SurveyGender.GIRL -> dropoutGirls++
+                    SurveyGender.OTHER,
+                    SurveyGender.UNKNOWN -> dropoutUnknown++
+                }
+            }
+
+            var row = buckets[ageKey]!!
+            row = when (status) {
+                SurveyEducationStatus.OWN_SCHOOL -> row.copy(ownSchool = row.ownSchool + delta)
+                SurveyEducationStatus.OTHER_SCHOOL -> {
+                    val rawInst = item.snapshot.institutionName.trim().ifBlank { "অন্যান্য প্রতিষ্ঠান" }
+                    val autoCat = autoDetectExternalInstitutionCategory(rawInst)
+                    val manualCat = findConfiguredInstitutionCategory(rawInst, config)
+                    val resolvedCat = manualCat ?: autoCat
+                    val key = normalizeInstitutionKey(rawInst)
+                    val acc = extMap.getOrPut(key) {
+                        ExtAcc(
+                            displayName = rawInst,
+                            category = resolvedCat,
+                            autoCat = autoCat,
+                            isOverride = manualCat != null
+                        )
+                    }
+                    acc.boys += delta.boys
+                    acc.girls += delta.girls
+                    when (resolvedCat) {
+                        SurveyExternalInstitutionCategory.KINDERGARTEN -> row.copy(kindergarten = row.kindergarten + delta)
+                        SurveyExternalInstitutionCategory.MADRASA -> row.copy(madrasa = row.madrasa + delta)
+                        SurveyExternalInstitutionCategory.OTHER -> row.copy(otherInstitution = row.otherInstitution + delta)
+                    }
+                }
+                SurveyEducationStatus.NOT_ENROLLED,
+                SurveyEducationStatus.DROPOUT -> row.copy(outOfSchool = row.outOfSchool + delta)
+                SurveyEducationStatus.HOLD_OR_COMPLETED -> row
+            }
+            buckets[ageKey] = row
+        }
+
+        val rows = (0..14).map { buckets[it]!! }
+        val totalRow = rows.fold(
+            SurveyAgeWiseReportRow(ageLabel = "সর্বমোট", ageYears = -1)
+        ) { acc, r ->
+            SurveyAgeWiseReportRow(
+                ageLabel = "সর্বমোট",
+                ageYears = -1,
+                ownSchool = acc.ownSchool + r.ownSchool,
+                kindergarten = acc.kindergarten + r.kindergarten,
+                madrasa = acc.madrasa + r.madrasa,
+                otherInstitution = acc.otherInstitution + r.otherInstitution,
+                outOfSchool = acc.outOfSchool + r.outOfSchool
+            )
+        }
+
+        val totalBoys = totalRow.rowTotal.boys
+        val totalGirls = totalRow.rowTotal.girls
+        val totalChildren = totalRow.rowTotal.total
+        val distinctHhCount = scopedHouseholds.size
+            .takeIf { it > 0 }
+            ?: scopedItems.mapNotNull { it.household?.id }.distinct().size
+
+        val extStats = extMap.values
+            .map { acc ->
+                SurveyExternalInstitutionStat(
+                    institutionName = acc.displayName,
+                    resolvedCategory = acc.category,
+                    autoDetectedCategory = acc.autoCat,
+                    isManualOverride = acc.isOverride,
+                    count = SurveyBgCount(boys = acc.boys, girls = acc.girls)
+                )
+            }
+            .sortedWith(compareBy<SurveyExternalInstitutionStat> { it.resolvedCategory.ordinal }.thenByDescending { it.count.total })
+
+        return SurveyAgeWiseReport(
+            surveyYear = surveyYear,
+            config = config,
+            villageFilter = trimmedVillage,
+            totalHouseholds = distinctHhCount,
+            totalChildren = totalChildren,
+            totalBoys = totalBoys,
+            totalGirls = totalGirls,
+            dropoutTotal = dropoutBoys + dropoutGirls + dropoutUnknown,
+            dropoutBoys = dropoutBoys,
+            dropoutGirls = dropoutGirls,
+            rows = rows,
+            totalRow = totalRow,
+            externalInstitutionStats = extStats
+        )
     }
 }

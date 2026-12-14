@@ -141,6 +141,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.launch
 import com.kgps.result.AcademicYearSession
+import com.kgps.result.ChildSurveyAgeReportPdfGen
+import com.kgps.result.ChildSurveyAgeReportPdfPayload
 import com.kgps.result.ChildSurveyDatabase
 import com.kgps.result.ChildSurveyEngine
 import com.kgps.result.ChildSurveyHouseholdPdfGen
@@ -263,9 +265,11 @@ fun ChildSurveyScreen(
     onExportPdf: (ChildSurveyPdfPayload) -> Unit,
     onExportRegisterPdf: (ChildSurveyRegisterPdfPayload, suggestedFileName: String) -> Unit = { _, _ -> },
     onExportHouseholdPdf: (ChildSurveyHouseholdPdfPayload, suggestedFileName: String) -> Unit = { _, _ -> },
+    onExportAgeReportPdf: (ChildSurveyAgeReportPdfPayload, suggestedFileName: String) -> Unit = { _, _ -> },
     onEmailPdf: (ChildSurveyPdfPayload) -> Unit = {},
     onEmailRegisterPdf: (ChildSurveyRegisterPdfPayload, suggestedFileName: String) -> Unit = { _, _ -> },
     onEmailHouseholdPdf: (ChildSurveyHouseholdPdfPayload, suggestedFileName: String) -> Unit = { _, _ -> },
+    onEmailAgeReportPdf: (ChildSurveyAgeReportPdfPayload, suggestedFileName: String) -> Unit = { _, _ -> },
     onExportCsv: (fileName: String, csvContent: String) -> Unit,
     onOpenBirthCertScanner: ((onExtracted: (ExtractedBirthCertificate, String, String, Student?) -> Unit) -> Unit)? = null,
     onBack: (() -> Unit)? = null
@@ -304,6 +308,8 @@ fun ChildSurveyScreen(
     var registerPreviewPair by remember { mutableStateOf<Pair<ChildSurveyRegisterPdfPayload, String>?>(null) }
     var showHouseholdPdfOptions by remember { mutableStateOf(false) }
     var householdPreviewPair by remember { mutableStateOf<Pair<ChildSurveyHouseholdPdfPayload, String>?>(null) }
+    var showAgeReportPdfOptions by remember { mutableStateOf(false) }
+    var ageReportPreviewPair by remember { mutableStateOf<Pair<ChildSurveyAgeReportPdfPayload, String>?>(null) }
 
     LaunchedEffect(selectedYear) {
         selectedChildIds = emptySet()
@@ -460,6 +466,13 @@ fun ChildSurveyScreen(
             db.households.forEach { add(it.village) }
             students.forEach { add(it.village) }
         }.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+    }
+    val knownExternalInstitutions = remember(db, selectedYear, tables.config.externalInstitutionCategories) {
+        ChildSurveyEngine.discoverExternalInstitutions(
+            db = db,
+            surveyYear = selectedYear,
+            extraConfigured = tables.config.externalInstitutionCategories
+        )
     }
 
     val progressionByChildId = remember(db, selectedYear, students, academicSessions, resolvedItems) {
@@ -1243,6 +1256,7 @@ fun ChildSurveyScreen(
                     3 -> SurveyTablesTab(
                         tables = tables,
                         config = tables.config,
+                        onOpenAgeReportPdf = { showAgeReportPdfOptions = true },
                         onUpdateCohortOverride = { ov ->
                             val nextCfg = tables.config.copy(dropoutCohort = ov)
                             val nextCfgs = db.yearConfigs.toMutableMap().apply { put(selectedYear, nextCfg) }
@@ -1265,6 +1279,7 @@ fun ChildSurveyScreen(
                         },
                         onOpenRegisterPdf = { showRegisterPdfOptions = true },
                         onOpenHouseholdPdf = { showHouseholdPdfOptions = true },
+                        onOpenAgeReportPdf = { showAgeReportPdfOptions = true },
                         onExportCsv = {
                             val csv = ChildSurveyImportExport.exportCsvForYear(db, selectedYear, students, settings)
                             onExportCsv("Child_Survey_${selectedYear}.csv", csv)
@@ -1615,6 +1630,7 @@ fun ChildSurveyScreen(
         ChildSurveyYearConfigDialog(
             initialConfig = tables.config,
             availableVillages = availableCatchmentVillages,
+            knownExternalInstitutions = knownExternalInstitutions,
             defaultSchoolName = settings.school,
             onDismiss = { showYearConfigDialog = false },
             onSave = { nextCfg ->
@@ -1728,6 +1744,56 @@ fun ChildSurveyScreen(
             onEmailPdf = {
                 householdPreviewPair = null
                 onEmailHouseholdPdf(payload, fileName)
+            }
+        )
+    }
+
+    if (showAgeReportPdfOptions) {
+        ChildSurveyAgeReportPdfOptionsDialog(
+            surveyYear = selectedYear,
+            items = resolvedItems,
+            households = householdSummaries,
+            settings = settings,
+            config = tables.config,
+            canExportPdf = canExportPdf,
+            onOpenSettings = {
+                showAgeReportPdfOptions = false
+                showYearConfigDialog = true
+            },
+            onDismiss = { showAgeReportPdfOptions = false },
+            onPreview = { payload, fileName ->
+                showAgeReportPdfOptions = false
+                ageReportPreviewPair = payload to fileName
+            },
+            onExportPdf = { payload, fileName ->
+                showAgeReportPdfOptions = false
+                onExportAgeReportPdf(payload, fileName)
+            },
+            onPrintPdf = { payload, fileName ->
+                showAgeReportPdfOptions = false
+                ChildSurveyAgeReportPdfGen.print(ctx, payload, fileName.removeSuffix(".pdf"))
+            },
+            onEmailPdf = { payload, fileName ->
+                showAgeReportPdfOptions = false
+                onEmailAgeReportPdf(payload, fileName)
+            }
+        )
+    }
+
+    ageReportPreviewPair?.let { (payload, fileName) ->
+        ChildSurveyAgeReportPreviewDialog(
+            payload = payload,
+            onDismiss = { ageReportPreviewPair = null },
+            onExportPdf = {
+                ageReportPreviewPair = null
+                onExportAgeReportPdf(payload, fileName)
+            },
+            onPrintPdf = {
+                ChildSurveyAgeReportPdfGen.print(ctx, payload, fileName.removeSuffix(".pdf"))
+            },
+            onEmailPdf = {
+                ageReportPreviewPair = null
+                onEmailAgeReportPdf(payload, fileName)
             }
         )
     }
@@ -3597,6 +3663,7 @@ private fun SurveyBreakdownTab(
 private fun SurveyTablesTab(
     tables: com.kgps.result.SurveyResolvedTables,
     config: com.kgps.result.SurveyYearConfig,
+    onOpenAgeReportPdf: () -> Unit = {},
     onUpdateCohortOverride: (SurveyDropoutCohortOverride) -> Unit
 ) {
     var enrolledB by remember(config) { mutableStateOf(config.dropoutCohort.enrolled5YearsAgoBoys?.toString().orEmpty()) }
@@ -3615,6 +3682,33 @@ private fun SurveyTablesTab(
         contentPadding = PaddingValues(12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        item {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = SurveyThemeTokens.cardSurface()),
+                border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.32f)),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("বয়সভিত্তিক জরিপ রিপোর্ট (০+ থেকে ১৪+)", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = SlateText)
+                        Text("নিজ, কেজি, মাদ্রাসা, অন্যান্য ও বহির্ভূত প্রিভিউ ও PDF", fontSize = 11.5.sp, color = SlateMuted)
+                    }
+                    FilledTonalButton(
+                        onClick = onOpenAgeReportPdf,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        modifier = Modifier.defaultMinSize(minHeight = 44.dp).testTag("survey_tables_open_age_report_btn")
+                    ) {
+                        Icon(Icons.Rounded.PictureAsPdf, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text("রিপোর্ট", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
         // ছক-১ Summary
         item {
             SurveySummaryTableCard(
@@ -3735,6 +3829,7 @@ private fun SurveyPdfTab(
     onPrintPdf: () -> Unit,
     onOpenRegisterPdf: () -> Unit,
     onOpenHouseholdPdf: () -> Unit,
+    onOpenAgeReportPdf: () -> Unit = {},
     onExportCsv: () -> Unit
 ) {
     LazyColumn(
@@ -3760,6 +3855,37 @@ private fun SurveyPdfTab(
                         fontWeight = FontWeight.Bold,
                         color = TealPrimary
                     )
+                }
+            }
+        }
+
+        item {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = SurveyThemeTokens.cardSurface()),
+                border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.42f)),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Rounded.School, contentDescription = null, tint = TealPrimary)
+                        Column {
+                            Text("বয়সভিত্তিক জরিপ রিপোর্ট (০+ থেকে ১৪+ বছর PDF)", fontWeight = FontWeight.Bold, color = SlateText)
+                            Text(
+                                "নিজ বিদ্যালয়, কিন্ডারগার্টেন, মাদ্রাসা, অন্যান্য ও বিদ্যালয় বহির্ভূত (ছেলে/মেয়ে/মোট) ছক ও প্রতিষ্ঠান সারসংক্ষেপ।",
+                                fontSize = 12.sp,
+                                color = SlateMuted
+                            )
+                        }
+                    }
+                    Button(
+                        onClick = onOpenAgeReportPdf,
+                        colors = ButtonDefaults.buttonColors(containerColor = TealPrimary),
+                        modifier = Modifier.fillMaxWidth().testTag("survey_tab_age_report_btn")
+                    ) {
+                        Icon(Icons.Rounded.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("বয়সভিত্তিক রিপোর্ট ও প্রিভিউ", fontSize = 13.sp)
+                    }
                 }
             }
         }
