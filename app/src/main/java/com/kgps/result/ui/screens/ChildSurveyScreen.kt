@@ -45,6 +45,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -808,8 +809,8 @@ fun ChildSurveyScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 10.dp, vertical = 4.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -819,37 +820,37 @@ fun ChildSurveyScreen(
                         Row(
                             modifier = Modifier.weight(1f),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             if (onBack != null) {
                                 Box(
                                     contentAlignment = Alignment.Center,
                                     modifier = Modifier
-                                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                                        .clip(RoundedCornerShape(12.dp))
+                                        .size(48.dp)
+                                        .clip(RoundedCornerShape(10.dp))
                                         .clickable(onClick = onBack)
                                         .testTag("child_survey_back_btn")
                                 ) {
                                     Surface(
                                         color = TealSoft,
                                         border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.28f)),
-                                        shape = RoundedCornerShape(10.dp),
-                                        modifier = Modifier.size(34.dp)
+                                        shape = RoundedCornerShape(9.dp),
+                                        modifier = Modifier.size(32.dp)
                                     ) {
                                         Box(contentAlignment = Alignment.Center) {
                                             Icon(
                                                 imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                                                 contentDescription = "ফিরে যান",
                                                 tint = TealDark,
-                                                modifier = Modifier.size(18.dp)
+                                                modifier = Modifier.size(17.dp)
                                             )
                                         }
                                     }
                                 }
                             }
                             Text(
-                                "বার্ষিক শিশু জরিপ ও খানা",
-                                fontSize = 15.sp,
+                                "বার্ষিক শিশু জরিপ",
+                                fontSize = 14.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = SlateText,
                                 maxLines = 1,
@@ -870,7 +871,7 @@ fun ChildSurveyScreen(
                                 ) {
                                     Text(
                                         bn(selectedYear.toString()),
-                                        fontSize = 11.5.sp,
+                                        fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = TealPrimary
                                     )
@@ -886,7 +887,7 @@ fun ChildSurveyScreen(
 
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
                             AnimatedVisibility(
                                 visible = isHeaderCollapsed && (selectedTab == 0 || selectedTab == 1),
@@ -911,7 +912,7 @@ fun ChildSurveyScreen(
                                             } else {
                                                 "খানা ${bn(householdSummaries.size.toString())} · শিশু ${bn(activeSurveyItems.size.toString())}"
                                             },
-                                            fontSize = 11.sp,
+                                            fontSize = 10.5.sp,
                                             fontWeight = FontWeight.SemiBold,
                                             color = TealPrimary,
                                             maxLines = 1
@@ -928,7 +929,7 @@ fun ChildSurveyScreen(
                             Box {
                                 IconButton(
                                     onClick = { showTopMenu = true },
-                                    modifier = Modifier.size(30.dp).testTag("survey_top_menu_btn")
+                                    modifier = Modifier.size(48.dp).testTag("survey_top_menu_btn")
                                 ) {
                                     Icon(
                                         Icons.Rounded.MoreVert,
@@ -1016,9 +1017,9 @@ fun ChildSurveyScreen(
                                     text = {
                                         Text(
                                             if (tables.config.catchmentVillages.isEmpty()) {
-                                                "জরিপ এলাকা ও কাস্টম ফিল্ড সেটিংস"
+                                                "জরিপ সেটিংস"
                                             } else {
-                                                "সেটিংস ও জরিপ এলাকা (${bn(tables.config.catchmentVillages.size.toString())})"
+                                                "জরিপ সেটিংস (${bn(tables.config.catchmentVillages.size.toString())} গ্রাম)"
                                             }
                                         )
                                     },
@@ -1133,12 +1134,12 @@ fun ChildSurveyScreen(
                     ) {
                         Column(
                             modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
                         ) {
                             // 3 Equal Summary Cards: মোট শিশু, নিশ্চিত, তথ্য অসম্পূর্ণ
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 val allActive = selectedTab == 0 && quickFilter == SurveyQuickFilter.ALL && statusFilter == null
                                 SurveyHeaderMetricCard(
@@ -2139,7 +2140,7 @@ private fun SurveyBottomTabBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(horizontal = 4.dp, vertical = 4.dp),
+                .padding(horizontal = 4.dp, vertical = 2.dp),
             horizontalArrangement = Arrangement.spacedBy(2.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -2147,7 +2148,7 @@ private fun SurveyBottomTabBar(
                 val isSelected = selectedTab == tab.index
                 Surface(
                     onClick = { onSelectTab(tab.index) },
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(11.dp),
                     color = if (isSelected) SurveyThemeTokens.bottomBarIndicator() else Color.Transparent,
                     border = if (isSelected) BorderStroke(1.dp, TealPrimary.copy(alpha = 0.38f)) else null,
                     modifier = Modifier
@@ -2156,9 +2157,9 @@ private fun SurveyBottomTabBar(
                         .testTag(tab.testTag)
                 ) {
                     Column(
-                        modifier = Modifier.padding(horizontal = 2.dp, vertical = 5.dp),
+                        modifier = Modifier.padding(horizontal = 2.dp, vertical = 3.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                        verticalArrangement = Arrangement.spacedBy(1.dp)
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -2168,7 +2169,7 @@ private fun SurveyBottomTabBar(
                                 imageVector = tab.icon,
                                 contentDescription = tab.label,
                                 tint = if (isSelected) TealPrimary else SlateMuted,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(17.dp)
                             )
                             if (tab.badgeCount != null && tab.badgeCount > 0) {
                                 Surface(
@@ -2182,14 +2183,14 @@ private fun SurveyBottomTabBar(
                                         fontWeight = FontWeight.Bold,
                                         color = if (isSelected) Color.White else TealPrimary,
                                         maxLines = 1,
-                                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 0.5.dp)
+                                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 0.dp)
                                     )
                                 }
                             }
                         }
                         Text(
                             text = tab.label,
-                            fontSize = 10.5.sp,
+                            fontSize = 10.sp,
                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                             color = if (isSelected) TealPrimary else SlateText,
                             maxLines = 1,
@@ -2215,22 +2216,23 @@ private fun SurveyHeaderMetricCard(
 ) {
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(10.dp),
+        shape = RoundedCornerShape(8.dp),
         color = containerColor,
-        border = BorderStroke(if (selected) 1.5.dp else 1.dp, borderColor),
+        border = BorderStroke(if (selected) 1.4.dp else 1.dp, borderColor),
         shadowElevation = 0.dp,
         modifier = modifier
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 6.dp, vertical = 3.dp),
+                .padding(horizontal = 5.dp, vertical = 2.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(0.dp)
         ) {
             Text(
                 text = label,
-                fontSize = 10.5.sp,
+                fontSize = 10.sp,
+                lineHeight = 12.sp,
                 fontWeight = FontWeight.Medium,
                 color = if (selected && accentColor == Color.White) Color.White.copy(alpha = 0.92f) else SlateMuted,
                 maxLines = 1,
@@ -2238,7 +2240,8 @@ private fun SurveyHeaderMetricCard(
             )
             Text(
                 text = value,
-                fontSize = 13.sp,
+                fontSize = 12.5.sp,
+                lineHeight = 14.sp,
                 fontWeight = FontWeight.Bold,
                 color = accentColor,
                 maxLines = 1
@@ -2566,8 +2569,8 @@ private fun SurveyChildrenTab(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 3.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+                .padding(horizontal = 8.dp, vertical = 2.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -2696,8 +2699,8 @@ private fun SurveyChildrenTab(
                 contentPadding = PaddingValues(
                     start = 8.dp,
                     end = 8.dp,
-                    top = 2.dp,
-                    bottom = if (selectionActive) 88.dp else 76.dp
+                    top = 1.dp,
+                    bottom = if (selectionActive) 84.dp else 72.dp
                 ),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
@@ -3187,8 +3190,8 @@ private fun SurveyHouseholdsTab(
 
     Column(modifier = Modifier.fillMaxSize()) {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 3.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp)
         ) {
             SurveyCompactSearchBar(
                 value = searchQuery,
@@ -3204,7 +3207,7 @@ private fun SurveyHouseholdsTab(
             ) {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
                     Surface(
                         shape = RoundedCornerShape(8.dp),
@@ -3295,7 +3298,7 @@ private fun SurveyHouseholdsTab(
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 2.dp, bottom = 76.dp),
+                contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 1.dp, bottom = 72.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 items(filtered, key = { it.summary.household.id }) { model ->
@@ -3741,8 +3744,8 @@ private fun SurveyBreakdownTab(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         // 0. Former Students Reference Card (জরিপ নয়)
         item {
@@ -4042,8 +4045,8 @@ private fun SurveyTablesTab(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         item {
             Card(
@@ -4199,46 +4202,196 @@ private fun SurveyPdfTab(
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 6.dp, bottom = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         item {
             Surface(
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(10.dp),
                 color = SurveyThemeTokens.headerSubSurface(),
-                border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.28f)),
+                border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.25f)),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 5.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        "জরিপ বছর ${bn(tables.surveyYear.toString())}: মোট শিশু ${bn(itemCount.toString())} জন • খানা ${bn(householdCount.toString())}টি",
-                        fontSize = 12.sp,
+                        "জরিপ বছর ${bn(tables.surveyYear.toString())} • শিশু ${bn(itemCount.toString())} • খানা ${bn(householdCount.toString())}",
+                        fontSize = 11.5.sp,
                         fontWeight = FontWeight.Bold,
                         color = TealPrimary
+                    )
+                    Text(
+                        "গ্রুপ মেনু",
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = SlateMuted
                     )
                 }
             }
         }
 
+        // গ্রুপ ১: দাপ্তরিক প্রতিবেদন ও ছক (PDF)
         item {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = SurveyThemeTokens.cardSurface()),
-                border = BorderStroke(1.dp, IndigoOffice.copy(alpha = 0.42f)),
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.testTag("survey_tab_guide_card")
-            ) {
-                Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(Icons.AutoMirrored.Rounded.MenuBook, contentDescription = null, tint = IndigoOffice)
-                        Column {
-                            Text("মাঠ জরিপ পরবর্তী ধাপ ও 'স্কুল মিল' নির্দেশিকা", fontWeight = FontWeight.Bold, color = SlateText)
+            SurveyPdfGroupSection(title = "দাপ্তরিক প্রতিবেদন ও ছক (PDF)") {
+                SurveyPdfGroupRow(
+                    title = "বয়সভিত্তিক জরিপ রিপোর্ট",
+                    subtitle = "০+ থেকে ১৪+ বছর · প্রতিষ্ঠান ও বহির্ভূত ছক",
+                    icon = Icons.Rounded.School,
+                    iconTint = TealPrimary,
+                    badgeText = "PDF",
+                    testTag = "survey_tab_age_report_btn",
+                    onClick = onOpenAgeReportPdf
+                )
+                HorizontalDivider(modifier = Modifier.padding(start = 54.dp, end = 12.dp), thickness = 0.5.dp, color = SlateOutline.copy(alpha = 0.45f))
+                SurveyPdfGroupRow(
+                    title = "খানা-ভিত্তিক শিশু জরিপ ছক",
+                    subtitle = "নমুনা ২, ৩, ৪ · গ্রাম/ব্লকসহ প্রিন্ট ও প্রিভিউ",
+                    icon = Icons.Rounded.Home,
+                    iconTint = IndigoOffice,
+                    badgeText = "PDF",
+                    testTag = "survey_tab_household_form_btn",
+                    onClick = onOpenHouseholdPdf
+                )
+                HorizontalDivider(modifier = Modifier.padding(start = 54.dp, end = 12.dp), thickness = 0.5.dp, color = SlateOutline.copy(alpha = 0.45f))
+                SurveyPdfGroupRow(
+                    title = "দৈনিক ও পূর্ণ শিশু জরিপ ফর্ম",
+                    subtitle = "১৩ কলাম অফিসিয়াল তালিকা (তারিখ/পূর্ণ)",
+                    icon = Icons.Rounded.Description,
+                    iconTint = TealDark,
+                    badgeText = "PDF",
+                    testTag = "survey_tab_register_form_btn",
+                    onClick = onOpenRegisterPdf
+                )
+            }
+        }
+
+        // গ্রুপ ২: সরকারি ছক ও স্প্রেডশিট
+        item {
+            SurveyPdfGroupSection(title = "সরকারি ছক ও ডাটা এক্সপোর্ট") {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                             Text(
-                                "চিত্রসহ ফ্লোচার্ট, প্রতিটি অপশনের উদাহরণ, চেকলিস্ট ও ২ পৃষ্ঠার ডাউনলোডযোগ্য A4 PDF গাইড।",
-                                fontSize = 12.sp,
+                                "সরকারি ছক-১, ছক-২, গতিবিধি ও ঝরে পড়া",
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 13.5.sp,
+                                color = SlateText
+                            )
+                            Text(
+                                "পৃষ্ঠা ৩: প্রতিষ্ঠান ও খানা সারসংক্ষেপ যুক্ত করুন",
+                                fontSize = 11.5.sp,
+                                color = SlateMuted
+                            )
+                        }
+                        Switch(checked = includeBreakdownPage, onCheckedChange = onIncludeBreakdownPageChange)
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = onPreviewPdf,
+                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
+                            modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp).testTag("survey_preview_pdf_btn")
+                        ) {
+                            Icon(Icons.Rounded.Visibility, contentDescription = "প্রিভিউ", modifier = Modifier.size(14.dp))
+                            Spacer(Modifier.width(2.dp))
+                            Text("প্রিভিউ", fontSize = 10.5.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                        }
+                        OutlinedButton(
+                            onClick = onPrintPdf,
+                            enabled = canExportPdf,
+                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
+                            modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp).testTag("survey_print_pdf_btn")
+                        ) {
+                            Icon(Icons.Rounded.Print, contentDescription = "প্রিন্ট", modifier = Modifier.size(14.dp))
+                            Spacer(Modifier.width(2.dp))
+                            Text("প্রিন্ট", fontSize = 10.5.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                        }
+                        OutlinedButton(
+                            onClick = onEmailPdf,
+                            enabled = canExportPdf,
+                            border = BorderStroke(1.dp, if (canExportPdf) TealPrimary else SlateOutline),
+                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
+                            modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp).testTag("survey_email_pdf_btn")
+                        ) {
+                            Icon(Icons.Rounded.Share, contentDescription = "ইমেইল", modifier = Modifier.size(14.dp))
+                            Spacer(Modifier.width(2.dp))
+                            Text("ইমেইল", fontSize = 10.5.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                        }
+                        Button(
+                            onClick = onExportPdf,
+                            enabled = canExportPdf,
+                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
+                            modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp).testTag("survey_export_pdf_btn")
+                        ) {
+                            Icon(Icons.Rounded.PictureAsPdf, contentDescription = "সেভ", modifier = Modifier.size(14.dp))
+                            Spacer(Modifier.width(2.dp))
+                            Text("সেভ", fontSize = 10.5.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+                HorizontalDivider(modifier = Modifier.padding(start = 54.dp, end = 12.dp), thickness = 0.5.dp, color = SlateOutline.copy(alpha = 0.45f))
+                SurveyPdfGroupRow(
+                    title = "CSV স্প্রেডশিট এক্সপোর্ট",
+                    subtitle = "সম্পূর্ণ জরিপের তথ্য Excel/CSV ফাইলে সংরক্ষণ",
+                    icon = Icons.Rounded.Download,
+                    iconTint = EmeraldGrade,
+                    badgeText = "CSV",
+                    testTag = "survey_export_csv_btn",
+                    onClick = onExportCsv
+                )
+            }
+        }
+
+        // গ্রুপ ৩: সহায়িকা ও ব্যবহার নির্দেশিকা
+        item {
+            SurveyPdfGroupSection(
+                title = "সহায়িকা ও ব্যবহার নির্দেশিকা",
+                containerModifier = Modifier.testTag("survey_tab_guide_card")
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Surface(
+                            color = IndigoOffice.copy(alpha = 0.12f),
+                            shape = CircleShape,
+                            modifier = Modifier.size(36.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    Icons.AutoMirrored.Rounded.MenuBook,
+                                    contentDescription = null,
+                                    tint = IndigoOffice,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                            }
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                "মাঠ জরিপ পরবর্তী ধাপ ও 'স্কুল মিল' নির্দেশিকা",
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 13.5.sp,
+                                color = SlateText
+                            )
+                            Text(
+                                "চিত্রসহ ৪ ধাপের ফ্লোচার্ট, উদাহরণ ও ২ পৃষ্ঠার A4 PDF গাইড",
+                                fontSize = 11.5.sp,
                                 color = SlateMuted
                             )
                         }
@@ -4250,192 +4403,135 @@ private fun SurveyPdfTab(
                         OutlinedButton(
                             onClick = onOpenGuide,
                             border = BorderStroke(1.dp, IndigoOffice.copy(alpha = 0.55f)),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                             modifier = Modifier
                                 .weight(1f)
                                 .defaultMinSize(minHeight = 48.dp)
                                 .testTag("survey_tab_guide_open_btn")
                         ) {
-                            Icon(Icons.Rounded.Visibility, contentDescription = null, modifier = Modifier.size(17.dp))
-                            Spacer(Modifier.width(5.dp))
-                            Text("দেখুন ও উদাহরণ", fontSize = 12.5.sp)
+                            Icon(Icons.Rounded.Visibility, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("দেখুন ও উদাহরণ", fontSize = 11.5.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                         }
                         Button(
                             onClick = onDownloadGuidePdf,
                             enabled = canExportPdf,
                             colors = ButtonDefaults.buttonColors(containerColor = IndigoOffice),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                             modifier = Modifier
                                 .weight(1f)
                                 .defaultMinSize(minHeight = 48.dp)
                                 .testTag("survey_tab_guide_download_btn")
                         ) {
-                            Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(17.dp))
-                            Spacer(Modifier.width(5.dp))
-                            Text("PDF ডাউনলোড", fontSize = 12.5.sp)
+                            Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("PDF ডাউনলোড", fontSize = 11.5.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
             }
         }
+    }
+}
 
-        item {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = SurveyThemeTokens.cardSurface()),
-                border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.42f)),
-                shape = RoundedCornerShape(14.dp)
-            ) {
-                Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(Icons.Rounded.School, contentDescription = null, tint = TealPrimary)
-                        Column {
-                            Text("বয়সভিত্তিক জরিপ রিপোর্ট (০+ থেকে ১৪+ বছর PDF)", fontWeight = FontWeight.Bold, color = SlateText)
-                            Text(
-                                "নিজ বিদ্যালয়, কিন্ডারগার্টেন, মাদ্রাসা, অন্যান্য ও বিদ্যালয় বহির্ভূত (ছেলে/মেয়ে/মোট) ছক ও প্রতিষ্ঠান সারসংক্ষেপ।",
-                                fontSize = 12.sp,
-                                color = SlateMuted
-                            )
-                        }
-                    }
-                    Button(
-                        onClick = onOpenAgeReportPdf,
-                        colors = ButtonDefaults.buttonColors(containerColor = TealPrimary),
-                        modifier = Modifier.fillMaxWidth().testTag("survey_tab_age_report_btn")
-                    ) {
-                        Icon(Icons.Rounded.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("বয়সভিত্তিক রিপোর্ট ও প্রিভিউ", fontSize = 13.sp)
-                    }
-                }
+@Composable
+private fun SurveyPdfGroupSection(
+    title: String,
+    containerModifier: Modifier = Modifier,
+    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Text(
+            text = title,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+            color = TealDark,
+            modifier = Modifier.padding(horizontal = 6.dp)
+        )
+        Surface(
+            color = SurveyThemeTokens.cardSurface(),
+            shape = RoundedCornerShape(16.dp),
+            border = BorderStroke(1.dp, SurveyThemeTokens.cardBorder()),
+            modifier = containerModifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)),
+                content = content
+            )
+        }
+    }
+}
+
+@Composable
+private fun SurveyPdfGroupRow(
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    iconTint: Color,
+    badgeText: String,
+    testTag: String,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 54.dp)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .testTag(testTag),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Surface(
+            color = iconTint.copy(alpha = 0.12f),
+            shape = CircleShape,
+            modifier = Modifier.size(36.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = iconTint,
+                    modifier = Modifier.size(19.dp)
+                )
             }
         }
-
-        item {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = SurveyThemeTokens.cardSurface()),
-                border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.35f)),
-                shape = RoundedCornerShape(14.dp)
-            ) {
-                Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(Icons.Rounded.Home, contentDescription = null, tint = IndigoOffice)
-                        Column {
-                            Text("খানা-ভিত্তিক শিশু জরিপ ছক (নমুনা ২, ৩, ৪)", fontWeight = FontWeight.Bold, color = SlateText)
-                            Text(
-                                "কমপ্যাক্ট, আল্ট্রা মিনি-কার্ড ও আল্ট্রা অবিচ্ছিন্ন টেবিল ফরম্যাটে গ্রাম/ব্লকসহ প্রিন্ট, শেয়ার ও PDF তৈরি করুন।",
-                                fontSize = 12.sp,
-                                color = SlateMuted
-                            )
-                        }
-                    }
-                    Button(
-                        onClick = onOpenHouseholdPdf,
-                        colors = ButtonDefaults.buttonColors(containerColor = IndigoOffice),
-                        modifier = Modifier.fillMaxWidth().testTag("survey_tab_household_form_btn")
-                    ) {
-                        Icon(Icons.Rounded.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("খানা ছক PDF তৈরি করুন", fontSize = 13.sp)
-                    }
-                }
-            }
+        Spacer(Modifier.width(10.dp))
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(1.dp)
+        ) {
+            Text(
+                text = title,
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = SlateText,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = subtitle,
+                fontSize = 11.5.sp,
+                color = SlateMuted,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
         }
-
-        item {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = SurveyThemeTokens.cardSurface()),
-                border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.35f)),
-                shape = RoundedCornerShape(14.dp)
-            ) {
-                Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(Icons.Rounded.Description, contentDescription = null, tint = TealPrimary)
-                        Column {
-                            Text("দৈনিক ও পূর্ণ শিশু জরিপ ফর্ম (১৩ কলাম PDF)", fontWeight = FontWeight.Bold, color = SlateText)
-                            Text(
-                                "প্রতিদিনের এন্ট্রি, নির্দিষ্ট তারিখ বা পূর্ণ তালিকা অফিসিয়াল ১৩ কলাম ফর্মে ডাউনলোড, ইমেইল ও প্রিন্ট করুন।",
-                                fontSize = 12.sp,
-                                color = SlateMuted
-                            )
-                        }
-                    }
-                    Button(
-                        onClick = onOpenRegisterPdf,
-                        colors = ButtonDefaults.buttonColors(containerColor = TealPrimary),
-                        modifier = Modifier.fillMaxWidth().testTag("survey_tab_register_form_btn")
-                    ) {
-                        Icon(Icons.Rounded.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("দৈনিক / তালিকা ফর্ম PDF তৈরি করুন", fontSize = 13.sp)
-                    }
-                }
-            }
-        }
-
-        item {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = SurveyThemeTokens.cardSurface()),
-                border = BorderStroke(1.dp, SurveyThemeTokens.cardBorder()),
-                shape = RoundedCornerShape(14.dp)
-            ) {
-                Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("সরকারি ছক (ছক-১, ছক-২, গতিবিধি ও ঝরে পড়া)", fontWeight = FontWeight.Bold, color = SlateText)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("PDF-এ প্রতিষ্ঠান ও খানা সারসংক্ষেপ (পৃষ্ঠা ৩) যুক্ত করুন", fontSize = 12.sp, color = SlateMuted, modifier = Modifier.weight(1f))
-                        Switch(checked = includeBreakdownPage, onCheckedChange = onIncludeBreakdownPageChange)
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(
-                            onClick = onPreviewPdf,
-                            modifier = Modifier.weight(1f).testTag("survey_preview_pdf_btn")
-                        ) {
-                            Icon(Icons.Rounded.Visibility, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("প্রিভিউ", fontSize = 12.sp)
-                        }
-                        OutlinedButton(
-                            onClick = onPrintPdf,
-                            enabled = canExportPdf,
-                            modifier = Modifier.weight(1f).testTag("survey_print_pdf_btn")
-                        ) {
-                            Icon(Icons.Rounded.Print, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("প্রিন্ট", fontSize = 12.sp)
-                        }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(
-                            onClick = onEmailPdf,
-                            enabled = canExportPdf,
-                            border = BorderStroke(1.dp, if (canExportPdf) TealPrimary else SlateOutline),
-                            modifier = Modifier.weight(1f).testTag("survey_email_pdf_btn")
-                        ) {
-                            Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("ইমেইল", fontSize = 12.sp)
-                        }
-                        Button(
-                            onClick = onExportPdf,
-                            enabled = canExportPdf,
-                            modifier = Modifier.weight(1f).testTag("survey_export_pdf_btn")
-                        ) {
-                            Icon(Icons.Rounded.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("PDF সেভ", fontSize = 12.sp)
-                        }
-                    }
-                    OutlinedButton(
-                        onClick = onExportCsv,
-                        modifier = Modifier.fillMaxWidth().testTag("survey_export_csv_btn")
-                    ) {
-                        Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("CSV এক্সপোর্ট", fontSize = 12.sp)
-                    }
-                }
-            }
+        Spacer(Modifier.width(8.dp))
+        Surface(
+            color = iconTint.copy(alpha = 0.12f),
+            shape = RoundedCornerShape(999.dp),
+            border = BorderStroke(0.5.dp, iconTint.copy(alpha = 0.35f))
+        ) {
+            Text(
+                text = badgeText,
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.Bold,
+                color = iconTint,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+            )
         }
     }
 }

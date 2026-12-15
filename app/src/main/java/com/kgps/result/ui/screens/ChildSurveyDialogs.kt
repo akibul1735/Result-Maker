@@ -3,9 +3,14 @@
 package com.kgps.result.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculatePan
@@ -43,14 +48,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Archive
+import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ExpandLess
@@ -60,9 +68,11 @@ import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Print
 import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.ZoomIn
@@ -881,6 +891,15 @@ fun ChildSurveyRolloverDialog(
     }
 }
 
+private enum class SurveyConfigGroupPage(val titleBn: String) {
+    MENU("জরিপ সেটিংস"),
+    SCHOOL_AND_IDENTITY("বিদ্যালয় ও জরিপ পরিচয়"),
+    AGE_AND_ADMISSION("বয়স ও অভর্তি নীতিমালা"),
+    AREA_AND_INSTITUTIONS("জরিপ এলাকা ও প্রতিষ্ঠান"),
+    HOUSEHOLD_SERIAL("খানার সিরিয়াল বিন্যাস"),
+    CUSTOM_FIELDS("কাস্টম ডাটাবেস ফিল্ড")
+}
+
 @Composable
 fun ChildSurveyYearConfigDialog(
     initialConfig: SurveyYearConfig,
@@ -890,6 +909,7 @@ fun ChildSurveyYearConfigDialog(
     onDismiss: () -> Unit,
     onSave: (SurveyYearConfig) -> Unit
 ) {
+    var activePage by remember { mutableStateOf(SurveyConfigGroupPage.MENU) }
     var cutoff by remember { mutableStateOf(initialConfig.ageCutoffDate) }
     var ownSchool by remember {
         mutableStateOf(initialConfig.ownSchoolName.ifBlank { defaultSchoolName.trim() })
@@ -962,627 +982,850 @@ fun ChildSurveyYearConfigDialog(
         (selectedVillageSet + availableVillages).map { it.trim() }.filter { it.isNotEmpty() }.distinct()
     }
 
+    fun submitSave() {
+        val vList = villagesText.split(',').map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        val agesToSave = parsedAdmissionAges.ifEmpty { SurveyYearConfig.DEFAULT_ADMISSION_AGES }
+        onSave(
+            initialConfig.copy(
+                ageCutoffDate = cutoff.trim().ifBlank { "31/12/${initialConfig.surveyYear - 1}" },
+                ownSchoolName = ownSchool.trim(),
+                emisCode = emisCode.trim(),
+                targetAdmissionAges = agesToSave,
+                clusterName = cluster.trim(),
+                upazilaName = upazila.trim().ifBlank { DEFAULT_UPAZILA },
+                districtName = district.trim().ifBlank { DEFAULT_DISTRICT },
+                headmasterName = hmName.trim(),
+                catchmentVillages = vList,
+                customFields = customFields,
+                householdSerialStyle = householdSerialStyle,
+                householdSerialPrefix = householdSerialPrefix.trim(),
+                householdSerialOrder = householdSerialOrder,
+                householdSerialStart = parsedSerialStart,
+                householdSerialUseEnglishDigits = householdSerialUseEnglishDigits,
+                externalInstitutionCategories = extInstCategories
+            )
+        )
+    }
+
     Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        onDismissRequest = {
+            if (activePage != SurveyConfigGroupPage.MENU) {
+                activePage = SurveyConfigGroupPage.MENU
+            } else {
+                onDismiss()
+            }
+        },
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
-        BackHandler { onDismiss() }
+        BackHandler {
+            if (activePage != SurveyConfigGroupPage.MENU) {
+                activePage = SurveyConfigGroupPage.MENU
+            } else {
+                onDismiss()
+            }
+        }
         Surface(
             modifier = Modifier
-                .fillMaxWidth(0.97f)
-                .widthIn(max = 860.dp)
-                .heightIn(max = 860.dp)
-                .imePadding(),
-            shape = RoundedCornerShape(18.dp),
-            color = SurveyThemeTokens.cardTonalSurface(),
-            shadowElevation = 12.dp,
-            border = BorderStroke(1.dp, SurveyThemeTokens.cardBorder())
+                .fillMaxSize()
+                .testTag("survey_settings_fullscreen_surface"),
+            color = chromeSettingsCanvasColor()
         ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .imePadding()
+            ) {
+                // Full-width Chrome-style Header Bar
                 Surface(
-                    color = SurveyThemeTokens.headerSurface(),
-                    border = BorderStroke(0.5.dp, SurveyThemeTokens.cardBorder())
+                    color = chromeSettingsCanvasColor(),
+                    tonalElevation = 0.dp,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
-                        modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 52.dp)
+                            .padding(horizontal = 4.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                "জরিপ সেটিংস ও কাস্টম ফিল্ড (${bn(initialConfig.surveyYear.toString())})",
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 16.sp,
-                                color = SlateText
+                        IconButton(
+                            onClick = {
+                                if (activePage != SurveyConfigGroupPage.MENU) {
+                                    activePage = SurveyConfigGroupPage.MENU
+                                } else {
+                                    onDismiss()
+                                }
+                            },
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("survey_settings_back_btn")
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = if (activePage != SurveyConfigGroupPage.MENU) "গ্রুপ মেনুতে ফিরুন" else "বন্ধ করুন",
+                                tint = SlateText
                             )
-                            Text("বিদ্যালয়, অভর্তি বয়স, জরিপ এলাকা ও কাস্টম ফিল্ড", fontSize = 11.sp, color = TealDark)
                         }
-                        IconButton(onClick = onDismiss, modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)) {
-                            Icon(Icons.Rounded.Close, contentDescription = "বন্ধ করুন", tint = SlateMuted)
+                        Column(modifier = Modifier.weight(1f)) {
+                            if (activePage != SurveyConfigGroupPage.MENU) {
+                                Text(
+                                    text = "জরিপ সেটিংস (${bn(initialConfig.surveyYear.toString())})",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = TealDark,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Text(
+                                text = if (activePage == SurveyConfigGroupPage.MENU) {
+                                    "জরিপ সেটিংস (${bn(initialConfig.surveyYear.toString())})"
+                                } else {
+                                    activePage.titleBn
+                                },
+                                fontSize = if (activePage == SurveyConfigGroupPage.MENU) 19.sp else 17.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = SlateText,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        if (activePage != SurveyConfigGroupPage.MENU) {
+                            IconButton(
+                                onClick = onDismiss,
+                                modifier = Modifier.size(48.dp)
+                            ) {
+                                Icon(Icons.Rounded.Close, contentDescription = "বন্ধ করুন", tint = SlateMuted)
+                            }
                         }
                     }
                 }
 
-                BoxWithConstraints(modifier = Modifier.weight(1f, fill = false).fillMaxWidth()) {
-                    val isWide = maxWidth >= 500.dp
-                    Column(
+                // Quick group chips strip when inside a subpage for fast switching
+                if (activePage != SurveyConfigGroupPage.MENU) {
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .verticalScroll(rememberScrollState())
-                            .padding(horizontal = 10.dp, vertical = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(9.dp)
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 12.dp, vertical = 2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = SurveyThemeTokens.cardSurface(),
-                            border = BorderStroke(1.dp, SurveyThemeTokens.cardBorder()),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(10.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                OutlinedTextField(
-                                    value = ownSchool,
-                                    onValueChange = { ownSchool = it },
-                                    label = { Text("নিজ বিদ্যালয়ের নাম") },
-                                    placeholder = { Text("যেমন: কটুরাকান্দি সরকারি প্রাথমিক বিদ্যালয়") },
-                                    singleLine = true,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("survey_config_own_school_input")
-                                )
-                                OutlinedTextField(
-                                    value = emisCode,
-                                    onValueChange = { emisCode = it },
-                                    label = { Text("বিদ্যালয়ের EMIS কোড (ছক-খ ও রিপোর্টে)") },
-                                    placeholder = { Text("যেমন: 90105010101") },
-                                    singleLine = true,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("survey_config_emis_input")
-                                )
-                                Text(
-                                    "এন্ট্রি ফর্মে এই নামটি পূরণ হলে 'নিজ বিদ্যালয়' এবং অন্য বিদ্যালয় হলে 'অন্য বিদ্যালয়' হিসেবে অটো-নির্বাচিত হবে।",
-                                    fontSize = 11.sp,
-                                    color = SlateMuted
-                                )
-                                OutlinedTextField(
-                                    value = admissionAgesText,
-                                    onValueChange = { admissionAgesText = it },
-                                    label = { Text("অভর্তি বয়স নির্ধারণ (যেমন: 4, 5, 6)") },
-                                    placeholder = { Text("4, 5, 6") },
-                                    singleLine = true,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("survey_config_admission_ages_input")
-                                )
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    (3..10).forEach { ageOpt ->
-                                        val isSelected = ageOpt in parsedAdmissionAges
-                                        FilterChip(
-                                            selected = isSelected,
-                                            onClick = {
-                                                val next = if (isSelected) {
-                                                    (parsedAdmissionAges - ageOpt).ifEmpty { listOf(ageOpt) }
-                                                } else {
-                                                    (parsedAdmissionAges + ageOpt).distinct().sorted()
-                                                }
-                                                admissionAgesText = next.joinToString(", ")
-                                            },
-                                            label = { Text("${bn(ageOpt.toString())} বছর", fontSize = 11.sp) },
-                                            leadingIcon = if (isSelected) {
-                                                { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(13.dp)) }
-                                            } else null,
-                                            colors = surveyFilterChipColors(TealPrimary),
-                                            border = surveyFilterChipBorder(isSelected, TealPrimary)
-                                        )
-                                    }
-                                }
-                                Text(
-                                    "কোনো প্রতিষ্ঠানে ভর্তি না থাকলে উপরের বয়সগুলোতে 'অভর্তি' এবং নির্ধারিত বয়সের বাইরে 'ঝরে পড়া' অটো সিলেক্ট হবে।",
-                                    fontSize = 11.sp,
-                                    color = SlateMuted
+                        FilterChip(
+                            selected = false,
+                            onClick = { activePage = SurveyConfigGroupPage.MENU },
+                            label = { Text("সব গ্রুপ", fontSize = 11.sp) },
+                            leadingIcon = {
+                                Icon(Icons.Rounded.Settings, contentDescription = null, modifier = Modifier.size(13.dp))
+                            },
+                            colors = surveyFilterChipColors(TealPrimary),
+                            border = surveyFilterChipBorder(false, TealPrimary),
+                            modifier = Modifier.testTag("survey_settings_all_groups_chip")
+                        )
+                        SurveyConfigGroupPage.entries
+                            .filter { it != SurveyConfigGroupPage.MENU }
+                            .forEach { pg ->
+                                val isCur = activePage == pg
+                                FilterChip(
+                                    selected = isCur,
+                                    onClick = { activePage = pg },
+                                    label = { Text(pg.titleBn, fontSize = 11.sp) },
+                                    colors = surveyFilterChipColors(IndigoOffice),
+                                    border = surveyFilterChipBorder(isCur, IndigoOffice)
                                 )
                             }
-                        }
+                    }
+                }
 
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = SurveyThemeTokens.cardSurface(),
-                            border = BorderStroke(1.dp, SurveyThemeTokens.cardBorder()),
-                            modifier = Modifier.fillMaxWidth()
+                // Body (full width)
+                BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    val isWide = maxWidth >= 520.dp
+                    AnimatedContent(
+                        targetState = activePage,
+                        transitionSpec = { fadeIn() togetherWith fadeOut() },
+                        label = "survey_settings_group_nav",
+                        modifier = Modifier.fillMaxSize()
+                    ) { page ->
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState())
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Column(
-                                modifier = Modifier.padding(10.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                if (isWide) {
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        OutlinedTextField(
-                                            value = cutoff,
-                                            onValueChange = { cutoff = it },
-                                            label = { Text("বয়স ভিত্তি তারিখ") },
-                                            singleLine = true,
-                                            modifier = Modifier.weight(1f)
+                            when (page) {
+                                SurveyConfigGroupPage.MENU -> {
+                                    ChromeSectionTitle(
+                                        title = "মৌলিক তথ্য ও নীতিমালা",
+                                        modifier = Modifier.padding(top = 4.dp, bottom = 2.dp)
+                                    )
+                                    ChromePreferenceGroup {
+                                        val identitySub = buildList {
+                                            if (ownSchool.isNotBlank()) add(ownSchool.trim())
+                                            if (emisCode.isNotBlank()) add("EMIS: ${bn(emisCode.trim())}")
+                                            if (upazila.isNotBlank()) add(upazila.trim())
+                                        }.joinToString(" · ").ifBlank { "বিদ্যালয়ের নাম, EMIS ও অবস্থান নির্ধারণ করুন" }
+                                        ChromePreferenceRow(
+                                            title = SurveyConfigGroupPage.SCHOOL_AND_IDENTITY.titleBn,
+                                            subtitle = identitySub,
+                                            icon = Icons.Rounded.School,
+                                            iconTint = TealPrimary,
+                                            badgeText = if (ownSchool.isNotBlank()) "সেট" else "খালি",
+                                            testTag = "survey_settings_group_identity",
+                                            onClick = { activePage = SurveyConfigGroupPage.SCHOOL_AND_IDENTITY }
                                         )
-                                        OutlinedTextField(
-                                            value = cluster,
-                                            onValueChange = { cluster = it },
-                                            label = { Text("ক্লাস্টারের নাম") },
-                                            singleLine = true,
-                                            modifier = Modifier.weight(1f)
+                                        ChromeRowDivider()
+                                        val ageSub = "ভিত্তি: ${bn(cutoff.ifBlank { "৩১/১২/${initialConfig.surveyYear - 1}" })} · অভর্তি বয়স: ${
+                                            parsedAdmissionAges.joinToString(", ") { bn(it.toString()) }.ifBlank { "৪, ৫, ৬" }
+                                        }"
+                                        ChromePreferenceRow(
+                                            title = SurveyConfigGroupPage.AGE_AND_ADMISSION.titleBn,
+                                            subtitle = ageSub,
+                                            icon = Icons.Rounded.CalendarMonth,
+                                            iconTint = EmeraldGrade,
+                                            badgeText = "${bn(parsedAdmissionAges.size.toString())} বয়স",
+                                            badgeColor = EmeraldGrade,
+                                            badgeContainerColor = EmeraldGrade.copy(alpha = 0.12f),
+                                            testTag = "survey_settings_group_age",
+                                            onClick = { activePage = SurveyConfigGroupPage.AGE_AND_ADMISSION }
                                         )
                                     }
-                                } else {
-                                    OutlinedTextField(
-                                        value = cutoff,
-                                        onValueChange = { cutoff = it },
-                                        label = { Text("বয়স গণনার ভিত্তি তারিখ (যেমন 31/12/2025)") },
-                                        singleLine = true,
-                                        modifier = Modifier.fillMaxWidth()
+
+                                    ChromeSectionTitle(
+                                        title = "জরিপ এলাকা, প্রতিষ্ঠান ও সিরিয়াল",
+                                        modifier = Modifier.padding(top = 8.dp, bottom = 2.dp)
                                     )
-                                    OutlinedTextField(
-                                        value = cluster,
-                                        onValueChange = { cluster = it },
-                                        label = { Text("ক্লাস্টারের নাম") },
-                                        singleLine = true,
-                                        modifier = Modifier.fillMaxWidth()
+                                    ChromePreferenceGroup {
+                                        val areaSub = buildList {
+                                            if (selectedVillageSet.isNotEmpty()) {
+                                                add("গ্রাম: ${selectedVillageSet.take(3).joinToString(", ")}")
+                                            }
+                                            if (allKnownExternalInstitutions.isNotEmpty()) {
+                                                add("প্রতিষ্ঠান: ${bn(allKnownExternalInstitutions.size.toString())}টি")
+                                            }
+                                        }.joinToString(" · ").ifBlank { "ক্যাচমেন্ট গ্রাম ও বহিরাগত প্রতিষ্ঠানের ধরন" }
+                                        ChromePreferenceRow(
+                                            title = SurveyConfigGroupPage.AREA_AND_INSTITUTIONS.titleBn,
+                                            subtitle = areaSub,
+                                            icon = Icons.Rounded.Home,
+                                            iconTint = IndigoOffice,
+                                            badgeText = "${bn(selectedVillageSet.size.toString())} গ্রাম",
+                                            badgeColor = IndigoOffice,
+                                            badgeContainerColor = IndigoSoft,
+                                            testTag = "survey_settings_group_area",
+                                            onClick = { activePage = SurveyConfigGroupPage.AREA_AND_INSTITUTIONS }
+                                        )
+                                        ChromeRowDivider()
+                                        ChromePreferenceRow(
+                                            title = SurveyConfigGroupPage.HOUSEHOLD_SERIAL.titleBn,
+                                            subtitle = "${householdSerialStyle.labelBn} · নমুনা: $serialPreviewText",
+                                            icon = Icons.Rounded.Tune,
+                                            iconTint = IndigoOffice,
+                                            badgeText = serialPreviewText.substringBefore(",").trim(),
+                                            badgeColor = IndigoOffice,
+                                            badgeContainerColor = IndigoSoft,
+                                            testTag = "survey_settings_group_serial",
+                                            onClick = { activePage = SurveyConfigGroupPage.HOUSEHOLD_SERIAL }
+                                        )
+                                    }
+
+                                    ChromeSectionTitle(
+                                        title = "অতিরিক্ত ফিল্ড",
+                                        modifier = Modifier.padding(top = 8.dp, bottom = 2.dp)
                                     )
+                                    ChromePreferenceGroup {
+                                        val customSub = if (customFields.isEmpty()) {
+                                            "এন্ট্রি ফর্মের গ্রুপ ৪-এ দেখানোর জন্য নিজস্ব ফিল্ড তৈরি করুন"
+                                        } else {
+                                            customFields.joinToString(", ") { it.label }
+                                        }
+                                        ChromePreferenceRow(
+                                            title = SurveyConfigGroupPage.CUSTOM_FIELDS.titleBn,
+                                            subtitle = customSub,
+                                            icon = Icons.Rounded.Description,
+                                            iconTint = TealDark,
+                                            badgeText = "${bn(customFields.size.toString())}টি",
+                                            testTag = "survey_settings_group_custom",
+                                            onClick = { activePage = SurveyConfigGroupPage.CUSTOM_FIELDS }
+                                        )
+                                    }
                                 }
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    OutlinedTextField(
-                                        value = upazila,
-                                        onValueChange = { upazila = it },
-                                        label = { Text("উপজেলা") },
-                                        singleLine = true,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    OutlinedTextField(
-                                        value = district,
-                                        onValueChange = { district = it },
-                                        label = { Text("জেলা") },
-                                        singleLine = true,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                }
-                                OutlinedTextField(
-                                    value = hmName,
-                                    onValueChange = { hmName = it },
-                                    label = { Text("প্রধান শিক্ষকের নাম (PDF স্বাক্ষরে)") },
-                                    singleLine = true,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                                OutlinedTextField(
-                                    value = villagesText,
-                                    onValueChange = { villagesText = it },
-                                    label = { Text("জরিপ এলাকার গ্রামসমূহ (কমা দিয়ে)") },
-                                    placeholder = { Text("যেমন: কটুরাকান্দি, বিলমান্দলা") },
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                                Text(
-                                    "এখানে থাকা গ্রামগুলোর শিশু অটোমেটিক 'জরিপ এলাকার ভেতরে' ও অন্য গ্রামের শিশু 'জরিপ এলাকার বাহিরে' হিসেবে চিহ্নিত হবে।",
-                                    fontSize = 11.sp,
-                                    color = SlateMuted
-                                )
-                                if (allKnownVillages.isNotEmpty()) {
-                                    FlowRow(
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+
+                                SurveyConfigGroupPage.SCHOOL_AND_IDENTITY -> {
+                                    Surface(
+                                        shape = RoundedCornerShape(22.dp),
+                                        color = MaterialTheme.colorScheme.surface,
+                                        modifier = Modifier.fillMaxWidth()
                                     ) {
-                                        allKnownVillages.take(18).forEach { vName ->
-                                            val isSelected = selectedVillageSet.any { it.equals(vName, ignoreCase = true) }
-                                            FilterChip(
-                                                selected = isSelected,
-                                                onClick = {
-                                                    val next = if (isSelected) {
-                                                        selectedVillageSet.filterNot { it.equals(vName, ignoreCase = true) }
-                                                    } else {
-                                                        selectedVillageSet + vName
-                                                    }
-                                                    villagesText = next.joinToString(", ")
-                                                },
-                                                label = { Text(vName, fontSize = 11.5.sp) },
-                                                leadingIcon = if (isSelected) {
-                                                    { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(14.dp)) }
-                                                } else null,
-                                                colors = surveyFilterChipColors(TealPrimary),
-                                                border = surveyFilterChipBorder(isSelected, TealPrimary)
+                                        Column(
+                                            modifier = Modifier.fillMaxWidth().padding(14.dp),
+                                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            OutlinedTextField(
+                                                value = ownSchool,
+                                                onValueChange = { ownSchool = it },
+                                                label = { Text("নিজ বিদ্যালয়ের নাম") },
+                                                placeholder = { Text("যেমন: কটুরাকান্দি সরকারি প্রাথমিক বিদ্যালয়") },
+                                                singleLine = true,
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .testTag("survey_config_own_school_input")
+                                            )
+                                            OutlinedTextField(
+                                                value = emisCode,
+                                                onValueChange = { emisCode = it },
+                                                label = { Text("বিদ্যালয়ের EMIS কোড (ছক-খ ও রিপোর্টে)") },
+                                                placeholder = { Text("যেমন: 90105010101") },
+                                                singleLine = true,
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .testTag("survey_config_emis_input")
+                                            )
+                                            Text(
+                                                "এন্ট্রি ফর্মে এই নামটি পূরণ হলে 'নিজ বিদ্যালয়' এবং অন্য বিদ্যালয় হলে 'অন্য বিদ্যালয়' হিসেবে অটো-নির্বাচিত হবে।",
+                                                fontSize = 11.5.sp,
+                                                color = SlateMuted
+                                            )
+                                            HorizontalDivider(color = SlateOutline.copy(alpha = 0.35f))
+                                            OutlinedTextField(
+                                                value = hmName,
+                                                onValueChange = { hmName = it },
+                                                label = { Text("প্রধান শিক্ষকের নাম (PDF স্বাক্ষরে)") },
+                                                singleLine = true,
+                                                modifier = Modifier.fillMaxWidth()
+                                            )
+                                            OutlinedTextField(
+                                                value = cluster,
+                                                onValueChange = { cluster = it },
+                                                label = { Text("ক্লাস্টারের নাম") },
+                                                singleLine = true,
+                                                modifier = Modifier.fillMaxWidth()
+                                            )
+                                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                OutlinedTextField(
+                                                    value = upazila,
+                                                    onValueChange = { upazila = it },
+                                                    label = { Text("উপজেলা") },
+                                                    singleLine = true,
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                                OutlinedTextField(
+                                                    value = district,
+                                                    onValueChange = { district = it },
+                                                    label = { Text("জেলা") },
+                                                    singleLine = true,
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+
+                                SurveyConfigGroupPage.AGE_AND_ADMISSION -> {
+                                    Surface(
+                                        shape = RoundedCornerShape(22.dp),
+                                        color = MaterialTheme.colorScheme.surface,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.fillMaxWidth().padding(14.dp),
+                                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            OutlinedTextField(
+                                                value = cutoff,
+                                                onValueChange = { cutoff = it },
+                                                label = { Text("বয়স গণনার ভিত্তি তারিখ (যেমন 31/12/2025)") },
+                                                singleLine = true,
+                                                modifier = Modifier.fillMaxWidth()
+                                            )
+                                            OutlinedTextField(
+                                                value = admissionAgesText,
+                                                onValueChange = { admissionAgesText = it },
+                                                label = { Text("অভর্তি বয়স নির্ধারণ (যেমন: 4, 5, 6)") },
+                                                placeholder = { Text("4, 5, 6") },
+                                                singleLine = true,
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .testTag("survey_config_admission_ages_input")
+                                            )
+                                            FlowRow(
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                (3..10).forEach { ageOpt ->
+                                                    val isSelected = ageOpt in parsedAdmissionAges
+                                                    FilterChip(
+                                                        selected = isSelected,
+                                                        onClick = {
+                                                            val next = if (isSelected) {
+                                                                (parsedAdmissionAges - ageOpt).ifEmpty { listOf(ageOpt) }
+                                                            } else {
+                                                                (parsedAdmissionAges + ageOpt).distinct().sorted()
+                                                            }
+                                                            admissionAgesText = next.joinToString(", ")
+                                                        },
+                                                        label = { Text("${bn(ageOpt.toString())} বছর", fontSize = 11.5.sp) },
+                                                        leadingIcon = if (isSelected) {
+                                                            { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(14.dp)) }
+                                                        } else null,
+                                                        colors = surveyFilterChipColors(TealPrimary),
+                                                        border = surveyFilterChipBorder(isSelected, TealPrimary)
+                                                    )
+                                                }
+                                            }
+                                            Text(
+                                                "কোনো প্রতিষ্ঠানে ভর্তি না থাকলে উপরের বয়সগুলোতে 'অভর্তি' এবং নির্ধারিত বয়সের বাইরে 'ঝরে পড়া' অটো সিলেক্ট হবে।",
+                                                fontSize = 11.5.sp,
+                                                color = SlateMuted
                                             )
                                         }
                                     }
                                 }
-                            }
-                        }
 
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = SurveyThemeTokens.cardSurface(),
-                            border = BorderStroke(1.dp, SurveyThemeTokens.cardBorder()),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(10.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        "খানার সিরিয়াল সেটিংস",
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 12.5.sp,
-                                        color = IndigoOffice
-                                    )
+                                SurveyConfigGroupPage.AREA_AND_INSTITUTIONS -> {
                                     Surface(
-                                        shape = RoundedCornerShape(7.dp),
-                                        color = SurveyThemeTokens.pillSurface(),
-                                        border = BorderStroke(1.dp, IndigoOffice.copy(alpha = 0.28f)),
-                                        modifier = Modifier.testTag("survey_serial_preview_pill")
+                                        shape = RoundedCornerShape(22.dp),
+                                        color = MaterialTheme.colorScheme.surface,
+                                        modifier = Modifier.fillMaxWidth()
                                     ) {
-                                        Text(
-                                            text = "নমুনা: $serialPreviewText",
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = IndigoOffice,
-                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
-                                        )
-                                    }
-                                }
-
-                                Text("সিরিয়ালের ধরন", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = SlateText)
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    SurveyHouseholdSerialStyle.entries.forEach { style ->
-                                        val isSelected = householdSerialStyle == style
-                                        FilterChip(
-                                            selected = isSelected,
-                                            onClick = { householdSerialStyle = style },
-                                            label = { Text(style.labelBn, fontSize = 11.sp) },
-                                            leadingIcon = if (isSelected) {
-                                                { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(13.dp)) }
-                                            } else null,
-                                            colors = surveyFilterChipColors(IndigoOffice),
-                                            border = surveyFilterChipBorder(isSelected, IndigoOffice),
-                                            modifier = Modifier.testTag("survey_serial_style_${style.id}")
-                                        )
-                                    }
-                                }
-
-                                if (householdSerialStyle == SurveyHouseholdSerialStyle.CUSTOM_PREFIX) {
-                                    OutlinedTextField(
-                                        value = householdSerialPrefix,
-                                        onValueChange = { householdSerialPrefix = it },
-                                        label = { Text("নিজস্ব প্রিফিক্স (যেমন: খ-, H-, ওয়ার্ড ১-)") },
-                                        placeholder = { Text("খানা-") },
-                                        singleLine = true,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .testTag("survey_serial_custom_prefix_input")
-                                    )
-                                }
-
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    OutlinedTextField(
-                                        value = householdSerialStartText,
-                                        onValueChange = { raw ->
-                                            householdSerialStartText = fromBn(raw).filter { it.isDigit() }.take(5)
-                                        },
-                                        label = { Text("শুরুর সংখ্যা") },
-                                        placeholder = { Text("1") },
-                                        singleLine = true,
-                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                        modifier = Modifier
-                                            .weight(0.9f)
-                                            .testTag("survey_serial_start_input")
-                                    )
-                                    Row(
-                                        modifier = Modifier.weight(1.3f),
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        FilterChip(
-                                            selected = !householdSerialUseEnglishDigits,
-                                            onClick = { householdSerialUseEnglishDigits = false },
-                                            label = { Text("বাংলা (০১)", fontSize = 11.sp) },
-                                            leadingIcon = if (!householdSerialUseEnglishDigits) {
-                                                { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(13.dp)) }
-                                            } else null,
-                                            colors = surveyFilterChipColors(IndigoOffice),
-                                            border = surveyFilterChipBorder(!householdSerialUseEnglishDigits, IndigoOffice),
-                                            modifier = Modifier.testTag("survey_serial_digits_bn")
-                                        )
-                                        FilterChip(
-                                            selected = householdSerialUseEnglishDigits,
-                                            onClick = { householdSerialUseEnglishDigits = true },
-                                            label = { Text("English (01)", fontSize = 11.sp) },
-                                            leadingIcon = if (householdSerialUseEnglishDigits) {
-                                                { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(13.dp)) }
-                                            } else null,
-                                            colors = surveyFilterChipColors(IndigoOffice),
-                                            border = surveyFilterChipBorder(householdSerialUseEnglishDigits, IndigoOffice),
-                                            modifier = Modifier.testTag("survey_serial_digits_en")
-                                        )
-                                    }
-                                }
-
-                                Text("সিরিয়ালের ক্রম (কোন হিসাবে সাজবে)", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = SlateText)
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    SurveyHouseholdSerialOrder.entries.forEach { order ->
-                                        val isSelected = householdSerialOrder == order
-                                        FilterChip(
-                                            selected = isSelected,
-                                            onClick = { householdSerialOrder = order },
-                                            label = { Text(order.labelBn, fontSize = 11.sp) },
-                                            leadingIcon = if (isSelected) {
-                                                { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(13.dp)) }
-                                            } else null,
-                                            colors = surveyFilterChipColors(TealPrimary),
-                                            border = surveyFilterChipBorder(isSelected, TealPrimary),
-                                            modifier = Modifier.testTag("survey_serial_order_${order.id}")
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = SurveyThemeTokens.cardSurface(),
-                            border = BorderStroke(1.dp, SurveyThemeTokens.cardBorder()),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(10.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Text(
-                                    "কাস্টম ফিল্ড তৈরি (এন্ট্রি ফর্মের গ্রুপ ৪-এ দেখাবে)",
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 12.5.sp,
-                                    color = TealDark
-                                )
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    OutlinedTextField(
-                                        value = newCustomFieldLabel,
-                                        onValueChange = { newCustomFieldLabel = it },
-                                        label = { Text("নতুন ফিল্ডের নাম") },
-                                        placeholder = { Text("যেমন: রক্তের গ্রুপ") },
-                                        singleLine = true,
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .testTag("survey_new_custom_field_input")
-                                    )
-                                    Button(
-                                        onClick = {
-                                            val trimmed = newCustomFieldLabel.trim()
-                                            if (trimmed.isNotEmpty() && customFields.none { it.label.equals(trimmed, ignoreCase = true) }) {
-                                                val newKey = Repo.makeCustomFieldKey(trimmed, customFields.map { it.key }.toSet())
-                                                customFields = customFields + CustomFieldDef(key = newKey, label = trimmed)
-                                                newCustomFieldLabel = ""
-                                            }
-                                        },
-                                        enabled = newCustomFieldLabel.trim().isNotEmpty(),
-                                        colors = ButtonDefaults.buttonColors(containerColor = surveySelectedFillColor()),
-                                        modifier = Modifier
-                                            .defaultMinSize(minHeight = 48.dp)
-                                            .testTag("survey_add_custom_field_btn")
-                                    ) {
-                                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(Modifier.width(4.dp))
-                                        Text("যোগ", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                    }
-                                }
-                                if (customFields.isEmpty()) {
-                                    Text(
-                                        "এখনো কোনো কাস্টম ফিল্ড যোগ করা হয়নি। চাইলে উপরে নাম লিখে যোগ করুন।",
-                                        fontSize = 11.sp,
-                                        color = SlateMuted
-                                    )
-                                } else {
-                                    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                                        customFields.forEach { cf ->
-                                            Surface(
-                                                shape = RoundedCornerShape(9.dp),
-                                                color = SurveyThemeTokens.pillSurface(),
-                                                border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.28f)),
+                                        Column(
+                                            modifier = Modifier.fillMaxWidth().padding(14.dp),
+                                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Text("জরিপ এলাকার গ্রাম (ক্যাচমেন্ট এরিয়া)", fontWeight = FontWeight.Bold, fontSize = 13.5.sp, color = TealDark)
+                                            OutlinedTextField(
+                                                value = villagesText,
+                                                onValueChange = { villagesText = it },
+                                                label = { Text("জরিপ এলাকার গ্রামসমূহ (কমা দিয়ে)") },
+                                                placeholder = { Text("যেমন: কটুরাকান্দি, বিলমান্দলা") },
                                                 modifier = Modifier.fillMaxWidth()
-                                            ) {
-                                                Row(
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .padding(start = 10.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.SpaceBetween
+                                            )
+                                            Text(
+                                                "এখানে থাকা গ্রামগুলোর শিশু অটোমেটিক 'জরিপ এলাকার ভেতরে' ও অন্য গ্রামের শিশু 'জরিপ এলাকার বাহিরে' হিসেবে চিহ্নিত হবে।",
+                                                fontSize = 11.5.sp,
+                                                color = SlateMuted
+                                            )
+                                            if (allKnownVillages.isNotEmpty()) {
+                                                FlowRow(
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(4.dp)
                                                 ) {
-                                                    Text(
-                                                        cf.label,
-                                                        fontSize = 12.5.sp,
-                                                        fontWeight = FontWeight.SemiBold,
-                                                        color = SlateText,
-                                                        modifier = Modifier.weight(1f)
-                                                    )
-                                                    IconButton(
-                                                        onClick = { customFields = customFields.filterNot { it.key == cf.key } },
-                                                        modifier = Modifier.size(40.dp)
-                                                    ) {
-                                                        Icon(
-                                                            Icons.Rounded.DeleteOutline,
-                                                            contentDescription = "${cf.label} মুছুন",
-                                                            tint = RoseDanger,
-                                                            modifier = Modifier.size(18.dp)
+                                                    allKnownVillages.take(18).forEach { vName ->
+                                                        val isSelected = selectedVillageSet.any { it.equals(vName, ignoreCase = true) }
+                                                        FilterChip(
+                                                            selected = isSelected,
+                                                            onClick = {
+                                                                val next = if (isSelected) {
+                                                                    selectedVillageSet.filterNot { it.equals(vName, ignoreCase = true) }
+                                                                } else {
+                                                                    selectedVillageSet + vName
+                                                                }
+                                                                villagesText = next.joinToString(", ")
+                                                            },
+                                                            label = { Text(vName, fontSize = 11.5.sp) },
+                                                            leadingIcon = if (isSelected) {
+                                                                { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(14.dp)) }
+                                                            } else null,
+                                                            colors = surveyFilterChipColors(TealPrimary),
+                                                            border = surveyFilterChipBorder(isSelected, TealPrimary)
                                                         )
                                                     }
                                                 }
                                             }
                                         }
                                     }
-                                }
-                            }
-                        }
 
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = SurveyThemeTokens.cardSurface(),
-                            border = BorderStroke(1.dp, SurveyThemeTokens.cardBorder()),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(10.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Text(
-                                    "জরিপকৃত প্রতিষ্ঠানের ধরন (বয়সভিত্তিক রিপোর্ট)",
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 12.5.sp,
-                                    color = IndigoOffice
-                                )
-                                Text(
-                                    "কিন্ডারগার্টেন, মাদ্রাসা, অন্য সপ্রাবি, এনজিও, মাধ্যমিক/উচ্চতর ও অন্যান্য প্রতিষ্ঠান (এবং ৬ষ্ঠ+ শ্রেণিতে মাধ্যমিক) অটো-ডিটেক্ট হয়। চাইলে প্রতিটি প্রতিষ্ঠান নির্দিষ্ট ধরনে সেট করতে পারেন।",
-                                    fontSize = 11.sp,
-                                    color = SlateMuted
-                                )
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    OutlinedTextField(
-                                        value = newExternalInstName,
-                                        onValueChange = { newExternalInstName = it },
-                                        label = { Text("প্রতিষ্ঠানের নাম যোগ করুন") },
-                                        placeholder = { Text("যেমন: আল-আমিন একাডেমি") },
-                                        singleLine = true,
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .testTag("survey_new_ext_inst_input")
-                                    )
-                                    Button(
-                                        onClick = {
-                                            val clean = newExternalInstName.trim().replace(Regex("\\s+"), " ")
-                                            if (clean.isNotEmpty()) {
-                                                val normKey = ChildSurveyEngine.normalizeInstitutionKey(clean)
-                                                val filtered = extInstCategories.filterKeys {
-                                                    ChildSurveyEngine.normalizeInstitutionKey(it) != normKey
-                                                }
-                                                val autoCat = ChildSurveyEngine.autoDetectExternalInstitutionCategory(clean)
-                                                extInstCategories = filtered + (clean to autoCat)
-                                                newExternalInstName = ""
-                                            }
-                                        },
-                                        enabled = newExternalInstName.trim().isNotEmpty(),
-                                        colors = ButtonDefaults.buttonColors(containerColor = IndigoOffice),
-                                        modifier = Modifier
-                                            .defaultMinSize(minHeight = 48.dp)
-                                            .testTag("survey_add_ext_inst_btn")
+                                    Surface(
+                                        shape = RoundedCornerShape(22.dp),
+                                        color = MaterialTheme.colorScheme.surface,
+                                        modifier = Modifier.fillMaxWidth()
                                     ) {
-                                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(Modifier.width(4.dp))
-                                        Text("যোগ", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                        Column(
+                                            modifier = Modifier.fillMaxWidth().padding(14.dp),
+                                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Text(
+                                                "জরিপকৃত প্রতিষ্ঠানের ধরন (বয়সভিত্তিক রিপোর্ট)",
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 13.5.sp,
+                                                color = IndigoOffice
+                                            )
+                                            Text(
+                                                "কিন্ডারগার্টেন, মাদ্রাসা, অন্য সপ্রাবি, এনজিও, মাধ্যমিক/উচ্চতর ও অন্যান্য প্রতিষ্ঠান অটো-ডিটেক্ট হয়। চাইলে প্রতিটি প্রতিষ্ঠান নির্দিষ্ট ধরনে সেট করতে পারেন।",
+                                                fontSize = 11.5.sp,
+                                                color = SlateMuted
+                                            )
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                OutlinedTextField(
+                                                    value = newExternalInstName,
+                                                    onValueChange = { newExternalInstName = it },
+                                                    label = { Text("প্রতিষ্ঠানের নাম যোগ করুন") },
+                                                    placeholder = { Text("যেমন: আল-আমিন একাডেমি") },
+                                                    singleLine = true,
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .testTag("survey_new_ext_inst_input")
+                                                )
+                                                Button(
+                                                    onClick = {
+                                                        val clean = newExternalInstName.trim().replace(Regex("\\s+"), " ")
+                                                        if (clean.isNotEmpty()) {
+                                                            val normKey = ChildSurveyEngine.normalizeInstitutionKey(clean)
+                                                            val filtered = extInstCategories.filterKeys {
+                                                                ChildSurveyEngine.normalizeInstitutionKey(it) != normKey
+                                                            }
+                                                            val autoCat = ChildSurveyEngine.autoDetectExternalInstitutionCategory(clean)
+                                                            extInstCategories = filtered + (clean to autoCat)
+                                                            newExternalInstName = ""
+                                                        }
+                                                    },
+                                                    enabled = newExternalInstName.trim().isNotEmpty(),
+                                                    colors = ButtonDefaults.buttonColors(containerColor = IndigoOffice),
+                                                    modifier = Modifier
+                                                        .defaultMinSize(minHeight = 48.dp)
+                                                        .testTag("survey_add_ext_inst_btn")
+                                                ) {
+                                                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                    Spacer(Modifier.width(4.dp))
+                                                    Text("যোগ", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                                }
+                                            }
+                                            if (allKnownExternalInstitutions.isEmpty()) {
+                                                Text(
+                                                    "জরিপে কোনো বহিরাগত প্রতিষ্ঠানের নাম এন্ট্রি হলে বা উপরে নাম যোগ করলে এখানে অটো-ডিটেক্ট ও পরিবর্তনের অপশন দেখাবে।",
+                                                    fontSize = 11.5.sp,
+                                                    color = SlateMuted
+                                                )
+                                            } else {
+                                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                    allKnownExternalInstitutions.forEach { instName ->
+                                                        val normKey = ChildSurveyEngine.normalizeInstitutionKey(instName)
+                                                        val autoCat = ChildSurveyEngine.autoDetectExternalInstitutionCategory(instName)
+                                                        val overrideCat = extInstCategories.entries
+                                                            .firstOrNull { ChildSurveyEngine.normalizeInstitutionKey(it.key) == normKey }
+                                                            ?.value
+                                                        Surface(
+                                                            shape = RoundedCornerShape(12.dp),
+                                                            color = SurveyThemeTokens.pillSurface(),
+                                                            border = BorderStroke(
+                                                                1.dp,
+                                                                if (overrideCat != null) IndigoOffice.copy(alpha = 0.35f) else SurveyThemeTokens.cardBorder()
+                                                            ),
+                                                            modifier = Modifier.fillMaxWidth()
+                                                        ) {
+                                                            Column(
+                                                                modifier = Modifier.fillMaxWidth().padding(9.dp),
+                                                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                                            ) {
+                                                                Row(
+                                                                    modifier = Modifier.fillMaxWidth(),
+                                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                                    verticalAlignment = Alignment.CenterVertically
+                                                                ) {
+                                                                    Text(
+                                                                        instName,
+                                                                        fontSize = 12.5.sp,
+                                                                        fontWeight = FontWeight.SemiBold,
+                                                                        color = SlateText,
+                                                                        maxLines = 1,
+                                                                        overflow = TextOverflow.Ellipsis,
+                                                                        modifier = Modifier.weight(1f)
+                                                                    )
+                                                                    Text(
+                                                                        "অটো: ${autoCat.labelBn}",
+                                                                        fontSize = 10.5.sp,
+                                                                        color = TealDark,
+                                                                        fontWeight = FontWeight.Medium
+                                                                    )
+                                                                }
+                                                                FlowRow(
+                                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                                                ) {
+                                                                    val isAuto = overrideCat == null
+                                                                    FilterChip(
+                                                                        selected = isAuto,
+                                                                        onClick = {
+                                                                            extInstCategories = extInstCategories.filterKeys {
+                                                                                ChildSurveyEngine.normalizeInstitutionKey(it) != normKey
+                                                                            }
+                                                                        },
+                                                                        label = { Text("অটো (${autoCat.shortBn})", fontSize = 11.sp) },
+                                                                        leadingIcon = if (isAuto) {
+                                                                            { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(13.dp)) }
+                                                                        } else null,
+                                                                        colors = surveyFilterChipColors(TealPrimary),
+                                                                        border = surveyFilterChipBorder(isAuto, TealPrimary)
+                                                                    )
+                                                                    SurveyExternalInstitutionCategory.entries.forEach { cat ->
+                                                                        val sel = overrideCat == cat
+                                                                        FilterChip(
+                                                                            selected = sel,
+                                                                            onClick = {
+                                                                                val cleaned = extInstCategories.filterKeys {
+                                                                                    ChildSurveyEngine.normalizeInstitutionKey(it) != normKey
+                                                                                }
+                                                                                extInstCategories = cleaned + (instName to cat)
+                                                                            },
+                                                                            label = { Text(cat.labelBn, fontSize = 11.sp) },
+                                                                            leadingIcon = if (sel) {
+                                                                                { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(13.dp)) }
+                                                                            } else null,
+                                                                            colors = surveyFilterChipColors(IndigoOffice),
+                                                                            border = surveyFilterChipBorder(sel, IndigoOffice)
+                                                                        )
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
                                     }
                                 }
-                                if (allKnownExternalInstitutions.isEmpty()) {
-                                    Text(
-                                        "জরিপে কোনো বহিরাগত প্রতিষ্ঠানের নাম এন্ট্রি হলে বা উপরে নাম যোগ করলে এখানে অটো-ডিটেক্ট ও পরিবর্তনের অপশন দেখাবে।",
-                                        fontSize = 11.sp,
-                                        color = SlateMuted
-                                    )
-                                } else {
-                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        allKnownExternalInstitutions.forEach { instName ->
-                                            val normKey = ChildSurveyEngine.normalizeInstitutionKey(instName)
-                                            val autoCat = ChildSurveyEngine.autoDetectExternalInstitutionCategory(instName)
-                                            val overrideCat = extInstCategories.entries
-                                                .firstOrNull { ChildSurveyEngine.normalizeInstitutionKey(it.key) == normKey }
-                                                ?.value
-                                            Surface(
-                                                shape = RoundedCornerShape(10.dp),
-                                                color = SurveyThemeTokens.pillSurface(),
-                                                border = BorderStroke(
-                                                    1.dp,
-                                                    if (overrideCat != null) IndigoOffice.copy(alpha = 0.35f) else SurveyThemeTokens.cardBorder()
-                                                ),
-                                                modifier = Modifier.fillMaxWidth()
+
+                                SurveyConfigGroupPage.HOUSEHOLD_SERIAL -> {
+                                    Surface(
+                                        shape = RoundedCornerShape(22.dp),
+                                        color = MaterialTheme.colorScheme.surface,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.fillMaxWidth().padding(14.dp),
+                                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
                                             ) {
-                                                Column(
-                                                    modifier = Modifier.fillMaxWidth().padding(8.dp),
-                                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                                Text(
+                                                    "লাইভ নমুনা প্রিভিউ",
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 13.sp,
+                                                    color = IndigoOffice
+                                                )
+                                                Surface(
+                                                    shape = RoundedCornerShape(8.dp),
+                                                    color = IndigoSoft,
+                                                    border = BorderStroke(1.dp, IndigoOffice.copy(alpha = 0.28f)),
+                                                    modifier = Modifier.testTag("survey_serial_preview_pill")
                                                 ) {
-                                                    Row(
-                                                        modifier = Modifier.fillMaxWidth(),
-                                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                                        verticalAlignment = Alignment.CenterVertically
-                                                    ) {
-                                                        Text(
-                                                            instName,
-                                                            fontSize = 12.sp,
-                                                            fontWeight = FontWeight.SemiBold,
-                                                            color = SlateText,
-                                                            maxLines = 1,
-                                                            overflow = TextOverflow.Ellipsis,
-                                                            modifier = Modifier.weight(1f)
-                                                        )
-                                                        Text(
-                                                            "অটো: ${autoCat.labelBn}",
-                                                            fontSize = 10.5.sp,
-                                                            color = TealDark,
-                                                            fontWeight = FontWeight.Medium
-                                                        )
-                                                    }
-                                                    FlowRow(
-                                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                                                    ) {
-                                                        val isAuto = overrideCat == null
-                                                        FilterChip(
-                                                            selected = isAuto,
-                                                            onClick = {
-                                                                extInstCategories = extInstCategories.filterKeys {
-                                                                    ChildSurveyEngine.normalizeInstitutionKey(it) != normKey
+                                                    Text(
+                                                        text = "নমুনা: $serialPreviewText",
+                                                        fontSize = 11.5.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = IndigoOffice,
+                                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                                                    )
+                                                }
+                                            }
+
+                                            Text("সিরিয়ালের ধরন", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = SlateText)
+                                            FlowRow(
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                SurveyHouseholdSerialStyle.entries.forEach { style ->
+                                                    val isSelected = householdSerialStyle == style
+                                                    FilterChip(
+                                                        selected = isSelected,
+                                                        onClick = { householdSerialStyle = style },
+                                                        label = { Text(style.labelBn, fontSize = 11.5.sp) },
+                                                        leadingIcon = if (isSelected) {
+                                                            { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(13.dp)) }
+                                                        } else null,
+                                                        colors = surveyFilterChipColors(IndigoOffice),
+                                                        border = surveyFilterChipBorder(isSelected, IndigoOffice),
+                                                        modifier = Modifier.testTag("survey_serial_style_${style.id}")
+                                                    )
+                                                }
+                                            }
+
+                                            if (householdSerialStyle == SurveyHouseholdSerialStyle.CUSTOM_PREFIX) {
+                                                OutlinedTextField(
+                                                    value = householdSerialPrefix,
+                                                    onValueChange = { householdSerialPrefix = it },
+                                                    label = { Text("নিজস্ব প্রিফিক্স (যেমন: খ-, H-, ওয়ার্ড ১-)") },
+                                                    placeholder = { Text("খানা-") },
+                                                    singleLine = true,
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .testTag("survey_serial_custom_prefix_input")
+                                                )
+                                            }
+
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                OutlinedTextField(
+                                                    value = householdSerialStartText,
+                                                    onValueChange = { raw ->
+                                                        householdSerialStartText = fromBn(raw).filter { it.isDigit() }.take(5)
+                                                    },
+                                                    label = { Text("শুরুর সংখ্যা") },
+                                                    placeholder = { Text("1") },
+                                                    singleLine = true,
+                                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                                    modifier = Modifier
+                                                        .weight(0.9f)
+                                                        .testTag("survey_serial_start_input")
+                                                )
+                                                Row(
+                                                    modifier = Modifier.weight(1.3f),
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    FilterChip(
+                                                        selected = !householdSerialUseEnglishDigits,
+                                                        onClick = { householdSerialUseEnglishDigits = false },
+                                                        label = { Text("বাংলা (০১)", fontSize = 11.sp) },
+                                                        leadingIcon = if (!householdSerialUseEnglishDigits) {
+                                                            { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(13.dp)) }
+                                                        } else null,
+                                                        colors = surveyFilterChipColors(IndigoOffice),
+                                                        border = surveyFilterChipBorder(!householdSerialUseEnglishDigits, IndigoOffice),
+                                                        modifier = Modifier.testTag("survey_serial_digits_bn")
+                                                    )
+                                                    FilterChip(
+                                                        selected = householdSerialUseEnglishDigits,
+                                                        onClick = { householdSerialUseEnglishDigits = true },
+                                                        label = { Text("English (01)", fontSize = 11.sp) },
+                                                        leadingIcon = if (householdSerialUseEnglishDigits) {
+                                                            { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(13.dp)) }
+                                                        } else null,
+                                                        colors = surveyFilterChipColors(IndigoOffice),
+                                                        border = surveyFilterChipBorder(householdSerialUseEnglishDigits, IndigoOffice),
+                                                        modifier = Modifier.testTag("survey_serial_digits_en")
+                                                    )
+                                                }
+                                            }
+
+                                            Text("সিরিয়ালের ক্রম (কোন হিসাবে সাজবে)", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = SlateText)
+                                            FlowRow(
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                SurveyHouseholdSerialOrder.entries.forEach { order ->
+                                                    val isSelected = householdSerialOrder == order
+                                                    FilterChip(
+                                                        selected = isSelected,
+                                                        onClick = { householdSerialOrder = order },
+                                                        label = { Text(order.labelBn, fontSize = 11.5.sp) },
+                                                        leadingIcon = if (isSelected) {
+                                                            { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(13.dp)) }
+                                                        } else null,
+                                                        colors = surveyFilterChipColors(TealPrimary),
+                                                        border = surveyFilterChipBorder(isSelected, TealPrimary),
+                                                        modifier = Modifier.testTag("survey_serial_order_${order.id}")
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                SurveyConfigGroupPage.CUSTOM_FIELDS -> {
+                                    Surface(
+                                        shape = RoundedCornerShape(22.dp),
+                                        color = MaterialTheme.colorScheme.surface,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.fillMaxWidth().padding(14.dp),
+                                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            Text(
+                                                "কাস্টম ফিল্ড তৈরি (এন্ট্রি ফর্মের গ্রুপ ৪-এ দেখাবে)",
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 13.5.sp,
+                                                color = TealDark
+                                            )
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                OutlinedTextField(
+                                                    value = newCustomFieldLabel,
+                                                    onValueChange = { newCustomFieldLabel = it },
+                                                    label = { Text("নতুন ফিল্ডের নাম") },
+                                                    placeholder = { Text("যেমন: রক্তের গ্রুপ") },
+                                                    singleLine = true,
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .testTag("survey_new_custom_field_input")
+                                                )
+                                                Button(
+                                                    onClick = {
+                                                        val trimmed = newCustomFieldLabel.trim()
+                                                        if (trimmed.isNotEmpty() && customFields.none { it.label.equals(trimmed, ignoreCase = true) }) {
+                                                            val newKey = Repo.makeCustomFieldKey(trimmed, customFields.map { it.key }.toSet())
+                                                            customFields = customFields + CustomFieldDef(key = newKey, label = trimmed)
+                                                            newCustomFieldLabel = ""
+                                                        }
+                                                    },
+                                                    enabled = newCustomFieldLabel.trim().isNotEmpty(),
+                                                    colors = ButtonDefaults.buttonColors(containerColor = surveySelectedFillColor()),
+                                                    modifier = Modifier
+                                                        .defaultMinSize(minHeight = 48.dp)
+                                                        .testTag("survey_add_custom_field_btn")
+                                                ) {
+                                                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                    Spacer(Modifier.width(4.dp))
+                                                    Text("যোগ", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                                }
+                                            }
+                                            if (customFields.isEmpty()) {
+                                                Text(
+                                                    "এখনো কোনো কাস্টম ফিল্ড যোগ করা হয়নি। চাইলে উপরে নাম লিখে যোগ করুন।",
+                                                    fontSize = 11.5.sp,
+                                                    color = SlateMuted
+                                                )
+                                            } else {
+                                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                    customFields.forEach { cf ->
+                                                        Surface(
+                                                            shape = RoundedCornerShape(10.dp),
+                                                            color = SurveyThemeTokens.pillSurface(),
+                                                            border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.28f)),
+                                                            modifier = Modifier.fillMaxWidth()
+                                                        ) {
+                                                            Row(
+                                                                modifier = Modifier
+                                                                    .fillMaxWidth()
+                                                                    .padding(start = 12.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
+                                                                verticalAlignment = Alignment.CenterVertically,
+                                                                horizontalArrangement = Arrangement.SpaceBetween
+                                                            ) {
+                                                                Text(
+                                                                    cf.label,
+                                                                    fontSize = 13.sp,
+                                                                    fontWeight = FontWeight.SemiBold,
+                                                                    color = SlateText,
+                                                                    modifier = Modifier.weight(1f)
+                                                                )
+                                                                IconButton(
+                                                                    onClick = { customFields = customFields.filterNot { it.key == cf.key } },
+                                                                    modifier = Modifier.size(48.dp)
+                                                                ) {
+                                                                    Icon(
+                                                                        Icons.Rounded.DeleteOutline,
+                                                                        contentDescription = "${cf.label} মুছুন",
+                                                                        tint = RoseDanger,
+                                                                        modifier = Modifier.size(19.dp)
+                                                                    )
                                                                 }
-                                                            },
-                                                            label = { Text("অটো (${autoCat.shortBn})", fontSize = 11.sp) },
-                                                            leadingIcon = if (isAuto) {
-                                                                { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(13.dp)) }
-                                                            } else null,
-                                                            colors = surveyFilterChipColors(TealPrimary),
-                                                            border = surveyFilterChipBorder(isAuto, TealPrimary)
-                                                        )
-                                                        SurveyExternalInstitutionCategory.entries.forEach { cat ->
-                                                            val sel = overrideCat == cat
-                                                            FilterChip(
-                                                                selected = sel,
-                                                                onClick = {
-                                                                    val cleaned = extInstCategories.filterKeys {
-                                                                        ChildSurveyEngine.normalizeInstitutionKey(it) != normKey
-                                                                    }
-                                                                    extInstCategories = cleaned + (instName to cat)
-                                                                },
-                                                                label = { Text(cat.labelBn, fontSize = 11.sp) },
-                                                                leadingIcon = if (sel) {
-                                                                    { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(13.dp)) }
-                                                                } else null,
-                                                                colors = surveyFilterChipColors(IndigoOffice),
-                                                                border = surveyFilterChipBorder(sel, IndigoOffice)
-                                                            )
+                                                            }
                                                         }
                                                     }
                                                 }
@@ -1591,45 +1834,49 @@ fun ChildSurveyYearConfigDialog(
                                     }
                                 }
                             }
+                            if (isWide) {
+                                Spacer(Modifier.size(4.dp))
+                            }
                         }
                     }
                 }
 
-                HorizontalDivider(color = SurveyThemeTokens.cardBorder())
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
+                // Bottom Bar
+                Surface(
+                    color = SurveyThemeTokens.headerSurface(),
+                    border = BorderStroke(0.5.dp, SurveyThemeTokens.cardBorder()),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    TextButton(onClick = onDismiss, modifier = Modifier.defaultMinSize(minHeight = 48.dp)) { Text("বাতিল") }
-                    Button(
-                        onClick = {
-                            val vList = villagesText.split(',').map { it.trim() }.filter { it.isNotEmpty() }.distinct()
-                            val agesToSave = parsedAdmissionAges.ifEmpty { SurveyYearConfig.DEFAULT_ADMISSION_AGES }
-                            onSave(
-                                initialConfig.copy(
-                                    ageCutoffDate = cutoff.trim().ifBlank { "31/12/${initialConfig.surveyYear - 1}" },
-                                    ownSchoolName = ownSchool.trim(),
-                                    emisCode = emisCode.trim(),
-                                    targetAdmissionAges = agesToSave,
-                                    clusterName = cluster.trim(),
-                                    upazilaName = upazila.trim().ifBlank { DEFAULT_UPAZILA },
-                                    districtName = district.trim().ifBlank { DEFAULT_DISTRICT },
-                                    headmasterName = hmName.trim(),
-                                    catchmentVillages = vList,
-                                    customFields = customFields,
-                                    householdSerialStyle = householdSerialStyle,
-                                    householdSerialPrefix = householdSerialPrefix.trim(),
-                                    householdSerialOrder = householdSerialOrder,
-                                    householdSerialStart = parsedSerialStart,
-                                    householdSerialUseEnglishDigits = householdSerialUseEnglishDigits,
-                                    externalInstitutionCategories = extInstCategories
-                                )
-                            )
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = surveySelectedFillColor()),
-                        modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("survey_save_config_btn")
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("সংরক্ষণ করুন", fontWeight = FontWeight.Bold)
+                        TextButton(
+                            onClick = {
+                                if (activePage != SurveyConfigGroupPage.MENU) {
+                                    activePage = SurveyConfigGroupPage.MENU
+                                } else {
+                                    onDismiss()
+                                }
+                            },
+                            modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                        ) {
+                            Text(if (activePage != SurveyConfigGroupPage.MENU) "গ্রুপ মেনু" else "বাতিল")
+                        }
+                        Button(
+                            onClick = { submitSave() },
+                            colors = ButtonDefaults.buttonColors(containerColor = surveySelectedFillColor()),
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("survey_save_config_btn")
+                        ) {
+                            Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(17.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text("সংরক্ষণ করুন", fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
             }
