@@ -1394,6 +1394,98 @@ fun ChildSurveyScreen(
     }
 
     // Dialogs
+    if (showMatchDialog) {
+        ChildSurveyStudentMatchDialog(
+            surveyYear = selectedYear,
+            suggestions = matchSuggestions,
+            unlistedStudents = unlistedStudents,
+            allStudents = students,
+            catchmentVillages = tables.config.catchmentVillages,
+            settings = settings,
+            onDismiss = { showMatchDialog = false },
+            onApplySingleMatch = { sg, updateClass, updateAge ->
+                val updated = ChildSurveyEngine.applyStudentMatchUpdate(
+                    db = db,
+                    suggestion = sg,
+                    surveyYear = selectedYear,
+                    settings = settings,
+                    updateClassAndRoll = updateClass,
+                    updateAgeFromStudentDob = updateAge
+                )
+                persistDb(updated, "${sg.child.name} আপডেট হয়েছে")
+            },
+            onApplyAllMatches = { targets, updateClass, updateAge ->
+                val updated = ChildSurveyEngine.applyBatchStudentMatchUpdates(
+                    db = db,
+                    suggestions = targets,
+                    surveyYear = selectedYear,
+                    settings = settings,
+                    updateClassAndRoll = updateClass,
+                    updateAgeFromStudentDob = updateAge
+                )
+                persistDb(updated, "মোট ${bn(targets.size.toString())} জনের তথ্য মিলানো হয়েছে")
+            },
+            onEditSurveyChild = { ch ->
+                val existingSnap = db.snapshots.firstOrNull {
+                    it.childId == ch.id && it.surveyYear == selectedYear
+                }
+                presetHouseholdForNewChild = null
+                pendingNewHousehold = null
+                pendingBirthCertPrefill = null
+                pendingSiblingPrefill = null
+                editDialogNonce++
+                editingChildPair = Pair(ch, existingSnap)
+            },
+            onRelinkMatchedStudent = { ch, chosenStudent ->
+                val updated = ChildSurveyEngine.updateChildStudentLink(
+                    db = db,
+                    childId = ch.id,
+                    newStudent = chosenStudent,
+                    surveyYear = selectedYear,
+                    settings = settings
+                )
+                val msg = if (chosenStudent != null) {
+                    "${chosenStudent.name} এর সাথে লিংক হয়েছে"
+                } else {
+                    "${ch.name} এর ভুল লিংক বাতিল হয়েছে"
+                }
+                persistDb(updated, msg)
+            },
+            onAddUnlistedStudent = { st, src ->
+                val updated = ChildSurveyEngine.addSchoolStudentToSurvey(
+                    db = db,
+                    student = st,
+                    surveyYear = selectedYear,
+                    settings = settings,
+                    enrollmentSource = src
+                )
+                persistDb(updated, "${st.name} জরিপে যুক্ত হয়েছে")
+            },
+            onAddAllUnlistedStudents = { mode ->
+                val (updated, addedCount) = ChildSurveyEngine.addBatchSchoolStudentsToSurvey(
+                    db = db,
+                    studentsToAdd = unlistedStudents,
+                    surveyYear = selectedYear,
+                    settings = settings,
+                    catchmentVillages = tables.config.catchmentVillages,
+                    mode = mode
+                )
+                if (addedCount > 0) {
+                    persistDb(updated, "মোট ${bn(addedCount.toString())} জন শিক্ষার্থী জরিপে যুক্ত হয়েছে")
+                }
+            },
+            onEditUnlistedStudent = { st ->
+                presetHouseholdForNewChild = null
+                pendingNewHousehold = null
+                pendingBirthCertPrefill = ChildSurveySmartAssist.prefillFromStudent(st, settings)
+                pendingSiblingPrefill = null
+                editDialogNonce++
+                editingChildPair = Pair(null, null)
+            },
+            onOpenGuide = { showGuideDialogTab = 1 }
+        )
+    }
+
     editingChildPair?.let { (ch, sn) ->
         val dialogHouseholds = remember(db.households, pendingNewHousehold) {
             (db.households + listOfNotNull(pendingNewHousehold)).distinctBy { it.id }
@@ -1558,51 +1650,6 @@ fun ChildSurveyScreen(
         )
     }
 
-    if (showMatchDialog) {
-        ChildSurveyStudentMatchDialog(
-            surveyYear = selectedYear,
-            suggestions = matchSuggestions,
-            unlistedStudents = unlistedStudents,
-            settings = settings,
-            onDismiss = { showMatchDialog = false },
-            onApplySingleMatch = { sg, updateClass, updateAge ->
-                val updated = ChildSurveyEngine.applyStudentMatchUpdate(
-                    db = db,
-                    suggestion = sg,
-                    surveyYear = selectedYear,
-                    settings = settings,
-                    updateClassAndRoll = updateClass,
-                    updateAgeFromStudentDob = updateAge
-                )
-                persistDb(updated, "${sg.child.name} আপডেট হয়েছে")
-            },
-            onApplyAllMatches = { updateClass, updateAge ->
-                var working = db
-                matchSuggestions.forEach { sg ->
-                    working = ChildSurveyEngine.applyStudentMatchUpdate(
-                        db = working,
-                        suggestion = sg,
-                        surveyYear = selectedYear,
-                        settings = settings,
-                        updateClassAndRoll = updateClass,
-                        updateAgeFromStudentDob = updateAge
-                    )
-                }
-                persistDb(working, "মোট ${bn(matchSuggestions.size.toString())} জনের তথ্য মিলানো হয়েছে")
-            },
-            onAddUnlistedStudent = { st, src ->
-                val updated = ChildSurveyEngine.addSchoolStudentToSurvey(
-                    db = db,
-                    student = st,
-                    surveyYear = selectedYear,
-                    settings = settings,
-                    enrollmentSource = src
-                )
-                persistDb(updated, "${st.name} জরিপে যুক্ত হয়েছে")
-            },
-            onOpenGuide = { showGuideDialogTab = 1 }
-        )
-    }
 
     if (showImportDialog) {
         ChildSurveyImportDialog(

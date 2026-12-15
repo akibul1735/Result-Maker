@@ -672,6 +672,123 @@ object ChildSurveyEngine {
         )
     }
 
+    enum class SurveyUnlistedBatchSourceMode(val id: String, val labelBn: String) {
+        AUTO_BY_VILLAGE("auto", "গ্রাম অনুযায়ী অটো ভাগ"),
+        ALL_IN_CATCHMENT("all_in", "সবাই জরিপ এলাকা"),
+        ALL_OUTSIDE("all_out", "সবাই বাহির থেকে আগত")
+    }
+
+    fun resolveCatchmentEnrollmentSource(
+        studentVillage: String,
+        catchmentVillages: List<String>
+    ): SurveyEnrollmentSource {
+        val cleanCatchments = catchmentVillages
+            .map { normalizePersonToken(it) }
+            .filter { it.isNotEmpty() }
+            .toSet()
+        if (cleanCatchments.isEmpty()) return SurveyEnrollmentSource.IN_CATCHMENT_SURVEY
+        val stVillage = normalizePersonToken(studentVillage)
+        return if (stVillage.isNotEmpty() && stVillage in cleanCatchments) {
+            SurveyEnrollmentSource.IN_CATCHMENT_SURVEY
+        } else {
+            SurveyEnrollmentSource.OUTSIDE_SURVEY
+        }
+    }
+
+    fun applyBatchStudentMatchUpdates(
+        db: ChildSurveyDatabase,
+        suggestions: List<SurveyStudentMatchSuggestion>,
+        surveyYear: Int,
+        settings: Settings,
+        updateClassAndRoll: Boolean,
+        updateAgeFromStudentDob: Boolean
+    ): ChildSurveyDatabase {
+        var working = db
+        suggestions.forEach { sg ->
+            working = applyStudentMatchUpdate(
+                db = working,
+                suggestion = sg,
+                surveyYear = surveyYear,
+                settings = settings,
+                updateClassAndRoll = updateClassAndRoll,
+                updateAgeFromStudentDob = updateAgeFromStudentDob
+            )
+        }
+        return working
+    }
+
+    fun updateChildStudentLink(
+        db: ChildSurveyDatabase,
+        childId: String,
+        newStudent: Student?,
+        surveyYear: Int,
+        settings: Settings
+    ): ChildSurveyDatabase {
+        val target = db.children.firstOrNull { it.id == childId } ?: return db
+        if (newStudent == null) {
+            val nextChildren = db.children.map { ch ->
+                if (ch.id == childId) ch.copy(linkedStudentId = "", updatedAtMs = System.currentTimeMillis())
+                else ch
+            }
+            return db.copy(children = nextChildren, updatedAtMs = System.currentTimeMillis())
+        }
+        val cfg = db.configForYear(surveyYear, settings)
+        val cutoff = parseSurveyDate(cfg.ageCutoffDate) ?: SimpleCalendarDate(surveyYear - 1, 12, 31)
+        val stDob = StudentProfileHelper.resolveDob(newStudent, settings)
+        val stAge = parseSurveyDate(stDob.ifBlank { target.dob })?.let {
+            StudentProfileHelper.calculateStudentAge(it.toAsciiDdMmYyyy(), cutoff)?.years
+        }
+        val relinkSuggestion = SurveyStudentMatchSuggestion(
+            child = target,
+            snapshot = db.snapshots.firstOrNull { it.childId == childId && it.surveyYear == surveyYear },
+            student = newStudent,
+            studentAgeYears = stAge,
+            studentClassLabel = surveyClassLabelForStudent(newStudent.cls, settings),
+            matchReasonBn = "ম্যানুয়াল লিংক",
+            hasClassChange = true,
+            hasAgeChange = stAge != null,
+            isAlreadyOwnSchoolLinked = false
+        )
+        return applyStudentMatchUpdate(
+            db = db,
+            suggestion = relinkSuggestion,
+            surveyYear = surveyYear,
+            settings = settings,
+            updateClassAndRoll = true,
+            updateAgeFromStudentDob = stDob.isNotBlank()
+        )
+    }
+
+    fun addBatchSchoolStudentsToSurvey(
+        db: ChildSurveyDatabase,
+        studentsToAdd: List<Student>,
+        surveyYear: Int,
+        settings: Settings,
+        catchmentVillages: List<String>,
+        mode: SurveyUnlistedBatchSourceMode
+    ): Pair<ChildSurveyDatabase, Int> {
+        if (studentsToAdd.isEmpty()) return db to 0
+        var working = db
+        studentsToAdd.forEach { st ->
+            val src = when (mode) {
+                SurveyUnlistedBatchSourceMode.AUTO_BY_VILLAGE ->
+                    resolveCatchmentEnrollmentSource(st.village, catchmentVillages)
+                SurveyUnlistedBatchSourceMode.ALL_IN_CATCHMENT ->
+                    SurveyEnrollmentSource.IN_CATCHMENT_SURVEY
+                SurveyUnlistedBatchSourceMode.ALL_OUTSIDE ->
+                    SurveyEnrollmentSource.OUTSIDE_SURVEY
+            }
+            working = addSchoolStudentToSurvey(
+                db = working,
+                student = st,
+                surveyYear = surveyYear,
+                settings = settings,
+                enrollmentSource = src
+            )
+        }
+        return working to studentsToAdd.size
+    }
+
     fun addSchoolStudentToSurvey(
         db: ChildSurveyDatabase,
         student: Student,

@@ -1178,4 +1178,155 @@ class ChildSurveySmartAssistTest {
         )
         assertEquals(2, byReligion.size)
     }
+
+    @Test
+    fun matchAndPrefillHelpers_handleBatchRelinkUnlinkAndUnlistedModes() {
+        val settings = DEFAULT_SETTINGS.copy(school = "কটুরাকান্দি সরকারি প্রাথমিক বিদ্যালয়")
+        val catchment = listOf("কটুরাকান্দি", "বিলমান্দলা")
+
+        assertEquals(
+            SurveyEnrollmentSource.IN_CATCHMENT_SURVEY,
+            ChildSurveyEngine.resolveCatchmentEnrollmentSource(" কটুরাকান্দি ", catchment)
+        )
+        assertEquals(
+            SurveyEnrollmentSource.OUTSIDE_SURVEY,
+            ChildSurveyEngine.resolveCatchmentEnrollmentSource("হেলেঞ্চাহাটি", catchment)
+        )
+        assertEquals(
+            SurveyEnrollmentSource.IN_CATCHMENT_SURVEY,
+            ChildSurveyEngine.resolveCatchmentEnrollmentSource("যেকোনো গ্রাম", emptyList())
+        )
+
+        val stu1 = Student(
+            id = "stu_m1",
+            cls = 3,
+            roll = 5,
+            name = "তানভীর শেখ",
+            guardian = "সোহেল শেখ",
+            village = "কটুরাকান্দি",
+            mobile = "01711000001",
+            x = mapOf("DOB" to "10/04/2017", "GENDER" to "বালক", "BRN" to "20172614210001234")
+        )
+        val stu2 = Student(
+            id = "stu_m2",
+            cls = 4,
+            roll = 9,
+            name = "তাসনিম আক্তার",
+            guardian = "রফিক মিয়া",
+            village = "হেলেঞ্চাহাটি",
+            mobile = "01711000002",
+            x = mapOf("DOB" to "15/06/2016", "GENDER" to "বালিকা")
+        )
+
+        val prefill = ChildSurveySmartAssist.prefillFromStudent(stu1, settings)
+        assertEquals("তানভীর শেখ", prefill.name)
+        assertEquals("সোহেল শেখ", prefill.fatherName)
+        assertEquals("10/04/2017", prefill.dob)
+        assertEquals("20172614210001234", prefill.birthRegNo)
+        assertEquals(SurveyGender.BOY, prefill.gender)
+        assertEquals("কটুরাকান্দি", prefill.village)
+        assertEquals("stu_m1", prefill.matchedStudentId)
+
+        val initialDb = ChildSurveyDatabase(
+            activeYear = 2026,
+            children = listOf(
+                SurveyChildRecord(
+                    id = "c_m1",
+                    householdId = "hh1",
+                    name = "তানভীর শেখ",
+                    fatherName = "সোহেল শেখ",
+                    village = "কটুরাকান্দি",
+                    dob = "10/04/2017",
+                    gender = SurveyGender.BOY
+                )
+            ),
+            snapshots = listOf(
+                SurveyYearSnapshot(
+                    snapshotId = "2026_c_m1",
+                    childId = "c_m1",
+                    surveyYear = 2026,
+                    educationStatus = SurveyEducationStatus.OWN_SCHOOL,
+                    classLabel = "২য়",
+                    rollNo = "12"
+                )
+            )
+        )
+
+        val suggestions = ChildSurveyEngine.findStudentMatches(initialDb, 2026, listOf(stu1), settings)
+        assertEquals(1, suggestions.size)
+
+        val batchMatchedDb = ChildSurveyEngine.applyBatchStudentMatchUpdates(
+            db = initialDb,
+            suggestions = suggestions,
+            surveyYear = 2026,
+            settings = settings,
+            updateClassAndRoll = true,
+            updateAgeFromStudentDob = true
+        )
+        assertEquals("stu_m1", batchMatchedDb.children.first().linkedStudentId)
+        assertEquals("৩য়", batchMatchedDb.snapshots.first().classLabel)
+        assertEquals("5", batchMatchedDb.snapshots.first().rollNo)
+
+        // Relink to another student
+        val relinkedDb = ChildSurveyEngine.updateChildStudentLink(
+            db = batchMatchedDb,
+            childId = "c_m1",
+            newStudent = stu2,
+            surveyYear = 2026,
+            settings = settings
+        )
+        assertEquals("stu_m2", relinkedDb.children.first().linkedStudentId)
+        assertEquals("৪র্থ", relinkedDb.snapshots.first().classLabel)
+        assertEquals("9", relinkedDb.snapshots.first().rollNo)
+
+        // Unlink wrong match
+        val unlinkedDb = ChildSurveyEngine.updateChildStudentLink(
+            db = relinkedDb,
+            childId = "c_m1",
+            newStudent = null,
+            surveyYear = 2026,
+            settings = settings
+        )
+        assertEquals("", unlinkedDb.children.first().linkedStudentId)
+
+        // Batch add unlisted students across all 3 source modes
+        val emptyDb = ChildSurveyDatabase(activeYear = 2026)
+        val (autoAddedDb, autoAddedCount) = ChildSurveyEngine.addBatchSchoolStudentsToSurvey(
+            db = emptyDb,
+            studentsToAdd = listOf(stu1, stu2),
+            surveyYear = 2026,
+            settings = settings,
+            catchmentVillages = catchment,
+            mode = ChildSurveyEngine.SurveyUnlistedBatchSourceMode.AUTO_BY_VILLAGE
+        )
+        assertEquals(2, autoAddedCount)
+        assertEquals(2, autoAddedDb.children.size)
+        val c1 = autoAddedDb.children.first { it.linkedStudentId == "stu_m1" }
+        val c2 = autoAddedDb.children.first { it.linkedStudentId == "stu_m2" }
+        val s1 = autoAddedDb.snapshots.first { it.childId == c1.id }
+        val s2 = autoAddedDb.snapshots.first { it.childId == c2.id }
+        assertEquals(SurveyEnrollmentSource.IN_CATCHMENT_SURVEY, s1.enrollmentSource)
+        assertEquals(SurveyEnrollmentSource.OUTSIDE_SURVEY, s2.enrollmentSource)
+
+        val (allInDb, _) = ChildSurveyEngine.addBatchSchoolStudentsToSurvey(
+            db = emptyDb,
+            studentsToAdd = listOf(stu1, stu2),
+            surveyYear = 2026,
+            settings = settings,
+            catchmentVillages = catchment,
+            mode = ChildSurveyEngine.SurveyUnlistedBatchSourceMode.ALL_IN_CATCHMENT
+        )
+        assertTrue(allInDb.snapshots.all { it.enrollmentSource == SurveyEnrollmentSource.IN_CATCHMENT_SURVEY })
+
+        val (allOutDb, _) = ChildSurveyEngine.addBatchSchoolStudentsToSurvey(
+            db = emptyDb,
+            studentsToAdd = listOf(stu1, stu2),
+            surveyYear = 2026,
+            settings = settings,
+            catchmentVillages = catchment,
+            mode = ChildSurveyEngine.SurveyUnlistedBatchSourceMode.ALL_OUTSIDE
+        )
+        assertTrue(allOutDb.snapshots.all { it.enrollmentSource == SurveyEnrollmentSource.OUTSIDE_SURVEY })
+    }
 }
+

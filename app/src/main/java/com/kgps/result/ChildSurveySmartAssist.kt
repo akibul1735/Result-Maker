@@ -1466,6 +1466,57 @@ object ChildSurveySmartAssist {
         )
     }
 
+    fun prefillFromStudent(
+        student: Student,
+        settings: Settings
+    ): SurveyBirthCertPrefill {
+        val fatherBn = StudentProfileHelper.resolveFatherName(student, settings)
+        val motherBn = StudentProfileHelper.resolveMotherName(student, settings)
+        val fatherEn = resolveStudentCustomValue(
+            student = student,
+            settings = settings,
+            keywords = listOf("father", "পিতা"),
+            englishVariant = true
+        )
+        val motherEn = resolveStudentCustomValue(
+            student = student,
+            settings = settings,
+            keywords = listOf("mother", "মাতা"),
+            englishVariant = true
+        )
+        val nameEn = resolveStudentCustomValue(
+            student = student,
+            settings = settings,
+            keywords = listOf("name", "নাম", "student"),
+            englishVariant = true
+        )
+        val dob = StudentProfileHelper.resolveDob(student, settings)
+        val brn = ChildSurveyEngine.resolveStudentBirthRegNo(student, settings)
+        val gender = ChildSurveyEngine.resolveStudentGender(student).let {
+            if (it != SurveyGender.UNKNOWN) it else inferGenderFromName(student.name, nameEn)
+        }
+        val religion = student.religion.trim().ifBlank { "ইসলাম" }
+        return SurveyBirthCertPrefill(
+            name = student.name.trim(),
+            nameEn = nameEn.trim(),
+            fatherName = fatherBn.trim(),
+            fatherEn = fatherEn.trim(),
+            motherName = motherBn.trim(),
+            motherEn = motherEn.trim(),
+            dob = dob.trim(),
+            birthRegNo = fromBn(brn).filter { it.isDigit() }.take(17),
+            gender = gender,
+            village = student.village.trim(),
+            post = student.post.trim(),
+            union = student.union.trim(),
+            upazila = student.upazila.trim(),
+            district = student.district.trim(),
+            religion = religion,
+            mobile = student.mobile.trim(),
+            matchedStudentId = student.id
+        )
+    }
+
     fun familyPrefillFromChild(
         child: SurveyChildRecord,
         household: SurveyHousehold? = null
