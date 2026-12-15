@@ -435,7 +435,7 @@ object ChildSurveyEngine {
         } else if (MonthlyReturnPlanner.isStudentGirl(student)) {
             SurveyGender.GIRL
         } else {
-            SurveyGender.UNKNOWN
+            ChildSurveySmartAssist.inferGenderFromName(student.name)
         }
     }
 

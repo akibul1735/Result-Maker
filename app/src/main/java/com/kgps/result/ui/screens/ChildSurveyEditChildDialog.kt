@@ -12,11 +12,14 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
@@ -28,6 +31,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Check
@@ -35,10 +39,10 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.FamilyRestroom
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.QrCodeScanner
+import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
@@ -74,6 +78,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -90,6 +95,7 @@ import com.kgps.result.RELIGIONS
 import com.kgps.result.Settings
 import com.kgps.result.SimpleCalendarDate
 import com.kgps.result.Student
+import com.kgps.result.StudentAgeInfo
 import com.kgps.result.StudentProfileHelper
 import com.kgps.result.SurveyBirthCertPrefill
 import com.kgps.result.SurveyChildRecord
@@ -126,7 +132,10 @@ import com.kgps.result.ui.theme.TealSoft
 internal data class SurveyAgeFieldState(
     val computedAgeYears: Int?,
     val isAutoFromDob: Boolean,
-    val fieldValueText: String
+    val fieldValueText: String,
+    val ageInfo: StudentAgeInfo? = null,
+    val cutoffDateDisplayBn: String = "",
+    val summaryLineBn: String? = null
 )
 
 internal fun resolveSurveyAgeFieldState(
@@ -135,23 +144,30 @@ internal fun resolveSurveyAgeFieldState(
     cutoffDateRaw: String,
     surveyYear: Int
 ): SurveyAgeFieldState {
+    val cutoff = ChildSurveyEngine.parseSurveyDate(cutoffDateRaw)
+        ?: SimpleCalendarDate(surveyYear - 1, 12, 31)
+    val cutoffBn = cutoff.toBnDdMmYyyy()
     val parsedDob = ChildSurveyEngine.parseSurveyDate(dobRaw)
-    val computed = parsedDob?.let {
-        val cutoff = ChildSurveyEngine.parseSurveyDate(cutoffDateRaw)
-            ?: SimpleCalendarDate(surveyYear - 1, 12, 31)
-        StudentProfileHelper.calculateStudentAge(it.toAsciiDdMmYyyy(), cutoff)?.years
+    val ageInfo = parsedDob?.let {
+        StudentProfileHelper.calculateStudentAge(it.toAsciiDdMmYyyy(), cutoff)
     }
-    return if (computed != null) {
+    return if (ageInfo != null) {
         SurveyAgeFieldState(
-            computedAgeYears = computed,
+            computedAgeYears = ageInfo.years,
             isAutoFromDob = true,
-            fieldValueText = bn(computed.toString())
+            fieldValueText = bn(ageInfo.years.toString()),
+            ageInfo = ageInfo,
+            cutoffDateDisplayBn = cutoffBn,
+            summaryLineBn = "${ageInfo.baseDateDisplayBn} কাটঅফ তারিখে বয়স: ${ageInfo.detailedBn}"
         )
     } else {
         SurveyAgeFieldState(
             computedAgeYears = null,
             isAutoFromDob = false,
-            fieldValueText = manualAgeText
+            fieldValueText = manualAgeText,
+            ageInfo = null,
+            cutoffDateDisplayBn = cutoffBn,
+            summaryLineBn = null
         )
     }
 }
@@ -271,6 +287,10 @@ fun ChildSurveyEditChildDialog(
     var addressNote by remember { mutableStateOf(initialChild?.addressNote.orEmpty()) }
     var religion by remember { mutableStateOf(initialChild?.religion?.ifBlank { "ইসলাম" } ?: "ইসলাম") }
     var gender by remember { mutableStateOf(initialChild?.gender ?: SurveyGender.UNKNOWN) }
+    var genderManuallyEdited by remember {
+        mutableStateOf((initialChild?.gender ?: SurveyGender.UNKNOWN) != SurveyGender.UNKNOWN)
+    }
+    var genderAutoDetected by remember { mutableStateOf(false) }
     var specialNeeds by remember { mutableStateOf(initialChild?.specialNeeds ?: SurveySpecialNeedsType.NONE) }
     var linkedStudentId by remember { mutableStateOf(initialChild?.linkedStudentId.orEmpty()) }
 
@@ -449,6 +469,8 @@ fun ChildSurveyEditChildDialog(
         val prevAge = ageOverrideText
         val prevBrn = birthRegNo
         val prevGender = gender
+        val prevGenderManual = genderManuallyEdited
+        val prevGenderAuto = genderAutoDetected
         val prevSp = specialNeeds
         val prevReligion = religion
         val prevVillage = village
@@ -484,6 +506,8 @@ fun ChildSurveyEditChildDialog(
             ageOverrideText = prevAge
             birthRegNo = prevBrn
             gender = prevGender
+            genderManuallyEdited = prevGenderManual
+            genderAutoDetected = prevGenderAuto
             specialNeeds = prevSp
             religion = prevReligion
             village = prevVillage
@@ -531,7 +555,16 @@ fun ChildSurveyEditChildDialog(
         if (plan.dob.isNotBlank()) dob = bn(plan.dob)
         ageOverrideText = plan.ageYearsOverride?.let { bn(it.toString()) }.orEmpty()
         if (plan.birthRegNo.isNotBlank()) birthRegNo = bn(plan.birthRegNo)
-        if (plan.gender != SurveyGender.UNKNOWN) gender = plan.gender
+        val resolvedPlanGender = if (plan.gender != SurveyGender.UNKNOWN) {
+            plan.gender
+        } else {
+            ChildSurveySmartAssist.inferGenderFromName(plan.name, plan.nameEn)
+        }
+        if (resolvedPlanGender != SurveyGender.UNKNOWN) {
+            gender = resolvedPlanGender
+            genderManuallyEdited = plan.gender != SurveyGender.UNKNOWN
+            genderAutoDetected = plan.gender == SurveyGender.UNKNOWN
+        }
         if (plan.specialNeeds != SurveySpecialNeedsType.NONE) specialNeeds = plan.specialNeeds
         if (plan.religion.isNotBlank()) religion = plan.religion
         if (plan.village.isNotBlank()) village = plan.village
@@ -607,7 +640,16 @@ fun ChildSurveyEditChildDialog(
         if (prefill.motherEn.isNotBlank()) motherEn = prefill.motherEn
         if (prefill.dob.isNotBlank()) dob = bn(prefill.dob)
         if (prefill.birthRegNo.isNotBlank()) birthRegNo = bn(prefill.birthRegNo)
-        if (prefill.gender != SurveyGender.UNKNOWN) gender = prefill.gender
+        val resolvedPrefillGender = if (prefill.gender != SurveyGender.UNKNOWN) {
+            prefill.gender
+        } else {
+            ChildSurveySmartAssist.inferGenderFromName(prefill.name, prefill.nameEn)
+        }
+        if (resolvedPrefillGender != SurveyGender.UNKNOWN) {
+            gender = resolvedPrefillGender
+            genderManuallyEdited = prefill.gender != SurveyGender.UNKNOWN
+            genderAutoDetected = prefill.gender == SurveyGender.UNKNOWN
+        }
         if (prefill.village.isNotBlank()) village = prefill.village
         if (prefill.post.isNotBlank()) post = prefill.post
         if (prefill.union.isNotBlank()) union = prefill.union
@@ -689,6 +731,8 @@ fun ChildSurveyEditChildDialog(
         val prevAge = ageOverrideText
         val prevBrn = birthRegNo
         val prevGender = gender
+        val prevGenderManual = genderManuallyEdited
+        val prevGenderAuto = genderAutoDetected
         val prevSp = specialNeeds
         val prevReligion = religion
         val prevBirthPlace = birthPlace
@@ -728,6 +772,8 @@ fun ChildSurveyEditChildDialog(
             ageOverrideText = prevAge
             birthRegNo = prevBrn
             gender = prevGender
+            genderManuallyEdited = prevGenderManual
+            genderAutoDetected = prevGenderAuto
             specialNeeds = prevSp
             religion = prevReligion
             birthPlace = prevBirthPlace
@@ -774,6 +820,8 @@ fun ChildSurveyEditChildDialog(
             ageOverrideText = ""
             birthRegNo = ""
             gender = SurveyGender.UNKNOWN
+            genderManuallyEdited = false
+            genderAutoDetected = false
             specialNeeds = SurveySpecialNeedsType.NONE
             birthPlace = ""
             linkedStudentId = ""
@@ -937,6 +985,18 @@ fun ChildSurveyEditChildDialog(
     }
     val autoHouseholdMembers = remember(matchingFamilyChildrenCount) {
         (2 + matchingFamilyChildrenCount + 1).coerceIn(1, 50)
+    }
+    LaunchedEffect(name, nameEn, genderManuallyEdited) {
+        if (!genderManuallyEdited) {
+            val detected = ChildSurveySmartAssist.inferGenderFromName(name, nameEn)
+            if (detected != SurveyGender.UNKNOWN) {
+                gender = detected
+                genderAutoDetected = true
+            } else if (genderAutoDetected) {
+                gender = SurveyGender.UNKNOWN
+                genderAutoDetected = false
+            }
+        }
     }
     LaunchedEffect(fatherName, householdHeadManuallyEdited) {
         if (!householdHeadManuallyEdited) {
@@ -1513,12 +1573,16 @@ fun ChildSurveyEditChildDialog(
                                         modifier = Modifier.weight(1.2f)
                                     )
                                     CompactOptionDropdown(
-                                        label = "লিঙ্গ",
+                                        label = if (genderAutoDetected && gender != SurveyGender.UNKNOWN) "লিঙ্গ (অটো)" else "লিঙ্গ",
                                         valueText = if (gender == SurveyGender.UNKNOWN) "বাছুন" else gender.labelBn,
                                         options = genderOptions,
                                         isSelected = { it == gender },
                                         optionLabel = { it.labelBn },
-                                        onSelect = { gender = it },
+                                        onSelect = {
+                                            gender = it
+                                            genderManuallyEdited = true
+                                            genderAutoDetected = false
+                                        },
                                         testTag = "survey_gender_dropdown",
                                         modifier = Modifier.weight(0.95f)
                                     )
@@ -1541,12 +1605,16 @@ fun ChildSurveyEditChildDialog(
                                             modifier = Modifier.weight(1f)
                                         )
                                         CompactOptionDropdown(
-                                            label = "লিঙ্গ",
+                                            label = if (genderAutoDetected && gender != SurveyGender.UNKNOWN) "লিঙ্গ (অটো)" else "লিঙ্গ",
                                             valueText = if (gender == SurveyGender.UNKNOWN) "বাছুন" else gender.labelBn,
                                             options = genderOptions,
                                             isSelected = { it == gender },
                                             optionLabel = { it.labelBn },
-                                            onSelect = { gender = it },
+                                            onSelect = {
+                                                gender = it
+                                                genderManuallyEdited = true
+                                                genderAutoDetected = false
+                                            },
                                             testTag = "survey_gender_dropdown",
                                             modifier = Modifier.weight(1f)
                                         )
@@ -1645,9 +1713,9 @@ fun ChildSurveyEditChildDialog(
                                     modifier = Modifier.weight(0.85f).testTag("survey_age_input")
                                 )
                             }
-                            if (computedDobAge != null) {
+                            ageState.summaryLineBn?.let { summaryLine ->
                                 Text(
-                                    "জন্মতারিখ থেকে অটো বয়স (${bn(surveyYear.toString())} কাটঅফ): ${bn(computedDobAge.toString())} বছর",
+                                    text = summaryLine,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Medium,
                                     color = TealDark
@@ -2668,7 +2736,7 @@ fun ChildSurveyEditChildDialog(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 12.dp, vertical = 6.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
                         Text(
                             text = statusFooterText,
@@ -2679,86 +2747,159 @@ fun ChildSurveyEditChildDialog(
                             overflow = TextOverflow.Ellipsis
                         )
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(IntrinsicSize.Min),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End)
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            TextButton(
+                            OutlinedButton(
                                 onClick = onDismiss,
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-                                modifier = Modifier.defaultMinSize(minHeight = 44.dp)
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, SlateOutline),
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .testTag("survey_cancel_child_btn")
                             ) {
-                                Text("বাতিল", fontSize = 12.sp)
+                                Text(
+                                    text = "বাতিল",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = SlateText,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    textAlign = TextAlign.Center
+                                )
                             }
                             OutlinedButton(
                                 onClick = { submitSave(addAnotherSibling = true) },
                                 enabled = canSaveChild,
+                                shape = RoundedCornerShape(10.dp),
                                 border = BorderStroke(1.dp, if (canSaveChild) IndigoOffice else SlateOutline),
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
                                 modifier = Modifier
-                                    .defaultMinSize(minHeight = 44.dp)
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                                    .defaultMinSize(minHeight = 48.dp)
                                     .testTag("survey_save_and_add_sibling_btn")
                             ) {
                                 Icon(
-                                    Icons.Rounded.FamilyRestroom,
+                                    Icons.Rounded.Add,
                                     contentDescription = null,
                                     tint = if (canSaveChild) IndigoOffice else SlateMuted,
                                     modifier = Modifier.size(16.dp)
                                 )
-                                Spacer(Modifier.width(4.dp))
+                                Spacer(Modifier.width(3.dp))
                                 Text(
-                                    "সংরক্ষণ ও ভাই/বোন",
-                                    fontSize = 11.5.sp,
+                                    text = "সংরক্ষণ ভাই বোন",
+                                    fontSize = 11.sp,
+                                    lineHeight = 13.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = if (canSaveChild) IndigoOffice else SlateMuted
+                                    color = if (canSaveChild) IndigoOffice else SlateMuted,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    textAlign = TextAlign.Center
                                 )
                             }
                             Button(
                                 onClick = { submitSave(addAnotherSibling = false) },
                                 enabled = canSaveChild,
+                                shape = RoundedCornerShape(10.dp),
                                 colors = ButtonDefaults.buttonColors(containerColor = surveySelectedFillColor()),
-                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
                                 modifier = Modifier
-                                    .defaultMinSize(minHeight = 44.dp)
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                                    .defaultMinSize(minHeight = 48.dp)
                                     .testTag("survey_save_child_btn")
                             ) {
-                                Text("সংরক্ষণ", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                Icon(
+                                    Icons.Rounded.Save,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    text = "সংরক্ষণ",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    textAlign = TextAlign.Center
+                                )
                             }
                         }
                     }
                 } else {
-                    Row(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
                         Text(
                             text = statusFooterText,
-                            fontSize = 11.5.sp,
+                            fontSize = 11.sp,
                             color = statusFooterColor,
                             fontWeight = if (duplicateMatch != null || name.isNotBlank()) FontWeight.Medium else FontWeight.Normal,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
+                            overflow = TextOverflow.Ellipsis
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            TextButton(
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(IntrinsicSize.Min),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedButton(
                                 onClick = onDismiss,
-                                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, SlateOutline),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .testTag("survey_cancel_child_btn")
                             ) {
-                                Text("বাতিল")
+                                Text(
+                                    text = "বাতিল",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = SlateText,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                             Button(
                                 onClick = { submitSave(addAnotherSibling = false) },
                                 enabled = canSaveChild,
+                                shape = RoundedCornerShape(10.dp),
                                 colors = ButtonDefaults.buttonColors(containerColor = surveySelectedFillColor()),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
                                 modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
                                     .defaultMinSize(minHeight = 48.dp)
                                     .testTag("survey_save_child_btn")
                             ) {
-                                Text("সংরক্ষণ করুন", fontWeight = FontWeight.Bold)
+                                Icon(
+                                    Icons.Rounded.Save,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(Modifier.width(5.dp))
+                                Text(
+                                    text = "সংরক্ষণ করুন",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                         }
                     }

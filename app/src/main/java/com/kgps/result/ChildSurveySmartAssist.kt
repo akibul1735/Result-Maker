@@ -1,6 +1,7 @@
 package com.kgps.result
 
 import com.kgps.result.ai.ExtractedBirthCertificate
+import java.text.Normalizer
 import java.util.Locale
 
 enum class SurveyCandidateSourceKind(val labelBn: String) {
@@ -1436,6 +1437,12 @@ object ChildSurveySmartAssist {
                     else -> SurveyGender.UNKNOWN
                 }
             }
+        }.let { resolved ->
+            if (resolved != SurveyGender.UNKNOWN) resolved
+            else inferGenderFromName(
+                nameBn = cert.nameBn,
+                nameEn = cert.nameEn
+            )
         }
         return SurveyBirthCertPrefill(
             name = cert.nameBn.ifBlank { cert.nameEn }.trim(),
@@ -1748,5 +1755,149 @@ object ChildSurveySmartAssist {
             }
         }
         return null
+    }
+
+    private val FEMALE_BN_PREFIX_TOKENS = setOf(
+        "মোছাঃ", "মোসাঃ", "মোছা", "মোসা", "মোসাম্মৎ", "মোছাম্মৎ", "মোছাম্মত", "মোসাম্মত",
+        "মিস", "মিসেস", "শ্রীমতী", "শ্রীমতি", "কুমারী"
+    )
+    private val MALE_BN_PREFIX_TOKENS = setOf(
+        "মোঃ", "মোহাম্মদ", "মুহাম্মদ", "মুহাম্মাদ", "শ্রী", "জনাব", "মাওলানা", "হাফেজ"
+    )
+    private val FEMALE_EN_PREFIX_TOKENS = setOf(
+        "mst", "mosammat", "mosammath", "mosammot", "miss", "ms", "mrs", "srimati", "kumari"
+    )
+    private val MALE_EN_PREFIX_TOKENS = setOf(
+        "md", "mohammad", "muhammad", "mohammed", "muhammed", "mr", "sri", "shri"
+    )
+
+    private val FEMALE_BN_NAME_TOKENS = setOf(
+        "আক্তার", "আখতার", "খাতুন", "বেগম", "সুলতানা", "পারভীন", "পারভিন",
+        "ইয়াসমিন", "নাহার", "রানী", "রানি", "দেবী", "বালা", "সুন্দরী", "কুমারী",
+        "ফাতেমা", "ফাতিমা", "খাদিজা", "আয়েশা", "আয়শা", "সুমাইয়া", "নুসরাত",
+        "তাসনিম", "তাসনীম", "তানজিলা", "তানজিনা", "সাদিয়া", "মারিয়া",
+        "জান্নাত", "জান্নাতুল", "আফরিন", "আফসানা", "ফারজানা", "ফারহানা",
+        "শিরিন", "রোকসানা", "মনিরা", "হালিমা", "রাবেয়া", "কুলসুম", "সালমা",
+        "নাজমা", "রহিমা", "আমেনা", "জামিলা", "তাবাসসুম", "মেহেরিন", "মেহজাবিন",
+        "মালিহা", "রাফিয়া", "সামিয়া", "তানিয়া", "সানজিদা", "মীম", "মিম",
+        "রিয়া", "প্রিয়া", "পূজা", "অর্পিতা", "অদিতি", "অনন্যা", "বৃষ্টি",
+        "নন্দিনী", "মৌসুমী", "শামীমা", "নাসরিন", "শারমিন", "লিজা", "মিতু",
+        "মাহবুবা", "মাহফুজা", "মরিয়ম", "আরিফা", "আসিফা", "সাবিনা", "সাবরিনা",
+        "রোকেয়া", "সোহানা", "হুমায়রা", "নাফিসা", "রাইসা", "তাহমিনা", "তাহিয়া",
+        "লামিয়া", "জারিন", "মাইশা", "আফিয়া", "ইসরাত", "মিথিলা", "নাদিয়া",
+        "উম্মে", "বিবি", "ইলমা", "ফৌজিয়া", "রেহানা", "শাহানা", "কামরুন্নাহার",
+        "তাসফিয়া", "আদিবা", "আরিশা", "আনিকা", "সিনথিয়া", "তাসমিয়া"
+    )
+
+    private val MALE_BN_NAME_TOKENS = setOf(
+        "হোসেন", "হোসাইন", "রহমান", "উদ্দিন", "উদ্দীন", "আহমেদ", "আহমদ",
+        "আলী", "আলি", "করিম", "রহিম", "হাসান", "মাহমুদ", "আব্দুল", "আবদুল",
+        "আব্দুল্লাহ", "আবদুল্লাহ", "ইব্রাহিম", "ইবরাহীম", "ইউসুফ", "ইসমাঈল", "ইসমাইল",
+        "হাবিব", "তারেক", "শরীফ", "শরিফ", "সাঈদ", "সাইদ", "জাহাঙ্গীর", "আলমগীর",
+        "কবির", "জাকির", "সাদিক", "সাদিকুর", "আশরাফ", "মোশাররফ", "মোশারফ",
+        "রফিক", "রফিকুল", "শফিক", "শফিকুল", "কামরুল", "কামাল", "জামাল",
+        "মনির", "মনিরুল", "নজরুল", "আমিরুল", "সাইফুল", "তৌহিদ", "তাওহীদ",
+        "আরিফ", "আরিফুল", "শরিফুল", "সাকিব", "রাকিব", "নাহিদ", "রাফি",
+        "তানভীর", "তানভির", "সিয়াম", "ফাহিম", "আয়ান", "তাহমিদ", "মাহিদ",
+        "রিফাত", "রিয়াদ", "সিফাত", "সাজিদ", "জুনাইদ", "জুনায়েদ", "মুস্তাফিজ",
+        "মোস্তফা", "হামজা", "তামীম", "তামিম", "সৌরভ", "সুমন", "শুভ", "অভিজিৎ",
+        "অনিরুদ্ধ", "প্রান্ত", "দীপ্ত", "পার্থ", "অমিত", "রাহুল", "আকাশ", "সাগর",
+        "নয়ন", "কুমার", "নুরুল", "মাজহারুল", "সাইদুর", "আতিকুর", "আশিকুর",
+        "মাহবুবুর", "রবিউল", "আজিজুল", "হামিদুল", "জহিরুল", "তাজুল", "নাজমুল",
+        "শামসুল", "খাইরুল", "বদরুল", "জাহিদুল", "মইনুল", "তরিকুল", "সোহেল",
+        "ইমরান", "রোহান", "শারাফাত", "মাসুম", "রাসেল", "হৃদয়", "জুবায়ের"
+    )
+
+    private val FEMALE_EN_NAME_TOKENS = setOf(
+        "akhter", "akter", "akhtar", "khatun", "begum", "sultana", "parvin", "parveen",
+        "yasmin", "yeasmin", "nahar", "rani", "devi", "bala", "kumari",
+        "fatema", "fatima", "khadija", "khadiza", "ayesha", "aisha", "sumaiya", "sumaya",
+        "nusrat", "tasnim", "tanjila", "tanjina", "sadia", "sadiya", "maria", "mariya",
+        "jannat", "jannatul", "afrin", "afsana", "farjana", "farhana", "shirin",
+        "roksana", "monira", "halima", "rabeya", "kulsum", "salma", "nazma", "rahima",
+        "amena", "jamila", "tabassum", "meherin", "mehjabin", "maliha", "rafia", "rafiya",
+        "samia", "samiya", "tania", "taniya", "sanjida", "mim", "riya", "priya",
+        "puja", "pooja", "arpita", "aditi", "ananya", "bristi", "mousumi", "shamima",
+        "nasrin", "sharmin", "liza", "mitu", "mahbuba", "mahfuza", "mariam", "marium",
+        "arifa", "asifa", "sabina", "sabrina", "rokeya", "sohana", "humayra", "nafisa",
+        "raisa", "tahmina", "tahiya", "lamia", "lamiya", "zarin", "maisha", "afia",
+        "israt", "mithila", "nadia", "umme", "bibi", "ilma", "anika", "adiba"
+    )
+
+    private val MALE_EN_NAME_TOKENS = setOf(
+        "hossain", "hossen", "hosain", "rahman", "rahaman", "uddin", "ahmed", "ahmad",
+        "ali", "karim", "rahim", "hasan", "hassan", "mahmud", "abdul", "abdullah",
+        "ibrahim", "yusuf", "ismail", "habib", "tarek", "tariq", "sharif", "jahangir",
+        "alamgir", "kabir", "zakir", "sadiq", "sadik", "ashraf", "musharraf",
+        "rafiq", "rafiqul", "shafiq", "shafiqul", "kamrul", "kamal", "jamal",
+        "monir", "monirul", "nazrul", "amirul", "saiful", "touhid", "arif", "ariful",
+        "shariful", "sakib", "shakib", "rakib", "nahid", "rafi", "tanvir",
+        "siam", "siyam", "fahim", "ayan", "tahmid", "mahid", "rifat", "riyad", "riad",
+        "sifat", "sajid", "junaid", "mostafiz", "mustafiz", "mostafa", "hamza", "tamim",
+        "sourav", "suman", "sumon", "shuvo", "amit", "rahul", "akash", "sagar",
+        "nayon", "nayan", "kumar", "nurul", "atikur", "rabiul", "azizul", "zahidul",
+        "nazmul", "shamsul", "khairul", "tarikul", "sohel", "imran", "rohan", "rasel",
+        "hridoy", "jubayer"
+    )
+
+    fun inferGenderFromName(nameBn: String, nameEn: String = ""): SurveyGender {
+        var boyScore = 0
+        var girlScore = 0
+
+        val normalizedBn = Normalizer.normalize(nameBn, Normalizer.Form.NFC)
+            .replace("\u200B", "")
+            .replace("\u200C", "")
+            .replace("\u200D", "")
+            .replace("\uFEFF", "")
+            .trim()
+        if (normalizedBn.isNotEmpty()) {
+            val rawTokens = normalizedBn
+                .split(Regex("[\\s.,()\\-/\"']+"))
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+
+            rawTokens.forEachIndexed { idx, tok ->
+                val cleanNoVisarga = tok.replace("ঃ", "").replace(":", "")
+                when {
+                    tok.startsWith("মোছাঃ") || tok.startsWith("মোসাঃ") ||
+                        tok.startsWith("মোছা:") || tok.startsWith("মোসা:") ||
+                        tok in FEMALE_BN_PREFIX_TOKENS -> girlScore += 3
+                    tok.startsWith("মোঃ") || tok.startsWith("মো:") ||
+                        tok in MALE_BN_PREFIX_TOKENS ||
+                        (idx == 0 && tok == "মো" && rawTokens.size >= 2) -> boyScore += 3
+                }
+                val strippedPrefix = cleanNoVisarga
+                    .removePrefix("মোছা")
+                    .removePrefix("মোসা")
+                    .removePrefix("মো")
+                val candidateToken = if (strippedPrefix.length >= 2 && cleanNoVisarga != strippedPrefix &&
+                    (tok.startsWith("মোছাঃ") || tok.startsWith("মোসাঃ") || tok.startsWith("মোঃ"))
+                ) strippedPrefix else cleanNoVisarga
+
+                if (candidateToken in FEMALE_BN_NAME_TOKENS) girlScore += 2
+                if (candidateToken in MALE_BN_NAME_TOKENS) boyScore += 2
+            }
+        }
+
+        val normalizedEn = nameEn.trim().lowercase(Locale.ENGLISH)
+        if (normalizedEn.isNotEmpty()) {
+            val enTokens = normalizedEn
+                .split(Regex("[\\s.,()\\-/\"':]+"))
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+
+            enTokens.forEach { tok ->
+                if (tok in FEMALE_EN_PREFIX_TOKENS) girlScore += 3
+                if (tok in MALE_EN_PREFIX_TOKENS) boyScore += 3
+                if (tok in FEMALE_EN_NAME_TOKENS) girlScore += 2
+                if (tok in MALE_EN_NAME_TOKENS) boyScore += 2
+            }
+        }
+
+        return when {
+            girlScore > boyScore -> SurveyGender.GIRL
+            boyScore > girlScore -> SurveyGender.BOY
+            else -> SurveyGender.UNKNOWN
+        }
     }
 }

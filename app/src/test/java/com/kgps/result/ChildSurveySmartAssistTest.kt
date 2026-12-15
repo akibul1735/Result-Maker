@@ -240,15 +240,18 @@ class ChildSurveySmartAssistTest {
         assertEquals(7, autoState.computedAgeYears)
         assertTrue(autoState.isAutoFromDob)
         assertEquals(bn("7"), autoState.fieldValueText)
+        assertEquals("৩১/১২/২০২৫", autoState.cutoffDateDisplayBn)
+        assertEquals("৩১/১২/২০২৫ কাটঅফ তারিখে বয়স: ৭ বছর ৬ মাস ১৬ দিন", autoState.summaryLineBn)
 
         val banglaDobState = com.kgps.result.ui.screens.resolveSurveyAgeFieldState(
             dobRaw = "১৫/০৬/২০১৮",
             manualAgeText = "",
-            cutoffDateRaw = "31/12/2025",
-            surveyYear = 2026
+            cutoffDateRaw = "01/01/2027",
+            surveyYear = 2027
         )
-        assertEquals(7, banglaDobState.computedAgeYears)
+        assertEquals(8, banglaDobState.computedAgeYears)
         assertTrue(banglaDobState.isAutoFromDob)
+        assertEquals("০১/০১/২০২৭ কাটঅফ তারিখে বয়স: ৮ বছর ৬ মাস ১৭ দিন", banglaDobState.summaryLineBn)
 
         val manualState = com.kgps.result.ui.screens.resolveSurveyAgeFieldState(
             dobRaw = "",
@@ -259,6 +262,7 @@ class ChildSurveySmartAssistTest {
         assertNull(manualState.computedAgeYears)
         assertTrue(!manualState.isAutoFromDob)
         assertEquals("8", manualState.fieldValueText)
+        assertNull(manualState.summaryLineBn)
     }
 
     @Test
@@ -989,5 +993,21 @@ class ChildSurveySmartAssistTest {
         assertEquals("৫ম", c5Plan.previousClassLabel)
         assertEquals("৬ষ্ঠ", c5Plan.classLabel)
         assertEquals(SurveyEducationStatus.OWN_SCHOOL, c5Plan.educationStatus)
+    }
+
+    @Test
+    fun inferGenderFromName_detectsBengaliAndEnglishGenderCues() {
+        assertEquals(SurveyGender.BOY, ChildSurveySmartAssist.inferGenderFromName("মোঃ সাকিব হোসেন"))
+        assertEquals(SurveyGender.BOY, ChildSurveySmartAssist.inferGenderFromName("তানভীর হাসান"))
+        assertEquals(SurveyGender.BOY, ChildSurveySmartAssist.inferGenderFromName("শ্রী সুমন কুমার দাস"))
+        assertEquals(SurveyGender.BOY, ChildSurveySmartAssist.inferGenderFromName("", "Md. Rakibul Islam"))
+
+        assertEquals(SurveyGender.GIRL, ChildSurveySmartAssist.inferGenderFromName("মোছাঃ খাদিজা আক্তার"))
+        assertEquals(SurveyGender.GIRL, ChildSurveySmartAssist.inferGenderFromName("খাদিজা ইসলাম ইলমা"))
+        assertEquals(SurveyGender.GIRL, ChildSurveySmartAssist.inferGenderFromName("শ্রীমতী অনন্যা রানী"))
+        assertEquals(SurveyGender.GIRL, ChildSurveySmartAssist.inferGenderFromName("", "Mst. Nusrat Jahan"))
+
+        assertEquals(SurveyGender.UNKNOWN, ChildSurveySmartAssist.inferGenderFromName("কিরণ মণ্ডল"))
+        assertEquals(SurveyGender.UNKNOWN, ChildSurveySmartAssist.inferGenderFromName(""))
     }
 }
