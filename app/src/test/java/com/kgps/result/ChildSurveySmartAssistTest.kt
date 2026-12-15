@@ -1010,4 +1010,67 @@ class ChildSurveySmartAssistTest {
         assertEquals(SurveyGender.UNKNOWN, ChildSurveySmartAssist.inferGenderFromName("কিরণ মণ্ডল"))
         assertEquals(SurveyGender.UNKNOWN, ChildSurveySmartAssist.inferGenderFromName(""))
     }
+
+    @Test
+    fun surveyTablesGridBuilders_preserveSeparateBoysAndGirlsCounts() {
+        val db = ChildSurveyDatabase(
+            activeYear = 2026,
+            children = listOf(
+                SurveyChildRecord(
+                    id = "g_b1",
+                    name = "আরিফ",
+                    dob = "10/05/2019",
+                    gender = SurveyGender.BOY,
+                    specialNeeds = SurveySpecialNeedsType.NONE
+                ),
+                SurveyChildRecord(
+                    id = "g_g1",
+                    name = "সাদিয়া",
+                    dob = "10/05/2019",
+                    gender = SurveyGender.GIRL,
+                    specialNeeds = SurveySpecialNeedsType.NONE
+                ),
+                SurveyChildRecord(
+                    id = "g_cwsn",
+                    name = "রহিম",
+                    dob = "10/05/2018",
+                    gender = SurveyGender.BOY,
+                    specialNeeds = SurveySpecialNeedsType.MILD_ELIGIBLE
+                )
+            ),
+            snapshots = listOf(
+                SurveyYearSnapshot("2026_g_b1", "g_b1", 2026, educationStatus = SurveyEducationStatus.OWN_SCHOOL, classLabel = "১ম"),
+                SurveyYearSnapshot("2026_g_g1", "g_g1", 2026, educationStatus = SurveyEducationStatus.OWN_SCHOOL, classLabel = "১ম"),
+                SurveyYearSnapshot("2026_g_cwsn", "g_cwsn", 2026, educationStatus = SurveyEducationStatus.OWN_SCHOOL, classLabel = "২য়")
+            )
+        )
+        val tables = ChildSurveyEngine.computeSurveyTables(db, 2026, emptyList(), DEFAULT_SETTINGS, emptyList())
+
+        val t1Cols = com.kgps.result.ui.screens.buildTable1GridColumns()
+        val t1Rows = com.kgps.result.ui.screens.buildTable1GridRows(tables)
+        assertEquals(8, t1Cols.size)
+        assertEquals(tables.table1Rows.size + 1, t1Rows.size)
+        val t1TotalRow = t1Rows.last()
+        assertTrue(t1TotalRow.isTotalRow)
+        assertEquals("মোট", t1TotalRow.ageLabel)
+        assertEquals(1, t1TotalRow.cells[0].boys)
+        assertEquals(1, t1TotalRow.cells[0].girls)
+        assertEquals(2, t1TotalRow.cells[0].total)
+
+        val t2Cols = com.kgps.result.ui.screens.buildTable2GridColumns()
+        val t2Rows = com.kgps.result.ui.screens.buildTable2GridRows(tables)
+        assertEquals(9, t2Cols.size)
+        val t2TotalRow = t2Rows.last()
+        assertEquals(1, t2TotalRow.cells[0].boys)
+        assertEquals(0, t2TotalRow.cells[0].girls)
+        assertEquals(1, t2TotalRow.cells[1].boys)
+
+        val mvCols = com.kgps.result.ui.screens.buildMovementGridColumns()
+        val mvRows = com.kgps.result.ui.screens.buildMovementGridRows(tables)
+        assertEquals(6, mvCols.size)
+        val mvTotalRow = mvRows.last()
+        assertEquals(2, mvTotalRow.cells[0].boys)
+        assertEquals(1, mvTotalRow.cells[0].girls)
+        assertEquals(3, mvTotalRow.cells[0].total)
+    }
 }

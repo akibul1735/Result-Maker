@@ -49,6 +49,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
@@ -99,6 +100,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -4075,6 +4077,9 @@ private fun SurveyTablesTab(
     onOpenAgeReportPdf: () -> Unit = {},
     onUpdateCohortOverride: (SurveyDropoutCohortOverride) -> Unit
 ) {
+    var selectedSheet by remember { mutableStateOf(SurveyTableSheetKind.TABLE_1) }
+    var genderMode by remember { mutableStateOf(SurveyTableGenderColumnMode.BOYS_GIRLS_TOTAL) }
+
     var enrolledB by remember(config) { mutableStateOf(config.dropoutCohort.enrolled5YearsAgoBoys?.let { bn(it.toString()) }.orEmpty()) }
     var enrolledG by remember(config) { mutableStateOf(config.dropoutCohort.enrolled5YearsAgoGirls?.let { bn(it.toString()) }.orEmpty()) }
     var appearedB by remember(config) { mutableStateOf(config.dropoutCohort.appearedLastYearFinalBoys?.let { bn(it.toString()) }.orEmpty()) }
@@ -4086,137 +4091,193 @@ private fun SurveyTablesTab(
     var dropB by remember(config) { mutableStateOf(config.dropoutCohort.droppedOutBoys?.let { bn(it.toString()) }.orEmpty()) }
     var dropG by remember(config) { mutableStateOf(config.dropoutCohort.droppedOutGirls?.let { bn(it.toString()) }.orEmpty()) }
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+    val table1Cols = remember { buildTable1GridColumns() }
+    val table1Rows = remember(tables) { buildTable1GridRows(tables) }
+    val table2Cols = remember { buildTable2GridColumns() }
+    val table2Rows = remember(tables) { buildTable2GridRows(tables) }
+    val movementCols = remember { buildMovementGridColumns() }
+    val movementRows = remember(tables) { buildMovementGridRows(tables) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        item {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = SurveyThemeTokens.cardSurface()),
-                border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.32f)),
-                shape = RoundedCornerShape(14.dp)
+        // Sheet selector + Age Report PDF button
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("বয়সভিত্তিক জরিপ রিপোর্ট (০+ থেকে ১৪+)", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = SlateText)
-                        Text("নিজ, কেজি, মাদ্রাসা, অন্যান্য ও বহির্ভূত প্রিভিউ ও PDF", fontSize = 11.5.sp, color = SlateMuted)
-                    }
-                    FilledTonalButton(
-                        onClick = onOpenAgeReportPdf,
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                        modifier = Modifier.defaultMinSize(minHeight = 44.dp).testTag("survey_tables_open_age_report_btn")
-                    ) {
-                        Icon(Icons.Rounded.PictureAsPdf, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(5.dp))
-                        Text("রিপোর্ট", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    }
-                }
-            }
-        }
-        // ছক-১ Summary
-        item {
-            SurveySummaryTableCard(
-                title = "ছক-১: সাধারণ শিশুর জরিপ ও ভর্তি (${bn(tables.surveyYear.toString())})",
-                headers = listOf("বয়স", "জরিপ", "প্রাক-প্রা.", "১ম", "২য়", "৩য়", "৪র্থ", "৫ম", "মোট(১-৫)"),
-                rows = (tables.table1Rows + tables.table1Total).map { r ->
-                    listOf(
-                        r.ageLabel,
-                        bn(r.surveyedGeneral.total.toString()),
-                        bn(r.prePrimary.total.toString()),
-                        bn(r.cls1.total.toString()),
-                        bn(r.cls2.total.toString()),
-                        bn(r.cls3.total.toString()),
-                        bn(r.cls4.total.toString()),
-                        bn(r.cls5.total.toString()),
-                        bn(r.total1To5.total.toString())
-                    )
-                }
-            )
-        }
-
-        // ছক-২ Summary
-        item {
-            SurveySummaryTableCard(
-                title = "ছক-২: বিশেষ চাহিদাসম্পন্ন শিশু (${bn(tables.surveyYear.toString())})",
-                headers = listOf("বয়স", "জরিপ", "সহনশীল", "তীব্র", "মোট(১-৫)"),
-                rows = (tables.table2Rows + tables.table2Total).map { r ->
-                    listOf(
-                        r.ageLabel,
-                        bn(r.surveyedCwsn.total.toString()),
-                        bn(r.mildEligible.total.toString()),
-                        bn(r.severeIneligible.total.toString()),
-                        bn(r.total1To5.total.toString())
-                    )
-                }
-            )
-        }
-
-        // গতিবিধি ছক Summary
-        item {
-            SurveySummaryTableCard(
-                title = "গতিবিধি ছক (৪+ থেকে ১০+)",
-                headers = listOf("বয়স", "জরিপ", "নিজ", "অন্য", "অভর্তি", "ঝরে পড়া", "বাহির থেকে"),
-                rows = (tables.movementRows + tables.movementTotal).map { r ->
-                    listOf(
-                        r.ageLabel,
-                        bn(r.surveyed.total.toString()),
-                        bn(r.ownSchool.total.toString()),
-                        bn(r.otherSchool.total.toString()),
-                        bn(r.notEnrolled.total.toString()),
-                        bn(r.dropoutThisYear.total.toString()),
-                        bn(r.fromOutsideSurvey.total.toString())
-                    )
-                }
-            )
-        }
-
-        // ঝরে পড়ার তথ্য (৫ বছর কোহর্ট ও ম্যানুয়াল ইনপুট)
-        item {
-            val ds = tables.dropoutSummary
-            Card(
-                colors = CardDefaults.cardColors(containerColor = SurveyThemeTokens.cardSurface()),
-                border = BorderStroke(1.dp, SurveyThemeTokens.cardBorder()),
-                shape = RoundedCornerShape(14.dp)
-            ) {
-                Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("ঝরে পড়ার তথ্য (৫ বছর কোহর্ট ও হার %)", fontWeight = FontWeight.Bold, color = SlateText)
-                    Text(
-                        "বর্তমান হার — ছাত্র: ${ChildSurveyEngine.formatPctBn(ds.dropoutRateBoysPct)} | ছাত্রী: ${ChildSurveyEngine.formatPctBn(ds.dropoutRateGirlsPct)} | মোট: ${ChildSurveyEngine.formatPctBn(ds.dropoutRateTotalPct)}",
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 12.sp,
-                        color = TealPrimary
-                    )
-                    CohortBgInputRow("৫ বছর আগে ১ম শ্রেণিতে ভর্তি", enrolledB, enrolledG, { enrolledB = it }, { enrolledG = it })
-                    CohortBgInputRow("গত বছর চূড়ান্ত মূল্যায়নে অংশ", appearedB, appearedG, { appearedB = it }, { appearedG = it })
-                    CohortBgInputRow("পুনরাবৃত্তি শিশুর সংখ্যা", repB, repG, { repB = it }, { repG = it })
-                    CohortBgInputRow("গত ৫ বছরে অন্য বিদ্যালয়ে গমন", transB, transG, { transB = it }, { transG = it })
-                    CohortBgInputRow("ঝরে পড়া শিশুর সংখ্যা", dropB, dropG, { dropB = it }, { dropG = it })
-                    Button(
-                        onClick = {
-                            fun toIntOrNull(s: String) = fromBn(s).filter { it.isDigit() }.toIntOrNull()
-                            onUpdateCohortOverride(
-                                SurveyDropoutCohortOverride(
-                                    enrolled5YearsAgoBoys = toIntOrNull(enrolledB),
-                                    enrolled5YearsAgoGirls = toIntOrNull(enrolledG),
-                                    appearedLastYearFinalBoys = toIntOrNull(appearedB),
-                                    appearedLastYearFinalGirls = toIntOrNull(appearedG),
-                                    repeaterBoys = toIntOrNull(repB),
-                                    repeaterGirls = toIntOrNull(repG),
-                                    transferred5YearsBoys = toIntOrNull(transB),
-                                    transferred5YearsGirls = toIntOrNull(transG),
-                                    droppedOutBoys = toIntOrNull(dropB),
-                                    droppedOutGirls = toIntOrNull(dropG)
-                                )
+                SurveyTableSheetKind.entries.forEach { sheet ->
+                    val isSelected = selectedSheet == sheet
+                    FilterChip(
+                        selected = isSelected,
+                        onClick = { selectedSheet = sheet },
+                        label = {
+                            Text(
+                                sheet.labelBn,
+                                fontSize = 11.5.sp,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1
                             )
                         },
-                        modifier = Modifier.align(Alignment.End)
+                        colors = surveyFilterChipColors(accent = TealPrimary),
+                        border = surveyFilterChipBorder(isSelected, accent = TealPrimary),
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("survey_tables_subtab_${sheet.id}")
+                    )
+                }
+            }
+            FilledTonalButton(
+                onClick = onOpenAgeReportPdf,
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                modifier = Modifier
+                    .defaultMinSize(minHeight = 48.dp)
+                    .testTag("survey_tables_open_age_report_btn")
+            ) {
+                Icon(Icons.Rounded.PictureAsPdf, contentDescription = "বয়সভিত্তিক রিপোর্ট PDF", modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("রিপোর্ট", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+
+        if (selectedSheet != SurveyTableSheetKind.COHORT) {
+            // Boys / Girls column display mode switcher
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                SurveyTableGenderColumnMode.entries.forEach { mode ->
+                    val isSelected = genderMode == mode
+                    FilterChip(
+                        selected = isSelected,
+                        onClick = { genderMode = mode },
+                        leadingIcon = if (isSelected) {
+                            { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(14.dp)) }
+                        } else null,
+                        label = {
+                            Text(
+                                mode.labelBn,
+                                fontSize = 11.sp,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1
+                            )
+                        },
+                        colors = surveyFilterChipColors(accent = IndigoOffice),
+                        border = surveyFilterChipBorder(isSelected, accent = IndigoOffice),
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("survey_tables_gender_mode_${mode.id}")
+                    )
+                }
+            }
+
+            val yrBn = bn(tables.surveyYear.toString())
+            val cutoffBn = bn(config.ageCutoffDate)
+            val (sheetTitle, sheetSubtitle, sheetCols, sheetRows) = when (selectedSheet) {
+                SurveyTableSheetKind.TABLE_1 -> listOf(
+                    "ছক-১: সাধারণ শিশুর জরিপ ও ভর্তি ($yrBn)",
+                    "কাটঅফ: $cutoffBn • বয়স ৪+ থেকে ১৫+ • বালক ও বালিকা বিভাজন",
+                    table1Cols,
+                    table1Rows
+                )
+                SurveyTableSheetKind.TABLE_2 -> listOf(
+                    "ছক-২: বিশেষ চাহিদাসম্পন্ন শিশু ($yrBn)",
+                    "কাটঅফ: $cutoffBn • সহনশীল/তীব্র ও শ্রেণি • বালক ও বালিকা বিভাজন",
+                    table2Cols,
+                    table2Rows
+                )
+                SurveyTableSheetKind.MOVEMENT -> listOf(
+                    "গতিবিধি ছক (৪+ থেকে ১০+ • $yrBn)",
+                    "জরিপ, নিজ/অন্য বিদ্যালয়, অভর্তি, ঝরে পড়া ও বাহির থেকে আগত",
+                    movementCols,
+                    movementRows
+                )
+                SurveyTableSheetKind.COHORT -> error("Handled below")
+            }
+
+            @Suppress("UNCHECKED_CAST")
+            key(selectedSheet) {
+                SurveyFrozenBgSpreadsheetCard(
+                    title = sheetTitle as String,
+                    subtitle = sheetSubtitle as String,
+                    columns = sheetCols as List<SurveyBgGridColumnSpec>,
+                    rows = sheetRows as List<SurveyBgGridRowSpec>,
+                    genderMode = genderMode,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                )
+            }
+        } else {
+            // ঝরে পড়ার তথ্য (৫ বছর কোহর্ট ও ম্যানুয়াল ইনপুট)
+            val ds = tables.dropoutSummary
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = SurveyThemeTokens.cardSurface()),
+                    border = BorderStroke(1.dp, SurveyThemeTokens.cardBorder()),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text("কোহর্ট তথ্য সংরক্ষণ")
+                        Text("ঝরে পড়ার তথ্য (৫ বছর কোহর্ট ও হার %)", fontWeight = FontWeight.Bold, color = SlateText)
+                        Text(
+                            "বর্তমান হার — ছাত্র: ${ChildSurveyEngine.formatPctBn(ds.dropoutRateBoysPct)} | ছাত্রী: ${ChildSurveyEngine.formatPctBn(ds.dropoutRateGirlsPct)} | মোট: ${ChildSurveyEngine.formatPctBn(ds.dropoutRateTotalPct)}",
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 12.sp,
+                            color = TealPrimary
+                        )
+                        CohortBgInputRow("৫ বছর আগে ১ম শ্রেণিতে ভর্তি", enrolledB, enrolledG, { enrolledB = it }, { enrolledG = it })
+                        CohortBgInputRow("গত বছর চূড়ান্ত মূল্যায়নে অংশ", appearedB, appearedG, { appearedB = it }, { appearedG = it })
+                        CohortBgInputRow("পুনরাবৃত্তি শিশুর সংখ্যা", repB, repG, { repB = it }, { repG = it })
+                        CohortBgInputRow("গত ৫ বছরে অন্য বিদ্যালয়ে গমন", transB, transG, { transB = it }, { transG = it })
+                        CohortBgInputRow("ঝরে পড়া শিশুর সংখ্যা", dropB, dropG, { dropB = it }, { dropG = it })
+                        Button(
+                            onClick = {
+                                fun toIntOrNull(s: String) = fromBn(s).filter { it.isDigit() }.toIntOrNull()
+                                onUpdateCohortOverride(
+                                    SurveyDropoutCohortOverride(
+                                        enrolled5YearsAgoBoys = toIntOrNull(enrolledB),
+                                        enrolled5YearsAgoGirls = toIntOrNull(enrolledG),
+                                        appearedLastYearFinalBoys = toIntOrNull(appearedB),
+                                        appearedLastYearFinalGirls = toIntOrNull(appearedG),
+                                        repeaterBoys = toIntOrNull(repB),
+                                        repeaterGirls = toIntOrNull(repG),
+                                        transferred5YearsBoys = toIntOrNull(transB),
+                                        transferred5YearsGirls = toIntOrNull(transG),
+                                        droppedOutBoys = toIntOrNull(dropB),
+                                        droppedOutGirls = toIntOrNull(dropG)
+                                    )
+                                )
+                            },
+                            modifier = Modifier
+                                .align(Alignment.End)
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("survey_tables_save_cohort_btn")
+                        ) {
+                            Text("কোহর্ট তথ্য সংরক্ষণ")
+                        }
                     }
                 }
             }
@@ -4610,59 +4671,3 @@ private fun CohortBgInputRow(
     }
 }
 
-@Composable
-private fun SurveySummaryTableCard(
-    title: String,
-    headers: List<String>,
-    rows: List<List<String>>
-) {
-    Card(
-        colors = CardDefaults.cardColors(containerColor = SurveyThemeTokens.cardSurface()),
-        border = BorderStroke(1.dp, SurveyThemeTokens.cardBorder()),
-        shape = RoundedCornerShape(14.dp)
-    ) {
-        Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(title, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = SlateText)
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .blockParentHorizontalPagerSwipe()
-                    .horizontalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    headers.forEach { h ->
-                        Surface(color = TealSoft, shape = RoundedCornerShape(4.dp)) {
-                            Text(
-                                h,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = TealPrimary,
-                                modifier = Modifier.width(56.dp).padding(horizontal = 4.dp, vertical = 4.dp)
-                            )
-                        }
-                    }
-                }
-                rows.forEachIndexed { rIdx, cols ->
-                    val isTotal = rIdx == rows.lastIndex
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        cols.forEach { v ->
-                            Surface(
-                                color = if (isTotal) IndigoSoft else Color.Transparent,
-                                shape = RoundedCornerShape(4.dp)
-                            ) {
-                                Text(
-                                    v,
-                                    fontSize = 11.sp,
-                                    fontWeight = if (isTotal) FontWeight.Bold else FontWeight.Normal,
-                                    color = if (isTotal) IndigoOffice else SlateText,
-                                    modifier = Modifier.width(56.dp).padding(horizontal = 4.dp, vertical = 3.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
