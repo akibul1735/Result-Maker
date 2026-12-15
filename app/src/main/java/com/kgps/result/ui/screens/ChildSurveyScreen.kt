@@ -1945,7 +1945,7 @@ fun ChildSurveyScreen(
                 selectedYear = dstYr
                 persistDb(
                     res.updatedDb,
-                    "$dstYr সাল চালু: ${bn(res.carriedCount.toString())}টি রেকর্ড এসেছে"
+                    "${bn(dstYr.toString())} সাল চালু: ${bn(res.carriedCount.toString())}টি রেকর্ড এসেছে"
                 )
                 showRolloverDialog = false
             }
@@ -4075,16 +4075,16 @@ private fun SurveyTablesTab(
     onOpenAgeReportPdf: () -> Unit = {},
     onUpdateCohortOverride: (SurveyDropoutCohortOverride) -> Unit
 ) {
-    var enrolledB by remember(config) { mutableStateOf(config.dropoutCohort.enrolled5YearsAgoBoys?.toString().orEmpty()) }
-    var enrolledG by remember(config) { mutableStateOf(config.dropoutCohort.enrolled5YearsAgoGirls?.toString().orEmpty()) }
-    var appearedB by remember(config) { mutableStateOf(config.dropoutCohort.appearedLastYearFinalBoys?.toString().orEmpty()) }
-    var appearedG by remember(config) { mutableStateOf(config.dropoutCohort.appearedLastYearFinalGirls?.toString().orEmpty()) }
-    var repB by remember(config) { mutableStateOf(config.dropoutCohort.repeaterBoys?.toString().orEmpty()) }
-    var repG by remember(config) { mutableStateOf(config.dropoutCohort.repeaterGirls?.toString().orEmpty()) }
-    var transB by remember(config) { mutableStateOf(config.dropoutCohort.transferred5YearsBoys?.toString().orEmpty()) }
-    var transG by remember(config) { mutableStateOf(config.dropoutCohort.transferred5YearsGirls?.toString().orEmpty()) }
-    var dropB by remember(config) { mutableStateOf(config.dropoutCohort.droppedOutBoys?.toString().orEmpty()) }
-    var dropG by remember(config) { mutableStateOf(config.dropoutCohort.droppedOutGirls?.toString().orEmpty()) }
+    var enrolledB by remember(config) { mutableStateOf(config.dropoutCohort.enrolled5YearsAgoBoys?.let { bn(it.toString()) }.orEmpty()) }
+    var enrolledG by remember(config) { mutableStateOf(config.dropoutCohort.enrolled5YearsAgoGirls?.let { bn(it.toString()) }.orEmpty()) }
+    var appearedB by remember(config) { mutableStateOf(config.dropoutCohort.appearedLastYearFinalBoys?.let { bn(it.toString()) }.orEmpty()) }
+    var appearedG by remember(config) { mutableStateOf(config.dropoutCohort.appearedLastYearFinalGirls?.let { bn(it.toString()) }.orEmpty()) }
+    var repB by remember(config) { mutableStateOf(config.dropoutCohort.repeaterBoys?.let { bn(it.toString()) }.orEmpty()) }
+    var repG by remember(config) { mutableStateOf(config.dropoutCohort.repeaterGirls?.let { bn(it.toString()) }.orEmpty()) }
+    var transB by remember(config) { mutableStateOf(config.dropoutCohort.transferred5YearsBoys?.let { bn(it.toString()) }.orEmpty()) }
+    var transG by remember(config) { mutableStateOf(config.dropoutCohort.transferred5YearsGirls?.let { bn(it.toString()) }.orEmpty()) }
+    var dropB by remember(config) { mutableStateOf(config.dropoutCohort.droppedOutBoys?.let { bn(it.toString()) }.orEmpty()) }
+    var dropG by remember(config) { mutableStateOf(config.dropoutCohort.droppedOutGirls?.let { bn(it.toString()) }.orEmpty()) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -4592,7 +4592,7 @@ private fun CohortBgInputRow(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(
                 value = boysText,
-                onValueChange = onBoysChange,
+                onValueChange = { onBoysChange(bn(fromBn(it).filter { ch -> ch.isDigit() })) },
                 label = { Text("ছাত্র") },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -4600,7 +4600,7 @@ private fun CohortBgInputRow(
             )
             OutlinedTextField(
                 value = girlsText,
-                onValueChange = onGirlsChange,
+                onValueChange = { onGirlsChange(bn(fromBn(it).filter { ch -> ch.isDigit() })) },
                 label = { Text("ছাত্রী") },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),

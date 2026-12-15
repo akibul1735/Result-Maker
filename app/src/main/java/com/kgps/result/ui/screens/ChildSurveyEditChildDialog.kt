@@ -226,9 +226,9 @@ fun ChildSurveyEditChildDialog(
     var fatherEn by remember { mutableStateOf(initialChild?.fatherEn.orEmpty()) }
     var motherName by remember { mutableStateOf(initialChild?.motherName.orEmpty()) }
     var motherEn by remember { mutableStateOf(initialChild?.motherEn.orEmpty()) }
-    var dob by remember { mutableStateOf(initialChild?.dob.orEmpty()) }
-    var ageOverrideText by remember { mutableStateOf(initialSnapshot?.ageYearsOverride?.toString().orEmpty()) }
-    var birthRegNo by remember { mutableStateOf(initialChild?.birthRegNo.orEmpty()) }
+    var dob by remember { mutableStateOf(bn(initialChild?.dob.orEmpty())) }
+    var ageOverrideText by remember { mutableStateOf(initialSnapshot?.ageYearsOverride?.let { bn(it.toString()) }.orEmpty()) }
+    var birthRegNo by remember { mutableStateOf(bn(initialChild?.birthRegNo.orEmpty())) }
     val initialVillageProfile = remember(initialChild?.village, fieldSuggestions) {
         initialChild?.village?.let { ChildSurveySmartAssist.resolveAddressForVillage(it, fieldSuggestions) }
     }
@@ -267,7 +267,7 @@ fun ChildSurveyEditChildDialog(
     var districtManuallyEdited by remember { mutableStateOf(!initialChild?.district.isNullOrBlank()) }
     var villageAutoFillHint by remember { mutableStateOf<String?>(null) }
     var birthPlace by remember { mutableStateOf(initialChild?.birthPlace.orEmpty()) }
-    var mobile by remember { mutableStateOf(initialChild?.mobile.orEmpty()) }
+    var mobile by remember { mutableStateOf(bn(initialChild?.mobile.orEmpty())) }
     var addressNote by remember { mutableStateOf(initialChild?.addressNote.orEmpty()) }
     var religion by remember { mutableStateOf(initialChild?.religion?.ifBlank { "ইসলাম" } ?: "ইসলাম") }
     var gender by remember { mutableStateOf(initialChild?.gender ?: SurveyGender.UNKNOWN) }
@@ -363,10 +363,10 @@ fun ChildSurveyEditChildDialog(
     }
     var householdMembersText by remember {
         mutableStateOf(
-            (startHh?.totalFamilyMembers ?: 3).toString()
+            bn((startHh?.totalFamilyMembers ?: 3).toString())
         )
     }
-    var householdNoText by remember { mutableStateOf(startHh?.houseNo.orEmpty()) }
+    var householdNoText by remember { mutableStateOf(bn(startHh?.houseNo.orEmpty())) }
     var householdHeadManuallyEdited by remember {
         mutableStateOf(
             initialChild != null &&
@@ -528,9 +528,9 @@ fun ChildSurveyEditChildDialog(
         if (plan.fatherEn.isNotBlank()) fatherEn = plan.fatherEn
         if (plan.motherName.isNotBlank()) motherName = plan.motherName
         if (plan.motherEn.isNotBlank()) motherEn = plan.motherEn
-        if (plan.dob.isNotBlank()) dob = plan.dob
-        ageOverrideText = plan.ageYearsOverride?.toString().orEmpty()
-        if (plan.birthRegNo.isNotBlank()) birthRegNo = plan.birthRegNo
+        if (plan.dob.isNotBlank()) dob = bn(plan.dob)
+        ageOverrideText = plan.ageYearsOverride?.let { bn(it.toString()) }.orEmpty()
+        if (plan.birthRegNo.isNotBlank()) birthRegNo = bn(plan.birthRegNo)
         if (plan.gender != SurveyGender.UNKNOWN) gender = plan.gender
         if (plan.specialNeeds != SurveySpecialNeedsType.NONE) specialNeeds = plan.specialNeeds
         if (plan.religion.isNotBlank()) religion = plan.religion
@@ -549,7 +549,7 @@ fun ChildSurveyEditChildDialog(
             }
         }
         if (plan.birthPlace.isNotBlank()) birthPlace = plan.birthPlace
-        if (plan.mobile.isNotBlank()) mobile = plan.mobile
+        if (plan.mobile.isNotBlank()) mobile = bn(plan.mobile)
         if (plan.addressNote.isNotBlank()) addressNote = plan.addressNote
         if (plan.linkedStudentId.isNotBlank()) linkedStudentId = plan.linkedStudentId
 
@@ -563,7 +563,7 @@ fun ChildSurveyEditChildDialog(
 
         if (plan.householdId.isNotBlank() && selectedHouseholdId.isBlank()) {
             selectedHouseholdId = plan.householdId
-            if (plan.householdNo.isNotBlank()) householdNoText = plan.householdNo
+            if (plan.householdNo.isNotBlank()) householdNoText = bn(plan.householdNo)
             val autoExpected = ChildSurveyEngine.computeAutoHouseholdMembers(
                 children = workingDb.children,
                 fatherName = plan.fatherName,
@@ -575,10 +575,10 @@ fun ChildSurveyEditChildDialog(
             val savedMembers = plan.householdMembers
             if (savedMembers != null && savedMembers != autoExpected) {
                 householdMembersManuallyEdited = true
-                householdMembersText = savedMembers.toString()
+                householdMembersText = bn(savedMembers.toString())
             } else {
                 householdMembersManuallyEdited = false
-                householdMembersText = autoExpected.toString()
+                householdMembersText = bn(autoExpected.toString())
             }
             if (plan.householdHeadName.isNotBlank() && !plan.householdHeadName.trim().equals(plan.fatherName.trim(), ignoreCase = true)) {
                 householdHeadName = plan.householdHeadName
@@ -605,8 +605,8 @@ fun ChildSurveyEditChildDialog(
         if (prefill.fatherEn.isNotBlank()) fatherEn = prefill.fatherEn
         if (prefill.motherName.isNotBlank()) motherName = prefill.motherName
         if (prefill.motherEn.isNotBlank()) motherEn = prefill.motherEn
-        if (prefill.dob.isNotBlank()) dob = prefill.dob
-        if (prefill.birthRegNo.isNotBlank()) birthRegNo = prefill.birthRegNo
+        if (prefill.dob.isNotBlank()) dob = bn(prefill.dob)
+        if (prefill.birthRegNo.isNotBlank()) birthRegNo = bn(prefill.birthRegNo)
         if (prefill.gender != SurveyGender.UNKNOWN) gender = prefill.gender
         if (prefill.village.isNotBlank()) village = prefill.village
         if (prefill.post.isNotBlank()) post = prefill.post
@@ -624,7 +624,7 @@ fun ChildSurveyEditChildDialog(
         }
         if (prefill.birthPlace.isNotBlank()) birthPlace = prefill.birthPlace
         if (prefill.religion.isNotBlank()) religion = prefill.religion
-        if (prefill.mobile.isNotBlank()) mobile = prefill.mobile
+        if (prefill.mobile.isNotBlank()) mobile = bn(prefill.mobile)
         if (prefill.matchedStudentId.isNotBlank()) linkedStudentId = prefill.matchedStudentId
 
         syncFullAddressVisibility()
@@ -656,11 +656,11 @@ fun ChildSurveyEditChildDialog(
             if (plan.classLabel.isNotBlank()) classLabel = plan.classLabel
             if (plan.previousClassLabel.isNotBlank()) appliedPrevClassLabel = plan.previousClassLabel
             if (plan.attendsRegularly.isNotBlank()) attendsRegularly = plan.attendsRegularly
-            if (mobile.isBlank() && plan.mobile.isNotBlank()) mobile = plan.mobile
+            if (mobile.isBlank() && plan.mobile.isNotBlank()) mobile = bn(plan.mobile)
             if (village.isBlank() && plan.village.isNotBlank()) village = plan.village
             if (plan.householdId.isNotBlank() && selectedHouseholdId.isBlank()) {
                 selectedHouseholdId = plan.householdId
-                if (plan.householdNo.isNotBlank()) householdNoText = plan.householdNo
+                if (plan.householdNo.isNotBlank()) householdNoText = bn(plan.householdNo)
                 if (plan.householdHeadName.isNotBlank() && !plan.householdHeadName.trim().equals(fatherName.trim(), ignoreCase = true)) {
                     householdHeadName = plan.householdHeadName
                     householdHeadManuallyEdited = true
@@ -795,7 +795,7 @@ fun ChildSurveyEditChildDialog(
         motherName = prefill.motherName
         motherEn = prefill.motherEn
         if (prefill.religion.isNotBlank()) religion = prefill.religion
-        mobile = prefill.mobile
+        mobile = bn(prefill.mobile)
         village = prefill.village
         if (prefill.post.isNotBlank()) {
             post = prefill.post
@@ -827,7 +827,7 @@ fun ChildSurveyEditChildDialog(
         if (prefill.householdId.isNotBlank()) {
             selectedHouseholdId = prefill.householdId
         }
-        householdNoText = prefill.householdNo
+        householdNoText = bn(prefill.householdNo)
         householdMembersManuallyEdited = false
         householdHeadManuallyEdited = false
         if (prefill.fatherName.isNotBlank()) {
@@ -887,7 +887,7 @@ fun ChildSurveyEditChildDialog(
         )
     }
     val computedDobAge = ageState.computedAgeYears
-    val effectiveAgeYears = computedDobAge ?: ageOverrideText.toIntOrNull()
+    val effectiveAgeYears = computedDobAge ?: fromBn(ageOverrideText).toIntOrNull()
 
     val prevYearStatus = remember(workingDb, initialChild?.id, surveyYear) {
         initialChild?.id?.let { cid ->
@@ -945,7 +945,7 @@ fun ChildSurveyEditChildDialog(
     }
     LaunchedEffect(autoHouseholdMembers, householdMembersManuallyEdited) {
         if (!householdMembersManuallyEdited) {
-            householdMembersText = autoHouseholdMembers.toString()
+            householdMembersText = bn(autoHouseholdMembers.toString())
         }
     }
 
@@ -1029,7 +1029,7 @@ fun ChildSurveyEditChildDialog(
         val cleanName = name.trim()
         if (cleanName.isEmpty() || duplicateMatch != null) return
         val childId = initialChild?.id ?: "srv_${System.currentTimeMillis().toString().takeLast(6)}"
-        val memberCount = householdMembersText.toIntOrNull()?.coerceIn(1, 50) ?: autoHouseholdMembers
+        val memberCount = fromBn(householdMembersText).toIntOrNull()?.coerceIn(1, 50) ?: autoHouseholdMembers
         val resolvedHeadName = householdHeadName.trim()
             .ifBlank { fatherName.trim() }
             .ifBlank { motherName.trim() }
@@ -1051,13 +1051,13 @@ fun ChildSurveyEditChildDialog(
             targetHhId = matchedExistingHhId
             val prevHh = households.firstOrNull { it.id == matchedExistingHhId }
             hhObj = prevHh?.copy(
-                houseNo = householdNoText.trim().ifBlank { prevHh.houseNo },
+                houseNo = fromBn(householdNoText.trim()).ifBlank { prevHh.houseNo },
                 headName = resolvedHeadName.ifBlank { prevHh.headName },
                 village = village.trim().ifBlank { prevHh.village },
                 union = union.trim().ifBlank { prevHh.union },
                 upazila = resolvedUpazila,
                 district = resolvedDistrict,
-                mobile = mobile.trim().ifBlank { prevHh.mobile },
+                mobile = fromBn(mobile.trim()).ifBlank { prevHh.mobile },
                 addressNote = addressNote.trim().ifBlank { prevHh.addressNote },
                 totalFamilyMembers = memberCount,
                 isCatchmentArea = autoEnrollmentSource == SurveyEnrollmentSource.IN_CATCHMENT_SURVEY,
@@ -1068,13 +1068,13 @@ fun ChildSurveyEditChildDialog(
             targetHhId = generatedHhId
             hhObj = SurveyHousehold(
                 id = generatedHhId,
-                houseNo = householdNoText.trim(),
+                houseNo = fromBn(householdNoText.trim()),
                 headName = resolvedHeadName,
                 village = village.trim(),
                 union = union.trim(),
                 upazila = resolvedUpazila,
                 district = resolvedDistrict,
-                mobile = mobile.trim(),
+                mobile = fromBn(mobile.trim()),
                 addressNote = addressNote.trim(),
                 totalFamilyMembers = memberCount,
                 isCatchmentArea = autoEnrollmentSource == SurveyEnrollmentSource.IN_CATCHMENT_SURVEY
@@ -1094,8 +1094,8 @@ fun ChildSurveyEditChildDialog(
             fatherEn = fatherEn.trim(),
             motherName = motherName.trim(),
             motherEn = motherEn.trim(),
-            dob = dob.trim(),
-            birthRegNo = birthRegNo.trim(),
+            dob = fromBn(dob.trim()),
+            birthRegNo = fromBn(birthRegNo.trim()),
             gender = gender,
             specialNeeds = specialNeeds,
             religion = religion.trim().ifBlank { "ইসলাম" },
@@ -1105,7 +1105,7 @@ fun ChildSurveyEditChildDialog(
             upazila = resolvedUpazila,
             district = resolvedDistrict,
             birthPlace = birthPlace.trim(),
-            mobile = mobile.trim(),
+            mobile = fromBn(mobile.trim()),
             addressNote = addressNote.trim(),
             linkedStudentId = linkedStudentId.trim(),
             createdYear = initialChild?.createdYear ?: surveyYear,
@@ -1115,7 +1115,7 @@ fun ChildSurveyEditChildDialog(
             snapshotId = initialSnapshot?.snapshotId ?: "${surveyYear}_$childId",
             childId = childId,
             surveyYear = surveyYear,
-            ageYearsOverride = if (computedDobAge != null) null else ageOverrideText.toIntOrNull(),
+            ageYearsOverride = if (computedDobAge != null) null else fromBn(ageOverrideText).toIntOrNull(),
             educationStatus = status,
             institutionName = if (status == SurveyEducationStatus.OWN_SCHOOL) {
                 institutionName.trim().ifBlank { ownSchoolName }
@@ -1593,9 +1593,9 @@ fun ChildSurveyEditChildDialog(
                             ) {
                                 OutlinedTextField(
                                     value = dob,
-                                    onValueChange = { dob = it },
-                                    label = { Text("জন্মতারিখ (dd/MM/yyyy)") },
-                                    placeholder = { Text("15/06/2019 বা ক্যালেন্ডার") },
+                                    onValueChange = { dob = bn(it) },
+                                    label = { Text("জন্মতারিখ (দিন/মাস/সাল)") },
+                                    placeholder = { Text("১৫/০৬/২০১৯ বা ক্যালেন্ডার") },
                                     trailingIcon = {
                                         IconButton(
                                             onClick = { showDobCalendar = true },
@@ -1617,7 +1617,7 @@ fun ChildSurveyEditChildDialog(
                                     value = ageState.fieldValueText,
                                     onValueChange = { next ->
                                         if (!ageState.isAutoFromDob) {
-                                            ageOverrideText = fromBn(next).filter { ch -> ch.isDigit() }.take(2)
+                                            ageOverrideText = bn(fromBn(next).filter { ch -> ch.isDigit() }.take(2))
                                         }
                                     },
                                     readOnly = ageState.isAutoFromDob,
@@ -1661,7 +1661,7 @@ fun ChildSurveyEditChildDialog(
                             ) {
                                 OutlinedTextField(
                                     value = birthRegNo,
-                                    onValueChange = { birthRegNo = fromBn(it).filter { ch -> ch.isDigit() }.take(17) },
+                                    onValueChange = { birthRegNo = bn(fromBn(it).filter { ch -> ch.isDigit() }.take(17)) },
                                     label = { Text("জন্মনিবন্ধন (১৭ অঙ্ক)") },
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                     singleLine = true,
@@ -1669,7 +1669,7 @@ fun ChildSurveyEditChildDialog(
                                 )
                                 OutlinedTextField(
                                     value = mobile,
-                                    onValueChange = { mobile = it },
+                                    onValueChange = { mobile = bn(it) },
                                     label = { Text("মোবাইল নম্বর") },
                                     singleLine = true,
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
@@ -2168,7 +2168,7 @@ fun ChildSurveyEditChildDialog(
                                 )
                                 OutlinedTextField(
                                     value = householdNoText,
-                                    onValueChange = { householdNoText = it },
+                                    onValueChange = { householdNoText = bn(it) },
                                     label = { Text("খানা / বাড়ি নং") },
                                     singleLine = true,
                                     modifier = Modifier.weight(0.8f)
@@ -2383,7 +2383,7 @@ fun ChildSurveyEditChildDialog(
                                                 householdHeadManuallyEdited = false
                                                 householdMembersManuallyEdited = false
                                                 householdHeadName = fatherName.trim()
-                                                householdMembersText = autoHouseholdMembers.toString()
+                                                householdMembersText = bn(autoHouseholdMembers.toString())
                                             },
                                             leadingIcon = if (isNewSelected) {
                                                 { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(14.dp)) }
@@ -2406,7 +2406,7 @@ fun ChildSurveyEditChildDialog(
                                                 onClick = {
                                                     val hhPrefill = ChildSurveySmartAssist.familyPrefillFromHousehold(workingDb, hh)
                                                     selectedHouseholdId = hh.id
-                                                    householdNoText = hh.houseNo
+                                                    householdNoText = bn(hh.houseNo)
                                                     if (fatherName.isBlank() && hhPrefill.fatherName.isNotBlank()) fatherName = hhPrefill.fatherName
                                                     if (motherName.isBlank() && hhPrefill.motherName.isNotBlank()) motherName = hhPrefill.motherName
                                                     if (village.isBlank() && hhPrefill.village.isNotBlank()) {
@@ -2416,7 +2416,7 @@ fun ChildSurveyEditChildDialog(
                                                     if (union.isBlank() && hhPrefill.union.isNotBlank()) union = hhPrefill.union
                                                     if (upazila.isBlank() && hhPrefill.upazila.isNotBlank()) upazila = hhPrefill.upazila
                                                     if (district.isBlank() && hhPrefill.district.isNotBlank()) district = hhPrefill.district
-                                                    if (mobile.isBlank() && hhPrefill.mobile.isNotBlank()) mobile = hhPrefill.mobile
+                                                    if (mobile.isBlank() && hhPrefill.mobile.isNotBlank()) mobile = bn(hhPrefill.mobile)
                                                     val effFather = fatherName.ifBlank { hhPrefill.fatherName }
                                                     val effMother = motherName.ifBlank { hhPrefill.motherName }
                                                     val effVillage = village.ifBlank { hhPrefill.village }
@@ -2430,10 +2430,10 @@ fun ChildSurveyEditChildDialog(
                                                     )
                                                     if (hh.totalFamilyMembers > 0 && hh.totalFamilyMembers != autoExp && hh.totalFamilyMembers != (autoExp - 1)) {
                                                         householdMembersManuallyEdited = true
-                                                        householdMembersText = hh.totalFamilyMembers.toString()
+                                                        householdMembersText = bn(hh.totalFamilyMembers.toString())
                                                     } else {
                                                         householdMembersManuallyEdited = false
-                                                        householdMembersText = autoExp.toString()
+                                                        householdMembersText = bn(autoExp.toString())
                                                     }
                                                     if (hh.headName.isNotBlank() && effFather.isNotBlank() && !hh.headName.trim().equals(effFather.trim(), ignoreCase = true)) {
                                                         householdHeadManuallyEdited = true
@@ -2482,7 +2482,7 @@ fun ChildSurveyEditChildDialog(
                                     value = householdMembersText,
                                     onValueChange = { raw ->
                                         val clean = fromBn(raw).filter { ch -> ch.isDigit() }.take(2)
-                                        householdMembersText = clean
+                                        householdMembersText = bn(clean)
                                         householdMembersManuallyEdited = clean.isNotBlank()
                                     },
                                     label = { Text(if (householdMembersManuallyEdited) "সদস্য (ম্যানুয়াল) *" else "সদস্য (অটো) *") },
@@ -2508,7 +2508,7 @@ fun ChildSurveyEditChildDialog(
                                         onClick = {
                                             householdMembersManuallyEdited = false
                                             householdHeadManuallyEdited = false
-                                            householdMembersText = autoHouseholdMembers.toString()
+                                            householdMembersText = bn(autoHouseholdMembers.toString())
                                             householdHeadName = fatherName.trim()
                                         },
                                         shape = RoundedCornerShape(6.dp),
@@ -2648,7 +2648,7 @@ fun ChildSurveyEditChildDialog(
                 val liveSummary = buildList {
                     add(status.shortBn)
                     computedDobAge?.let { add("${bn(it.toString())}+") }
-                        ?: ageOverrideText.toIntOrNull()?.let { add("${bn(it.toString())}+") }
+                        ?: fromBn(ageOverrideText).toIntOrNull()?.let { add("${bn(it.toString())}+") }
                     if (classLabel.isNotBlank()) add(classLabel)
                     if (village.isNotBlank()) add(village)
                 }.joinToString(" · ")
@@ -2777,7 +2777,7 @@ fun ChildSurveyEditChildDialog(
             titleBn = "জন্মতারিখ বাছুন",
             onDismiss = { showDobCalendar = false },
             onConfirm = { picked ->
-                dob = picked.toAsciiDdMmYyyy()
+                dob = bn(picked.toAsciiDdMmYyyy())
                 showDobCalendar = false
             }
         )

@@ -774,12 +774,12 @@ private fun ChildSurveyEditFormerStudentDialog(
     var gender by remember(initial) { mutableStateOf(initial?.gender ?: SurveyGender.UNKNOWN) }
     var specialNeeds by remember(initial) { mutableStateOf(initial?.specialNeeds ?: SurveySpecialNeedsType.NONE) }
     var religion by remember(initial) { mutableStateOf(initial?.religion?.ifBlank { "ইসলাম" } ?: "ইসলাম") }
-    var dob by remember(initial) { mutableStateOf(initial?.dob.orEmpty()) }
-    var birthRegNo by remember(initial) { mutableStateOf(initial?.birthRegNo.orEmpty()) }
-    var mobile by remember(initial) { mutableStateOf(initial?.mobile.orEmpty()) }
+    var dob by remember(initial) { mutableStateOf(bn(initial?.dob.orEmpty())) }
+    var birthRegNo by remember(initial) { mutableStateOf(bn(initial?.birthRegNo.orEmpty())) }
+    var mobile by remember(initial) { mutableStateOf(bn(initial?.mobile.orEmpty())) }
     var lastClassLabel by remember(initial) { mutableStateOf(initial?.lastClassLabel.orEmpty()) }
-    var exitYear by remember(initial) { mutableStateOf(initial?.exitYear?.ifBlank { defaultExitYear } ?: defaultExitYear) }
-    var lastRollNo by remember(initial) { mutableStateOf(initial?.lastRollNo.orEmpty()) }
+    var exitYear by remember(initial) { mutableStateOf(bn(initial?.exitYear?.ifBlank { defaultExitYear } ?: defaultExitYear)) }
+    var lastRollNo by remember(initial) { mutableStateOf(bn(initial?.lastRollNo.orEmpty())) }
     var currentStatusNote by remember(initial) { mutableStateOf(initial?.currentStatusNote.orEmpty()) }
     var village by remember(initial) { mutableStateOf(initial?.village.orEmpty()) }
     var post by remember(initial) { mutableStateOf(initial?.post.orEmpty()) }
@@ -957,15 +957,15 @@ private fun ChildSurveyEditFormerStudentDialog(
                         )
                         OutlinedTextField(
                             value = exitYear,
-                            onValueChange = { exitYear = fromBn(it).filter { ch -> ch.isDigit() || ch == '-' || ch == '/' }.take(12) },
+                            onValueChange = { exitYear = bn(fromBn(it).filter { ch -> ch.isDigit() || ch == '-' || ch == '/' }.take(12)) },
                             label = { Text("সেশন") },
-                            placeholder = { Text("2024 বা 2023-24") },
+                            placeholder = { Text("২০২৪ বা ২০২৩-২৪") },
                             singleLine = true,
                             modifier = Modifier.weight(0.95f).testTag("survey_former_exit_year_input")
                         )
                         OutlinedTextField(
                             value = lastRollNo,
-                            onValueChange = { lastRollNo = it },
+                            onValueChange = { lastRollNo = bn(it) },
                             label = { Text("রোল") },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             singleLine = true,
@@ -980,15 +980,15 @@ private fun ChildSurveyEditFormerStudentDialog(
                     ) {
                         OutlinedTextField(
                             value = dob,
-                            onValueChange = { dob = it },
+                            onValueChange = { dob = bn(it) },
                             label = { Text("জন্মতারিখ") },
-                            placeholder = { Text("dd/MM/yyyy") },
+                            placeholder = { Text("১৫/০৬/২০১৮") },
                             singleLine = true,
                             modifier = Modifier.weight(1f)
                         )
                         OutlinedTextField(
                             value = mobile,
-                            onValueChange = { mobile = it },
+                            onValueChange = { mobile = bn(it) },
                             label = { Text("মোবাইল নম্বর") },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                             singleLine = true,
@@ -998,7 +998,7 @@ private fun ChildSurveyEditFormerStudentDialog(
 
                     OutlinedTextField(
                         value = birthRegNo,
-                        onValueChange = { birthRegNo = fromBn(it).filter { ch -> ch.isDigit() }.take(17) },
+                        onValueChange = { birthRegNo = bn(fromBn(it).filter { ch -> ch.isDigit() }.take(17)) },
                         label = { Text("জন্মনিবন্ধন নম্বর (১৭ অঙ্ক)") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
@@ -1101,8 +1101,8 @@ private fun ChildSurveyEditFormerStudentDialog(
                                 fatherEn = initial?.fatherEn.orEmpty(),
                                 motherName = motherName.trim(),
                                 motherEn = initial?.motherEn.orEmpty(),
-                                dob = dob.trim(),
-                                birthRegNo = birthRegNo.trim(),
+                                dob = fromBn(dob.trim()),
+                                birthRegNo = fromBn(birthRegNo.trim()),
                                 gender = gender,
                                 specialNeeds = specialNeeds,
                                 religion = religion.trim().ifBlank { "ইসলাম" },
@@ -1112,11 +1112,11 @@ private fun ChildSurveyEditFormerStudentDialog(
                                 upazila = upazila.trim(),
                                 district = district.trim(),
                                 birthPlace = initial?.birthPlace.orEmpty(),
-                                mobile = mobile.trim(),
+                                mobile = fromBn(mobile.trim()),
                                 addressNote = initial?.addressNote.orEmpty(),
-                                exitYear = exitYear.trim(),
+                                exitYear = fromBn(exitYear.trim()),
                                 lastClassLabel = lastClassLabel.trim(),
-                                lastRollNo = lastRollNo.trim(),
+                                lastRollNo = fromBn(lastRollNo.trim()),
                                 currentStatusNote = currentStatusNote.trim(),
                                 linkedStudentId = initial?.linkedStudentId.orEmpty(),
                                 updatedAtMs = System.currentTimeMillis()
@@ -1683,11 +1683,11 @@ fun ChildSurveyFormerImportPanel(
                                 color = SlateText
                             )
                             OutlinedTextField(
-                                value = sessionDefault,
+                                value = bn(sessionDefault),
                                 onValueChange = {
                                     sessionDefault = fromBn(it).filter { ch -> ch.isDigit() || ch == '-' || ch == '/' }.take(12)
                                 },
-                                label = { Text("সেশন (ঐচ্ছিক, যেমন: 2024 বা 2023-24)") },
+                                label = { Text("সেশন (ঐচ্ছিক, যেমন: ২০২৪ বা ২০২৩-২৪)") },
                                 placeholder = { Text("যে সেশন অনুযায়ী তথ্য ছিল") },
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth().testTag("survey_former_session_input")

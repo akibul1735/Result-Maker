@@ -80,9 +80,9 @@ class ChildSurveySmartAssistTest {
 
         val cand = ChildSurveySmartAssist.searchCandidates(candidates, "খাদিজা").first()
         assertEquals("পিতা: মোঃ ইমরান গাজি | মাতা: মোসাঃ চায়না খানম", cand.suggestionParentRow())
-        assertEquals("৫ম-2026 | বয়স: 9 | গ্রাম: কটুরাকান্দি", cand.suggestionMetaRow())
+        assertEquals("৫ম-২০২৬ | বয়স: ৯ | গ্রাম: কটুরাকান্দি", cand.suggestionMetaRow())
         assertEquals(
-            "খাদিজা ইসলাম ইলমা\nপিতা: মোঃ ইমরান গাজি | মাতা: মোসাঃ চায়না খানম\n৫ম-2026 | বয়স: 9 | গ্রাম: কটুরাকান্দি",
+            "খাদিজা ইসলাম ইলমা\nপিতা: মোঃ ইমরান গাজি | মাতা: মোসাঃ চায়না খানম\n৫ম-২০২৬ | বয়স: ৯ | গ্রাম: কটুরাকান্দি",
             cand.formatSuggestionLine()
         )
     }
@@ -502,6 +502,7 @@ class ChildSurveySmartAssistTest {
         )
         assertNotNull(dupByBrn)
         assertEquals("c_dup_1", dupByBrn!!.child.id)
+        assertEquals("একই জন্মনিবন্ধন নম্বর (২০১৭২৬১৪২১০০০৮৮৭৭)", dupByBrn.reasonBn)
 
         val dupByNameFather = ChildSurveySmartAssist.findDuplicateChild(
             db = db,

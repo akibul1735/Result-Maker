@@ -361,13 +361,15 @@ object ChildSurveyRegisterPdfGen {
             } else {
                 val serial = bn((startOffset + rIdx + 1).toString())
                 val ageTxt = item.resolvedAgeYears?.let { "${bn(it.toString())}+" }.orEmpty()
-                val clsTxt = item.snapshot.classLabel.ifBlank {
-                    when (item.snapshot.educationStatus) {
-                        SurveyEducationStatus.NOT_ENROLLED -> "অভর্তি"
-                        SurveyEducationStatus.DROPOUT -> "ঝরে পড়া"
-                        else -> ""
+                val clsTxt = bn(
+                    item.snapshot.classLabel.ifBlank {
+                        when (item.snapshot.educationStatus) {
+                            SurveyEducationStatus.NOT_ENROLLED -> "অভর্তি"
+                            SurveyEducationStatus.DROPOUT -> "ঝরে পড়া"
+                            else -> ""
+                        }
                     }
-                }
+                )
                 val instTxt = item.snapshot.institutionName.ifBlank {
                     if (item.snapshot.educationStatus == SurveyEducationStatus.OWN_SCHOOL) ownSchoolFallback else ""
                 }

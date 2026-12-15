@@ -198,11 +198,11 @@ fun ChildSurveyHouseholdDialog(
     onDismiss: () -> Unit,
     onSave: (SurveyHousehold) -> Unit
 ) {
-    var houseNo by remember { mutableStateOf(initialHousehold?.houseNo.orEmpty()) }
+    var houseNo by remember { mutableStateOf(bn(initialHousehold?.houseNo.orEmpty())) }
     var headName by remember { mutableStateOf(initialHousehold?.headName.orEmpty()) }
     var village by remember { mutableStateOf(initialHousehold?.village.orEmpty()) }
     var union by remember { mutableStateOf(initialHousehold?.union.orEmpty()) }
-    var mobile by remember { mutableStateOf(initialHousehold?.mobile.orEmpty()) }
+    var mobile by remember { mutableStateOf(bn(initialHousehold?.mobile.orEmpty())) }
     var memberCount by remember { mutableIntStateOf(initialHousehold?.totalFamilyMembers ?: 4) }
     var isCatchment by remember { mutableStateOf(initialHousehold?.isCatchmentArea ?: true) }
     var addressNote by remember { mutableStateOf(initialHousehold?.addressNote.orEmpty()) }
@@ -276,7 +276,7 @@ fun ChildSurveyHouseholdDialog(
                         )
                         OutlinedTextField(
                             value = mobile,
-                            onValueChange = { mobile = it },
+                            onValueChange = { mobile = bn(it) },
                             label = { Text("মোবাইল নম্বর") },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
@@ -286,7 +286,7 @@ fun ChildSurveyHouseholdDialog(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(
                             value = houseNo,
-                            onValueChange = { houseNo = it },
+                            onValueChange = { houseNo = bn(it) },
                             label = { Text("খানা / বাড়ি নং") },
                             singleLine = true,
                             modifier = Modifier.weight(0.85f)
@@ -388,13 +388,13 @@ fun ChildSurveyHouseholdDialog(
                         onClick = {
                             val hh = SurveyHousehold(
                                 id = initialHousehold?.id ?: "hh_${System.currentTimeMillis().toString().takeLast(6)}",
-                                houseNo = houseNo.trim(),
+                                houseNo = fromBn(houseNo.trim()),
                                 headName = headName.trim(),
                                 village = village.trim(),
                                 union = union.trim(),
                                 upazila = initialHousehold?.upazila ?: DEFAULT_UPAZILA,
                                 district = initialHousehold?.district ?: DEFAULT_DISTRICT,
-                                mobile = mobile.trim(),
+                                mobile = fromBn(mobile.trim()),
                                 totalFamilyMembers = memberCount.coerceIn(1, 50),
                                 isCatchmentArea = isCatchment,
                                 addressNote = addressNote.trim()
@@ -754,7 +754,7 @@ fun ChildSurveyImportDialog(
                         OutlinedTextField(
                             value = rawText,
                             onValueChange = { rawText = it },
-                            label = { Text("এখানে পেস্ট করুন (টার্গেট বছর: $targetYear)") },
+                            label = { Text("এখানে পেস্ট করুন (টার্গেট বছর: ${bn(targetYear.toString())})") },
                             minLines = 5,
                             maxLines = 9,
                             modifier = Modifier.fillMaxWidth().testTag("survey_csv_paste_input")
@@ -845,7 +845,7 @@ fun ChildSurveyRolloverDialog(
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         OutlinedTextField(
-                            value = sourceYear.toString(),
+                            value = bn(sourceYear.toString()),
                             onValueChange = { fromBn(it).filter { c -> c.isDigit() }.toIntOrNull()?.let { y -> sourceYear = y } },
                             label = { Text("কোন বছর থেকে") },
                             singleLine = true,
@@ -854,7 +854,7 @@ fun ChildSurveyRolloverDialog(
                         )
                         Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null)
                         OutlinedTextField(
-                            value = targetYear.toString(),
+                            value = bn(targetYear.toString()),
                             onValueChange = { fromBn(it).filter { c -> c.isDigit() }.toIntOrNull()?.let { y -> targetYear = y } },
                             label = { Text("নতুন বছর") },
                             singleLine = true,
@@ -863,7 +863,7 @@ fun ChildSurveyRolloverDialog(
                         )
                     }
                     Text(
-                        "$sourceYear সালে মোট ${bn(sourceCount.toString())} জন শিশুর রেকর্ড পাওয়া গেছে।",
+                        "${bn(sourceYear.toString())} সালে মোট ${bn(sourceCount.toString())} জন শিশুর রেকর্ড পাওয়া গেছে।",
                         fontSize = 12.sp,
                         color = TealDark,
                         fontWeight = FontWeight.SemiBold
@@ -910,13 +910,13 @@ fun ChildSurveyYearConfigDialog(
     onSave: (SurveyYearConfig) -> Unit
 ) {
     var activePage by remember { mutableStateOf(SurveyConfigGroupPage.MENU) }
-    var cutoff by remember { mutableStateOf(initialConfig.ageCutoffDate) }
+    var cutoff by remember { mutableStateOf(bn(initialConfig.ageCutoffDate)) }
     var ownSchool by remember {
         mutableStateOf(initialConfig.ownSchoolName.ifBlank { defaultSchoolName.trim() })
     }
-    var emisCode by remember { mutableStateOf(initialConfig.emisCode) }
+    var emisCode by remember { mutableStateOf(bn(initialConfig.emisCode)) }
     var admissionAgesText by remember {
-        mutableStateOf(initialConfig.effectiveAdmissionAges().joinToString(", "))
+        mutableStateOf(initialConfig.effectiveAdmissionAges().joinToString(", ") { bn(it.toString()) })
     }
     var cluster by remember { mutableStateOf(initialConfig.clusterName) }
     var upazila by remember { mutableStateOf(initialConfig.upazilaName) }
@@ -928,7 +928,7 @@ fun ChildSurveyYearConfigDialog(
     var householdSerialStyle by remember { mutableStateOf(initialConfig.householdSerialStyle) }
     var householdSerialPrefix by remember { mutableStateOf(initialConfig.householdSerialPrefix) }
     var householdSerialOrder by remember { mutableStateOf(initialConfig.householdSerialOrder) }
-    var householdSerialStartText by remember { mutableStateOf(initialConfig.householdSerialStart.coerceIn(1, 99999).toString()) }
+    var householdSerialStartText by remember { mutableStateOf(bn(initialConfig.householdSerialStart.coerceIn(1, 99999).toString())) }
     var householdSerialUseEnglishDigits by remember { mutableStateOf(initialConfig.householdSerialUseEnglishDigits) }
     var extInstCategories by remember { mutableStateOf(initialConfig.externalInstitutionCategories) }
     var newExternalInstName by remember { mutableStateOf("") }
@@ -987,9 +987,9 @@ fun ChildSurveyYearConfigDialog(
         val agesToSave = parsedAdmissionAges.ifEmpty { SurveyYearConfig.DEFAULT_ADMISSION_AGES }
         onSave(
             initialConfig.copy(
-                ageCutoffDate = cutoff.trim().ifBlank { "31/12/${initialConfig.surveyYear - 1}" },
+                ageCutoffDate = fromBn(cutoff.trim()).ifBlank { "31/12/${initialConfig.surveyYear - 1}" },
                 ownSchoolName = ownSchool.trim(),
-                emisCode = emisCode.trim(),
+                emisCode = fromBn(emisCode.trim()),
                 targetAdmissionAges = agesToSave,
                 clusterName = cluster.trim(),
                 upazilaName = upazila.trim().ifBlank { DEFAULT_UPAZILA },
@@ -1275,9 +1275,9 @@ fun ChildSurveyYearConfigDialog(
                                             )
                                             OutlinedTextField(
                                                 value = emisCode,
-                                                onValueChange = { emisCode = it },
+                                                onValueChange = { emisCode = bn(it) },
                                                 label = { Text("বিদ্যালয়ের EMIS কোড (ছক-খ ও রিপোর্টে)") },
-                                                placeholder = { Text("যেমন: 90105010101") },
+                                                placeholder = { Text("যেমন: ৯০১০৫০১০১০১") },
                                                 singleLine = true,
                                                 modifier = Modifier
                                                     .fillMaxWidth()
@@ -1335,16 +1335,16 @@ fun ChildSurveyYearConfigDialog(
                                         ) {
                                             OutlinedTextField(
                                                 value = cutoff,
-                                                onValueChange = { cutoff = it },
-                                                label = { Text("বয়স গণনার ভিত্তি তারিখ (যেমন 31/12/2025)") },
+                                                onValueChange = { cutoff = bn(it) },
+                                                label = { Text("বয়স গণনার ভিত্তি তারিখ (যেমন ৩১/১২/২০২৫)") },
                                                 singleLine = true,
                                                 modifier = Modifier.fillMaxWidth()
                                             )
                                             OutlinedTextField(
                                                 value = admissionAgesText,
-                                                onValueChange = { admissionAgesText = it },
-                                                label = { Text("অভর্তি বয়স নির্ধারণ (যেমন: 4, 5, 6)") },
-                                                placeholder = { Text("4, 5, 6") },
+                                                onValueChange = { admissionAgesText = bn(it) },
+                                                label = { Text("অভর্তি বয়স নির্ধারণ (যেমন: ৪, ৫, ৬)") },
+                                                placeholder = { Text("৪, ৫, ৬") },
                                                 singleLine = true,
                                                 modifier = Modifier
                                                     .fillMaxWidth()
@@ -1364,7 +1364,7 @@ fun ChildSurveyYearConfigDialog(
                                                             } else {
                                                                 (parsedAdmissionAges + ageOpt).distinct().sorted()
                                                             }
-                                                            admissionAgesText = next.joinToString(", ")
+                                                            admissionAgesText = next.joinToString(", ") { bn(it.toString()) }
                                                         },
                                                         label = { Text("${bn(ageOpt.toString())} বছর", fontSize = 11.5.sp) },
                                                         leadingIcon = if (isSelected) {
@@ -1670,10 +1670,10 @@ fun ChildSurveyYearConfigDialog(
                                                 OutlinedTextField(
                                                     value = householdSerialStartText,
                                                     onValueChange = { raw ->
-                                                        householdSerialStartText = fromBn(raw).filter { it.isDigit() }.take(5)
+                                                        householdSerialStartText = bn(fromBn(raw).filter { it.isDigit() }.take(5))
                                                     },
                                                     label = { Text("শুরুর সংখ্যা") },
-                                                    placeholder = { Text("1") },
+                                                    placeholder = { Text("১") },
                                                     singleLine = true,
                                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                                     modifier = Modifier
@@ -3760,10 +3760,10 @@ fun ChildSurveyAgeReportPdfOptionsDialog(
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             OutlinedTextField(
-                                value = layout.emisCode,
-                                onValueChange = { layout = layout.copy(emisCode = it) },
+                                value = bn(layout.emisCode),
+                                onValueChange = { layout = layout.copy(emisCode = fromBn(it)) },
                                 label = { Text("EMIS কোড (হেডারে দেখাবে)") },
-                                placeholder = { Text("যেমন: 90105010101") },
+                                placeholder = { Text("যেমন: ৯০১০৫০১০১০১") },
                                 singleLine = true,
                                 modifier = Modifier
                                     .fillMaxWidth()

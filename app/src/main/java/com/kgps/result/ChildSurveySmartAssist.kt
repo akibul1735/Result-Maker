@@ -103,7 +103,7 @@ data class SurveyCrossSessionCandidate(
         val parts = mutableListOf<String>()
         val classSessionPieces = buildList {
             if (classLabel.isNotBlank()) add(classLabel)
-            val yr = fromBn(sessionYearLabel).trim()
+            val yr = bn(fromBn(sessionYearLabel).trim())
             if (yr.isNotBlank()) add(yr)
         }
         if (classSessionPieces.isNotEmpty()) {
@@ -113,7 +113,7 @@ data class SurveyCrossSessionCandidate(
         } else if (leaverCategory != null) {
             parts += leaverCategory.labelBn
         }
-        if (resolvedAgeYears != null) parts += "বয়স: ${fromBn(resolvedAgeYears.toString())}"
+        if (resolvedAgeYears != null) parts += "বয়স: ${bn(resolvedAgeYears.toString())}"
         if (village.isNotBlank()) parts += "গ্রাম: $village"
         return parts.joinToString(" | ")
     }
@@ -968,7 +968,7 @@ object ChildSurveySmartAssist {
             if (brnHit != null) {
                 return SurveyDuplicateMatch(
                     child = brnHit,
-                    reasonBn = "একই জন্মনিবন্ধন নম্বর (${brnDigits})",
+                    reasonBn = "একই জন্মনিবন্ধন নম্বর (${bn(brnDigits)})",
                     alreadyInTargetYear = brnHit.id in yearSnapIds
                 )
             }
