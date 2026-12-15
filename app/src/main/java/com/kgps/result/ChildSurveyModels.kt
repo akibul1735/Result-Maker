@@ -65,7 +65,7 @@ enum class SurveyEducationStatus(
     OTHER_SCHOOL("other_school", "অন্য বিদ্যালয় / মাদ্রাসায় অধ্যয়নরত", "অন্য বিদ্যালয়"),
     NOT_ENROLLED("not_enrolled", "অভর্তি (বিদ্যালয়ের বাইরে)", "অভর্তি"),
     DROPOUT("dropout", "এ বছরে ঝরে পড়া", "ঝরে পড়া"),
-    HOLD_OR_COMPLETED("hold_completed", "প্রাক্তন / ৫ম সমাপ্ত / Hold", "প্রাক্তন");
+    HOLD_OR_COMPLETED("hold_completed", "ভাসমান / হদিস পাওয়া যায়নি (Hold)", "ভাসমান (Hold)");
 
     companion object {
         fun fromId(raw: String?): SurveyEducationStatus =

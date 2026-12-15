@@ -186,8 +186,11 @@ object ChildSurveyImportExport {
                 rawStatus.contains("অন্য") -> SurveyEducationStatus.OTHER_SCHOOL
                 rawStatus.contains("অভর্তি") -> SurveyEducationStatus.NOT_ENROLLED
                 rawStatus.contains("ঝরে") -> SurveyEducationStatus.DROPOUT
-                rawStatus.contains("প্রাক্তন") || rawStatus.equals("hold", ignoreCase = true) ||
-                    rawClass.equals("hold", ignoreCase = true) -> SurveyEducationStatus.HOLD_OR_COMPLETED
+                rawStatus.contains("ভাসমান") || rawStatus.contains("হোল্ড") || rawStatus.contains("হদিস") ||
+                    rawStatus.equals("hold", ignoreCase = true) || rawStatus.equals("on hold", ignoreCase = true) ||
+                    rawStatus.contains("প্রাক্তন") ||
+                    rawClass.equals("hold", ignoreCase = true) || rawClass.equals("on hold", ignoreCase = true) ||
+                    rawClass.contains("ভাসমান") || rawClass.contains("হোল্ড") -> SurveyEducationStatus.HOLD_OR_COMPLETED
                 rawClass.contains("অভর্তি") -> SurveyEducationStatus.NOT_ENROLLED
                 rawInstitution.isNotBlank() && rawInstitution != ownSchoolName -> SurveyEducationStatus.OTHER_SCHOOL
                 else -> SurveyEducationStatus.OWN_SCHOOL

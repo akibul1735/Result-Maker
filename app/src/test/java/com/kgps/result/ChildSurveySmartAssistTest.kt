@@ -135,8 +135,8 @@ class ChildSurveySmartAssistTest {
             currentInstitutionName = "",
             currentAttendsRegularly = "হ্যাঁ"
         )
-        assertEquals(SurveyEducationStatus.HOLD_OR_COMPLETED, alumniPlan.educationStatus)
-        assertEquals("Hold", alumniPlan.classLabel)
+        assertEquals(SurveyEducationStatus.OTHER_SCHOOL, alumniPlan.educationStatus)
+        assertEquals("৬ষ্ঠ", alumniPlan.classLabel)
         assertEquals("", alumniPlan.rollNo)
     }
 

@@ -134,7 +134,7 @@ fun ChildSurveyFormerStudentsDialog(
     onSaveFormerStudent: (SurveyFormerStudent) -> Unit,
     onDeleteFormerStudent: (SurveyFormerStudent) -> Unit,
     onImportArchivedAlumni: () -> Unit,
-    onMoveHoldSurveyChildren: () -> Unit,
+    onMoveHoldSurveyChildren: () -> Unit = {},
     onImportFormerOutcome: (SurveyFormerImportOutcome) -> Unit,
     onExportCsv: () -> Unit,
     onAddSiblingToSurvey: (SurveyFormerStudent) -> Unit
@@ -186,13 +186,6 @@ fun ChildSurveyFormerStudentsDialog(
                 }
         }
         cnt
-    }
-
-    val holdSurveyChildrenCount = remember(db.children, db.snapshots, surveyYear) {
-        val holdIds = db.snapshots
-            .filter { it.surveyYear == surveyYear && it.educationStatus == SurveyEducationStatus.HOLD_OR_COMPLETED }
-            .mapTo(HashSet()) { it.childId }
-        db.children.count { it.id in holdIds }
     }
 
     val exitYears = remember(db.formerStudents) {
@@ -358,20 +351,6 @@ fun ChildSurveyFormerStudentsDialog(
                                 Icon(Icons.Rounded.Archive, contentDescription = null, modifier = Modifier.size(15.dp), tint = TealPrimary)
                                 Spacer(Modifier.width(4.dp))
                                 Text("আর্কাইভ থেকে (${bn(pendingArchiveCount.toString())})", fontSize = 11.5.sp, color = TealPrimary)
-                            }
-                        }
-
-                        if (holdSurveyChildrenCount > 0) {
-                            OutlinedButton(
-                                onClick = onMoveHoldSurveyChildren,
-                                border = BorderStroke(1.dp, AmberNotice.copy(alpha = 0.55f)),
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier.heightIn(min = 38.dp).testTag("survey_former_move_hold_btn")
-                            ) {
-                                Icon(Icons.AutoMirrored.Rounded.DriveFileMove, contentDescription = null, modifier = Modifier.size(15.dp), tint = AmberNotice)
-                                Spacer(Modifier.width(4.dp))
-                                Text("জরিপের প্রাক্তন সরান (${bn(holdSurveyChildrenCount.toString())})", fontSize = 11.sp, color = AmberNotice)
                             }
                         }
 

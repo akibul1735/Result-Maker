@@ -202,6 +202,7 @@ private enum class SurveyQuickFilter {
 }
 
 private fun surveyIncompleteReason(item: SurveyResolvedItem): String? {
+    if (item.snapshot.educationStatus == SurveyEducationStatus.HOLD_OR_COMPLETED) return null
     val missingAge = item.resolvedAgeYears == null || item.resolvedAgeYears < 0
     val needsClass = item.snapshot.educationStatus == SurveyEducationStatus.OWN_SCHOOL ||
         item.snapshot.educationStatus == SurveyEducationStatus.OTHER_SCHOOL
@@ -2134,8 +2135,7 @@ private fun SurveyChildrenTab(
             val classOrReasonLine = buildList {
                 when (status) {
                     SurveyEducationStatus.OWN_SCHOOL,
-                    SurveyEducationStatus.OTHER_SCHOOL,
-                    SurveyEducationStatus.HOLD_OR_COMPLETED -> {
+                    SurveyEducationStatus.OTHER_SCHOOL -> {
                         if (item.snapshot.classLabel.isNotBlank()) {
                             val progSuffix = when (progression?.status) {
                                 SurveyClassProgressionStatus.PROMOTED -> " (উন্নীত)"
@@ -2146,6 +2146,20 @@ private fun SurveyChildrenTab(
                         }
                         if (item.snapshot.attendsRegularly.isNotBlank() && item.snapshot.attendsRegularly != "হ্যাঁ") {
                             add("নিয়মিত: ${item.snapshot.attendsRegularly}")
+                        }
+                    }
+                    SurveyEducationStatus.HOLD_OR_COMPLETED -> {
+                        val cls = item.snapshot.classLabel.trim()
+                        val isPlaceholderHold = cls.isEmpty() || cls.equals("hold", ignoreCase = true) ||
+                            cls.contains("ভাসমান") || cls.contains("হোল্ড")
+                        if (!isPlaceholderHold) {
+                            add("শেষ শ্রেণি: $cls")
+                        }
+                        val note = item.snapshot.remarks.trim()
+                        if (note.isNotEmpty()) {
+                            add(note)
+                        } else {
+                            add("হদিস নেই / ভাসমান")
                         }
                     }
                     SurveyEducationStatus.NOT_ENROLLED,
@@ -2809,7 +2823,9 @@ private fun SurveyHouseholdsTab(
                         "${status.shortBn} · $reason"
                     }
                     SurveyEducationStatus.HOLD_OR_COMPLETED -> buildList {
-                        if (cls.isNotEmpty()) add("শ্রেণি: $cls")
+                        val isPlaceholderHold = cls.isEmpty() || cls.equals("hold", ignoreCase = true) ||
+                            cls.contains("ভাসমান") || cls.contains("হোল্ড")
+                        if (!isPlaceholderHold) add("শেষ শ্রেণি: $cls")
                         add(status.shortBn)
                     }.joinToString(" · ")
                 }

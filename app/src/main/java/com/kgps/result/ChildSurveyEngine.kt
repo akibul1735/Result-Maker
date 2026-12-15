@@ -1040,7 +1040,7 @@ object ChildSurveyEngine {
                 SurveyEducationStatus.DROPOUT ->
                     Pair("ঝরে পড়া", SurveyEducationStatus.DROPOUT)
                 SurveyEducationStatus.HOLD_OR_COMPLETED ->
-                    Pair(item.snapshot.institutionName.trim().ifBlank { "প্রাক্তন / Hold" }, SurveyEducationStatus.HOLD_OR_COMPLETED)
+                    Pair(item.snapshot.institutionName.trim().ifBlank { "ভাসমান / হদিস নেই (Hold)" }, SurveyEducationStatus.HOLD_OR_COMPLETED)
             }
         }
         return grouped.map { (key, groupItems) ->

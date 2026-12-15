@@ -377,11 +377,11 @@ object ChildSurveySmartAssist {
             isArchivedLeaver = leaverCategory != null,
             leaverCategory = leaverCategory,
             educationStatus = when (leaverCategory) {
-                LeaverCategory.ALUMNI -> SurveyEducationStatus.HOLD_OR_COMPLETED
+                LeaverCategory.ALUMNI -> SurveyEducationStatus.OTHER_SCHOOL
                 LeaverCategory.TRANSFERRED -> SurveyEducationStatus.OTHER_SCHOOL
                 null -> SurveyEducationStatus.OWN_SCHOOL
             },
-            institutionName = if (leaverCategory == LeaverCategory.TRANSFERRED) "" else settings.school.trim(),
+            institutionName = if (leaverCategory != null) "" else settings.school.trim(),
             householdId = matchedHh?.id.orEmpty(),
             householdNo = matchedHh?.houseNo.orEmpty(),
             householdMembers = matchedHh?.totalFamilyMembers,
@@ -729,7 +729,10 @@ object ChildSurveySmartAssist {
         admissionAges: List<Int> = SurveyYearConfig.DEFAULT_ADMISSION_AGES
     ): SurveyEducationStatus {
         val cleanCls = classLabel.trim().lowercase(Locale.ROOT)
-        if (cleanCls == "hold" || cleanCls.contains("সমাপ্ত") || cleanCls.contains("প্রাক্তন")) {
+        if (cleanCls == "hold" || cleanCls == "on hold" || cleanCls.contains("হোল্ড") ||
+            cleanCls.contains("ভাসমান") || cleanCls.contains("হদিস") ||
+            cleanCls.contains("সমাপ্ত") || cleanCls.contains("প্রাক্তন")
+        ) {
             return SurveyEducationStatus.HOLD_OR_COMPLETED
         }
         if (dropoutReason.trim().isNotEmpty()) {
@@ -1225,11 +1228,12 @@ object ChildSurveySmartAssist {
                 resolvedAttends = currentAttendsRegularly
             }
             candidate.leaverCategory == LeaverCategory.ALUMNI -> {
-                resolvedStatus = SurveyEducationStatus.HOLD_OR_COMPLETED
-                resolvedInstitution = ownSchoolName
-                resolvedClass = "Hold"
+                val diffYears = (targetSurveyYear - (candidate.sessionYearInt ?: targetSurveyYear)).coerceAtLeast(1)
+                resolvedStatus = SurveyEducationStatus.OTHER_SCHOOL
+                resolvedInstitution = "" // প্রাক্তন শিক্ষার্থী মাধ্যমিক বা অন্য প্রতিষ্ঠানে অধ্যয়নরত
+                resolvedClass = promoteClassByYears(candidate.classLabel, diffYears)
                 resolvedRoll = "" // পুরনো রোল অটো-ফিল বাদ
-                resolvedAttends = "প্রযোজ্য নয়"
+                resolvedAttends = currentAttendsRegularly.ifBlank { "হ্যাঁ" }
             }
             candidate.leaverCategory == LeaverCategory.TRANSFERRED -> {
                 val diffYears = ((targetSurveyYear - (candidate.sessionYearInt ?: targetSurveyYear)).coerceAtLeast(0))

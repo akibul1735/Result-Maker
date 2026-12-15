@@ -1797,6 +1797,22 @@ fun ChildSurveyEditChildDialog(
                                 }
                             }
 
+                            if (status == SurveyEducationStatus.HOLD_OR_COMPLETED) {
+                                Surface(
+                                    shape = RoundedCornerShape(9.dp),
+                                    color = AmberBg,
+                                    border = BorderStroke(1.dp, AmberBorder),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        "ভাসমান অবস্থা (Hold): কোথায় গেছে হদিস পাওয়া যায়নি / যোগাযোগ করা যায়নি। তথ্য ভাসমান অবস্থায় সংরক্ষিত থাকবে, সক্রিয় ছকে যোগ হবে না এবং ফিরে এলে পুনরায় সক্রিয় করা যাবে।",
+                                        fontSize = 11.sp,
+                                        color = AmberNotice,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                                    )
+                                }
+                            }
+
                             if (status == SurveyEducationStatus.OWN_SCHOOL ||
                                 status == SurveyEducationStatus.OTHER_SCHOOL ||
                                 status == SurveyEducationStatus.HOLD_OR_COMPLETED ||

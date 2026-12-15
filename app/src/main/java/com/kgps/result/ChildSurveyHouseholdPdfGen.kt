@@ -187,7 +187,7 @@ object ChildSurveyHouseholdPdfGen {
                 if (age != null && age < 4) "ভর্তির বয়স হয়নি" else "ভর্তি নয়"
             }
             SurveyEducationStatus.DROPOUT -> "ঝরে পড়া"
-            SurveyEducationStatus.HOLD_OR_COMPLETED -> "সমাপ্ত / প্রাক্তন"
+            SurveyEducationStatus.HOLD_OR_COMPLETED -> "ভাসমান / হদিস নেই (Hold)"
             else -> if (item.child.specialNeeds != SurveySpecialNeedsType.NONE) {
                 item.child.specialNeeds.shortBn
             } else {
