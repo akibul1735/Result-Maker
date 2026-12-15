@@ -360,6 +360,23 @@ fun ChildSurveyScreen(
         }
     }
 
+    fun persistDbAsync(
+        next: ChildSurveyDatabase,
+        message: String? = null,
+        onSaved: () -> Unit = {}
+    ) {
+        pagerScope.launch {
+            val saved = withContext(Dispatchers.IO) {
+                ChildSurveyLocalStore.save(ctx, ChildSurveyEngine.pruneEmptyHouseholds(next))
+            }
+            db = saved
+            if (!message.isNullOrBlank()) {
+                Toast.makeText(ctx, message, Toast.LENGTH_SHORT).show()
+            }
+            onSaved()
+        }
+    }
+
     fun saveSurveyEntry(
         nextChild: SurveyChildRecord,
         nextSnap: SurveyYearSnapshot,
@@ -408,23 +425,31 @@ fun ChildSurveyScreen(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
         if (uri == null) return@rememberLauncherForActivityResult
-        XlsxImporter.readSpreadsheetAsText(ctx.contentResolver, uri)
-            .onSuccess { text ->
-                if (text.isNotBlank()) {
-                    val out = ChildSurveyImportExport.importDelimitedText(db, text, selectedYear, settings)
-                    selectedYear = out.detectedYear
-                    persistDb(
-                        out.updatedDb,
-                        "আমদানি সম্পন্ন: নতুন ${bn(out.importedChildrenCount.toString())}টি, আপডেট ${bn(out.updatedChildrenCount.toString())}টি"
-                    )
-                    showImportDialog = false
-                } else {
-                    Toast.makeText(ctx, "ফাইলটি খালি পাওয়া গেছে", Toast.LENGTH_SHORT).show()
+        pagerScope.launch {
+            val readRes = withContext(Dispatchers.IO) {
+                XlsxImporter.readSpreadsheetAsText(ctx.contentResolver, uri)
+            }
+            readRes
+                .onSuccess { text ->
+                    if (text.isNotBlank()) {
+                        val out = withContext(Dispatchers.Default) {
+                            ChildSurveyImportExport.importDelimitedText(db, text, selectedYear, settings)
+                        }
+                        selectedYear = out.detectedYear
+                        persistDbAsync(
+                            out.updatedDb,
+                            "আমদানি সম্পন্ন: নতুন ${bn(out.importedChildrenCount.toString())}টি, আপডেট ${bn(out.updatedChildrenCount.toString())}টি"
+                        ) {
+                            showImportDialog = false
+                        }
+                    } else {
+                        Toast.makeText(ctx, "ফাইলটি খালি পাওয়া গেছে", Toast.LENGTH_SHORT).show()
+                    }
                 }
-            }
-            .onFailure { err ->
-                Toast.makeText(ctx, "ফাইল পড়া যায়নি: ${err.message}", Toast.LENGTH_SHORT).show()
-            }
+                .onFailure { err ->
+                    Toast.makeText(ctx, "ফাইল পড়া যায়নি: ${err.message}", Toast.LENGTH_SHORT).show()
+                }
+        }
     }
 
     val guidePdfLauncher = rememberLauncherForActivityResult(
@@ -1668,23 +1693,28 @@ fun ChildSurveyScreen(
                 )
             },
             onImportText = { raw ->
-                val out = ChildSurveyImportExport.importDelimitedText(db, raw, selectedYear, settings)
-                selectedYear = out.detectedYear
-                persistDb(
-                    out.updatedDb,
-                    "আমদানি সম্পন্ন: নতুন ${bn(out.importedChildrenCount.toString())}টি, আপডেট ${bn(out.updatedChildrenCount.toString())}টি"
-                )
-                showImportDialog = false
+                pagerScope.launch {
+                    val out = withContext(Dispatchers.Default) {
+                        ChildSurveyImportExport.importDelimitedText(db, raw, selectedYear, settings)
+                    }
+                    selectedYear = out.detectedYear
+                    persistDbAsync(
+                        out.updatedDb,
+                        "আমদানি সম্পন্ন: নতুন ${bn(out.importedChildrenCount.toString())}টি, আপডেট ${bn(out.updatedChildrenCount.toString())}টি"
+                    ) {
+                        showImportDialog = false
+                    }
+                }
             },
             onImportFormerOutcome = { out ->
                 val dupSuffix = if (out.totalSkippedDuplicatesCount > 0) {
                     ", ডুপ্লিকেট বাদ ${bn(out.totalSkippedDuplicatesCount.toString())}টি"
                 } else ""
-                persistDb(
+                showImportDialog = false
+                persistDbAsync(
                     out.updatedDb,
                     "প্রাক্তন তালিকায় যুক্ত: নতুন ${bn(out.importedCount.toString())}টি, আপডেট ${bn(out.updatedCount.toString())}টি$dupSuffix"
                 )
-                showImportDialog = false
             }
         )
     }
@@ -1702,11 +1732,11 @@ fun ChildSurveyScreen(
                 val dupSuffix = if (out.totalSkippedDuplicatesCount > 0) {
                     ", ডুপ্লিকেট বাদ ${bn(out.totalSkippedDuplicatesCount.toString())}টি"
                 } else ""
-                persistDb(
+                showDirectFormerImportDialog = false
+                persistDbAsync(
                     out.updatedDb,
                     "প্রাক্তন তালিকায় যুক্ত: নতুন ${bn(out.importedCount.toString())}টি, আপডেট ${bn(out.updatedCount.toString())}টি$dupSuffix"
                 )
-                showDirectFormerImportDialog = false
             }
         )
     }
@@ -1842,43 +1872,56 @@ fun ChildSurveyScreen(
                 )
             },
             onImportArchivedAlumni = {
-                val (nextDb, added) = ChildSurveyEngine.importArchivedAlumniToFormerStudents(
-                    db = db,
-                    academicSessions = academicSessions,
-                    settings = settings
-                )
-                if (added > 0) {
-                    persistDb(nextDb, "আর্কাইভ থেকে ${bn(added.toString())} জন প্রাক্তন শিক্ষার্থী যুক্ত হয়েছে")
-                } else {
-                    Toast.makeText(ctx, "আর্কাইভের সব প্রাক্তন শিক্ষার্থী ইতোমধ্যে যুক্ত আছে", Toast.LENGTH_SHORT).show()
+                pagerScope.launch {
+                    val (nextDb, added) = withContext(Dispatchers.Default) {
+                        ChildSurveyEngine.importArchivedAlumniToFormerStudents(
+                            db = db,
+                            academicSessions = academicSessions,
+                            settings = settings
+                        )
+                    }
+                    if (added > 0) {
+                        persistDbAsync(nextDb, "আর্কাইভ থেকে ${bn(added.toString())} জন প্রাক্তন শিক্ষার্থী যুক্ত হয়েছে")
+                    } else {
+                        Toast.makeText(ctx, "আর্কাইভের সব প্রাক্তন শিক্ষার্থী ইতোমধ্যে যুক্ত আছে", Toast.LENGTH_SHORT).show()
+                    }
                 }
             },
             onMoveHoldSurveyChildren = {
-                val holdIds = db.snapshots
-                    .filter { it.surveyYear == selectedYear && it.educationStatus == SurveyEducationStatus.HOLD_OR_COMPLETED }
-                    .map { it.childId }
-                    .distinct()
-                var working = db
-                holdIds.forEach { cid ->
-                    working = ChildSurveyEngine.moveHoldSurveyChildToFormer(working, cid, selectedYear)
+                pagerScope.launch {
+                    val (working, movedCount) = withContext(Dispatchers.Default) {
+                        val holdIds = db.snapshots
+                            .filter { it.surveyYear == selectedYear && it.educationStatus == SurveyEducationStatus.HOLD_OR_COMPLETED }
+                            .map { it.childId }
+                            .distinct()
+                        var acc = db
+                        holdIds.forEach { cid ->
+                            acc = ChildSurveyEngine.moveHoldSurveyChildToFormer(acc, cid, selectedYear)
+                        }
+                        acc to holdIds.size
+                    }
+                    persistDbAsync(
+                        working,
+                        "${bn(movedCount.toString())} জন 'প্রাক্তন/Hold' শিশুকে জরিপ থেকে সরিয়ে প্রাক্তন তালিকায় নেওয়া হয়েছে"
+                    )
                 }
-                persistDb(
-                    working,
-                    "${bn(holdIds.size.toString())} জন 'প্রাক্তন/Hold' শিশুকে জরিপ থেকে সরিয়ে প্রাক্তন তালিকায় নেওয়া হয়েছে"
-                )
             },
             onImportFormerOutcome = { out ->
                 val dupSuffix = if (out.totalSkippedDuplicatesCount > 0) {
                     ", ডুপ্লিকেট বাদ ${bn(out.totalSkippedDuplicatesCount.toString())}টি"
                 } else ""
-                persistDb(
+                persistDbAsync(
                     out.updatedDb,
                     "প্রাক্তন তালিকায় যুক্ত: নতুন ${bn(out.importedCount.toString())}টি, আপডেট ${bn(out.updatedCount.toString())}টি$dupSuffix"
                 )
             },
             onExportCsv = {
-                val csv = ChildSurveyImportExport.exportFormerStudentsCsv(db.formerStudents)
-                onExportCsv("Former_Students.csv", csv)
+                pagerScope.launch {
+                    val csv = withContext(Dispatchers.Default) {
+                        ChildSurveyImportExport.exportFormerStudentsCsv(db.formerStudents)
+                    }
+                    onExportCsv("Former_Students.csv", csv)
+                }
             },
             onAddSiblingToSurvey = { former ->
                 val famPrefill = ChildSurveySmartAssist.familyPrefillFromFormerStudent(former, db)

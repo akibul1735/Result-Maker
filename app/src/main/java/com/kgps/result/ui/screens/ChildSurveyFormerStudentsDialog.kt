@@ -70,6 +70,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -78,7 +81,12 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -161,41 +169,21 @@ fun ChildSurveyFormerStudentsDialog(
     }
 
     val pendingArchiveCount = remember(db.formerStudents, academicSessions, settings) {
-        val working = db.formerStudents.toMutableList()
-        var cnt = 0
-        academicSessions.forEach { sess ->
-            val sessSettings = if (sess.settings.school.isNotBlank() || sess.settings.customFields.isNotEmpty()) {
-                sess.settings
-            } else settings
-            sess.archivedLeavers
-                .filter { it.category == LeaverCategory.ALUMNI }
-                .forEach { leaver ->
-                    val hit = ChildSurveyEngine.findMatchingFormerStudent(
-                        existing = working,
-                        name = leaver.student.name,
-                        fatherName = com.kgps.result.StudentProfileHelper.resolveFatherName(leaver.student, sessSettings),
-                        birthRegNo = ChildSurveyEngine.resolveStudentBirthRegNo(leaver.student, sessSettings),
-                        linkedStudentId = leaver.student.id
-                    )
-                    if (hit == null) {
-                        cnt++
-                        working += ChildSurveyEngine.formerStudentFromArchivedLeaver(
-                            leaver = leaver,
-                            settings = sessSettings,
-                            existing = working,
-                            fallbackYear = sess.year
-                        )
-                    }
-                }
-        }
-        cnt
+        ChildSurveyEngine.countPendingArchivedAlumni(
+            formerStudents = db.formerStudents,
+            academicSessions = academicSessions,
+            settings = settings
+        )
     }
 
-    val exitYears = remember(db.formerStudents) {
+    val exitYearCounts = remember(db.formerStudents) {
         db.formerStudents
             .mapNotNull { it.exitYear.trim().takeIf { yr -> yr.isNotEmpty() } }
-            .distinct()
-            .sortedDescending()
+            .groupingBy { it }
+            .eachCount()
+    }
+    val exitYears = remember(exitYearCounts) {
+        exitYearCounts.keys.sortedDescending()
     }
 
     val partialCount = remember(db.formerStudents) {
@@ -416,7 +404,7 @@ fun ChildSurveyFormerStudentsDialog(
                             }
                             exitYears.forEach { yr ->
                                 val isSel = selectedYearFilter == yr
-                                val cnt = db.formerStudents.count { it.exitYear.trim() == yr }
+                                val cnt = exitYearCounts[yr] ?: 0
                                 FilterChip(
                                     selected = isSel,
                                     onClick = { selectedYearFilter = if (isSel) "" else yr },
@@ -1230,6 +1218,24 @@ private data class FormerClassGroupBlock(
     val rows: List<ChildSurveyImportExport.FormerImportPreviewRow>
 )
 
+private data class FormerAsyncPreviewState(
+    val preview: ChildSurveyImportExport.FormerImportPlanPreview =
+        ChildSurveyImportExport.FormerImportPlanPreview(0, 0, 0, 0, 0, emptyList()),
+    val completeClassBlocks: List<FormerClassGroupBlock> = emptyList(),
+    val partialClassBlocks: List<FormerClassGroupBlock> = emptyList()
+)
+
+private fun resolveUriDisplayName(ctx: android.content.Context, uri: Uri): String {
+    return runCatching {
+        ctx.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (idx >= 0) cursor.getString(idx)?.trim().orEmpty() else ""
+            } else ""
+        }.orEmpty()
+    }.getOrDefault("").ifBlank { "স্প্রেডশিট ফাইল" }
+}
+
 @Composable
 fun ChildSurveyFormerImportPanel(
     db: ChildSurveyDatabase,
@@ -1244,7 +1250,12 @@ fun ChildSurveyFormerImportPanel(
     onConfirmImport: (SurveyFormerImportOutcome) -> Unit
 ) {
     val ctx = LocalContext.current
-    var rawText by remember(initialRawText) { mutableStateOf(initialRawText) }
+    val scope = rememberCoroutineScope()
+    var pastedText by remember(initialRawText) { mutableStateOf(initialRawText) }
+    var fileSourceText by remember { mutableStateOf("") }
+    var loadedFileName by remember { mutableStateOf("") }
+    val rawText = fileSourceText.ifBlank { pastedText }
+
     var sessionDefault by remember(defaultExitYear) { mutableStateOf(defaultExitYear) }
     var overrideSessionForAll by remember { mutableStateOf(false) }
     var skipWithinFileDuplicates by remember { mutableStateOf(true) }
@@ -1252,8 +1263,25 @@ fun ChildSurveyFormerImportPanel(
     var skipCurrentActiveDuplicates by remember { mutableStateOf(true) }
     var previewTabMode by remember { mutableIntStateOf(0) }
 
-    val analysis = remember(rawText) {
-        ChildSurveyImportExport.analyzeFormerStudentDelimitedText(rawText)
+    var isReadingFile by remember { mutableStateOf(false) }
+    var isAnalyzing by remember { mutableStateOf(false) }
+    var isPreviewComputing by remember { mutableStateOf(false) }
+    var isImporting by remember { mutableStateOf(false) }
+    var progressProcessed by remember { mutableIntStateOf(0) }
+    var progressTotal by remember { mutableIntStateOf(0) }
+    var progressPhaseBn by remember { mutableStateOf("") }
+
+    var analysis by remember {
+        mutableStateOf(
+            ChildSurveyImportExport.FormerImportSheetAnalysis(
+                rows = emptyList(),
+                delimiterLabel = "CSV",
+                hasHeaderRow = false,
+                headerRowIndex = 0,
+                columnCount = 0,
+                columns = emptyList()
+            )
+        )
     }
 
     var hasHeaderRow by remember(analysis) { mutableStateOf(analysis.hasHeaderRow) }
@@ -1266,6 +1294,11 @@ fun ChildSurveyFormerImportPanel(
     val columnHeaders = remember { mutableStateListOf<String>() }
     val columnSamples = remember { mutableStateListOf<List<String>>() }
 
+    var previewState by remember { mutableStateOf(FormerAsyncPreviewState()) }
+    val preview = previewState.preview
+    val completeClassBlocks = previewState.completeClassBlocks
+    val partialClassBlocks = previewState.partialClassBlocks
+
     val sessionOptions = remember(academicSessions, targetSurveyYear, db.formerStudents) {
         buildList {
             academicSessions.map { it.year.trim() }.filter { it.isNotEmpty() }.forEach { add(it) }
@@ -1274,12 +1307,58 @@ fun ChildSurveyFormerImportPanel(
         }.distinct()
     }
 
-    LaunchedEffect(analysis, hasHeaderRow, headerRowIndex) {
-        val reanalyzed = ChildSurveyImportExport.reanalyzeFormerColumns(
-            rows = analysis.rows,
-            hasHeaderRow = hasHeaderRow,
-            headerRowIndex = headerRowIndex
+    // Step 1: Parse & analyze raw spreadsheet text off the main thread
+    LaunchedEffect(rawText) {
+        val emptyAnalysis = ChildSurveyImportExport.FormerImportSheetAnalysis(
+            rows = emptyList(),
+            delimiterLabel = "CSV",
+            hasHeaderRow = false,
+            headerRowIndex = 0,
+            columnCount = 0,
+            columns = emptyList()
         )
+        analysis = emptyAnalysis
+        previewState = FormerAsyncPreviewState()
+        if (rawText.isBlank()) {
+            columnMappings.clear()
+            columnAutoNotes.clear()
+            columnHeaders.clear()
+            columnSamples.clear()
+            isAnalyzing = false
+            return@LaunchedEffect
+        }
+        isAnalyzing = true
+        progressProcessed = 0
+        progressTotal = 1
+        progressPhaseBn = "ফাইল বিশ্লেষণ ও কলাম শনাক্ত হচ্ছে..."
+        if (fileSourceText.isBlank() && pastedText.length > 200) {
+            delay(120)
+        }
+        val analyzed = ChildSurveyImportExport.analyzeFormerStudentDelimitedTextAsync(rawText) { done, total, phase ->
+            progressProcessed = done
+            progressTotal = total
+            progressPhaseBn = phase
+        }
+        analysis = analyzed
+        isAnalyzing = false
+    }
+
+    // Step 2: Re-analyze header & column samples off main thread when header options change
+    LaunchedEffect(analysis, hasHeaderRow, headerRowIndex) {
+        if (analysis.rows.isEmpty()) {
+            columnMappings.clear()
+            columnAutoNotes.clear()
+            columnHeaders.clear()
+            columnSamples.clear()
+            return@LaunchedEffect
+        }
+        val reanalyzed = withContext(Dispatchers.Default) {
+            ChildSurveyImportExport.reanalyzeFormerColumns(
+                rows = analysis.rows,
+                hasHeaderRow = hasHeaderRow,
+                headerRowIndex = headerRowIndex
+            )
+        }
         columnMappings.clear()
         columnAutoNotes.clear()
         columnHeaders.clear()
@@ -1300,7 +1379,9 @@ fun ChildSurveyFormerImportPanel(
     val hasSessionColumnInSheet = currentMappingsList.any {
         it == ChildSurveyImportExport.FormerImportField.EXIT_YEAR
     }
-    val preview = remember(
+
+    // Step 3: Build full duplicate-checked preview & class groups step-by-step off the main thread
+    LaunchedEffect(
         db,
         analysis.rows,
         hasHeaderRow,
@@ -1316,7 +1397,20 @@ fun ChildSurveyFormerImportPanel(
         skipCurrentActiveDuplicates,
         excludedRowNumbers
     ) {
-        ChildSurveyImportExport.previewFormerStudentsImport(
+        if (analysis.rows.isEmpty() || currentMappingsList.isEmpty() || !hasNameColumn) {
+            previewState = FormerAsyncPreviewState()
+            isPreviewComputing = false
+            return@LaunchedEffect
+        }
+        isPreviewComputing = true
+        progressProcessed = 0
+        progressTotal = analysis.rows.size
+        progressPhaseBn = "ধাপে ধাপে ডুপ্লিকেট ও শ্রেণি যাচাই হচ্ছে..."
+        // Brief debounce when typing session or rapidly flipping switches on large sheets
+        if (analysis.rows.size > 80) {
+            delay(80)
+        }
+        val computedPreview = ChildSurveyImportExport.previewFormerStudentsImportAsync(
             db = db,
             rows = analysis.rows,
             hasHeaderRow = hasHeaderRow,
@@ -1332,34 +1426,43 @@ fun ChildSurveyFormerImportPanel(
             skipExistingFormerDuplicates = skipExistingFormerDuplicates,
             skipCurrentActiveDuplicates = skipCurrentActiveDuplicates,
             excludedRowNumbers = excludedRowNumbers,
-            overrideExitYear = overrideSessionForAll
+            overrideExitYear = overrideSessionForAll,
+            onProgress = { done, total, phase ->
+                progressProcessed = done
+                progressTotal = total
+                progressPhaseBn = phase
+            }
         )
-    }
+        val (completeBlocks, partialBlocks) = withContext(Dispatchers.Default) {
+            val complete = computedPreview.readyRows.filter { !it.isPartial }
+                .groupBy { it.record.lastClassLabel.trim().ifBlank { "শ্রেণি অনির্ধারিত" } }
+                .entries
+                .sortedWith(
+                    compareBy<Map.Entry<String, List<ChildSurveyImportExport.FormerImportPreviewRow>>> {
+                        if (it.key == "শ্রেণি অনির্ধারিত") Int.MAX_VALUE
+                        else ChildSurveyEngine.normalizeClassRank(it.key) ?: (Int.MAX_VALUE - 1)
+                    }.thenBy { it.key }
+                )
+                .map { (cls, list) -> FormerClassGroupBlock(title = cls, rows = list) }
 
-    val completeClassBlocks = remember(preview.readyRows) {
-        val complete = preview.readyRows.filter { !it.isPartial }
-        complete.groupBy { it.record.lastClassLabel.trim().ifBlank { "শ্রেণি অনির্ধারিত" } }
-            .entries
-            .sortedWith(
-                compareBy<Map.Entry<String, List<ChildSurveyImportExport.FormerImportPreviewRow>>> {
-                    if (it.key == "শ্রেণি অনির্ধারিত") Int.MAX_VALUE
-                    else ChildSurveyEngine.normalizeClassRank(it.key) ?: (Int.MAX_VALUE - 1)
-                }.thenBy { it.key }
-            )
-            .map { (cls, list) -> FormerClassGroupBlock(title = cls, rows = list) }
-    }
-
-    val partialClassBlocks = remember(preview.readyRows) {
-        val partial = preview.readyRows.filter { it.isPartial }
-        partial.groupBy { it.record.lastClassLabel.trim().ifBlank { "শ্রেণি নেই" } }
-            .entries
-            .sortedWith(
-                compareBy<Map.Entry<String, List<ChildSurveyImportExport.FormerImportPreviewRow>>> {
-                    if (it.key == "শ্রেণি নেই") Int.MAX_VALUE
-                    else ChildSurveyEngine.normalizeClassRank(it.key) ?: (Int.MAX_VALUE - 1)
-                }.thenBy { it.key }
-            )
-            .map { (cls, list) -> FormerClassGroupBlock(title = cls, rows = list) }
+            val partial = computedPreview.readyRows.filter { it.isPartial }
+                .groupBy { it.record.lastClassLabel.trim().ifBlank { "শ্রেণি নেই" } }
+                .entries
+                .sortedWith(
+                    compareBy<Map.Entry<String, List<ChildSurveyImportExport.FormerImportPreviewRow>>> {
+                        if (it.key == "শ্রেণি নেই") Int.MAX_VALUE
+                        else ChildSurveyEngine.normalizeClassRank(it.key) ?: (Int.MAX_VALUE - 1)
+                    }.thenBy { it.key }
+                )
+                .map { (cls, list) -> FormerClassGroupBlock(title = cls, rows = list) }
+            complete to partial
+        }
+        previewState = FormerAsyncPreviewState(
+            preview = computedPreview,
+            completeClassBlocks = completeBlocks,
+            partialClassBlocks = partialBlocks
+        )
+        isPreviewComputing = false
     }
 
     LaunchedEffect(preview.excludedRows.size, preview.skippedRows.size) {
@@ -1369,15 +1472,36 @@ fun ChildSurveyFormerImportPanel(
 
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
-        XlsxImporter.readSpreadsheetAsText(ctx.contentResolver, uri)
-            .onSuccess { loaded ->
-                rawText = loaded
-                Toast.makeText(ctx, "ফাইল লোড হয়েছে — সেশন ও শনাক্তকৃত তালিকা যাচাই করুন", Toast.LENGTH_SHORT).show()
+        scope.launch {
+            isReadingFile = true
+            progressProcessed = 0
+            progressTotal = 1
+            progressPhaseBn = "Excel / CSV ফাইল পড়া হচ্ছে..."
+            val displayName = withContext(Dispatchers.IO) { resolveUriDisplayName(ctx, uri) }
+            val result = withContext(Dispatchers.IO) {
+                XlsxImporter.readSpreadsheetAsText(ctx.contentResolver, uri)
             }
-            .onFailure { err ->
-                Toast.makeText(ctx, "ফাইল পড়া যায়নি: ${err.message ?: "ত্রুটি"}", Toast.LENGTH_LONG).show()
-            }
+            isReadingFile = false
+            result
+                .onSuccess { loaded ->
+                    if (loaded.length > 4000 || loaded.count { it == '\n' } > 60) {
+                        fileSourceText = loaded
+                        loadedFileName = displayName
+                        pastedText = ""
+                    } else {
+                        fileSourceText = ""
+                        loadedFileName = ""
+                        pastedText = loaded
+                    }
+                    Toast.makeText(ctx, "ফাইল লোড হয়েছে — সেশন ও তালিকা যাচাই হচ্ছে", Toast.LENGTH_SHORT).show()
+                }
+                .onFailure { err ->
+                    Toast.makeText(ctx, "ফাইল পড়া যায়নি: ${err.message ?: "ত্রুটি"}", Toast.LENGTH_LONG).show()
+                }
+        }
     }
+
+    val isBusy = isReadingFile || isAnalyzing || isPreviewComputing || isImporting
 
     Column(modifier = modifier.fillMaxWidth()) {
         LazyColumn(
@@ -1406,7 +1530,7 @@ fun ChildSurveyFormerImportPanel(
                                 modifier = Modifier.size(18.dp).padding(top = 1.dp)
                             )
                             Text(
-                                "এই তথ্য শুধু সার্চ ও প্রি-ফিলের জন্য ব্যবহৃত হবে (জরিপ বা ছকে যুক্ত হবে না)। নাম, পিতা, মাতা ও গ্রাম মিলে গেলে স্বয়ংক্রিয়ভাবে ডুপ্লিকেট ধরা পড়বে; চাইলে নিচে তালিকা থেকে যেকোনো শিক্ষার্থীকে বাদও দিতে পারবেন।",
+                                "এই তথ্য শুধু সার্চ ও প্রি-ফিলের জন্য ব্যবহৃত হবে (জরিপ বা ছকে যুক্ত হবে না)। নাম, পিতা, মাতা ও গ্রাম মিলে গেলে স্বয়ংক্রিয়ভাবে ডুপ্লিকেট ধরা পড়বে; বড় ফাইলও ব্যাকগ্রাউন্ডে ধাপে ধাপে প্রসেস হবে।",
                                 fontSize = 11.5.sp,
                                 color = SlateText
                             )
@@ -1431,6 +1555,7 @@ fun ChildSurveyFormerImportPanel(
                                     )
                                 )
                             },
+                            enabled = !isReadingFile && !isImporting,
                             modifier = Modifier
                                 .weight(1f)
                                 .defaultMinSize(minHeight = 48.dp)
@@ -1438,11 +1563,19 @@ fun ChildSurveyFormerImportPanel(
                         ) {
                             Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Excel (.xlsx) / CSV / TSV বেছে নিন", fontSize = 12.sp)
+                            Text(
+                                if (isReadingFile) "ফাইল পড়া হচ্ছে..." else "Excel (.xlsx) / CSV / TSV বেছে নিন",
+                                fontSize = 12.sp
+                            )
                         }
                         if (rawText.isNotBlank()) {
                             OutlinedButton(
-                                onClick = { rawText = "" },
+                                onClick = {
+                                    fileSourceText = ""
+                                    loadedFileName = ""
+                                    pastedText = ""
+                                },
+                                enabled = !isImporting,
                                 modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                             ) {
                                 Text("মুছুন", fontSize = 12.sp)
@@ -1450,15 +1583,87 @@ fun ChildSurveyFormerImportPanel(
                         }
                     }
 
-                    OutlinedTextField(
-                        value = rawText,
-                        onValueChange = { rawText = it },
-                        label = { Text("এক্সেল / শিট / CSV থেকে কপি করে এখানে পেস্ট করুন") },
-                        placeholder = { Text("উদাহরণ: নাম, পিতা, মাতা, গ্রাম, শ্রেণি, বিশেষ চাহিদা\nরফিকুল ইসলাম, মোঃ করিম, সালমা, কটুরাকান্দি, ৫ম, সহনশীল") },
-                        minLines = 3,
-                        maxLines = 6,
-                        modifier = Modifier.fillMaxWidth().testTag("survey_former_csv_paste_input")
-                    )
+                    if (fileSourceText.isNotBlank()) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = EmeraldSoft.copy(alpha = 0.7f),
+                            border = BorderStroke(1.dp, EmeraldGrade.copy(alpha = 0.35f)),
+                            modifier = Modifier.fillMaxWidth().testTag("survey_former_loaded_file_card")
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        "ফাইল লোড হয়েছে: ${loadedFileName.ifBlank { "স্প্রেডশিট" }}",
+                                        fontSize = 12.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = EmeraldGrade,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        if (analysis.rows.isNotEmpty()) {
+                                            "মোট ${bn(analysis.rows.size.toString())} সারি (${analysis.delimiterLabel}) — দ্রুত প্রসেসিংয়ের জন্য মেমোরিতে লোড আছে"
+                                        } else {
+                                            "ফাইলের সারি পড়া হচ্ছে..."
+                                        },
+                                        fontSize = 11.sp,
+                                        color = SlateText
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        OutlinedTextField(
+                            value = pastedText,
+                            onValueChange = { next ->
+                                pastedText = next
+                            },
+                            label = { Text("এক্সেল / শিট / CSV থেকে কপি করে এখানে পেস্ট করুন") },
+                            placeholder = { Text("উদাহরণ: নাম, পিতা, মাতা, গ্রাম, শ্রেণি, বিশেষ চাহিদা\nরফিকুল ইসলাম, মোঃ করিম, সালমা, কটুরাকান্দি, ৫ম, সহনশীল") },
+                            minLines = 3,
+                            maxLines = 6,
+                            modifier = Modifier.fillMaxWidth().testTag("survey_former_csv_paste_input")
+                        )
+                    }
+
+                    if (isBusy) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = IndigoSoft.copy(alpha = 0.75f),
+                            border = BorderStroke(1.dp, IndigoOffice.copy(alpha = 0.3f)),
+                            modifier = Modifier.fillMaxWidth().testTag("survey_former_progress_card")
+                        ) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp),
+                                verticalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Text(
+                                    progressPhaseBn.ifBlank { "ধাপে ধাপে প্রসেস হচ্ছে..." },
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = IndigoOffice
+                                )
+                                if (progressTotal > 1 && progressProcessed > 0) {
+                                    LinearProgressIndicator(
+                                        progress = { (progressProcessed.toFloat() / progressTotal.toFloat()).coerceIn(0f, 1f) },
+                                        color = IndigoOffice,
+                                        trackColor = SurveyThemeTokens.cardSurface(),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                } else {
+                                    LinearProgressIndicator(
+                                        color = IndigoOffice,
+                                        trackColor = SurveyThemeTokens.cardSurface(),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                            }
+                        }
+                    }
 
                     // Session Selector (which session this data belongs to — no exit year)
                     Surface(
@@ -2127,39 +2332,57 @@ fun ChildSurveyFormerImportPanel(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
         ) {
-            TextButton(onClick = onDismiss, modifier = Modifier.defaultMinSize(minHeight = 48.dp)) {
+            TextButton(
+                onClick = onDismiss,
+                enabled = !isImporting,
+                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+            ) {
                 Text("বাতিল")
             }
             Button(
                 onClick = {
-                    val outcome = ChildSurveyImportExport.importFormerStudentsWithMapping(
-                        db = db,
-                        rows = analysis.rows,
-                        hasHeaderRow = hasHeaderRow,
-                        headerRowIndex = headerRowIndex,
-                        columnMappings = columnMappings.toList(),
-                        defaultExitYear = sessionDefault,
-                        defaultClassLabel = "",
-                        targetSurveyYear = targetSurveyYear,
-                        students = students,
-                        settings = settings,
-                        skipWithinFileDuplicates = skipWithinFileDuplicates,
-                        skipExistingFormerDuplicates = skipExistingFormerDuplicates,
-                        skipCurrentActiveDuplicates = skipCurrentActiveDuplicates,
-                        excludedRowNumbers = excludedRowNumbers,
-                        overrideExitYear = overrideSessionForAll
-                    )
-                    onConfirmImport(outcome)
+                    if (isImporting) return@Button
+                    scope.launch {
+                        isImporting = true
+                        progressProcessed = 0
+                        progressTotal = analysis.rows.size
+                        progressPhaseBn = "ধাপে ধাপে প্রাক্তন তালিকায় সংরক্ষণ হচ্ছে..."
+                        val outcome = ChildSurveyImportExport.importFormerStudentsWithMappingAsync(
+                            db = db,
+                            rows = analysis.rows,
+                            hasHeaderRow = hasHeaderRow,
+                            headerRowIndex = headerRowIndex,
+                            columnMappings = columnMappings.toList(),
+                            defaultExitYear = sessionDefault,
+                            defaultClassLabel = "",
+                            targetSurveyYear = targetSurveyYear,
+                            students = students,
+                            settings = settings,
+                            skipWithinFileDuplicates = skipWithinFileDuplicates,
+                            skipExistingFormerDuplicates = skipExistingFormerDuplicates,
+                            skipCurrentActiveDuplicates = skipCurrentActiveDuplicates,
+                            excludedRowNumbers = excludedRowNumbers,
+                            overrideExitYear = overrideSessionForAll,
+                            onProgress = { done, total, phase ->
+                                progressProcessed = done
+                                progressTotal = total
+                                progressPhaseBn = phase
+                            }
+                        )
+                        isImporting = false
+                        onConfirmImport(outcome)
+                    }
                 },
-                enabled = rawText.isNotBlank() && hasNameColumn && (preview.readyNewCount + preview.readyUpdateCount) > 0,
+                enabled = !isBusy && rawText.isNotBlank() && hasNameColumn && (preview.readyNewCount + preview.readyUpdateCount) > 0,
                 colors = ButtonDefaults.buttonColors(containerColor = surveySelectedFillColor(IndigoOffice)),
                 modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("survey_former_confirm_import_btn")
             ) {
                 Text(
-                    if ((preview.readyNewCount + preview.readyUpdateCount) > 0) {
-                        "প্রাক্তন তালিকায় যোগ (${bn((preview.readyNewCount + preview.readyUpdateCount).toString())})"
-                    } else {
-                        "প্রাক্তন তালিকায় যোগ করুন"
+                    when {
+                        isImporting -> "প্রসেস হচ্ছে..."
+                        (preview.readyNewCount + preview.readyUpdateCount) > 0 ->
+                            "প্রাক্তন তালিকায় যোগ (${bn((preview.readyNewCount + preview.readyUpdateCount).toString())})"
+                        else -> "প্রাক্তন তালিকায় যোগ করুন"
                     },
                     fontWeight = FontWeight.Bold
                 )

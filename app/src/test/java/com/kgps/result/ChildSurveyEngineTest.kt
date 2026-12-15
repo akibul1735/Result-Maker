@@ -1,5 +1,6 @@
 package com.kgps.result
 
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -1057,5 +1058,140 @@ class ChildSurveyEngineTest {
         assertEquals(595, ChildSurveyGuidePdfGen.PAGE_W)
         assertEquals(842, ChildSurveyGuidePdfGen.PAGE_H)
         assertEquals(2026, payload.surveyYear)
+    }
+
+    @Test
+    fun largeFormerImport_asyncChunkedPipeline_reportsProgressAndDeduplicatesFast() = runBlocking {
+        // Seed 300 active enrolled students, 300 active survey children, and 300 existing former students
+        val activeStudents = (1..300).map { i ->
+            Student(
+                id = "stu_$i",
+                cls = ((i - 1) % 5) + 1,
+                roll = i,
+                name = "বর্তমান শিক্ষার্থী $i",
+                village = "কটুরাকান্দি",
+                x = mapOf("FATHER" to "পিতা $i", "MOTHER" to "মাতা $i")
+            )
+        }
+        val activeSurveyChildren = (1..300).map { i ->
+            SurveyChildRecord(
+                id = "ch_$i",
+                name = "জরিপ শিশু $i",
+                fatherName = "জরিপ পিতা $i",
+                motherName = "জরিপ মাতা $i",
+                village = "হেলেঞ্চাহাটি",
+                createdYear = 2026
+            )
+        }
+        val activeSurveySnapshots = (1..300).map { i ->
+            SurveyYearSnapshot(
+                snapshotId = "snap_$i",
+                childId = "ch_$i",
+                surveyYear = 2026,
+                educationStatus = SurveyEducationStatus.OWN_SCHOOL,
+                classLabel = "২য়"
+            )
+        }
+        val existingFormer = (1..300).map { i ->
+            SurveyFormerStudent(
+                id = "frm_${i.toString().padStart(4, '0')}",
+                name = "পুরোনো প্রাক্তন $i",
+                fatherName = "পুরোনো পিতা $i",
+                motherName = "পুরোনো মাতা $i",
+                village = "কটুরাকান্দি",
+                exitYear = "2022"
+            )
+        }
+        val db = ChildSurveyDatabase(
+            activeYear = 2026,
+            children = activeSurveyChildren,
+            snapshots = activeSurveySnapshots,
+            formerStudents = existingFormer
+        )
+
+        // Build 1,500 CSV rows:
+        // - 1,490 brand new former students
+        // - 3 within-file duplicates
+        // - 3 matching active enrolled students (with honorific "মোঃ")
+        // - 2 matching active survey children
+        // - 2 matching existing former students
+        val csvText = buildString {
+            appendLine("নাম,পিতার নাম,মাতার নাম,গ্রাম,মোবাইল,শ্রেণি,সেশন,বিশেষ চাহিদা")
+            for (i in 1..1490) {
+                val cwsn = if (i % 50 == 0) "হ্যাঁ" else ""
+                appendLine("প্রাক্তন ছাত্র $i,করিম $i,সালমা $i,কটুরাকান্দি,01711${i.toString().padStart(6, '0')},৫ম,2024,$cwsn")
+            }
+            // Within-file duplicates (first 3)
+            for (i in 1..3) {
+                appendLine("মোঃ প্রাক্তন ছাত্র $i,মোঃ করিম $i,মোছাঃ সালমা $i,কটুরাকান্দি,,৫ম,2024,")
+            }
+            // Active enrolled student duplicates
+            for (i in 1..3) {
+                appendLine("বর্তমান শিক্ষার্থী $i,পিতা $i,মাতা $i,কটুরাকান্দি,,৫ম,2025,")
+            }
+            // Active survey child duplicates
+            for (i in 1..2) {
+                appendLine("জরিপ শিশু $i,জরিপ পিতা $i,জরিপ মাতা $i,হেলেঞ্চাহাটি,,২য়,2025,")
+            }
+            // Existing former student duplicates
+            for (i in 1..2) {
+                appendLine("পুরোনো প্রাক্তন $i,পুরোনো পিতা $i,পুরোনো মাতা $i,কটুরাকান্দি,,৫ম,2022,")
+            }
+        }
+
+        val startMs = System.currentTimeMillis()
+        val analyzeSteps = mutableListOf<Pair<Int, Int>>()
+        val analysis = ChildSurveyImportExport.analyzeFormerStudentDelimitedTextAsync(csvText) { done, total, _ ->
+            analyzeSteps += done to total
+        }
+        assertEquals(1501, analysis.rows.size) // 1 header + 1500 data rows
+        assertTrue(analyzeSteps.isNotEmpty())
+
+        val mappings = analysis.columns.map { it.detectedField }
+        val previewSteps = mutableListOf<Pair<Int, Int>>()
+        val preview = ChildSurveyImportExport.previewFormerStudentsImportAsync(
+            db = db,
+            rows = analysis.rows,
+            hasHeaderRow = analysis.hasHeaderRow,
+            headerRowIndex = analysis.headerRowIndex,
+            columnMappings = mappings,
+            sampleLimit = Int.MAX_VALUE,
+            targetSurveyYear = 2026,
+            students = activeStudents,
+            settings = DEFAULT_SETTINGS,
+            skipWithinFileDuplicates = true,
+            skipExistingFormerDuplicates = true,
+            skipCurrentActiveDuplicates = true,
+            onProgress = { done, total, _ -> previewSteps += done to total }
+        )
+        assertEquals(1490, preview.readyNewCount)
+        assertEquals(3, preview.skippedWithinFileDuplicateCount)
+        assertEquals(5, preview.skippedCurrentActiveDuplicateCount)
+        assertEquals(2, preview.skippedExistingFormerDuplicateCount)
+        assertTrue(previewSteps.size >= 5) // Multiple chunk steps reported
+
+        val importSteps = mutableListOf<Pair<Int, Int>>()
+        val outcome = ChildSurveyImportExport.importFormerStudentsWithMappingAsync(
+            db = db,
+            rows = analysis.rows,
+            hasHeaderRow = analysis.hasHeaderRow,
+            headerRowIndex = analysis.headerRowIndex,
+            columnMappings = mappings,
+            targetSurveyYear = 2026,
+            students = activeStudents,
+            settings = DEFAULT_SETTINGS,
+            skipWithinFileDuplicates = true,
+            skipExistingFormerDuplicates = true,
+            skipCurrentActiveDuplicates = true,
+            onProgress = { done, total, _ -> importSteps += done to total }
+        )
+        val elapsedMs = System.currentTimeMillis() - startMs
+
+        assertEquals(1490, outcome.importedCount)
+        assertEquals(300 + 1490, outcome.updatedDb.formerStudents.size)
+        assertTrue("Expected fast indexed async import (< 4000ms), took ${elapsedMs}ms", elapsedMs < 4000L)
+        assertTrue(importSteps.size >= 5)
+        // Verify CWSN records preserved
+        assertEquals(29, outcome.updatedDb.formerStudents.count { it.specialNeeds == SurveySpecialNeedsType.MILD_ELIGIBLE })
     }
 }
