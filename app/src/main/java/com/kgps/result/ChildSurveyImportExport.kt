@@ -90,43 +90,81 @@ object ChildSurveyImportExport {
             return SurveyCsvImportOutcome(db, 0, 0, 0, targetSurveyYear)
         }
 
-        val firstRow = rows.first()
-        val hasHeader = firstRow.any { cell ->
-            val low = cell.lowercase(Locale.ROOT)
-            low.contains("unique") || low.contains("নাম") || low.contains("পিতা") ||
-                low.contains("জন্ম") || low.contains("শ্রেণি") || low.contains("survey")
+        // Find the strongest header row in the top few rows (skipping optional single-cell title banners)
+        var bestHeaderIdx = 0
+        var bestScore = -1
+        val maxCols = rows.maxOfOrNull { it.size } ?: 0
+        val scanLimit = minOf(3, rows.lastIndex)
+        fun headerKeywordScore(cell: String): Int {
+            val low = cell.trim().lowercase(Locale.ROOT)
+            if (low.isEmpty()) return 0
+            val kws = listOf(
+                "unique", "surveyid", "studentid", "শিক্ষার্থীর নাম", "শিশুর নাম", "নাম", "name",
+                "পিতা", "father", "মাতা", "mother", "জন্ম", "dob", "শ্রেণি", "শ্রেণী", "class",
+                "রোল", "roll", "মোবাইল", "mobile", "phone", "গ্রাম", "village", "বিশেষ",
+                "চাহিদা", "cwsn", "প্রতিবন্ধী", "special", "disabilit", "লিঙ্গ", "gender",
+                "শিক্ষাবর্ষ", "survey"
+            )
+            return if (kws.any { low.contains(it) }) 1 else 0
         }
-        val header = if (hasHeader) firstRow else emptyList()
-        val dataRows = if (hasHeader) rows.drop(1) else rows
+        for (rIdx in 0..scanLimit) {
+            val row = rows[rIdx]
+            val nonBlankCount = row.count { it.isNotBlank() }
+            if (nonBlankCount == 0) continue
+            val isSingleBanner = nonBlankCount == 1 && rows.drop(rIdx + 1).any { it.count { c -> c.isNotBlank() } >= 2 }
+            val hits = row.sumOf { headerKeywordScore(it) }
+            if (!isSingleBanner && hits > bestScore) {
+                bestScore = hits
+                bestHeaderIdx = rIdx
+            }
+        }
+        val hasHeader = bestScore >= 2 || (maxCols == 1 && bestScore >= 1)
+        val header = if (hasHeader) rows[bestHeaderIdx] else emptyList()
+        val dataRows = if (hasHeader) rows.drop(bestHeaderIdx + 1) else rows
 
-        fun colIdx(vararg keywords: String, fallback: Int? = null): Int? {
+        fun colIdx(
+            vararg keywords: String,
+            fallback: Int? = null,
+            exclude: List<String> = emptyList()
+        ): Int? {
             if (header.isNotEmpty()) {
-                val idx = header.indexOfFirst { h ->
-                    val low = h.lowercase(Locale.ROOT).replace(Regex("\\s+"), " ")
-                    keywords.any { kw -> low.contains(kw) }
+                for (kw in keywords) {
+                    val idx = header.indexOfFirst { h ->
+                        val low = h.trim().lowercase(Locale.ROOT).replace(Regex("\\s+"), " ")
+                        low.contains(kw) && exclude.none { ex -> low.contains(ex) }
+                    }
+                    if (idx >= 0) return idx
                 }
-                if (idx >= 0) return idx
+                return null
             }
             return fallback
         }
 
-        val idxId = colIdx("unique", "surveyid", "studentid", "id", fallback = 0)
-        val idxClass = colIdx("শ্রেণি", "শ্রেণী", "class", fallback = 1)
+        val idxId = colIdx("unique", "surveyid", "survey id", "studentid", "student id", fallback = 0)
+        val idxClass = colIdx("শ্রেণি", "শ্রেণী", "class", "grade", fallback = 1)
         val idxRoll = colIdx("রোল", "roll", fallback = 2)
-        val idxName = colIdx("শিক্ষার্থীর নাম", "নাম", "name", fallback = 3)
+        val idxName = colIdx(
+            "শিক্ষার্থীর নাম", "শিশুর নাম", "student name", "child name", "নাম", "name",
+            fallback = 3,
+            exclude = listOf("পিতা", "বাবা", "মাতা", "মায়ের", "মায়ের", "বিদ্যাল", "প্রতিষ্ঠান", "স্কুল", "father", "mother", "school", "institution")
+        )
         val idxFather = colIdx("পিতা", "father", fallback = 4)
         val idxMother = colIdx("মাতা", "mother", fallback = 5)
         val idxDob = colIdx("জন্মতারিখ", "জন্ম তারিখ", "dob", "birth date", fallback = 6)
         val idxAge = colIdx("বয়স", "বয়স", "age", fallback = 7)
-        val idxMobile = colIdx("মোবাইল", "mobile", "phone", fallback = 8)
-        val idxVillage = colIdx("গ্রাম", "village", fallback = 9)
-        val idxYear = colIdx("শিক্ষাবর্ষ", "survey year", "সাল", "year", fallback = 10)
+        val idxMobile = colIdx("মোবাইল", "ফোন", "mobile", "phone", "contact", fallback = 8)
+        val idxVillage = colIdx("গ্রাম", "মহল্লা", "village", fallback = 9)
+        val idxYear = colIdx("শিক্ষাবর্ষ", "জরিপ বছর", "survey year", "সেশন", "session", "সাল", "year", fallback = 10)
         val idxAddress = colIdx("ঠিকানা", "address", fallback = 11)
-        val idxBrn = colIdx("জন্মনিবন্ধন", "জন্ম নিবন্ধন", "brn", fallback = 12)
-        val idxGender = colIdx("লিঙ্গ", "gender", fallback = 13)
-        val idxSpecial = colIdx("বিশেষ চাহিদা", "special", fallback = 14)
+        val idxBrn = colIdx("জন্মনিবন্ধন", "জন্ম নিবন্ধন", "নিবন্ধন", "brn", "birth reg", fallback = 12)
+        val idxGender = colIdx("লিঙ্গ", "জেন্ডার", "gender", "sex", fallback = 13)
+        val idxSpecial = colIdx(
+            "বিশেষ চাহিদা", "বিশেষ", "চাহিদা", "প্রতিবন্ধী", "প্রতিবন্ধক", "স্বতন্ত্র", "অটিজম",
+            "cwsn", "special", "disabilit", "disabled", "autism",
+            fallback = 14
+        )
         val idxStatus = colIdx("শিক্ষা অবস্থা", "অবস্থা", "status", fallback = null)
-        val idxInstitution = colIdx("প্রতিষ্ঠান", "বিদ্যালয়", "বিদ্যালয়", "institution", "school", fallback = null)
+        val idxInstitution = colIdx("প্রতিষ্ঠান", "বিদ্যালয়", "বিদ্যালয়", "স্কুল", "institution", "school", fallback = null)
         val idxAttends = colIdx("নিয়মিত", "নিয়মিত", "regular", "attends", fallback = null)
         val idxDropoutReason = colIdx("ছেড়ে", "ছেড়ে", "কারণ", "dropout", "reason", fallback = null)
         val idxEntryDate = colIdx("এন্ট্রি তারিখ", "entry date", "entrydate", fallback = null)
@@ -149,6 +187,45 @@ object ChildSurveyImportExport {
         var lastYearSeen = targetSurveyYear
         val ownSchoolName = settings.school.trim().ifBlank { "নিজ বিদ্যালয়" }
 
+        fun findExistingChildForRow(
+            name: String,
+            father: String,
+            mother: String,
+            village: String,
+            brn: String
+        ): SurveyChildRecord? {
+            val brnDigits = fromBn(brn).filter { it.isDigit() }
+            if (brnDigits.length >= 10 && brnDigits.toSet().size > 1) {
+                childrenById.values.firstOrNull { c ->
+                    val cBrn = fromBn(c.birthRegNo).filter { it.isDigit() }
+                    cBrn.length >= 10 && cBrn == brnDigits
+                }?.let { return it }
+            }
+            val nTok = ChildSurveyEngine.normalizePersonToken(name)
+            if (nTok.isEmpty()) return null
+            val fTok = ChildSurveyEngine.normalizePersonToken(father)
+            val mTok = ChildSurveyEngine.normalizePersonToken(mother)
+            val vTok = ChildSurveyEngine.normalizePersonToken(village)
+            return childrenById.values.firstOrNull { c ->
+                val cnTok = ChildSurveyEngine.normalizePersonToken(c.name)
+                if (cnTok != nTok) return@firstOrNull false
+                val cfTok = ChildSurveyEngine.normalizePersonToken(c.fatherName)
+                val cmTok = ChildSurveyEngine.normalizePersonToken(c.motherName)
+                val cvTok = ChildSurveyEngine.normalizePersonToken(c.village)
+                val fConflict = fTok.isNotEmpty() && cfTok.isNotEmpty() && fTok != cfTok
+                val mConflict = mTok.isNotEmpty() && cmTok.isNotEmpty() && mTok != cmTok
+                val vConflict = vTok.isNotEmpty() && cvTok.isNotEmpty() && vTok != cvTok
+                if (fConflict || mConflict) return@firstOrNull false
+                val fMatch = fTok.isNotEmpty() && cfTok.isNotEmpty() && fTok == cfTok
+                val mMatch = mTok.isNotEmpty() && cmTok.isNotEmpty() && mTok == cmTok
+                val vMatch = vTok.isNotEmpty() && cvTok.isNotEmpty() && vTok == cvTok
+                (fMatch && mMatch && (!vConflict || vMatch)) ||
+                    (fMatch && !vConflict) ||
+                    (mMatch && !vConflict) ||
+                    (vMatch && fTok.isEmpty() && mTok.isEmpty())
+            }
+        }
+
         val newlyCreatedHhIds = hashSetOf<String>()
         dataRows.forEach { row ->
             fun cell(idx: Int?): String = idx?.let { row.getOrNull(it) }?.trim().orEmpty()
@@ -156,7 +233,6 @@ object ChildSurveyImportExport {
             if (name.isBlank()) return@forEach
 
             val rawId = cell(idxId)
-            val childId = rawId.ifBlank { ChildSurveyEngine.generateSurveyId(childrenById.values.toList()) }
             val rawClass = cell(idxClass)
             val roll = cell(idxRoll)
             val father = cell(idxFather)
@@ -174,13 +250,26 @@ object ChildSurveyImportExport {
             val addr = cell(idxAddress)
             val brn = cell(idxBrn).takeUnless { it == "0" || it.equals("H", ignoreCase = true) }.orEmpty()
             val gender = SurveyGender.fromIdOrLabel(cell(idxGender))
-            val special = SurveySpecialNeedsType.fromIdOrLabel(cell(idxSpecial))
+            val rawSpecialText = cell(idxSpecial)
+            val special = SurveySpecialNeedsType.fromIdOrLabel(rawSpecialText)
             val rawStatus = cell(idxStatus)
             val rawInstitution = cell(idxInstitution)
             val rawAttends = cell(idxAttends)
             val rawDropoutReason = cell(idxDropoutReason)
             val rawEntryDate = cell(idxEntryDate)
             val rawRemarks = cell(idxRemarks)
+
+            val matchedChild = if (rawId.isNotBlank()) {
+                childrenById[rawId]
+            } else {
+                findExistingChildForRow(name, father, mother, village, brn)
+            }
+            val childId = rawId.ifBlank {
+                matchedChild?.id ?: ChildSurveyEngine.generateSurveyId(childrenById.values.toList())
+            }
+            val existingChild = childrenById[childId]
+            val snapKey = "${rowYear}_$childId"
+            val existingSnap = snapshotsByKey[snapKey]
 
             val resolvedStatus = when {
                 rawStatus.contains("অন্য") -> SurveyEducationStatus.OTHER_SCHOOL
@@ -193,16 +282,17 @@ object ChildSurveyImportExport {
                     rawClass.contains("ভাসমান") || rawClass.contains("হোল্ড") -> SurveyEducationStatus.HOLD_OR_COMPLETED
                 rawClass.contains("অভর্তি") -> SurveyEducationStatus.NOT_ENROLLED
                 rawInstitution.isNotBlank() && rawInstitution != ownSchoolName -> SurveyEducationStatus.OTHER_SCHOOL
+                idxStatus == null && idxInstitution == null && existingSnap != null -> existingSnap.educationStatus
                 else -> SurveyEducationStatus.OWN_SCHOOL
             }
 
             val resolvedInst = when {
                 rawInstitution.isNotBlank() -> rawInstitution
+                existingSnap != null && idxInstitution == null && idxStatus == null -> existingSnap.institutionName
                 resolvedStatus == SurveyEducationStatus.OWN_SCHOOL -> ownSchoolName
                 else -> ""
             }
 
-            val existingChild = childrenById[childId]
             val hhId = existingChild?.householdId?.takeIf { it.isNotBlank() } ?: run {
                 val id = ChildSurveyEngine.findOrCreateHouseholdId(
                     existing = households,
@@ -227,6 +317,11 @@ object ChildSurveyImportExport {
                 id
             }
 
+            val resolvedSpecial = when {
+                rawSpecialText.isNotBlank() -> special
+                else -> existingChild?.specialNeeds ?: SurveySpecialNeedsType.NONE
+            }
+
             val nextChild = SurveyChildRecord(
                 id = childId,
                 householdId = hhId,
@@ -236,7 +331,7 @@ object ChildSurveyImportExport {
                 dob = cleanDob.ifBlank { existingChild?.dob.orEmpty() },
                 birthRegNo = brn.ifBlank { existingChild?.birthRegNo.orEmpty() },
                 gender = if (gender != SurveyGender.UNKNOWN) gender else (existingChild?.gender ?: SurveyGender.UNKNOWN),
-                specialNeeds = if (special != SurveySpecialNeedsType.NONE) special else (existingChild?.specialNeeds ?: SurveySpecialNeedsType.NONE),
+                specialNeeds = resolvedSpecial,
                 religion = existingChild?.religion ?: "ইসলাম",
                 village = village.ifBlank { existingChild?.village.orEmpty() },
                 mobile = mobile.ifBlank { existingChild?.mobile.orEmpty() },
@@ -247,8 +342,6 @@ object ChildSurveyImportExport {
             if (existingChild == null) importedCount++ else updatedCount++
             childrenById[childId] = nextChild
 
-            val snapKey = "${rowYear}_$childId"
-            val existingSnap = snapshotsByKey[snapKey]
             val parsedEntryDate = ChildSurveyEngine.parseSurveyDate(rawEntryDate, preferMonthFirst = preferMonthFirst)?.toAsciiDdMmYyyy()
                 ?: rawEntryDate
             val resolvedEntryDate = parsedEntryDate.ifBlank { existingSnap?.entryDate.orEmpty() }
@@ -260,8 +353,8 @@ object ChildSurveyImportExport {
                 ageYearsOverride = rawAgeDigits ?: existingSnap?.ageYearsOverride,
                 educationStatus = resolvedStatus,
                 institutionName = resolvedInst,
-                classLabel = rawClass,
-                rollNo = roll,
+                classLabel = rawClass.ifBlank { existingSnap?.classLabel.orEmpty() },
+                rollNo = roll.ifBlank { existingSnap?.rollNo.orEmpty() },
                 enrollmentSource = existingSnap?.enrollmentSource ?: SurveyEnrollmentSource.IN_CATCHMENT_SURVEY,
                 isRepeater = existingSnap?.isRepeater ?: false,
                 attendsRegularly = rawAttends.ifBlank { existingSnap?.attendsRegularly.orEmpty() },
@@ -370,8 +463,9 @@ object ChildSurveyImportExport {
         ADDRESS("address", "ঠিকানা"),
         LAST_CLASS("last_class", "শেষ শ্রেণি"),
         LAST_ROLL("last_roll", "শেষ রোল"),
-        EXIT_YEAR("exit_year", "বিদায়ের সাল"),
+        EXIT_YEAR("exit_year", "সেশন"),
         GENDER("gender", "লিঙ্গ"),
+        SPECIAL_NEEDS("special_needs", "বিশেষ চাহিদা"),
         RELIGION("religion", "ধর্ম"),
         NOTE("note", "বর্তমান অবস্থান / মন্তব্য")
     }
@@ -398,7 +492,8 @@ object ChildSurveyImportExport {
         UPDATE_EXISTING_FORMER,
         SKIP_WITHIN_FILE_DUPLICATE,
         SKIP_EXISTING_FORMER_DUPLICATE,
-        SKIP_CURRENT_ACTIVE_DUPLICATE
+        SKIP_CURRENT_ACTIVE_DUPLICATE,
+        EXCLUDED_BY_USER
     }
 
     data class FormerImportPreviewRow(
@@ -421,7 +516,11 @@ object ChildSurveyImportExport {
         val skippedWithinFileDuplicateCount: Int = 0,
         val skippedExistingFormerDuplicateCount: Int = 0,
         val skippedCurrentActiveDuplicateCount: Int = 0,
-        val skippedSampleRows: List<FormerImportPreviewRow> = emptyList()
+        val skippedSampleRows: List<FormerImportPreviewRow> = emptyList(),
+        val readyRows: List<FormerImportPreviewRow> = sampleRows,
+        val skippedRows: List<FormerImportPreviewRow> = skippedSampleRows,
+        val excludedRows: List<FormerImportPreviewRow> = emptyList(),
+        val skippedExcludedCount: Int = 0
     ) {
         val totalSkippedDuplicatesCount: Int
             get() = skippedWithinFileDuplicateCount +
@@ -533,11 +632,20 @@ object ChildSurveyImportExport {
             return FormerImportField.LAST_ROLL
         }
 
-        // Exit Year / Passing Year
-        if (hasAnyPhrase("বিদায়ের সাল", "বিদায়", "বিদায়", "পাসের সাল", "পাশের সাল", "উত্তীর্ণ", "সমাপ্তি", "শিক্ষাবর্ষ", "exit year", "passing year", "pass year", "session", "year") ||
-            hasWord("সাল", "বর্ষ", "year", "yr", "batch")
+        // Session / Academic Year
+        if (hasAnyPhrase("সেশন", "শিক্ষাবর্ষ", "academic year", "বিদায়ের সাল", "বিদায়", "বিদায়", "পাসের সাল", "পাশের সাল", "উত্তীর্ণ", "সমাপ্তি", "exit year", "passing year", "pass year", "session", "year") ||
+            hasWord("সাল", "বর্ষ", "year", "yr", "batch", "session")
         ) {
             return FormerImportField.EXIT_YEAR
+        }
+
+        // Special Needs / CWSN
+        if (hasAnyPhrase(
+                "বিশেষ চাহিদা", "বিশেষ চাহিদাসম্পন্ন", "চাহিদা", "প্রতিবন্ধী", "প্রতিবন্ধক", "স্বতন্ত্র", "অটিজম",
+                "special need", "cwsn", "disabilit", "disabled", "autism", "impairment"
+            ) || hasWord("বিশেষ", "special", "cwsn")
+        ) {
+            return FormerImportField.SPECIAL_NEEDS
         }
 
         // Gender
@@ -592,8 +700,11 @@ object ChildSurveyImportExport {
 
     private fun looksLikeExitYearCell(raw: String): Boolean {
         val ascii = fromBn(raw).trim()
-        val yr = ascii.toIntOrNull() ?: return false
-        return yr in 1985..2045
+        val yr = ascii.toIntOrNull()
+        if (yr != null && yr in 1985..2045) return true
+        val rangeMatch = Regex("^(\\d{4})[-/](\\d{2}|\\d{4})$").matchEntire(ascii) ?: return false
+        val startYr = rangeMatch.groupValues[1].toIntOrNull() ?: return false
+        return startYr in 1985..2045
     }
 
     private fun looksLikeDobCell(raw: String): Boolean {
@@ -628,6 +739,17 @@ object ChildSurveyImportExport {
             "মেয়ে", "মেয়ে", "বালিকা", "মহিলা", "ছাত্রী",
             "অন্যান্য", "boy", "girl", "male", "female", "m", "f", "other"
         )
+    }
+
+    private fun looksLikeSpecialNeedsCell(raw: String): Boolean {
+        val norm = java.text.Normalizer.normalize(raw.trim(), java.text.Normalizer.Form.NFC)
+            .lowercase(Locale.ROOT)
+        if (norm.isEmpty()) return false
+        return listOf(
+            "সহনশীল", "ভর্তিযোগ্য", "তীব্র", "গুরুতর", "যোগ্য নয়", "যোগ্য নয়", "অযোগ্য",
+            "বিশেষ চাহিদা", "প্রতিবন্ধী", "অটিজম", "স্বতন্ত্র", "cwsn", "mild", "severe",
+            "special need", "disabled", "disability", "autism"
+        ).any { norm.contains(it) }
     }
 
     private fun looksLikeReligionCell(raw: String): Boolean {
@@ -793,7 +915,8 @@ object ChildSurveyImportExport {
                 FormerImportField.UNION,
                 FormerImportField.UPAZILA,
                 FormerImportField.DISTRICT,
-                FormerImportField.NOTE
+                FormerImportField.NOTE,
+                FormerImportField.SPECIAL_NEEDS
             )
             return (0 until colCount).map { c ->
                 val f = std.getOrElse(c) { FormerImportField.IGNORE }
@@ -837,7 +960,9 @@ object ChildSurveyImportExport {
                 ratio(c, ::looksLikeDobCell) >= 0.5 && FormerImportField.DOB !in used ->
                     FormerImportField.DOB to "তথ্য থেকে শনাক্ত (জন্মতারিখ)"
                 ratio(c, ::looksLikeExitYearCell) >= 0.5 && FormerImportField.EXIT_YEAR !in used ->
-                    FormerImportField.EXIT_YEAR to "তথ্য থেকে শনাক্ত (সাল)"
+                    FormerImportField.EXIT_YEAR to "তথ্য থেকে শনাক্ত (সেশন)"
+                ratio(c, ::looksLikeSpecialNeedsCell) >= 0.4 && FormerImportField.SPECIAL_NEEDS !in used ->
+                    FormerImportField.SPECIAL_NEEDS to "তথ্য থেকে শনাক্ত (বিশেষ চাহিদা)"
                 ratio(c, ::looksLikeGenderCell) >= 0.5 && FormerImportField.GENDER !in used ->
                     FormerImportField.GENDER to "তথ্য থেকে শনাক্ত (লিঙ্গ)"
                 ratio(c, ::looksLikeReligionCell) >= 0.5 && FormerImportField.RELIGION !in used ->
@@ -935,7 +1060,9 @@ object ChildSurveyImportExport {
         settings: Settings = DEFAULT_SETTINGS,
         skipWithinFileDuplicates: Boolean = true,
         skipExistingFormerDuplicates: Boolean = false,
-        skipCurrentActiveDuplicates: Boolean = true
+        skipCurrentActiveDuplicates: Boolean = true,
+        excludedRowNumbers: Set<Int> = emptySet(),
+        overrideExitYear: Boolean = false
     ): FormerImportPlanPreview {
         val result = executeFormerStudentsImportPlan(
             db = db,
@@ -951,6 +1078,8 @@ object ChildSurveyImportExport {
             skipWithinFileDuplicates = skipWithinFileDuplicates,
             skipExistingFormerDuplicates = skipExistingFormerDuplicates,
             skipCurrentActiveDuplicates = skipCurrentActiveDuplicates,
+            excludedRowNumbers = excludedRowNumbers,
+            overrideExitYear = overrideExitYear,
             sampleLimit = sampleLimit,
             collectPreview = true
         )
@@ -967,6 +1096,7 @@ object ChildSurveyImportExport {
         val dob: String,
         val birthRegNo: String,
         val gender: SurveyGender,
+        val specialNeeds: SurveySpecialNeedsType,
         val religion: String,
         val village: String,
         val post: String,
@@ -987,7 +1117,8 @@ object ChildSurveyImportExport {
         columnMappings: List<FormerImportField>,
         preferMonthFirst: Boolean,
         defaultExitYear: String,
-        defaultClassLabel: String
+        defaultClassLabel: String,
+        overrideExitYear: Boolean = false
     ): ParsedFormerRowData? {
         fun valueFor(field: FormerImportField): String {
             val pieces = mutableListOf<String>()
@@ -1013,11 +1144,18 @@ object ChildSurveyImportExport {
             .orEmpty()
         val mobile = normalizeImportedMobile(valueFor(FormerImportField.MOBILE))
         val cls = valueFor(FormerImportField.LAST_CLASS).ifBlank { defaultClassLabel.trim() }
-        val rawExitYear = fromBn(valueFor(FormerImportField.EXIT_YEAR))
+        val rawSessionText = valueFor(FormerImportField.EXIT_YEAR)
+        val normalizedSessionCell = fromBn(rawSessionText).trim()
+        val rawExitYear = normalizedSessionCell
             .filter { it.isDigit() }
-            .takeIf { it.length == 4 }
-            ?: valueFor(FormerImportField.EXIT_YEAR)
-        val year = rawExitYear.ifBlank { defaultExitYear.trim() }
+            .takeIf { it.length == 4 && normalizedSessionCell.length == 4 }
+            ?: normalizedSessionCell.ifBlank { rawSessionText }
+        val chosenDefaultSession = fromBn(defaultExitYear).trim().ifBlank { defaultExitYear.trim() }
+        val year = if (overrideExitYear && chosenDefaultSession.isNotEmpty()) {
+            chosenDefaultSession
+        } else {
+            rawExitYear.ifBlank { chosenDefaultSession }
+        }
 
         return ParsedFormerRowData(
             name = resolvedName,
@@ -1029,6 +1167,7 @@ object ChildSurveyImportExport {
             dob = cleanDob,
             birthRegNo = brn,
             gender = SurveyGender.fromIdOrLabel(valueFor(FormerImportField.GENDER)),
+            specialNeeds = SurveySpecialNeedsType.fromIdOrLabel(valueFor(FormerImportField.SPECIAL_NEEDS)),
             religion = valueFor(FormerImportField.RELIGION),
             village = valueFor(FormerImportField.VILLAGE),
             post = valueFor(FormerImportField.POST),
@@ -1061,7 +1200,7 @@ object ChildSurveyImportExport {
             dob = parsed.dob.ifBlank { existing?.dob.orEmpty() },
             birthRegNo = parsed.birthRegNo.ifBlank { existing?.birthRegNo.orEmpty() },
             gender = if (parsed.gender != SurveyGender.UNKNOWN) parsed.gender else (existing?.gender ?: SurveyGender.UNKNOWN),
-            specialNeeds = existing?.specialNeeds ?: SurveySpecialNeedsType.NONE,
+            specialNeeds = if (parsed.specialNeeds != SurveySpecialNeedsType.NONE) parsed.specialNeeds else (existing?.specialNeeds ?: SurveySpecialNeedsType.NONE),
             religion = parsed.religion.ifBlank { existing?.religion.orEmpty() }.ifBlank { "ইসলাম" },
             village = parsed.village.ifBlank { existing?.village.orEmpty() },
             post = parsed.post.ifBlank { existing?.post.orEmpty() },
@@ -1097,6 +1236,7 @@ object ChildSurveyImportExport {
             dob = parsed.dob,
             birthRegNo = parsed.birthRegNo,
             gender = parsed.gender,
+            specialNeeds = parsed.specialNeeds,
             religion = parsed.religion.ifBlank { "ইসলাম" },
             village = parsed.village,
             post = parsed.post,
@@ -1126,6 +1266,8 @@ object ChildSurveyImportExport {
         skipWithinFileDuplicates: Boolean,
         skipExistingFormerDuplicates: Boolean,
         skipCurrentActiveDuplicates: Boolean,
+        excludedRowNumbers: Set<Int> = emptySet(),
+        overrideExitYear: Boolean = false,
         sampleLimit: Int,
         collectPreview: Boolean
     ): FormerImportExecutionResult {
@@ -1160,8 +1302,10 @@ object ChildSurveyImportExport {
         var skippedWithinFileCount = 0
         var skippedExistingFormerCount = 0
         var skippedCurrentActiveCount = 0
-        val samples = mutableListOf<FormerImportPreviewRow>()
-        val skippedSamples = mutableListOf<FormerImportPreviewRow>()
+        var excludedCount = 0
+        val allReadyRows = mutableListOf<FormerImportPreviewRow>()
+        val allSkippedRows = mutableListOf<FormerImportPreviewRow>()
+        val allExcludedRows = mutableListOf<FormerImportPreviewRow>()
 
         dataRows.forEachIndexed { idx, row ->
             val sourceRowNo = (if (hasHeaderRow) safeHeaderIdx + 2 else 1) + idx
@@ -1170,10 +1314,29 @@ object ChildSurveyImportExport {
                 columnMappings = columnMappings,
                 preferMonthFirst = preferMonthFirst,
                 defaultExitYear = defaultExitYear,
-                defaultClassLabel = defaultClassLabel
+                defaultClassLabel = defaultClassLabel,
+                overrideExitYear = overrideExitYear
             )
             if (parsed == null) {
                 skippedBlankCount++
+                return@forEachIndexed
+            }
+
+            val batchSnapshot = parsedRowAsTempFormer(parsed, "BATCH_$idx")
+            if (sourceRowNo in excludedRowNumbers) {
+                excludedCount++
+                if (collectPreview) {
+                    val missing = ChildSurveyEngine.missingFormerStudentFieldLabels(batchSnapshot)
+                    allExcludedRows += FormerImportPreviewRow(
+                        sourceRowNumber = sourceRowNo,
+                        record = batchSnapshot,
+                        isUpdate = false,
+                        isPartial = missing.isNotEmpty(),
+                        missingSummary = missing,
+                        status = FormerImportRowStatus.EXCLUDED_BY_USER,
+                        duplicateReasonBn = "ব্যবহারকারী কর্তৃক বাদ দেওয়া হয়েছে"
+                    )
+                }
                 return@forEachIndexed
             }
 
@@ -1197,12 +1360,11 @@ object ChildSurveyImportExport {
                 )
             } else null
 
-            val batchSnapshot = parsedRowAsTempFormer(parsed, "BATCH_$idx")
             if (withinHit != null) {
                 skippedWithinFileCount++
-                if (collectPreview && skippedSamples.size < sampleLimit) {
+                if (collectPreview) {
                     val missing = ChildSurveyEngine.missingFormerStudentFieldLabels(batchSnapshot)
-                    skippedSamples += FormerImportPreviewRow(
+                    allSkippedRows += FormerImportPreviewRow(
                         sourceRowNumber = sourceRowNo,
                         record = batchSnapshot,
                         isUpdate = false,
@@ -1238,9 +1400,9 @@ object ChildSurveyImportExport {
 
             if (currentHit != null) {
                 skippedCurrentActiveCount++
-                if (collectPreview && skippedSamples.size < sampleLimit) {
+                if (collectPreview) {
                     val missing = ChildSurveyEngine.missingFormerStudentFieldLabels(batchSnapshot)
-                    skippedSamples += FormerImportPreviewRow(
+                    allSkippedRows += FormerImportPreviewRow(
                         sourceRowNumber = sourceRowNo,
                         record = batchSnapshot,
                         isUpdate = false,
@@ -1273,10 +1435,10 @@ object ChildSurveyImportExport {
 
             if (existing != null && skipExistingFormerDuplicates) {
                 skippedExistingFormerCount++
-                if (collectPreview && skippedSamples.size < sampleLimit) {
+                if (collectPreview) {
                     val missing = ChildSurveyEngine.missingFormerStudentFieldLabels(batchSnapshot)
                     val yearNote = existing.exitYear.trim().takeIf { it.isNotEmpty() }?.let { " (${bn(it)})" }.orEmpty()
-                    skippedSamples += FormerImportPreviewRow(
+                    allSkippedRows += FormerImportPreviewRow(
                         sourceRowNumber = sourceRowNo,
                         record = batchSnapshot,
                         isUpdate = false,
@@ -1302,8 +1464,8 @@ object ChildSurveyImportExport {
                 updatedCount++
             }
 
-            if (collectPreview && samples.size < sampleLimit) {
-                samples += FormerImportPreviewRow(
+            if (collectPreview) {
+                allReadyRows += FormerImportPreviewRow(
                     sourceRowNumber = sourceRowNo,
                     record = nextRecord,
                     isUpdate = existing != null,
@@ -1323,6 +1485,9 @@ object ChildSurveyImportExport {
             db
         }
 
+        val cappedSamples = if (sampleLimit > 0) allReadyRows.take(sampleLimit) else emptyList()
+        val cappedSkippedSamples = if (sampleLimit > 0) allSkippedRows.take(sampleLimit) else emptyList()
+
         return FormerImportExecutionResult(
             outcome = SurveyFormerImportOutcome(
                 updatedDb = updatedDb,
@@ -1338,11 +1503,15 @@ object ChildSurveyImportExport {
                 readyUpdateCount = updatedCount,
                 skippedBlankNameCount = skippedBlankCount,
                 partialCount = partialCount,
-                sampleRows = samples,
+                sampleRows = cappedSamples,
                 skippedWithinFileDuplicateCount = skippedWithinFileCount,
                 skippedExistingFormerDuplicateCount = skippedExistingFormerCount,
                 skippedCurrentActiveDuplicateCount = skippedCurrentActiveCount,
-                skippedSampleRows = skippedSamples
+                skippedSampleRows = cappedSkippedSamples,
+                readyRows = allReadyRows,
+                skippedRows = allSkippedRows,
+                excludedRows = allExcludedRows,
+                skippedExcludedCount = excludedCount
             )
         )
     }
@@ -1360,7 +1529,9 @@ object ChildSurveyImportExport {
         settings: Settings = DEFAULT_SETTINGS,
         skipWithinFileDuplicates: Boolean = true,
         skipExistingFormerDuplicates: Boolean = false,
-        skipCurrentActiveDuplicates: Boolean = true
+        skipCurrentActiveDuplicates: Boolean = true,
+        excludedRowNumbers: Set<Int> = emptySet(),
+        overrideExitYear: Boolean = false
     ): SurveyFormerImportOutcome {
         return executeFormerStudentsImportPlan(
             db = db,
@@ -1376,6 +1547,8 @@ object ChildSurveyImportExport {
             skipWithinFileDuplicates = skipWithinFileDuplicates,
             skipExistingFormerDuplicates = skipExistingFormerDuplicates,
             skipCurrentActiveDuplicates = skipCurrentActiveDuplicates,
+            excludedRowNumbers = excludedRowNumbers,
+            overrideExitYear = overrideExitYear,
             sampleLimit = 0,
             collectPreview = false
         ).outcome
@@ -1421,8 +1594,8 @@ object ChildSurveyImportExport {
         }
         val headers = listOf(
             "নাম", "পিতার নাম", "মাতার নাম", "জন্মতারিখ", "জন্মনিবন্ধন নম্বর",
-            "মোবাইল নম্বর", "গ্রাম", "শেষ শ্রেণি", "রোল", "বিদায়ের সাল",
-            "লিঙ্গ", "ধর্ম", "ডাকঘর", "ইউনিয়ন", "উপজেলা", "জেলা", "মন্তব্য"
+            "মোবাইল নম্বর", "গ্রাম", "শেষ শ্রেণি", "রোল", "সেশন",
+            "লিঙ্গ", "বিশেষ চাহিদা", "ধর্ম", "ডাকঘর", "ইউনিয়ন", "উপজেলা", "জেলা", "মন্তব্য"
         )
         return buildString {
             appendLine(headers.joinToString(",") { esc(it) })
@@ -1439,6 +1612,7 @@ object ChildSurveyImportExport {
                     f.lastRollNo,
                     f.exitYear,
                     f.gender.labelBn,
+                    f.specialNeeds.shortBn,
                     f.religion,
                     f.post,
                     f.union,

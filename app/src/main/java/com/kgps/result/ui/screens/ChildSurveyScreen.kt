@@ -51,6 +51,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Archive
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -302,7 +303,10 @@ fun ChildSurveyScreen(
     var biometricDeleteChildren by remember { mutableStateOf<List<SurveyChildRecord>>(emptyList()) }
     var showMatchDialog by remember { mutableStateOf(false) }
     var showImportDialog by remember { mutableStateOf(false) }
+    var showDirectFormerImportDialog by remember { mutableStateOf(false) }
     var showFormerStudentsDialog by remember { mutableStateOf(false) }
+    var showHoldChildrenDialog by remember { mutableStateOf(false) }
+    var holdConfirmChildren by remember { mutableStateOf<List<SurveyChildRecord>>(emptyList()) }
     var showRolloverDialog by remember { mutableStateOf(false) }
     var showYearConfigDialog by remember { mutableStateOf(false) }
     var showPdfPreview by remember { mutableStateOf(false) }
@@ -315,6 +319,11 @@ fun ChildSurveyScreen(
 
     LaunchedEffect(selectedYear) {
         selectedChildIds = emptySet()
+    }
+    LaunchedEffect(statusFilter) {
+        if (statusFilter == SurveyEducationStatus.HOLD_OR_COMPLETED) {
+            statusFilter = null
+        }
     }
     LaunchedEffect(selectedTab) {
         if (selectedTab != 0) selectedChildIds = emptySet()
@@ -411,6 +420,12 @@ fun ChildSurveyScreen(
     val resolvedItems = remember(db, selectedYear, students, settings) {
         ChildSurveyEngine.resolveItemsForYear(db, selectedYear, students, settings)
     }
+    val activeSurveyItems = remember(resolvedItems) {
+        resolvedItems.filter { it.snapshot.educationStatus != SurveyEducationStatus.HOLD_OR_COMPLETED }
+    }
+    val holdSurveyItems = remember(resolvedItems) {
+        resolvedItems.filter { it.snapshot.educationStatus == SurveyEducationStatus.HOLD_OR_COMPLETED }
+    }
     val matchSuggestions = remember(db, selectedYear, students, settings) {
         ChildSurveyEngine.findStudentMatches(db, selectedYear, students, settings)
     }
@@ -423,17 +438,17 @@ fun ChildSurveyScreen(
     val effectiveOwnSchoolName = remember(tables.config, settings.school) {
         tables.config.effectiveOwnSchoolName(settings)
     }
-    val institutionGroups = remember(resolvedItems, effectiveOwnSchoolName) {
-        ChildSurveyEngine.groupByInstitution(resolvedItems, effectiveOwnSchoolName)
+    val institutionGroups = remember(activeSurveyItems, effectiveOwnSchoolName) {
+        ChildSurveyEngine.groupByInstitution(activeSurveyItems, effectiveOwnSchoolName)
     }
-    val householdSummaries = remember(db, resolvedItems, tables.config) {
-        ChildSurveyEngine.summarizeHouseholds(db, resolvedItems, tables.config)
+    val householdSummaries = remember(db, activeSurveyItems, tables.config) {
+        ChildSurveyEngine.summarizeHouseholds(db, activeSurveyItems, tables.config)
     }
     val householdSerialById = remember(householdSummaries) {
         householdSummaries.associate { it.household.id to it.serialLabel }
     }
-    val auditReport = remember(resolvedItems) {
-        ChildSurveyEngine.buildAuditReport(resolvedItems)
+    val auditReport = remember(activeSurveyItems) {
+        ChildSurveyEngine.buildAuditReport(activeSurveyItems)
     }
     val availableCatchmentVillages = remember(db, students, tables.config.catchmentVillages) {
         buildList {
@@ -529,61 +544,87 @@ fun ChildSurveyScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .horizontalScroll(rememberScrollState()),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Text(
-                                "${bn(selectedChildIds.size.toString())} জন নির্বাচিত",
+                                "${bn(selectedChildIds.size.toString())} জন",
                                 fontSize = 12.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = SlateText
                             )
                             TextButton(
                                 onClick = {
-                                    val allIds = resolvedItems.map { it.child.id }.toSet()
+                                    val allIds = activeSurveyItems.map { it.child.id }.toSet()
                                     selectedChildIds = if (selectedChildIds.size == allIds.size) emptySet() else allIds
                                 },
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                modifier = Modifier.defaultMinSize(minHeight = 36.dp)
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                                modifier = Modifier.defaultMinSize(minHeight = 40.dp)
                             ) {
                                 Icon(Icons.Rounded.SelectAll, contentDescription = null, modifier = Modifier.size(15.dp))
-                                Spacer(Modifier.width(3.dp))
+                                Spacer(Modifier.width(2.dp))
                                 Text(
-                                    if (selectedChildIds.size == resolvedItems.size && resolvedItems.isNotEmpty()) "সব বাদ" else "সব",
+                                    if (selectedChildIds.size == activeSurveyItems.size && activeSurveyItems.isNotEmpty()) "সব বাদ" else "সব",
                                     fontSize = 11.5.sp
                                 )
                             }
                             TextButton(
                                 onClick = { selectedChildIds = emptySet() },
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                modifier = Modifier.defaultMinSize(minHeight = 36.dp).testTag("survey_selection_clear_btn")
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                                modifier = Modifier.defaultMinSize(minHeight = 40.dp).testTag("survey_selection_clear_btn")
                             ) {
                                 Text("বাতিল", fontSize = 11.5.sp, color = SlateMuted)
                             }
                         }
-                        Button(
-                            onClick = {
-                                deleteConfirmChildren = db.children.filter { it.id in selectedChildIds }
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = RoseDanger, contentColor = Color.White),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.heightIn(min = 40.dp).testTag("survey_selection_delete_btn")
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(Icons.Rounded.DeleteOutline, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text(
-                                "মুছুন (${bn(selectedChildIds.size.toString())})",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold
-                            )
+                            OutlinedButton(
+                                onClick = {
+                                    holdConfirmChildren = db.children.filter { it.id in selectedChildIds }
+                                },
+                                border = BorderStroke(1.dp, AmberNotice.copy(alpha = 0.65f)),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.heightIn(min = 42.dp).testTag("survey_selection_hold_btn")
+                            ) {
+                                Icon(Icons.Rounded.Archive, contentDescription = null, tint = AmberNotice, modifier = Modifier.size(15.dp))
+                                Spacer(Modifier.width(3.dp))
+                                Text(
+                                    "হোল্ড",
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = AmberNotice
+                                )
+                            }
+                            Button(
+                                onClick = {
+                                    deleteConfirmChildren = db.children.filter { it.id in selectedChildIds }
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = RoseDanger, contentColor = Color.White),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.heightIn(min = 42.dp).testTag("survey_selection_delete_btn")
+                            ) {
+                                Icon(Icons.Rounded.DeleteOutline, contentDescription = null, modifier = Modifier.size(15.dp))
+                                Spacer(Modifier.width(3.dp))
+                                Text(
+                                    "মুছুন (${bn(selectedChildIds.size.toString())})",
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
                         }
                     }
                 }
             } else {
                 SurveyBottomTabBar(
                     selectedTab = selectedTab,
-                    childrenCount = resolvedItems.size,
+                    childrenCount = activeSurveyItems.size,
                     householdsCount = householdSummaries.size,
                     onSelectTab = { target ->
                         selectedTab = target
@@ -606,11 +647,11 @@ fun ChildSurveyScreen(
             val totalMembers = remember(householdSummaries) {
                 householdSummaries.sumOf { it.household.totalFamilyMembers }
             }
-            val confirmedCount = remember(resolvedItems) {
-                resolvedItems.count { it.snapshot.confirmedAtMs > 0L }
+            val confirmedCount = remember(activeSurveyItems) {
+                activeSurveyItems.count { it.snapshot.confirmedAtMs > 0L }
             }
-            val incompleteCount = remember(resolvedItems) {
-                resolvedItems.count { surveyIncompleteReason(it) != null }
+            val incompleteCount = remember(activeSurveyItems) {
+                activeSurveyItems.count { surveyIncompleteReason(it) != null }
             }
             val incompleteBorderColor = if (AppThemeState.isDark) {
                 Color(0xFFF59E0B).copy(alpha = 0.6f)
@@ -784,9 +825,9 @@ fun ChildSurveyScreen(
                                     ) {
                                         Text(
                                             text = if (selectedTab == 0) {
-                                                "মোট ${bn(resolvedItems.size.toString())} · অপূর্ণ ${bn(incompleteCount.toString())}"
+                                                "মোট ${bn(activeSurveyItems.size.toString())} · অপূর্ণ ${bn(incompleteCount.toString())}"
                                             } else {
-                                                "খানা ${bn(householdSummaries.size.toString())} · শিশু ${bn(resolvedItems.size.toString())}"
+                                                "খানা ${bn(householdSummaries.size.toString())} · শিশু ${bn(activeSurveyItems.size.toString())}"
                                             },
                                             fontSize = 11.sp,
                                             fontWeight = FontWeight.SemiBold,
@@ -957,6 +998,36 @@ fun ChildSurveyScreen(
                                     },
                                     modifier = Modifier.testTag("survey_menu_former_students_btn")
                                 )
+                                DropdownMenuItem(
+                                    text = { Text("প্রাক্তন তথ্য ইমপোর্ট (Excel/CSV)") },
+                                    leadingIcon = {
+                                        Icon(Icons.Rounded.UploadFile, contentDescription = null, tint = IndigoOffice, modifier = Modifier.size(18.dp))
+                                    },
+                                    onClick = {
+                                        showTopMenu = false
+                                        showDirectFormerImportDialog = true
+                                    },
+                                    modifier = Modifier.testTag("survey_menu_former_import_btn")
+                                )
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            if (holdSurveyItems.isNotEmpty()) {
+                                                "ভাসমান / হোল্ড (সংরক্ষিত — ${bn(holdSurveyItems.size.toString())})"
+                                            } else {
+                                                "ভাসমান / হোল্ড (সংরক্ষিত)"
+                                            }
+                                        )
+                                    },
+                                    leadingIcon = {
+                                        Icon(Icons.Rounded.Archive, contentDescription = null, tint = AmberNotice, modifier = Modifier.size(18.dp))
+                                    },
+                                    onClick = {
+                                        showTopMenu = false
+                                        showHoldChildrenDialog = true
+                                    },
+                                    modifier = Modifier.testTag("survey_menu_hold_children_btn")
+                                )
                             }
                         }
                         }
@@ -979,7 +1050,7 @@ fun ChildSurveyScreen(
                                 val allActive = selectedTab == 0 && quickFilter == SurveyQuickFilter.ALL && statusFilter == null
                                 SurveyHeaderMetricCard(
                                     label = "মোট শিশু",
-                                    value = "${bn(resolvedItems.size.toString())} জন",
+                                    value = "${bn(activeSurveyItems.size.toString())} জন",
                                     containerColor = SurveyThemeTokens.cardSurface(),
                                     borderColor = if (allActive) TealPrimary else SurveyThemeTokens.cardBorder(),
                                     accentColor = SlateText,
@@ -1121,7 +1192,7 @@ fun ChildSurveyScreen(
             ) { pageIndex ->
                 when (pageIndex) {
                     0 -> SurveyChildrenTab(
-                        items = resolvedItems,
+                        items = activeSurveyItems,
                         progressionByChildId = progressionByChildId,
                         customFieldDefs = tables.config.customFields,
                         householdSerialById = householdSerialById,
@@ -1221,12 +1292,15 @@ fun ChildSurveyScreen(
                     )
 
                     2 -> SurveyBreakdownTab(
-                        items = resolvedItems,
+                        items = activeSurveyItems,
                         institutions = institutionGroups,
                         auditReport = auditReport,
                         config = tables.config,
                         formerStudentsCount = db.formerStudents.size,
-                        onOpenFormerStudents = { showFormerStudentsDialog = true }
+                        holdCount = holdSurveyItems.size,
+                        onOpenFormerStudents = { showFormerStudentsDialog = true },
+                        onOpenFormerImport = { showDirectFormerImportDialog = true },
+                        onOpenHoldChildren = { showHoldChildrenDialog = true }
                     )
 
                     3 -> SurveyTablesTab(
@@ -1242,7 +1316,7 @@ fun ChildSurveyScreen(
 
                     else -> SurveyPdfTab(
                         tables = tables,
-                        itemCount = resolvedItems.size,
+                        itemCount = activeSurveyItems.size,
                         householdCount = householdSummaries.size,
                         includeBreakdownPage = includeBreakdownPage,
                         onIncludeBreakdownPageChange = { includeBreakdownPage = it },
@@ -1483,6 +1557,7 @@ fun ChildSurveyScreen(
             targetYear = selectedYear,
             students = students,
             settings = settings,
+            academicSessions = academicSessions,
             onDismiss = { showImportDialog = false },
             onPickCsvFile = {
                 csvFileLauncher.launch(
@@ -1513,6 +1588,136 @@ fun ChildSurveyScreen(
                     "প্রাক্তন তালিকায় যুক্ত: নতুন ${bn(out.importedCount.toString())}টি, আপডেট ${bn(out.updatedCount.toString())}টি$dupSuffix"
                 )
                 showImportDialog = false
+            }
+        )
+    }
+
+    if (showDirectFormerImportDialog) {
+        ChildSurveyFormerImportDialog(
+            db = db,
+            defaultExitYear = "",
+            targetSurveyYear = selectedYear,
+            students = students,
+            settings = settings,
+            academicSessions = academicSessions,
+            onDismiss = { showDirectFormerImportDialog = false },
+            onConfirmImport = { out ->
+                val dupSuffix = if (out.totalSkippedDuplicatesCount > 0) {
+                    ", ডুপ্লিকেট বাদ ${bn(out.totalSkippedDuplicatesCount.toString())}টি"
+                } else ""
+                persistDb(
+                    out.updatedDb,
+                    "প্রাক্তন তালিকায় যুক্ত: নতুন ${bn(out.importedCount.toString())}টি, আপডেট ${bn(out.updatedCount.toString())}টি$dupSuffix"
+                )
+                showDirectFormerImportDialog = false
+            }
+        )
+    }
+
+    if (holdConfirmChildren.isNotEmpty()) {
+        val count = holdConfirmChildren.size
+        val sampleNames = holdConfirmChildren.take(3).joinToString(", ") { "\"${it.name}\"" }
+        val extraCount = count - 3
+        AlertDialog(
+            onDismissRequest = { holdConfirmChildren = emptyList() },
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+            modifier = Modifier.fillMaxWidth(0.95f).widthIn(max = 680.dp),
+            title = { Text("ভাসমান (হোল্ড) হিসেবে রাখবেন?", fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    buildString {
+                        if (count == 1) {
+                            append("${holdConfirmChildren.first().name} কে শ্রেণি ও সক্রিয় জরিপ থেকে সরিয়ে ভাসমান (হোল্ড) তালিকায় রাখা হবে।")
+                        } else {
+                            append("নির্বাচিত ${bn(count.toString())} জন ($sampleNames")
+                            if (extraCount > 0) append(" এবং আরও ${bn(extraCount.toString())} জন")
+                            append(") কে শ্রেণি ও সক্রিয় জরিপ থেকে সরিয়ে ভাসমান (হোল্ড) তালিকায় রাখা হবে।")
+                        }
+                        append("\n\nতথ্য মুছে যাবে না — পরে হদিস পাওয়া গেলে পুনরায় সক্রিয় করতে বা প্রাক্তন তালিকায় নিতে পারবেন।")
+                    }
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val ids = holdConfirmChildren.map { it.id }.toSet()
+                        val now = System.currentTimeMillis()
+                        val existingByChild = db.snapshots
+                            .filter { it.surveyYear == selectedYear && it.childId in ids }
+                            .associateBy { it.childId }
+                        val resolvedByChild = resolvedItems.associateBy { it.child.id }
+                        val updatedSnaps = ids.map { cid ->
+                            val prev = existingByChild[cid] ?: resolvedByChild[cid]?.snapshot
+                            if (prev != null) {
+                                prev.copy(
+                                    snapshotId = "${selectedYear}_$cid",
+                                    surveyYear = selectedYear,
+                                    educationStatus = SurveyEducationStatus.HOLD_OR_COMPLETED,
+                                    attendsRegularly = "প্রযোজ্য নয়",
+                                    updatedAtMs = now
+                                )
+                            } else {
+                                SurveyYearSnapshot(
+                                    snapshotId = "${selectedYear}_$cid",
+                                    childId = cid,
+                                    surveyYear = selectedYear,
+                                    educationStatus = SurveyEducationStatus.HOLD_OR_COMPLETED,
+                                    classLabel = "Hold",
+                                    attendsRegularly = "প্রযোজ্য নয়",
+                                    updatedAtMs = now
+                                )
+                            }
+                        }
+                        val nextSnaps = db.snapshots.filterNot {
+                            it.surveyYear == selectedYear && it.childId in ids
+                        } + updatedSnaps
+                        persistDb(
+                            db.copy(snapshots = nextSnaps),
+                            "${bn(ids.size.toString())} জনকে ভাসমান (হোল্ড) তালিকায় সংরক্ষণ করা হয়েছে"
+                        )
+                        selectedChildIds = selectedChildIds - ids
+                        holdConfirmChildren = emptyList()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = AmberNotice, contentColor = Color.White),
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("survey_hold_confirm_btn")
+                ) { Text("হোল্ড করুন") }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { holdConfirmChildren = emptyList() },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                ) { Text("বাতিল") }
+            }
+        )
+    }
+
+    if (showHoldChildrenDialog) {
+        ChildSurveyHoldChildrenDialog(
+            surveyYear = selectedYear,
+            holdItems = holdSurveyItems,
+            onDismiss = { showHoldChildrenDialog = false },
+            onEditItem = { item ->
+                showHoldChildrenDialog = false
+                presetHouseholdForNewChild = null
+                pendingBirthCertPrefill = null
+                pendingSiblingPrefill = null
+                editDialogNonce++
+                editingChildPair = Pair(item.child, item.snapshot)
+            },
+            onMoveOneToFormer = { item ->
+                val updated = ChildSurveyEngine.moveHoldSurveyChildToFormer(db, item.child.id, selectedYear)
+                persistDb(updated, "${item.child.name} প্রাক্তন তালিকায় স্থানান্তরিত হয়েছে")
+            },
+            onMoveAllToFormer = {
+                val holdIds = holdSurveyItems.map { it.child.id }.distinct()
+                var working = db
+                holdIds.forEach { cid ->
+                    working = ChildSurveyEngine.moveHoldSurveyChildToFormer(working, cid, selectedYear)
+                }
+                persistDb(
+                    working,
+                    "${bn(holdIds.size.toString())} জন ভাসমান শিশুকে প্রাক্তন তালিকায় নেওয়া হয়েছে"
+                )
             }
         )
     }
@@ -1643,7 +1848,7 @@ fun ChildSurveyScreen(
     if (showRegisterPdfOptions) {
         ChildSurveyRegisterPdfOptionsDialog(
             surveyYear = selectedYear,
-            items = resolvedItems,
+            items = activeSurveyItems,
             settings = settings,
             canExportPdf = canExportPdf,
             onDismiss = { showRegisterPdfOptions = false },
@@ -2296,18 +2501,20 @@ private fun SurveyChildrenTab(
                         showCheck = allSel,
                         onClick = { onStatusFilterChange(null) }
                     )
-                    SurveyEducationStatus.entries.forEach { st ->
-                        val cnt = statusCounts[st] ?: 0
-                        val stSel = statusFilter == st
-                        val stAccent = surveyStatusAccentColor(st)
-                        SurveyCompactPill(
-                            label = "${st.shortBn} (${bn(cnt.toString())})",
-                            selected = stSel,
-                            accent = if (st == SurveyEducationStatus.HOLD_OR_COMPLETED) SlateText else stAccent,
-                            showCheck = stSel,
-                            onClick = { onStatusFilterChange(if (stSel) null else st) }
-                        )
-                    }
+                    SurveyEducationStatus.entries
+                        .filter { it != SurveyEducationStatus.HOLD_OR_COMPLETED }
+                        .forEach { st ->
+                            val cnt = statusCounts[st] ?: 0
+                            val stSel = statusFilter == st
+                            val stAccent = surveyStatusAccentColor(st)
+                            SurveyCompactPill(
+                                label = "${st.shortBn} (${bn(cnt.toString())})",
+                                selected = stSel,
+                                accent = stAccent,
+                                showCheck = stSel,
+                                onClick = { onStatusFilterChange(if (stSel) null else st) }
+                            )
+                        }
                     if (quickFilter != SurveyQuickFilter.ALL) {
                         SurveyCompactPill(
                             label = if (quickFilter == SurveyQuickFilter.CONFIRMED) "নিশ্চিত ✕" else "অসম্পূর্ণ ✕",
@@ -2316,40 +2523,6 @@ private fun SurveyChildrenTab(
                             showCheck = false,
                             onClick = onClearQuickFilter
                         )
-                    }
-                    Surface(
-                        onClick = onOpenFormerStudents,
-                        shape = RoundedCornerShape(10.dp),
-                        color = IndigoSoft,
-                        border = BorderStroke(1.dp, IndigoOffice.copy(alpha = 0.35f)),
-                        shadowElevation = 0.dp,
-                        modifier = Modifier
-                            .heightIn(min = 26.dp)
-                            .testTag("survey_open_former_students_pill")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(3.dp)
-                        ) {
-                            Icon(
-                                Icons.Rounded.HistoryEdu,
-                                contentDescription = null,
-                                tint = IndigoOffice,
-                                modifier = Modifier.size(12.dp)
-                            )
-                            Text(
-                                text = if (formerStudentsCount > 0) {
-                                    "প্রাক্তন তথ্য (${bn(formerStudentsCount.toString())})"
-                                } else {
-                                    "প্রাক্তন তথ্য +"
-                                },
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = IndigoOffice,
-                                maxLines = 1
-                            )
-                        }
                     }
                 }
             }
@@ -3428,7 +3601,10 @@ private fun SurveyBreakdownTab(
     auditReport: com.kgps.result.SurveyAuditReport,
     config: com.kgps.result.SurveyYearConfig,
     formerStudentsCount: Int = 0,
-    onOpenFormerStudents: () -> Unit = {}
+    holdCount: Int = 0,
+    onOpenFormerStudents: () -> Unit = {},
+    onOpenFormerImport: () -> Unit = {},
+    onOpenHoldChildren: () -> Unit = {}
 ) {
     var expandedInst by remember { mutableStateOf<String?>(null) }
     val villageGroups = remember(items) {
@@ -3455,6 +3631,75 @@ private fun SurveyBreakdownTab(
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.testTag("survey_breakdown_former_card")
             ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(Icons.Rounded.HistoryEdu, contentDescription = null, tint = IndigoOffice, modifier = Modifier.size(24.dp))
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    "প্রাক্তন শিক্ষার্থী — সার্চ ও প্রি-ফিল (${bn(formerStudentsCount.toString())} জন)",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.5.sp,
+                                    color = SlateText
+                                )
+                                Text(
+                                    "জরিপ বা কোনো ছকে যুক্ত হয় না — শুধু সার্চ, ইমপোর্ট ও ফর্ম প্রি-ফিলের কাজে ব্যবহৃত হয়",
+                                    fontSize = 11.5.sp,
+                                    color = SlateMuted
+                                )
+                            }
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedButton(
+                            onClick = onOpenFormerImport,
+                            border = BorderStroke(1.dp, IndigoOffice.copy(alpha = 0.45f)),
+                            modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("survey_breakdown_former_import_btn")
+                        ) {
+                            Icon(Icons.Rounded.UploadFile, contentDescription = null, tint = IndigoOffice, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text("ইমপোর্ট", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = IndigoOffice)
+                        }
+                        Button(
+                            onClick = onOpenFormerStudents,
+                            colors = ButtonDefaults.buttonColors(containerColor = IndigoOffice, contentColor = Color.White),
+                            modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("survey_breakdown_former_open_btn")
+                        ) {
+                            Text(
+                                if (formerStudentsCount > 0) "দেখুন / যোগ" else "+ যোগ করুন",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 0b. Hold / Floating Students Card (হদিস না পাওয়া / শ্রেণি থেকে সরিয়ে সংরক্ষিত)
+        item {
+            Card(
+                onClick = onOpenHoldChildren,
+                colors = CardDefaults.cardColors(containerColor = AmberBg.copy(alpha = 0.72f)),
+                border = BorderStroke(1.dp, AmberBorder),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.testTag("survey_breakdown_hold_card")
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(12.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -3465,16 +3710,16 @@ private fun SurveyBreakdownTab(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Icon(Icons.Rounded.HistoryEdu, contentDescription = null, tint = IndigoOffice, modifier = Modifier.size(24.dp))
+                        Icon(Icons.Rounded.Archive, contentDescription = null, tint = AmberNotice, modifier = Modifier.size(24.dp))
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
-                                "প্রাক্তন শিক্ষার্থী — সার্চ ও প্রি-ফিল (${bn(formerStudentsCount.toString())} জন)",
+                                "ভাসমান / হোল্ড (সংরক্ষিত — ${bn(holdCount.toString())} জন)",
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 13.5.sp,
                                 color = SlateText
                             )
                             Text(
-                                "জরিপ বা কোনো ছকে যুক্ত হয় না — শুধু সার্চ ও ফর্ম প্রি-ফিলের কাজে ব্যবহৃত হয়",
+                                "হদিস না পাওয়া বা যোগাযোগ বিচ্ছিন্ন শিক্ষার্থীদের শ্রেণি থেকে সরিয়ে ডেটা এখানে সংরক্ষিত থাকে",
                                 fontSize = 11.5.sp,
                                 color = SlateMuted
                             )
@@ -3482,15 +3727,15 @@ private fun SurveyBreakdownTab(
                     }
                     Surface(
                         shape = RoundedCornerShape(8.dp),
-                        color = IndigoOffice,
+                        color = AmberNotice,
                         modifier = Modifier.padding(start = 8.dp)
                     ) {
                         Text(
-                            if (formerStudentsCount > 0) "দেখুন / যোগ" else "+ যোগ করুন",
+                            if (holdCount > 0) "তালিকা দেখুন" else "খালি",
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color.White,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                         )
                     }
                 }

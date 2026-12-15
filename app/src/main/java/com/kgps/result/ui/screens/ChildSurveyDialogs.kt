@@ -46,24 +46,31 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Archive
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.HistoryEdu
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Print
 import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material.icons.rounded.ZoomOut
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -112,6 +119,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.kgps.result.AcademicYearSession
 import com.kgps.result.ChildSurveyAgeReportPdfGen
 import com.kgps.result.ChildSurveyAgeReportPdfPayload
 import com.kgps.result.ChildSurveyDatabase
@@ -152,9 +160,13 @@ import com.kgps.result.SurveyStudentMatchSuggestion
 import com.kgps.result.SurveyYearConfig
 import com.kgps.result.bn
 import com.kgps.result.fromBn
+import com.kgps.result.ui.theme.AmberBg
+import com.kgps.result.ui.theme.AmberBorder
+import com.kgps.result.ui.theme.AmberNotice
 import com.kgps.result.ui.theme.AppThemeState
 import com.kgps.result.ui.theme.EmeraldGrade
 import com.kgps.result.ui.theme.IndigoOffice
+import com.kgps.result.ui.theme.IndigoSoft
 import com.kgps.result.ui.theme.RoseDanger
 import com.kgps.result.ui.theme.SlateMuted
 import com.kgps.result.ui.theme.SlateOutline
@@ -593,6 +605,7 @@ fun ChildSurveyImportDialog(
     targetYear: Int,
     students: List<Student> = emptyList(),
     settings: Settings = DEFAULT_SETTINGS,
+    academicSessions: List<AcademicYearSession> = emptyList(),
     onDismiss: () -> Unit,
     onPickCsvFile: () -> Unit,
     onImportText: (String) -> Unit,
@@ -668,10 +681,11 @@ fun ChildSurveyImportDialog(
                 if (importAsFormer && onImportFormerOutcome != null) {
                     ChildSurveyFormerImportPanel(
                         db = db,
-                        defaultExitYear = (targetYear - 1).toString(),
+                        defaultExitYear = "",
                         targetSurveyYear = targetYear,
                         students = students,
                         settings = settings,
+                        academicSessions = academicSessions,
                         modifier = Modifier.weight(1f, fill = false),
                         onDismiss = onDismiss,
                         onConfirmImport = onImportFormerOutcome
@@ -3720,4 +3734,324 @@ fun ChildSurveyAgeReportPreviewDialog(
         onEmailPdf = onEmailPdf
     )
 }
+
+@Composable
+fun ChildSurveyHoldChildrenDialog(
+    surveyYear: Int,
+    holdItems: List<SurveyResolvedItem>,
+    onDismiss: () -> Unit,
+    onEditItem: (SurveyResolvedItem) -> Unit,
+    onMoveOneToFormer: (SurveyResolvedItem) -> Unit,
+    onMoveAllToFormer: () -> Unit
+) {
+    var searchQuery by remember { mutableStateOf("") }
+    var confirmMoveAll by remember { mutableStateOf(false) }
+    val filtered = remember(holdItems, searchQuery) {
+        val q = searchQuery.trim().lowercase()
+        val qAscii = fromBn(q)
+        if (q.isEmpty()) {
+            holdItems
+        } else {
+            holdItems.filter { item ->
+                item.child.name.lowercase().contains(q) ||
+                    item.child.fatherName.lowercase().contains(q) ||
+                    item.child.motherName.lowercase().contains(q) ||
+                    item.child.village.lowercase().contains(q) ||
+                    fromBn(item.child.mobile).lowercase().contains(qAscii) ||
+                    item.snapshot.classLabel.lowercase().contains(q) ||
+                    item.snapshot.remarks.lowercase().contains(q)
+            }
+        }
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        BackHandler { onDismiss() }
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth(0.96f)
+                .widthIn(max = 780.dp)
+                .heightIn(max = 820.dp)
+                .imePadding(),
+            shape = RoundedCornerShape(18.dp),
+            color = SurveyThemeTokens.cardTonalSurface(),
+            shadowElevation = 12.dp,
+            border = BorderStroke(1.dp, SurveyThemeTokens.cardBorder())
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Surface(
+                    color = SurveyThemeTokens.headerSurface(),
+                    border = BorderStroke(0.5.dp, SurveyThemeTokens.cardBorder())
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(Icons.Rounded.Archive, contentDescription = null, tint = AmberNotice, modifier = Modifier.size(22.dp))
+                            Column {
+                                Text(
+                                    "ভাসমান / হোল্ড তালিকা (${bn(holdItems.size.toString())} জন)",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 15.5.sp,
+                                    color = SlateText
+                                )
+                                Text(
+                                    "জরিপ বছর ${bn(surveyYear.toString())} • শ্রেণি থেকে সরিয়ে সংরক্ষিত তথ্য",
+                                    fontSize = 11.sp,
+                                    color = SlateMuted
+                                )
+                            }
+                        }
+                        IconButton(
+                            onClick = onDismiss,
+                            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        ) {
+                            Icon(Icons.Rounded.Close, contentDescription = "বন্ধ করুন", tint = SlateMuted)
+                        }
+                    }
+                }
+
+                Column(
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = AmberBg,
+                        border = BorderStroke(1.dp, AmberBorder),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            "ভাসমান (হোল্ড): হদিস না পাওয়া বা যোগাযোগ বিচ্ছিন্ন শিক্ষার্থীকে শ্রেণি ও সক্রিয় জরিপ থেকে সরিয়ে ডেটা সংরক্ষণের জন্য এখানে রাখা হয়। পরে হদিস পাওয়া গেলে পুনরায় সক্রিয় করতে পারবেন অথবা প্রাক্তন তালিকায় স্থানান্তর করতে পারবেন।",
+                            fontSize = 11.5.sp,
+                            color = AmberNotice,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                        )
+                    }
+
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        label = { Text("ভাসমান তালিকায় খুঁজুন (নাম, পিতা, মাতা, গ্রাম, মোবাইল)") },
+                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                        trailingIcon = if (searchQuery.isNotEmpty()) {
+                            {
+                                IconButton(
+                                    onClick = { searchQuery = "" },
+                                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                ) {
+                                    Icon(Icons.Rounded.Close, contentDescription = "খোঁজা মুছুন")
+                                }
+                            }
+                        } else null,
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("survey_hold_search_input")
+                    )
+
+                    if (filtered.isEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 32.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                if (holdItems.isEmpty()) {
+                                    "এই বছরে কোনো ভাসমান / হোল্ড শিক্ষার্থী নেই"
+                                } else {
+                                    "খোঁজার সাথে কোনো ভাসমান শিক্ষার্থী মেলেনি"
+                                },
+                                fontSize = 13.sp,
+                                color = SlateMuted,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f, fill = false),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            items(filtered, key = { it.child.id }) { item ->
+                                val cls = item.snapshot.classLabel.trim()
+                                val isPlaceholderHold = cls.isEmpty() ||
+                                    cls.equals("hold", ignoreCase = true) ||
+                                    cls.contains("ভাসমান") ||
+                                    cls.contains("হোল্ড")
+                                Card(
+                                    colors = CardDefaults.cardColors(containerColor = SurveyThemeTokens.cardSurface()),
+                                    border = BorderStroke(1.dp, AmberBorder.copy(alpha = 0.7f)),
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.testTag("survey_hold_card_${item.child.id}")
+                                ) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                item.child.name,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 14.sp,
+                                                color = SlateText,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            Surface(
+                                                shape = RoundedCornerShape(6.dp),
+                                                color = AmberBg,
+                                                border = BorderStroke(0.8.dp, AmberBorder)
+                                            ) {
+                                                Text(
+                                                    "ভাসমান (হোল্ড)",
+                                                    fontSize = 10.5.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = AmberNotice,
+                                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                                )
+                                            }
+                                        }
+                                        val parentLine = buildList {
+                                            if (item.child.fatherName.isNotBlank()) add("পিতা: ${item.child.fatherName}")
+                                            if (item.child.motherName.isNotBlank()) add("মাতা: ${item.child.motherName}")
+                                        }.joinToString(" • ")
+                                        if (parentLine.isNotBlank()) {
+                                            Text(parentLine, fontSize = 11.5.sp, color = SlateText)
+                                        }
+                                        val metaLine = buildList {
+                                            if (item.child.village.isNotBlank()) add("গ্রাম: ${item.child.village}")
+                                            if (item.child.mobile.isNotBlank()) add("মোবাইল: ${bn(item.child.mobile)}")
+                                            if (!isPlaceholderHold) add("শেষ শ্রেণি: $cls")
+                                        }.joinToString(" • ")
+                                        if (metaLine.isNotBlank()) {
+                                            Text(metaLine, fontSize = 11.sp, color = SlateMuted)
+                                        }
+                                        if (item.snapshot.remarks.isNotBlank()) {
+                                            Text(
+                                                "নোট: ${item.snapshot.remarks.trim()}",
+                                                fontSize = 11.sp,
+                                                color = SlateMuted
+                                            )
+                                        }
+                                        FlowRow(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            OutlinedButton(
+                                                onClick = { onEditItem(item) },
+                                                modifier = Modifier
+                                                    .defaultMinSize(minHeight = 48.dp)
+                                                    .testTag("survey_hold_edit_${item.child.id}")
+                                            ) {
+                                                Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                Spacer(Modifier.width(5.dp))
+                                                Text("সম্পাদনা / সক্রিয়", fontSize = 11.5.sp)
+                                            }
+                                            Button(
+                                                onClick = { onMoveOneToFormer(item) },
+                                                colors = ButtonDefaults.buttonColors(
+                                                    containerColor = IndigoOffice,
+                                                    contentColor = Color.White
+                                                ),
+                                                modifier = Modifier
+                                                    .defaultMinSize(minHeight = 48.dp)
+                                                    .testTag("survey_hold_move_former_${item.child.id}")
+                                            ) {
+                                                Icon(Icons.Rounded.HistoryEdu, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                Spacer(Modifier.width(5.dp))
+                                                Text("প্রাক্তন তালিকায় নিন", fontSize = 11.5.sp)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = SurveyThemeTokens.cardBorder())
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (holdItems.isNotEmpty()) {
+                        OutlinedButton(
+                            onClick = { confirmMoveAll = true },
+                            border = BorderStroke(1.dp, IndigoOffice.copy(alpha = 0.45f)),
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("survey_hold_move_all_former_btn")
+                        ) {
+                            Icon(Icons.Rounded.HistoryEdu, contentDescription = null, tint = IndigoOffice, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text("সবাইকে প্রাক্তনে নিন", fontSize = 12.sp, color = IndigoOffice)
+                        }
+                    }
+                    TextButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                    ) {
+                        Text("বন্ধ করুন")
+                    }
+                }
+            }
+        }
+    }
+
+    if (confirmMoveAll) {
+        AlertDialog(
+            onDismissRequest = { confirmMoveAll = false },
+            title = { Text("সবাইকে প্রাক্তন তালিকায় নেবেন?", fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    "মোট ${bn(holdItems.size.toString())} জন ভাসমান / হোল্ড শিক্ষার্থীকে জরিপ থেকে সরিয়ে প্রাক্তন তালিকায় সংরক্ষণ করা হবে। এতে তাদের তথ্য হারিয়ে যাবে না এবং পরে সার্চ ও প্রি-ফিলের কাজে পাওয়া যাবে।"
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        confirmMoveAll = false
+                        onMoveAllToFormer()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = IndigoOffice, contentColor = Color.White),
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                ) {
+                    Text("নিশ্চিত করুন")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { confirmMoveAll = false },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                ) {
+                    Text("বাতিল")
+                }
+            }
+        )
+    }
+}
+
 

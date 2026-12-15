@@ -860,5 +860,192 @@ class ChildSurveyEngineTest {
         assertEquals(preview.skippedCurrentActiveDuplicateCount, outcome.skippedCurrentActiveDuplicateCount)
         assertEquals(listOf("তানভীর আহমেদ", "রিফাত হোসেন"), outcome.updatedDb.formerStudents.map { it.name })
     }
+
+    @Test
+    fun specialNeedsType_parsesCwsnLabelsAndCustomSurveyCsvImport() {
+        assertEquals(SurveySpecialNeedsType.MILD_ELIGIBLE, SurveySpecialNeedsType.fromIdOrLabel("হ্যাঁ"))
+        assertEquals(SurveySpecialNeedsType.MILD_ELIGIBLE, SurveySpecialNeedsType.fromIdOrLabel("হাঁ"))
+        assertEquals(SurveySpecialNeedsType.MILD_ELIGIBLE, SurveySpecialNeedsType.fromIdOrLabel("হ্যাঁ (সহনশীল / পড়াশোনার উপযোগী)"))
+        assertEquals(SurveySpecialNeedsType.MILD_ELIGIBLE, SurveySpecialNeedsType.fromIdOrLabel("CWSN"))
+        assertEquals(SurveySpecialNeedsType.MILD_ELIGIBLE, SurveySpecialNeedsType.fromIdOrLabel("বিশেষ চাহিদাসম্পন্ন"))
+        assertEquals(SurveySpecialNeedsType.SEVERE_INELIGIBLE, SurveySpecialNeedsType.fromIdOrLabel("তীব্র প্রতিবন্ধী"))
+        assertEquals(SurveySpecialNeedsType.NONE, SurveySpecialNeedsType.fromIdOrLabel("প্রযোজ্য নয়"))
+        assertEquals(SurveySpecialNeedsType.NONE, SurveySpecialNeedsType.fromIdOrLabel("বিশেষ চাহিদা নেই"))
+
+        // Import CWSN from custom-header CSV without Unique ID
+        val csv = """
+            শিক্ষার্থীর নাম,পিতার নাম,মাতার নাম,গ্রাম,শ্রেণি,বিশেষ চাহিদা সম্পন্ন কিনা?
+            রাফিয়া আক্তার,মোঃ জামাল উদ্দিন,রহিমা বেগম,কটুরাকান্দি,২য়,হ্যাঁ
+            নাহিদ হাসান,মোঃ করিম শেখ,সালমা খাতুন,হেলেঞ্চাহাটি,৩য়,তীব্র প্রতিবন্ধী
+            সুমন মিয়া,মোঃ রফিক,আলেয়া বেগম,কটুরাকান্দি,৪র্থ,না
+        """.trimIndent()
+
+        val firstImport = ChildSurveyImportExport.importDelimitedText(
+            db = ChildSurveyDatabase(activeYear = 2026),
+            rawText = csv,
+            targetSurveyYear = 2026,
+            settings = DEFAULT_SETTINGS
+        )
+        assertEquals(3, firstImport.importedChildrenCount)
+        val byName = firstImport.updatedDb.children.associateBy { it.name }
+        assertEquals(SurveySpecialNeedsType.MILD_ELIGIBLE, byName["রাফিয়া আক্তার"]!!.specialNeeds)
+        assertEquals(SurveySpecialNeedsType.SEVERE_INELIGIBLE, byName["নাহিদ হাসান"]!!.specialNeeds)
+        assertEquals(SurveySpecialNeedsType.NONE, byName["সুমন মিয়া"]!!.specialNeeds)
+
+        // Partial CWSN re-import without Unique ID updates existing child instead of duplicating
+        val updateCsv = """
+            নাম,পিতার নাম,মাতার নাম,গ্রাম,বিশেষ চাহিদা
+            সুমন মিয়া,মোঃ রফিক,আলেয়া বেগম,কটুরাকান্দি,হ্যাঁ (সহনশীল)
+        """.trimIndent()
+        val secondImport = ChildSurveyImportExport.importDelimitedText(
+            db = firstImport.updatedDb,
+            rawText = updateCsv,
+            targetSurveyYear = 2026,
+            settings = DEFAULT_SETTINGS
+        )
+        assertEquals(0, secondImport.importedChildrenCount)
+        assertEquals(1, secondImport.updatedChildrenCount)
+        assertEquals(3, secondImport.updatedDb.children.size)
+        val updatedSumon = secondImport.updatedDb.children.first { it.name == "সুমন মিয়া" }
+        assertEquals(SurveySpecialNeedsType.MILD_ELIGIBLE, updatedSumon.specialNeeds)
+        // Existing classLabel from first import must remain intact when partial update omits class
+        val sumonSnap = secondImport.updatedDb.snapshots.first { it.childId == updatedSumon.id && it.surveyYear == 2026 }
+        assertEquals("৪র্থ", sumonSnap.classLabel)
+    }
+
+    @Test
+    fun nameNormalization_ignoresPunctuationHonorificsAndMatchesParentsVillage() {
+        val t1 = ChildSurveyEngine.normalizePersonToken("মো. করিম শেখ")
+        val t2 = ChildSurveyEngine.normalizePersonToken("মো: করিম   শেখ")
+        val t3 = ChildSurveyEngine.normalizePersonToken("মো,,,করিম-শেখ")
+        val t4 = ChildSurveyEngine.normalizePersonToken("মোঃ করিম শেখ")
+        assertEquals("করিমশেখ", t1)
+        assertEquals(t1, t2)
+        assertEquals(t1, t3)
+        assertEquals(t1, t4)
+
+        // Bengali vowel signs (matras) must remain distinct
+        assertFalse(
+            ChildSurveyEngine.normalizePersonToken("কামাল") ==
+                ChildSurveyEngine.normalizePersonToken("কামিল")
+        )
+
+        val existingFormer = SurveyFormerStudent(
+            id = "fs_match_1",
+            name = "মোঃ তানভীর ইসলাম",
+            fatherName = "মো. সোহেল শেখ",
+            motherName = "মোছাঃ ফরিদা বেগম",
+            village = "কটুরাকান্দি"
+        )
+        // Punctuation variants in Name + Father + Mother + Village must match cleanly
+        val matched = ChildSurveyEngine.findMatchingFormerStudent(
+            existing = listOf(existingFormer),
+            name = "মো,,,তানভীর ইসলাম",
+            fatherName = "মো: সোহেল শেখ",
+            birthRegNo = "",
+            motherName = "মোছা. ফরিদা বেগম",
+            village = "কটুরাকান্দি"
+        )
+        assertNotNull(matched)
+        assertEquals("fs_match_1", matched!!.id)
+
+        // Different village must guard against false duplicate match
+        val conflict = ChildSurveyEngine.findMatchingFormerStudent(
+            existing = listOf(existingFormer),
+            name = "তানভীর ইসলাম",
+            fatherName = "সোহেল শেখ",
+            birthRegNo = "",
+            motherName = "ফরিদা বেগম",
+            village = "বিলমান্দলা"
+        )
+        assertEquals(null, conflict)
+
+        // Active student matching also matches Name+Father+Mother+Village across punctuation
+        val activeStudent = Student(
+            id = "st_nm_1",
+            cls = 4,
+            roll = 2,
+            name = "মোছাঃ মিম আক্তার",
+            guardian = "মো. হাবিব মিয়া",
+            village = "হেলেঞ্চাহাটি",
+            x = mapOf("MOTHER" to "মোছা. রিনা বেগম")
+        )
+        val activeMatch = ChildSurveyEngine.findCurrentActiveMatchForFormerImport(
+            db = ChildSurveyDatabase(activeYear = 2026),
+            targetSurveyYear = 2026,
+            students = listOf(activeStudent),
+            settings = DEFAULT_SETTINGS,
+            name = "মোছা,,, মিম আক্তার",
+            fatherName = "মোঃ হাবিব মিয়া",
+            motherName = "রিনা বেগম",
+            village = "হেলেঞ্চাহাটি"
+        )
+        assertNotNull(activeMatch)
+        assertEquals("নাম, পিতা-মাতা ও গ্রাম মিলেছে", activeMatch!!.reasonBn)
+    }
+
+    @Test
+    fun formerStudents_sessionOverrideCwsnAndManualRowExclusion() {
+        val csv = """
+            নাম,পিতার নাম,মাতার নাম,গ্রাম,মোবাইল,শ্রেণি,সেশন,বিশেষ চাহিদা
+            রাকিবুল ইসলাম,মোঃ জসিম,সাবিনা বেগম,কটুরাকান্দি,01711000111,৫ম,2022,হ্যাঁ
+            নুসরাত জাহান,মোঃ হালিম,রেহানা বেগম,কটুরাকান্দি,,,2021,না
+            সাজিদুল হক,মোঃ মিজান,তাসলিমা বেগম,হেলেঞ্চাহাটি,01722000222,৩য়,,CWSN
+        """.trimIndent()
+
+        val analysis = ChildSurveyImportExport.analyzeFormerStudentDelimitedText(csv)
+        val mappings = analysis.columns.map { it.detectedField }
+        assertTrue(ChildSurveyImportExport.FormerImportField.SPECIAL_NEEDS in mappings)
+
+        val previewAll = ChildSurveyImportExport.previewFormerStudentsImport(
+            db = ChildSurveyDatabase(activeYear = 2026),
+            rows = analysis.rows,
+            hasHeaderRow = analysis.hasHeaderRow,
+            headerRowIndex = analysis.headerRowIndex,
+            columnMappings = mappings,
+            defaultExitYear = "2023-24",
+            overrideExitYear = true,
+            targetSurveyYear = 2026
+        )
+        assertEquals(3, previewAll.readyNewCount)
+        assertEquals(3, previewAll.readyRows.size)
+        // Row 2 has missing classLabel & mobile so it is flagged partial while rows 1 & 3 are full
+        assertEquals(1, previewAll.partialCount)
+
+        // User excludes the 2nd data row (sourceRowNumber = 3)
+        val rowToExclude = previewAll.readyRows[1].sourceRowNumber
+        val previewExcluded = ChildSurveyImportExport.previewFormerStudentsImport(
+            db = ChildSurveyDatabase(activeYear = 2026),
+            rows = analysis.rows,
+            hasHeaderRow = analysis.hasHeaderRow,
+            headerRowIndex = analysis.headerRowIndex,
+            columnMappings = mappings,
+            defaultExitYear = "2023-24",
+            overrideExitYear = true,
+            targetSurveyYear = 2026,
+            excludedRowNumbers = setOf(rowToExclude)
+        )
+        assertEquals(2, previewExcluded.readyNewCount)
+        assertEquals(1, previewExcluded.excludedRows.size)
+        assertEquals(1, previewExcluded.skippedExcludedCount)
+
+        val outcome = ChildSurveyImportExport.importFormerStudentsWithMapping(
+            db = ChildSurveyDatabase(activeYear = 2026),
+            rows = analysis.rows,
+            hasHeaderRow = analysis.hasHeaderRow,
+            headerRowIndex = analysis.headerRowIndex,
+            columnMappings = mappings,
+            defaultExitYear = "2023-24",
+            overrideExitYear = true,
+            targetSurveyYear = 2026,
+            excludedRowNumbers = setOf(rowToExclude)
+        )
+        assertEquals(2, outcome.importedCount)
+        assertEquals(2, outcome.updatedDb.formerStudents.size)
+        assertTrue(outcome.updatedDb.formerStudents.none { it.name == "নুসরাত জাহান" })
+        assertTrue(outcome.updatedDb.formerStudents.all { it.sessionLabel == "2023-24" && it.exitYear == "2023-24" })
+        assertTrue(outcome.updatedDb.formerStudents.all { it.specialNeeds == SurveySpecialNeedsType.MILD_ELIGIBLE })
+    }
 }
+
 

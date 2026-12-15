@@ -2,6 +2,8 @@ package com.kgps.result
 
 import org.json.JSONArray
 import org.json.JSONObject
+import java.text.Normalizer
+import java.util.Locale
 
 enum class SurveyGender(
     val id: String,
@@ -41,14 +43,82 @@ enum class SurveySpecialNeedsType(
 
     companion object {
         fun fromIdOrLabel(raw: String?): SurveySpecialNeedsType {
-            val clean = raw?.trim().orEmpty().lowercase()
-            if (clean.isEmpty() || clean == "none" || clean == "no" || clean == "false" || clean == "না") {
+            val nfc = Normalizer.normalize(raw?.trim().orEmpty(), Normalizer.Form.NFC)
+                .replace("\u200B", "")
+                .replace("\u200C", "")
+                .replace("\u200D", "")
+                .replace("\uFEFF", "")
+                .replace(Regex("\\s+"), " ")
+                .trim()
+                .lowercase(Locale.ROOT)
+            val ascii = fromBn(nfc)
+            if (ascii.isEmpty() ||
+                ascii in setOf(
+                    "none", "no", "n", "false", "0", "-", "—", "na", "n/a", "nil",
+                    "normal", "general", "regular",
+                    "না", "নাই", "নেই", "নহে", "সাধারণ", "স্বাভাবিক", "নয়", "নয়"
+                )
+            ) {
                 return NONE
             }
-            if (clean == "severe_ineligible" || clean.contains("তীব্র") || clean.contains("ineligible") || clean.contains("যোগ্য নয়")) {
+            if (ascii.contains("প্রযোজ্য নয়") ||
+                ascii.contains("প্রযোজ্য নয়") ||
+                ascii.contains("চাহিদা নেই") ||
+                ascii.contains("চাহিদাসম্পন্ন নয়") ||
+                ascii.contains("চাহিদাসম্পন্ন নয়") ||
+                ascii.contains("প্রতিবন্ধী নয়") ||
+                ascii.contains("প্রতিবন্ধী নয়") ||
+                ascii.contains("no special") ||
+                ascii.contains("not disabled")
+            ) {
+                return NONE
+            }
+            if (ascii == "severe_ineligible" ||
+                ascii.contains("তীব্র") ||
+                ascii.contains("গুরুতর") ||
+                ascii.contains("ineligible") ||
+                ascii.contains("not eligible") ||
+                ascii.contains("অযোগ্য") ||
+                ascii.contains("যোগ্য নয়") ||
+                ascii.contains("যোগ্য নয়") ||
+                ascii.contains("severe")
+            ) {
                 return SEVERE_INELIGIBLE
             }
-            if (clean == "mild_eligible" || clean.contains("সহনশীল") || clean.contains("হ্যাঁ") || clean == "yes" || clean == "true" || clean.contains("eligible")) {
+            if (ascii == "mild_eligible" ||
+                ascii.contains("সহনশীল") ||
+                ascii.contains("ভর্তিযোগ্য") ||
+                ascii.contains("হ্যাঁ") ||
+                ascii.contains("হাঁ") ||
+                ascii == "হ্যা" ||
+                ascii == "ha" ||
+                ascii == "haa" ||
+                ascii == "yes" ||
+                ascii == "y" ||
+                ascii == "true" ||
+                ascii == "t" ||
+                ascii == "1" ||
+                ascii == "আছে" ||
+                ascii == "প্রযোজ্য" ||
+                ascii.contains("eligible") ||
+                ascii.contains("mild") ||
+                ascii.contains("cwsn") ||
+                ascii.contains("special") ||
+                ascii.contains("বিশেষ") ||
+                ascii.contains("প্রতিবন্ধী") ||
+                ascii.contains("স্বতন্ত্র") ||
+                ascii.contains("অটিজম") ||
+                ascii.contains("autism") ||
+                ascii.contains("দৃষ্টি") ||
+                ascii.contains("শ্রবণ") ||
+                ascii.contains("বাক") ||
+                ascii.contains("শারীরিক") ||
+                ascii.contains("বুদ্ধি") ||
+                ascii.contains("মানসিক") ||
+                ascii.contains("বহুবিধ") ||
+                ascii.contains("disabled") ||
+                ascii.contains("disability")
+            ) {
                 return MILD_ELIGIBLE
             }
             return NONE
@@ -931,6 +1001,8 @@ data class SurveyFormerStudent(
     val linkedStudentId: String = "",
     val updatedAtMs: Long = System.currentTimeMillis()
 ) {
+    val sessionLabel: String get() = exitYear
+
     fun toJsonObject(): JSONObject = JSONObject().apply {
         put("id", id)
         put("name", name)
@@ -971,6 +1043,8 @@ data class SurveyFormerStudent(
             } else {
                 "৫ম"
             }
+            val resolvedSession = obj.optString("exitYear").trim()
+                .ifBlank { obj.optString("session").trim() }
             return SurveyFormerStudent(
                 id = id,
                 name = name,
@@ -992,7 +1066,7 @@ data class SurveyFormerStudent(
                 birthPlace = obj.optString("birthPlace").trim(),
                 mobile = obj.optString("mobile").trim(),
                 addressNote = obj.optString("addressNote").trim(),
-                exitYear = obj.optString("exitYear").trim(),
+                exitYear = resolvedSession,
                 lastClassLabel = resolvedLastClass,
                 lastRollNo = obj.optString("lastRollNo").trim(),
                 currentStatusNote = obj.optString("currentStatusNote").trim(),

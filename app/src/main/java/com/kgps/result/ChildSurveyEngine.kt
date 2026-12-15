@@ -1,5 +1,6 @@
 package com.kgps.result
 
+import java.text.Normalizer
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -363,13 +364,33 @@ object ChildSurveyEngine {
     }
 
     fun normalizePersonToken(raw: String): String {
-        var s = raw.trim().lowercase(Locale.ROOT)
-        val prefixes = listOf(
-            "মোছাঃ", "মোছা.", "মোছা:", "মোছাম্মৎ", "মোসাম্মৎ", "মিসেস",
-            "মোঃ", "মো.", "মো:", "মোহাম্মদ", "মোহাম্মাদ", "মৃত", "হাজী", "আলহাজ্ব"
+        val nfc = Normalizer.normalize(raw.trim(), Normalizer.Form.NFC)
+            .replace(Regex("[\u200B-\u200D\uFEFF]"), "")
+            .lowercase(Locale.ROOT)
+        if (nfc.isEmpty()) return ""
+        // Handle attached honorifics with visarga before splitting (e.g. "মোঃরহিম", "মোছাঃসালমা")
+        val separated = nfc
+            .replace(Regex("(^|[\\s.,:;\\-/()_\"'’‘]+)(মোছাঃ|মোহাঃ|মোঃ|ডাঃ)"), " ")
+            .replace(Regex("[^\\p{L}\\p{M}\\p{N}]+"), " ")
+        val tokens = separated
+            .trim()
+            .split(Regex("\\s+"))
+            .map { it.replace(Regex("[^\\p{L}\\p{M}\\p{N}]"), "") }
+            .filter { it.isNotEmpty() }
+        if (tokens.isEmpty()) return ""
+        val honorificTokens = setOf(
+            "মো", "মোঃ", "মোহা", "মোহাঃ", "মোছা", "মোছাঃ", "মোছাম্মৎ", "মোছাম্মত", "মোছামৎ", "মোসাম্মৎ", "মোসাম্মত",
+            "মোহাম্মদ", "মোহাম্মাদ", "মোহম্মদ", "মুহাম্মদ", "মুহম্মদ",
+            "মিসেস", "মিস", "জনাব", "শ্রী", "শ্রীমতী", "শ্রীমতি",
+            "মৃত", "মরহুম", "হাজী", "হাজি", "আলহাজ্ব", "আলহাজ", "ডা", "ডাঃ",
+            "md", "mohammad", "mohammed", "muhammad", "mst", "mosammat", "mr", "mrs", "ms", "dr", "late", "haji", "alhaj"
         )
-        prefixes.forEach { p -> s = s.replace(p, " ") }
-        return s.replace(Regex("[^\\p{L}\\p{N}]"), "")
+        val coreTokens = tokens.filterNot { it in honorificTokens }
+        if (coreTokens.isNotEmpty()) {
+            return coreTokens.joinToString("")
+        }
+        val shortTitleOnly = setOf("মো", "মোঃ", "মোহা", "মোহাঃ", "মোছা", "মোছাঃ", "ডা", "ডাঃ", "md", "mst", "mr", "mrs", "ms", "dr")
+        return tokens.filterNot { it in shortTitleOnly }.joinToString("")
     }
 
     fun resolveStudentBirthRegNo(student: Student, settings: Settings): String {
@@ -1391,7 +1412,7 @@ object ChildSurveyEngine {
         if (f.village.isBlank() && f.addressNote.isBlank()) add("গ্রাম/ঠিকানা")
         if (f.mobile.isBlank() && f.birthRegNo.isBlank()) add("মোবাইল/নিবন্ধন")
         if (f.lastClassLabel.isBlank()) add("শ্রেণি")
-        if (f.exitYear.isBlank()) add("সাল")
+        if (f.exitYear.isBlank()) add("সেশন")
     }
 
     fun isFormerStudentPartial(f: SurveyFormerStudent): Boolean =
@@ -1513,6 +1534,7 @@ object ChildSurveyEngine {
             val mobMatch = mobTail.length >= 8 && cmobTail.length >= 8 && mobTail == cmobTail
             val dobMatch = dobNorm.isNotEmpty() && cdobNorm.isNotEmpty() && dobNorm == cdobNorm
             val villageMatch = vTok.isNotEmpty() && cvTok.isNotEmpty() && vTok == cvTok
+            val villageConflict = vTok.isNotEmpty() && cvTok.isNotEmpty() && vTok != cvTok
             val yearMatch = yrDigits.isNotEmpty() && cyrDigits.isNotEmpty() && yrDigits == cyrDigits
             val yearConflict = yrDigits.isNotEmpty() && cyrDigits.isNotEmpty() && yrDigits != cyrDigits
             val sameClassOrBlank = clsRank == null || cClsRank == null || clsRank == cClsRank
@@ -1520,8 +1542,14 @@ object ChildSurveyEngine {
             val rollConflict = (yearMatch || (yrDigits.isEmpty() && cyrDigits.isEmpty())) &&
                 sameClassOrBlank && rollNorm.isNotEmpty() && cRollNorm.isNotEmpty() && rollNorm != cRollNorm
 
-            val hasStrongSecondaryMatch = fatherMatch || motherMatch || mobMatch || dobMatch
+            val hasStrongSecondaryMatch = (fatherMatch && (!villageConflict || motherMatch || mobMatch || dobMatch)) ||
+                (motherMatch && (!villageConflict || mobMatch || dobMatch)) ||
+                mobMatch ||
+                dobMatch
             if ((rollConflict || yearConflict) && !hasStrongSecondaryMatch) {
+                return@mapNotNull null
+            }
+            if (villageConflict && !mobMatch && !dobMatch && !(fatherMatch && motherMatch)) {
                 return@mapNotNull null
             }
 
@@ -1534,24 +1562,26 @@ object ChildSurveyEngine {
                 vTok.isEmpty() && cvTok.isEmpty() &&
                 !yearConflict && !rollConflict
 
-            val accepted = fatherMatch ||
-                motherMatch ||
+            val parentPairMatch = fatherMatch && motherMatch && (!villageConflict || dobMatch || mobMatch)
+            val accepted = parentPairMatch ||
+                (fatherMatch && !villageConflict) ||
+                (motherMatch && !villageConflict) ||
                 mobMatch ||
                 dobMatch ||
-                (yearMatch && rollMatch) ||
+                (yearMatch && rollMatch && !villageConflict) ||
                 (villageMatch && (fTok.isEmpty() || cfTok.isEmpty())) ||
-                (yearMatch && fTok.isEmpty() && cfTok.isEmpty() && mTok.isEmpty() && cmTok.isEmpty()) ||
+                (yearMatch && fTok.isEmpty() && cfTok.isEmpty() && mTok.isEmpty() && cmTok.isEmpty() && !villageConflict) ||
                 noSecondaryInfoEitherSide
 
             if (!accepted) return@mapNotNull null
 
             var score = 0
             if (fatherMatch) score += 10
-            if (motherMatch) score += 7
+            if (motherMatch) score += 8
             if (mobMatch) score += 8
             if (dobMatch) score += 6
+            if (villageMatch) score += 6
             if (rollMatch) score += 5
-            if (villageMatch) score += 3
             if (yearMatch) score += 2
             f to score
         }.maxByOrNull { it.second }?.first
@@ -1633,14 +1663,19 @@ object ChildSurveyEngine {
             val dobMatch = dobNorm.isNotEmpty() && cdobNorm.isNotEmpty() && dobNorm == cdobNorm
             val mobMatch = mobTail.length >= 8 && cmobTail.length >= 8 && mobTail == cmobTail
             val villageMatch = vTok.isNotEmpty() && cvTok.isNotEmpty() && vTok == cvTok
+            val villageConflict = vTok.isNotEmpty() && cvTok.isNotEmpty() && vTok != cvTok
+            if (villageConflict && !dobMatch && !mobMatch && !(fatherMatch && motherMatch)) return null
             val noCandidateCues = fTok.isEmpty() && fEnTok.isEmpty() &&
                 mTok.isEmpty() && mEnTok.isEmpty() &&
                 dobNorm.isEmpty() && mobTail.isEmpty()
 
             return when {
+                fatherMatch && motherMatch && villageMatch -> "নাম, পিতা-মাতা ও গ্রাম মিলেছে"
                 fatherMatch && motherMatch -> "নাম ও পিতা-মাতা মিলেছে"
+                fatherMatch && villageMatch -> "নাম, পিতা ও গ্রাম মিলেছে"
                 fatherMatch -> "নাম ও পিতার নাম মিলেছে"
                 dobMatch -> "নাম ও জন্মতারিখ মিলেছে"
+                motherMatch && villageMatch -> "নাম, মাতা ও গ্রাম মিলেছে"
                 motherMatch -> "নাম ও মাতার নাম মিলেছে"
                 mobMatch -> "নাম ও মোবাইল নম্বর মিলেছে"
                 villageMatch && noCandidateCues -> "নাম ও গ্রাম মিলেছে"
