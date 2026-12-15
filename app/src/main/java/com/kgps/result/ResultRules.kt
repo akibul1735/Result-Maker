@@ -297,6 +297,7 @@ data class ResultEvaluationRules(
     val meritTierAvgPassEnabled: Boolean = true,
     val meritFailSubCountPriority: Boolean = true,
     val meritRankForFailedStudents: Boolean = true,
+    val meritMaxFailSubCount: Int = -1,
 
     // Rule 6: প্রান্তিকভিত্তিক গড় (১/২/৩ প্রান্তিক অনুযায়ী গড়)
     val dynamicTermAveraging: Boolean = true,
@@ -339,6 +340,14 @@ data class ResultEvaluationRules(
 
     fun effectiveAbsentFailPolicy(): AbsentFailPolicy =
         if (!absentCountsAsFail) AbsentFailPolicy.PASS_IF_AVG_OR_TOTAL_PASSES else absentFailPolicy
+
+    fun isEligibleForMeritRank(eval: StudentEvalSummary): Boolean {
+        if (!eval.hasAnyData) return false
+        if (!meritRankForFailedStudents && !eval.isPromoted) return false
+        val limit = meritMaxFailSubCount.coerceIn(-1, 12)
+        if (limit >= 0 && eval.failedSubjectKeys.size > limit) return false
+        return true
+    }
 
     fun effectiveLowerCoreKeys(): Set<String> =
         if (useCustomSubjectSelection) {
@@ -396,12 +405,15 @@ data class ResultEvaluationRules(
         if (ignoredGuidelineIds.isNotEmpty()) {
             map["ignoredGuidelineIds"] = ignoredGuidelineIds.sorted()
         }
+        val safeMaxFailSub = meritMaxFailSubCount.coerceIn(-1, 12)
         val effAbsentPolicy = effectiveAbsentFailPolicy()
         val hasCustomPassModes = subjectComponentPassMode != SubjectComponentPassMode.COMBINED ||
             annualPassAggregationMode != AnnualPassAggregationMode.ANNUAL_AVG_TOTAL ||
-            effAbsentPolicy == AbsentFailPolicy.WRITTEN_ABSENT_ONLY_FAIL
+            effAbsentPolicy == AbsentFailPolicy.WRITTEN_ABSENT_ONLY_FAIL ||
+            safeMaxFailSub >= 0
         if (hasCustomPassModes) {
-            map["passEvalModes"] = "${subjectComponentPassMode.id}|${annualPassAggregationMode.id}|${effAbsentPolicy.id}"
+            val baseModes = "${subjectComponentPassMode.id}|${annualPassAggregationMode.id}|${effAbsentPolicy.id}"
+            map["passEvalModes"] = if (safeMaxFailSub >= 0) "$baseModes|$safeMaxFailSub" else baseModes
         }
         if (map.size > 30) {
             val defaultRemovable = listOf<Pair<String, Any>>(
@@ -466,6 +478,7 @@ data class ResultEvaluationRules(
         put("subjectComponentPassMode", subjectComponentPassMode.id)
         put("annualPassAggregationMode", annualPassAggregationMode.id)
         put("absentFailPolicy", effectiveAbsentFailPolicy().id)
+        put("meritMaxFailSubCount", meritMaxFailSubCount.coerceIn(-1, 12))
     }
 
     companion object {
@@ -490,6 +503,10 @@ data class ResultEvaluationRules(
             val compModeRaw = (map["subjectComponentPassMode"] as? String) ?: packedParts?.getOrNull(0)
             val annualModeRaw = (map["annualPassAggregationMode"] as? String) ?: packedParts?.getOrNull(1)
             val absPolicyRaw = (map["absentFailPolicy"] as? String) ?: packedParts?.getOrNull(2)
+            val rawMaxFailSub = (map["meritMaxFailSubCount"] as? Number)?.toInt()
+                ?: packedParts?.getOrNull(3)?.toIntOrNull()
+                ?: -1
+            val resolvedMaxFailSub = rawMaxFailSub.coerceIn(-1, 12)
             val rawAbsentBool = bool("absentCountsAsFail", true)
             val resolvedAbsPolicy = if (absPolicyRaw != null) {
                 AbsentFailPolicy.fromId(absPolicyRaw)
@@ -516,6 +533,7 @@ data class ResultEvaluationRules(
                 meritTierAvgPassEnabled = bool("meritTierAvgPassEnabled", true),
                 meritFailSubCountPriority = bool("meritFailSubCountPriority", true),
                 meritRankForFailedStudents = bool("meritRankForFailedStudents", true),
+                meritMaxFailSubCount = resolvedMaxFailSub,
                 dynamicTermAveraging = bool("dynamicTermAveraging", true),
                 absentCountsAsFail = resolvedAbsentBool,
                 jointMeritEnabled = bool("jointMeritEnabled", false),
@@ -582,6 +600,7 @@ data class ResultEvaluationRules(
                 meritTierAvgPassEnabled = obj.optBoolean("meritTierAvgPassEnabled", true),
                 meritFailSubCountPriority = obj.optBoolean("meritFailSubCountPriority", true),
                 meritRankForFailedStudents = obj.optBoolean("meritRankForFailedStudents", true),
+                meritMaxFailSubCount = obj.optInt("meritMaxFailSubCount", -1).coerceIn(-1, 12),
                 dynamicTermAveraging = obj.optBoolean("dynamicTermAveraging", true),
                 absentCountsAsFail = resolvedAbsentBool,
                 jointMeritEnabled = obj.optBoolean("jointMeritEnabled", false),
@@ -1250,11 +1269,11 @@ object ResultRulesEngine {
             (eval.traitScore * 100.0).roundToLong()
 
         val sorted = evaluated.sortedWith { (sA, eA), (sB, eB) ->
-            // ০. ফেল শিক্ষার্থীদের মেধাক্রম বন্ধ থাকলে উত্তীর্ণরা আগে থাকবে
-            if (!rules.meritRankForFailedStudents) {
-                val promCmp = eB.isPromoted.compareTo(eA.isPromoted)
-                if (promCmp != 0) return@sortedWith promCmp
-            }
+            // ০. মেধাক্রমের যোগ্য শিক্ষার্থীরা (উত্তীর্ণ / অনুমোদিত সর্বোচ্চ ফেল সীমার মধ্যে) আগে থাকবে
+            val eligA = rules.isEligibleForMeritRank(eA)
+            val eligB = rules.isEligibleForMeritRank(eB)
+            val eligCmp = eligB.compareTo(eligA)
+            if (eligCmp != 0) return@sortedWith eligCmp
 
             // ১. মেধাক্রম শ্রেণি/স্তর (Tier)
             val tCmp = eA.meritTier.compareTo(eB.meritTier)
@@ -1293,7 +1312,7 @@ object ResultRulesEngine {
         fun isTied(a: Pair<Student, StudentEvalSummary>, b: Pair<Student, StudentEvalSummary>): Boolean {
             val (sA, eA) = a
             val (sB, eB) = b
-            if (!rules.meritRankForFailedStudents && eA.isPromoted != eB.isPromoted) return false
+            if (rules.isEligibleForMeritRank(eA) != rules.isEligibleForMeritRank(eB)) return false
             if (eA.meritTier != eB.meritTier) return false
             if (rules.meritFailSubCountPriority && eA.meritTier > 0 &&
                 eA.failedSubjectKeys.size != eB.failedSubjectKeys.size
@@ -1310,7 +1329,7 @@ object ResultRulesEngine {
 
         val rankedWithData = mutableListOf<RankedStudentResult>()
         val eligibleIndices = withData.indices.filter { idx ->
-            rules.meritRankForFailedStudents || withData[idx].second.isPromoted
+            rules.isEligibleForMeritRank(withData[idx].second)
         }
         val rawRanks = IntArray(withData.size)
         for (pos in eligibleIndices.indices) {

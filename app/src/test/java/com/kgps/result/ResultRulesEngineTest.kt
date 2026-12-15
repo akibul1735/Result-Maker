@@ -961,7 +961,8 @@ class ResultRulesEngineTest {
             markDecimalPrecision = MarkDecimalPrecision.ONE_DECIMAL,
             subjectComponentPassMode = SubjectComponentPassMode.WRITTEN_AND_COMBINED,
             annualPassAggregationMode = AnnualPassAggregationMode.ANNUAL_AVG_COMPONENTS,
-            absentFailPolicy = AbsentFailPolicy.WRITTEN_ABSENT_ONLY_FAIL
+            absentFailPolicy = AbsentFailPolicy.WRITTEN_ABSENT_ONLY_FAIL,
+            meritMaxFailSubCount = 2
         )
 
         val fsMap = fullyCustomized.toFirestoreMap()
@@ -971,5 +972,87 @@ class ResultRulesEngineTest {
         val json = Repo.toJson(emptyList(), Settings(resultRules = fullyCustomized))
         val restored = Repo.fromBackupJson(json)
         assertEquals(fullyCustomized, restored.settings.resultRules)
+    }
+
+    @Test
+    fun rule5_meritMaxFailSubCount_capsMeritRankEligibilityCorrectly() {
+        val baseMarks = fullTermMarks(1, 65.0)
+
+        // 0 failed subjects -> avg 65%
+        val pass0 = makeClass3Student("s_0", roll = 1, term1Marks = baseMarks)
+
+        // 1 failed subject (PE = 10/50), avg still >= 40% (isPromoted = true)
+        val fail1 = makeClass3Student(
+            "s_1",
+            roll = 2,
+            term1Marks = baseMarks.toMutableMap().apply { put(mk("PE", 1, "CONT"), 10.0) }
+        )
+
+        // 2 failed subjects (PE = 10, ART = 10), avg still >= 40% (isPromoted = true)
+        val fail2Promoted = makeClass3Student(
+            "s_2",
+            roll = 3,
+            term1Marks = baseMarks.toMutableMap().apply {
+                put(mk("PE", 1, "CONT"), 10.0)
+                put(mk("ART", 1, "CONT"), 10.0)
+            }
+        )
+
+        // 3 failed subjects (PE = 10, ART = 10, REL = 20), avg < 40% or >= 40% -> 3 fails
+        val fail3 = makeClass3Student(
+            "s_3",
+            roll = 4,
+            term1Marks = fullTermMarks(1, 45.0).toMutableMap().apply {
+                put(mk("PE", 1, "CONT"), 10.0)
+                put(mk("ART", 1, "CONT"), 10.0)
+                put(mk("REL", 1, "WR"), 5.0)
+                put(mk("REL", 1, "CONT"), 5.0)
+            }
+        )
+
+        val students = listOf(fail3, fail2Promoted, fail1, pass0)
+
+        // -1 (Unlimited): all 4 get ranks 1..4
+        val unlimited = ResultRulesEngine.rankClassStudents(students, ResultEvaluationRules(meritMaxFailSubCount = -1))
+        assertEquals(listOf("s_0", "s_1", "s_2", "s_3"), unlimited.map { it.student.id })
+        assertEquals(listOf(1, 2, 3, 4), unlimited.map { it.rank })
+
+        // 0 (All pass only): only s_0 gets rank 1; 1/2/3-fail students get rank 0
+        val zeroFailOnly = ResultRulesEngine.rankClassStudents(students, ResultEvaluationRules(meritMaxFailSubCount = 0))
+        assertEquals(listOf("s_0"), zeroFailOnly.filter { it.rank > 0 }.map { it.student.id })
+        assertEquals(listOf(1, 0, 0, 0), zeroFailOnly.map { it.rank })
+
+        // 1 (Max 1 fail): s_0 and s_1 get ranks 1, 2; s_2 (even though promoted by 40% avg!) and s_3 get rank 0
+        val maxOneFail = ResultRulesEngine.rankClassStudents(students, ResultEvaluationRules(meritMaxFailSubCount = 1))
+        assertEquals(listOf("s_0", "s_1", "s_2", "s_3"), maxOneFail.map { it.student.id })
+        assertEquals(listOf(1, 2, 0, 0), maxOneFail.map { it.rank })
+
+        // 2 (Max 2 fails): s_0, s_1, s_2 get ranks 1, 2, 3; s_3 gets rank 0
+        val maxTwoFail = ResultRulesEngine.rankClassStudents(students, ResultEvaluationRules(meritMaxFailSubCount = 2))
+        assertEquals(listOf(1, 2, 3, 0), maxTwoFail.map { it.rank })
+
+        // Combined: meritRankForFailedStudents = false + meritMaxFailSubCount = 1
+        // s_2 has avg >= 40% (promoted) BUT 2 failed subjects -> excluded by cap!
+        val combined = ResultRulesEngine.rankClassStudents(
+            students,
+            ResultEvaluationRules(meritRankForFailedStudents = false, meritMaxFailSubCount = 1)
+        )
+        assertEquals(listOf(1, 2, 0, 0), combined.map { it.rank })
+
+        // TabulationPlanner leaves meritRankText blank for ineligible students
+        val pages = TabulationPlanner.buildPages(
+            students = students,
+            settings = Settings(resultRules = ResultEvaluationRules(meritMaxFailSubCount = 1)),
+            config = TabulationConfig(
+                selectedClass = 3,
+                termScope = TabulationTermScope.TERM_1,
+                numeralMode = TabulationNumeralMode.BENGALI
+            )
+        )
+        val rankByStudentId = pages.single().rows.associate { it.student.id to it.meritRankText }
+        assertEquals("১", rankByStudentId["s_0"])
+        assertEquals("২", rankByStudentId["s_1"])
+        assertEquals("", rankByStudentId["s_2"])
+        assertEquals("", rankByStudentId["s_3"])
     }
 }

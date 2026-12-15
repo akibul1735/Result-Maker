@@ -208,6 +208,12 @@ fun SettingsRulesTab(
         effAbsentPolicy != AbsentFailPolicy.PASS_IF_AVG_OR_TOTAL_PASSES
     ).count { it }
 
+    val safeMaxFailLimit = rules.meritMaxFailSubCount.coerceIn(-1, 12)
+    val meritLimitBadge = when {
+        safeMaxFailLimit == 0 -> "০ ফেল (সব পাশ)"
+        safeMaxFailLimit > 0 -> "≤${bn(safeMaxFailLimit.toString())} ফেল"
+        else -> null
+    }
     val meritTierLabel = when {
         !rules.meritRankForFailedStudents -> "শুধু উত্তীর্ণ"
         rules.meritTierAllSubPassFirst && rules.meritTierAvgPassEnabled -> "৩ স্তর"
@@ -384,10 +390,11 @@ fun SettingsRulesTab(
                         text = buildString {
                             append("মেধাক্রম: ")
                             append(meritTierLabel)
+                            if (meritLimitBadge != null) append(" · $meritLimitBadge")
                             if (!rules.meritRankForFailedStudents) append(" · ফেল ক্রম অফ")
                             if (rules.jointMeritEnabled) append(" · যৌথ")
                         },
-                        active = rules.meritTierAllSubPassFirst || rules.meritTierAvgPassEnabled
+                        active = rules.meritTierAllSubPassFirst || rules.meritTierAvgPassEnabled || safeMaxFailLimit >= 0
                     )
                     SummaryChip(
                         text = if (rules.dynamicTermAveraging) "১/২/৩ প্রান্তিক গড়" else "স্থির ÷৩",
@@ -1100,7 +1107,7 @@ fun SettingsRulesTab(
         TrackedGroupBox(
             key = "rules_$GROUP_MERIT",
             title = "উত্তীর্ণ ও মেধাক্রম বিন্যাস",
-            badgeText = "$meritTierLabel${if (rules.jointMeritEnabled) " · যৌথ" else ""}",
+            badgeText = "$meritTierLabel${if (meritLimitBadge != null) " · $meritLimitBadge" else ""}${if (rules.jointMeritEnabled) " · যৌথ" else ""}",
             icon = Icons.Rounded.Leaderboard,
             expanded = !chromeDrillDown && GROUP_MERIT in expandedGroups,
             contentRootY = contentRootY,
@@ -1111,7 +1118,7 @@ fun SettingsRulesTab(
             title = "উত্তীর্ণ ও মেধাক্রম বিন্যাস",
             subtitle = "শর্ত ৪ (উত্তীর্ণ) · শর্ত ৫ (অনুত্তীর্ণ ক্রম: $meritTierLabel) · শর্ত ৮ (যৌথ ও টাই-ব্রেকার)",
             icon = Icons.Rounded.Leaderboard,
-            badgeText = "$meritTierLabel${if (rules.jointMeritEnabled) " · যৌথ" else ""}",
+            badgeText = "$meritTierLabel${if (meritLimitBadge != null) " · $meritLimitBadge" else ""}${if (rules.jointMeritEnabled) " · যৌথ" else ""}",
             badgeActive = rules.promotionCheckAvgPass || rules.meritTierAllSubPassFirst || rules.meritTierAvgPassEnabled,
             expanded = GROUP_MERIT in expandedGroups,
             headerTestTag = "rules_group_merit",
@@ -1316,6 +1323,71 @@ fun SettingsRulesTab(
                     applyRulesUpdate(rules.copy(meritRankForFailedStudents = checked))
                 }
             )
+            Column(
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp)
+            ) {
+                Text(
+                    text = "৫) কয় বিষয়ের ফেল পর্যন্ত মেধাক্রম দেওয়া হবে:",
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = SlateText
+                )
+                Text(
+                    text = when {
+                        !rules.meritRankForFailedStudents && safeMaxFailLimit == 0 ->
+                            "শুধু সব বিষয়ে পাশ উত্তীর্ণ শিক্ষার্থীরা মেধাক্রম পাবে"
+                        !rules.meritRankForFailedStudents && safeMaxFailLimit > 0 ->
+                            "শুধু উত্তীর্ণ এবং সর্বোচ্চ ${bn(safeMaxFailLimit.toString())} বিষয়ে ফেল পর্যন্ত মেধাক্রম পাবে"
+                        safeMaxFailLimit == 0 ->
+                            "শুধু ০ বিষয়ে ফেল (সব বিষয়ে পাশ) শিক্ষার্থীরা মেধাক্রম পাবে — ১+ বিষয়ে ফেল করলে মেধাক্রম ফাঁকা থাকবে"
+                        safeMaxFailLimit > 0 ->
+                            "সর্বোচ্চ ${bn(safeMaxFailLimit.toString())} বিষয়ে ফেল পর্যন্ত মেধাক্রম পাবে; ${bn((safeMaxFailLimit + 1).toString())}+ বিষয়ে ফেল করলে মেধাক্রম থাকবে না"
+                        else ->
+                            "সীমাহীন — উত্তীর্ণ/ফেল সীমা ছাড়াই মেধাক্রম নির্ধারিত হবে"
+                    },
+                    fontSize = 10.5.sp,
+                    color = SlateMuted,
+                    lineHeight = 14.sp
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    val maxFailOptions = listOf(-1, 0, 1, 2, 3, 4, 5)
+                    maxFailOptions.forEach { limit ->
+                        val selected = safeMaxFailLimit == limit
+                        val chipLabel = when (limit) {
+                            -1 -> "সবাই (সীমাহীন)"
+                            0 -> "০ বিষয় (সব পাশ)"
+                            else -> "${bn(limit.toString())} বিষয়"
+                        }
+                        val tagSuffix = if (limit < 0) "all" else limit.toString()
+                        FilterChip(
+                            selected = selected,
+                            enabled = isAdmin,
+                            onClick = {
+                                applyRulesUpdate(
+                                    rules.copy(meritMaxFailSubCount = limit),
+                                    when {
+                                        limit < 0 -> "মেধাক্রম: সব শিক্ষার্থীর জন্য উন্মুক্ত"
+                                        limit == 0 -> "মেধাক্রম: শুধু ০ বিষয়ে ফেল (সব বিষয়ে পাশ)"
+                                        else -> "মেধাক্রম: সর্বোচ্চ ${bn(limit.toString())} বিষয়ে ফেল পর্যন্ত"
+                                    }
+                                )
+                            },
+                            label = { Text(chipLabel, fontSize = 10.5.sp) },
+                            colors = appFilterChipColors(),
+                            border = appFilterChipBorder(selected),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("rule_5_max_fail_chip_$tagSuffix")
+                        )
+                    }
+                }
+            }
             val baseTierText = when {
                 rules.meritTierAllSubPassFirst && rules.meritTierAvgPassEnabled ->
                     "ক্রম: ① সব বিষয়ে ৪০%+ → ② গড়ে ৪০%+ → ③ গড়ে ৪০%-এর নিচে"
@@ -1333,6 +1405,11 @@ fun SettingsRulesTab(
                 }
                 append(" · ফেলদের মেধাক্রম: ")
                 append(if (rules.meritRankForFailedStudents) "অন" else "অফ (শুধু উত্তীর্ণ)")
+                if (safeMaxFailLimit == 0) {
+                    append(" · সীমা: ০ ফেল (সব বিষয়ে পাশ)")
+                } else if (safeMaxFailLimit > 0) {
+                    append(" · সীমা: সর্বোচ্চ ${bn(safeMaxFailLimit.toString())} বিষয় ফেল")
+                }
             }
             Surface(
                 color = TealSoft,
