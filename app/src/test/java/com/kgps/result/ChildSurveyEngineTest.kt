@@ -1046,6 +1046,16 @@ class ChildSurveyEngineTest {
         assertTrue(outcome.updatedDb.formerStudents.all { it.sessionLabel == "2023-24" && it.exitYear == "2023-24" })
         assertTrue(outcome.updatedDb.formerStudents.all { it.specialNeeds == SurveySpecialNeedsType.MILD_ELIGIBLE })
     }
+
+    @Test
+    fun guidePdfPayload_reportsTwoPagesWithValidA4Dimensions() {
+        val payload = ChildSurveyGuidePdfPayload(
+            surveyYear = 2026,
+            settings = DEFAULT_SETTINGS
+        )
+        assertEquals(2, ChildSurveyGuidePdfGen.pageCount(payload))
+        assertEquals(595, ChildSurveyGuidePdfGen.PAGE_W)
+        assertEquals(842, ChildSurveyGuidePdfGen.PAGE_H)
+        assertEquals(2026, payload.surveyYear)
+    }
 }
-
-

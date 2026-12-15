@@ -50,6 +50,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Archive
 import androidx.compose.material.icons.rounded.Call
@@ -140,12 +141,16 @@ import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.kgps.result.AcademicYearSession
 import com.kgps.result.ChildSurveyAgeReportPdfGen
 import com.kgps.result.ChildSurveyAgeReportPdfPayload
 import com.kgps.result.ChildSurveyDatabase
 import com.kgps.result.ChildSurveyEngine
+import com.kgps.result.ChildSurveyGuidePdfGen
+import com.kgps.result.ChildSurveyGuidePdfPayload
 import com.kgps.result.ChildSurveyHouseholdPdfGen
 import com.kgps.result.ChildSurveyHouseholdPdfPayload
 import com.kgps.result.ChildSurveyImportExport
@@ -155,6 +160,7 @@ import com.kgps.result.ChildSurveyPdfPayload
 import com.kgps.result.ChildSurveyRegisterPdfGen
 import com.kgps.result.ChildSurveyRegisterPdfPayload
 import com.kgps.result.ChildSurveySmartAssist
+import com.kgps.result.PdfEmailHelper
 import com.kgps.result.Settings
 import com.kgps.result.Student
 import com.kgps.result.SurveyBgCount
@@ -316,6 +322,12 @@ fun ChildSurveyScreen(
     var householdPreviewPair by remember { mutableStateOf<Pair<ChildSurveyHouseholdPdfPayload, String>?>(null) }
     var showAgeReportPdfOptions by remember { mutableStateOf(false) }
     var ageReportPreviewPair by remember { mutableStateOf<Pair<ChildSurveyAgeReportPdfPayload, String>?>(null) }
+    var showGuideDialogTab by remember { mutableStateOf<Int?>(null) }
+    var showGuidePdfPreview by remember { mutableStateOf(false) }
+
+    val guidePayload = remember(selectedYear, settings) {
+        ChildSurveyGuidePdfPayload(surveyYear = selectedYear, settings = settings)
+    }
 
     LaunchedEffect(selectedYear) {
         selectedChildIds = emptySet()
@@ -414,6 +426,29 @@ fun ChildSurveyScreen(
             }
     }
 
+    val guidePdfLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/pdf")
+    ) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        pagerScope.launch {
+            val writeResult = runCatching {
+                withContext(Dispatchers.IO) {
+                    val out = ctx.contentResolver.openOutputStream(uri)
+                        ?: error("ফাইল আউটপুট স্ট্রিম খোলা যায়নি")
+                    out.buffered().use { bufferedOut ->
+                        ChildSurveyGuidePdfGen.write(ctx, guidePayload, bufferedOut)
+                        bufferedOut.flush()
+                    }
+                }
+            }
+            writeResult.onSuccess {
+                Toast.makeText(ctx, "জরিপ নির্দেশিকা PDF সংরক্ষিত হয়েছে", Toast.LENGTH_SHORT).show()
+            }.onFailure { err ->
+                Toast.makeText(ctx, "PDF সংরক্ষণ ব্যর্থ: ${err.message ?: "ত্রুটি"}", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
     val years = remember(db, selectedYear) {
         (db.availableYears() + selectedYear).distinct().sortedDescending()
     }
@@ -437,6 +472,53 @@ fun ChildSurveyScreen(
     }
     val effectiveOwnSchoolName = remember(tables.config, settings.school) {
         tables.config.effectiveOwnSchoolName(settings)
+    }
+
+    fun downloadGuidePdf() {
+        if (!canExportPdf) {
+            Toast.makeText(ctx, "PDF ডাউনলোডের অনুমতি নেই", Toast.LENGTH_SHORT).show()
+            return
+        }
+        guidePdfLauncher.launch("Child_Survey_Guide_${selectedYear}.pdf")
+    }
+
+    fun shareGuidePdf() {
+        if (!canExportPdf) {
+            Toast.makeText(ctx, "PDF শেয়ার করার অনুমতি নেই", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val schoolName = effectiveOwnSchoolName
+        val subject = PdfEmailHelper.buildPdfEmailSubject(
+            titleBn = "শিশু জরিপ ও স্কুল মিল নির্দেশিকা (${bn(selectedYear.toString())})",
+            schoolName = schoolName
+        )
+        val body = PdfEmailHelper.buildPdfEmailBody(
+            titleBn = "শিশু জরিপ পরবর্তী ধাপ ও স্কুল মিল ব্যবহার নির্দেশিকা",
+            detailLines = listOf(
+                "জরিপ বছর: ${bn(selectedYear.toString())}",
+                "পৃষ্ঠা: ২টি (ধাপসমূহের ফ্লোচার্ট ও স্কুল মিল উদাহরণ)"
+            ),
+            schoolName = schoolName
+        )
+        pagerScope.launch {
+            PdfEmailHelper.exportAndEmailPdf(
+                context = ctx,
+                fileName = "Child_Survey_Guide_${selectedYear}.pdf",
+                subject = subject,
+                body = body,
+                onFeedback = { msg -> Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show() }
+            ) { out ->
+                ChildSurveyGuidePdfGen.write(ctx, guidePayload, out)
+            }
+        }
+    }
+
+    fun printGuidePdf() {
+        if (!canExportPdf) {
+            Toast.makeText(ctx, "PDF প্রিন্ট করার অনুমতি নেই", Toast.LENGTH_SHORT).show()
+            return
+        }
+        ChildSurveyGuidePdfGen.print(ctx, guidePayload, "Child_Survey_Guide_$selectedYear")
     }
     val institutionGroups = remember(activeSurveyItems, effectiveOwnSchoolName) {
         ChildSurveyEngine.groupByInstitution(activeSurveyItems, effectiveOwnSchoolName)
@@ -1028,6 +1110,17 @@ fun ChildSurveyScreen(
                                     },
                                     modifier = Modifier.testTag("survey_menu_hold_children_btn")
                                 )
+                                DropdownMenuItem(
+                                    text = { Text("ব্যবহার নির্দেশিকা ও উদাহরণ (PDF)") },
+                                    leadingIcon = {
+                                        Icon(Icons.AutoMirrored.Rounded.MenuBook, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(18.dp))
+                                    },
+                                    onClick = {
+                                        showTopMenu = false
+                                        showGuideDialogTab = 0
+                                    },
+                                    modifier = Modifier.testTag("survey_menu_guide_btn")
+                                )
                             }
                         }
                         }
@@ -1333,7 +1426,9 @@ fun ChildSurveyScreen(
                         onExportCsv = {
                             val csv = ChildSurveyImportExport.exportCsvForYear(db, selectedYear, students, settings)
                             onExportCsv("Child_Survey_${selectedYear}.csv", csv)
-                        }
+                        },
+                        onOpenGuide = { showGuideDialogTab = 0 },
+                        onDownloadGuidePdf = { downloadGuidePdf() }
                     )
                 }
             }
@@ -1547,7 +1642,8 @@ fun ChildSurveyScreen(
                     enrollmentSource = src
                 )
                 persistDb(updated, "${st.name} জরিপে যুক্ত হয়েছে")
-            }
+            },
+            onOpenGuide = { showGuideDialogTab = 1 }
         )
     }
 
@@ -1981,6 +2077,32 @@ fun ChildSurveyScreen(
                 ageReportPreviewPair = null
                 onEmailAgeReportPdf(payload, fileName)
             }
+        )
+    }
+
+    showGuideDialogTab?.let { initialGuideTab ->
+        ChildSurveyGuideDialog(
+            payload = guidePayload,
+            initialTab = initialGuideTab,
+            canExportPdf = canExportPdf,
+            onDismiss = { showGuideDialogTab = null },
+            onPreviewPdf = { showGuidePdfPreview = true },
+            onDownloadPdf = { downloadGuidePdf() },
+            onPrintPdf = { printGuidePdf() },
+            onSharePdf = { shareGuidePdf() }
+        )
+    }
+
+    if (showGuidePdfPreview) {
+        ChildSurveyGuidePdfPreviewDialog(
+            payload = guidePayload,
+            onDismiss = { showGuidePdfPreview = false },
+            onExportPdf = {
+                showGuidePdfPreview = false
+                downloadGuidePdf()
+            },
+            onPrintPdf = { printGuidePdf() },
+            onEmailPdf = { shareGuidePdf() }
         )
     }
 }
@@ -4071,7 +4193,9 @@ private fun SurveyPdfTab(
     onOpenRegisterPdf: () -> Unit,
     onOpenHouseholdPdf: () -> Unit,
     onOpenAgeReportPdf: () -> Unit = {},
-    onExportCsv: () -> Unit
+    onExportCsv: () -> Unit,
+    onOpenGuide: () -> Unit = {},
+    onDownloadGuidePdf: () -> Unit = {}
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -4096,6 +4220,59 @@ private fun SurveyPdfTab(
                         fontWeight = FontWeight.Bold,
                         color = TealPrimary
                     )
+                }
+            }
+        }
+
+        item {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = SurveyThemeTokens.cardSurface()),
+                border = BorderStroke(1.dp, IndigoOffice.copy(alpha = 0.42f)),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.testTag("survey_tab_guide_card")
+            ) {
+                Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.AutoMirrored.Rounded.MenuBook, contentDescription = null, tint = IndigoOffice)
+                        Column {
+                            Text("মাঠ জরিপ পরবর্তী ধাপ ও 'স্কুল মিল' নির্দেশিকা", fontWeight = FontWeight.Bold, color = SlateText)
+                            Text(
+                                "চিত্রসহ ফ্লোচার্ট, প্রতিটি অপশনের উদাহরণ, চেকলিস্ট ও ২ পৃষ্ঠার ডাউনলোডযোগ্য A4 PDF গাইড।",
+                                fontSize = 12.sp,
+                                color = SlateMuted
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = onOpenGuide,
+                            border = BorderStroke(1.dp, IndigoOffice.copy(alpha = 0.55f)),
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("survey_tab_guide_open_btn")
+                        ) {
+                            Icon(Icons.Rounded.Visibility, contentDescription = null, modifier = Modifier.size(17.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text("দেখুন ও উদাহরণ", fontSize = 12.5.sp)
+                        }
+                        Button(
+                            onClick = onDownloadGuidePdf,
+                            enabled = canExportPdf,
+                            colors = ButtonDefaults.buttonColors(containerColor = IndigoOffice),
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("survey_tab_guide_download_btn")
+                        ) {
+                            Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(17.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text("PDF ডাউনলোড", fontSize = 12.5.sp)
+                        }
+                    }
                 }
             }
         }

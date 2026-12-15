@@ -45,6 +45,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Archive
 import androidx.compose.material.icons.rounded.Check
@@ -416,7 +417,8 @@ fun ChildSurveyStudentMatchDialog(
     onDismiss: () -> Unit,
     onApplySingleMatch: (SurveyStudentMatchSuggestion, updateClassAndRoll: Boolean, updateAge: Boolean) -> Unit,
     onApplyAllMatches: (updateClassAndRoll: Boolean, updateAge: Boolean) -> Unit,
-    onAddUnlistedStudent: (Student, SurveyEnrollmentSource) -> Unit
+    onAddUnlistedStudent: (Student, SurveyEnrollmentSource) -> Unit,
+    onOpenGuide: (() -> Unit)? = null
 ) {
     var innerTab by remember { mutableIntStateOf(0) }
     Dialog(
@@ -453,8 +455,35 @@ fun ChildSurveyStudentMatchDialog(
                             color = SlateMuted
                         )
                     }
-                    IconButton(onClick = onDismiss) {
-                        Icon(Icons.Rounded.Close, contentDescription = "বন্ধ করুন")
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        if (onOpenGuide != null) {
+                            OutlinedButton(
+                                onClick = onOpenGuide,
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                border = BorderStroke(1.dp, IndigoOffice.copy(alpha = 0.45f)),
+                                modifier = Modifier
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .testTag("survey_match_guide_btn")
+                            ) {
+                                Icon(
+                                    Icons.AutoMirrored.Rounded.MenuBook,
+                                    contentDescription = "নির্দেশিকা",
+                                    tint = IndigoOffice,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text("নির্দেশিকা", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = IndigoOffice)
+                            }
+                        }
+                        IconButton(
+                            onClick = onDismiss,
+                            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        ) {
+                            Icon(Icons.Rounded.Close, contentDescription = "বন্ধ করুন")
+                        }
                     }
                 }
 
@@ -2487,7 +2516,7 @@ private fun clampSurveyPreviewPanOffset(pan: Offset, scale: Float, viewport: Int
 }
 
 @Composable
-private fun SurveyFullscreenPdfPreviewShell(
+internal fun SurveyFullscreenPdfPreviewShell(
     titlePrefix: String,
     totalPages: Int,
     pageWidthPt: Float,
